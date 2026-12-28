@@ -59,6 +59,9 @@ PLANTS = 'plants'
 
 # Where its holes are marked, a texel a square, and what a collection of the models set into it is called.
 HOLES = 'holes'
+# Where the maps laid over the ground are, and how, if the terrain's file does not say (MapSettings, Terrain.h).
+MAPS = 'over'
+OVER = {'color': 1.0, 'normal': 1.0, 'green': 'up', 'edges': 'apart'}
 LANDFORMS = 'Jettison landforms'
 
 # The grey of the paint of a kind that grows by itself where that is left as it is (kAsItGrows, source/tools/cook/Plants.cpp).
@@ -159,6 +162,21 @@ NOWHERE = -1.0e3
 # How far a point may be from its place on the grid, as a share of a square, and count as on it.
 STRAY = 1.0e-3
 
+# An exported tile's numbers: World Machine's _x0_y0, and Gaea's _y0_x0, padded or not.
+NUMBERED = r'[_-](?:x(?P<x>\d+)[_-]y(?P<y>\d+)|y(?P<down>\d+)[_-]x(?P<across>\d+))(?!\d)'
+# How many of two pictures' samples along a join have to be the same to be shared: two programs' last bits may differ.
+SAME = 0.9
+# Of a cluster's samples, those that the next one has too, by how many rows or columns on that is.
+SHARED = {-1: slice(0, 1), 0: slice(None), 1: slice(-1, None)}
+# Square pictures of samples of 16 bits, the low byte first, and nothing else.
+RAW = ('.r16', '.raw')
+# How much of a slope a normal map has to follow, as the cook has it (kFollowed, source/tools/cook/GroundMaps.cpp).
+FOLLOWED = 0.3
+# The least a ground has to lean to tell, as a variance of its normal (kLeastLean there).
+LEAST_LEAN = 1.0e-3
+# How much nearer than the other way two pictures' edges have to be, to say that they meet so.
+MEETING = 0.5
+
 
 class GroundError(Exception):
     pass
@@ -168,12 +186,18 @@ def scalar(text):
     text = text.strip()
     if text.startswith('['):
         return [scalar(value) for value in text[1:-1].split(',') if value.strip()]
+    if text.startswith('{'):
+        return pairs(text[1:-1])
     if text in ('true', 'false'):
         return text == 'true'
     try:
         return float(text)
     except ValueError:
         return text.strip('"\'')
+
+
+def pairs(text):
+    return {key: scalar(value) for key, value in re.findall(r'(\w+): *(\[[^\]]*\]|[^,]+)', text)}
 
 
 def read_yaml(path):
@@ -195,7 +219,7 @@ def read_yaml(path):
         if match is None or into is None:
             raise GroundError(f'{path}, line {number}: this add-on cannot read "{line.strip()}"')
         if braces is not None:
-            into.update((k, scalar(v)) for k, v in re.findall(r'(\w+): *(\[[^\]]*\]|[^,]+)', braces))
+            into.update(pairs(braces))
         elif value is not None:
             into[key] = scalar(value)
         else:
@@ -223,6 +247,7 @@ class Terrain:
             self.materials = source['materials']
             self.names = [material['material'] for material in self.materials]
             self.plants = source.get('plants', [])
+            self.over = {**OVER, **source.get('over', {})}
             for material in self.materials:
                 for rule in {'slope', 'height'} & set(material):
                     nought, whole = material[rule]
@@ -339,14 +364,19 @@ def beside(path):
 
 
 def write_all(files):
-    # Files by their paths: a grey image, text, or None for one to be taken away. Each is whole on the disk before
-    # any takes its place, so a full disk or a crash leaves what there was.
+    # Files by their paths: an image, text, bytes, what gives one of those when it is its turn, or None for one to be
+    # taken away. Each is whole on the disk before any takes its place, so a full disk or a crash leaves what there was.
     try:
         for path, content in files.items():
             if content is None:
                 continue
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            if isinstance(content, str):
+            if callable(content):
+                content = content()
+            if isinstance(content, bytes):
+                with open(beside(path), 'wb') as file:
+                    file.write(content)
+            elif isinstance(content, str):
                 with open(beside(path), 'w', encoding='utf-8', newline='') as file:
                     file.write(content)
             else:
@@ -397,6 +427,282 @@ def with_plants(text, names):
         return f'{text.rstrip()}\nplants: [{", ".join(names)}]\n'
     every = [name.strip() for name in listed[1].split(',') if name.strip()] + names
     return f'{text[:listed.start()]}plants: [{", ".join(every)}]{text[listed.end():]}'
+
+
+def with_over(text, settings):
+    # A terrain's text with how the maps over it are laid, and nothing else touched.
+    laid = re.search(r'^over: *\{([^}\n]*)\}', text, re.MULTILINE)
+    if laid is None and re.search('^over:', text, re.MULTILINE):
+        raise GroundError(f"write the terrain file's 'over' on one line, as over: {{edges: {OVER['edges']}}}")
+    was = pairs(laid[1]) if laid else {}
+    line = ', '.join(f'{key}: {value:g}' if isinstance(value, float) else f'{key}: {value}'
+                     for key, value in {**was, **settings}.items())
+    return (f'{text[:laid.start()]}over: {{{line}}}{text[laid.end():]}' if laid
+            else f'{text.rstrip()}\nover: {{{line}}}\n')
+
+
+def exported(path):
+    # The pictures of the export that one is of, by their place across and down as their names number them, from nought:
+    # all in its folder that are named as it is but for the numbers. One with none is a picture of the whole ground.
+    folder, name = os.path.split(path)
+    numbers = list(re.finditer(NUMBERED, name, re.IGNORECASE))
+    if not numbers:
+        return {None: path}
+    alike = re.escape(name[:numbers[-1].start()]) + NUMBERED + re.escape(name[numbers[-1].end():])
+    found = {}
+    for other in sorted(os.listdir(folder)):
+        if match := re.fullmatch(alike, other, re.IGNORECASE):
+            at = (int(match['x'] or match['across']), int(match['y'] or match['down']))
+            if at in found:
+                raise GroundError(f'{os.path.basename(found[at])} and {other} are one tile twice')
+            found[at] = os.path.join(folder, other)
+    # A tool counts from one or from nought.
+    first = 0 if any(0 in at for at in found) else 1
+    return {(across - first, down - first): each for (across, down), each in found.items()}
+
+
+def read_tile(path, is_grey):
+    # A picture's samples, rows first: of 8 or 16 bits, or floats from nought to one.
+    if path.lower().endswith(RAW):
+        samples = np.fromfile(path, '<u2')
+        side = math.isqrt(len(samples))
+        if not is_grey or side < 2 or os.path.getsize(path) != side * side * 2:
+            raise GroundError(f'{path}: a raw file is taken for heights or paint, square and of 16 bits a sample')
+        pixels = samples.astype(np.uint16).reshape(side, side, 1)
+    else:
+        pixels, _ = read_image(path)
+    if is_grey:
+        if (pixels[..., :3] != pixels[..., :1]).any():
+            raise GroundError(f'{path}: it is in colour, and heights and paint are grey')
+        pixels = pixels[..., :1]
+    elif pixels.shape[2] < 3:
+        raise GroundError(f'{path}: it is grey, and a colour or a normal map is not')
+    return pixels
+
+
+def shares_of(pixels):
+    # As shares of one, as finely as any of them is told apart.
+    return pixels.astype(np.float32) / np.float32(np.iinfo(pixels.dtype).max if pixels.dtype.kind == 'u' else 1)
+
+
+def sampled(shares, size, is_shared, on_corners):
+    # A picture at so many places down and across: on the corners of squares, or in the middle of as many texels, the
+    # mean of what each covers. Its own samples are shared with the next ones along its edges, or lie half a step in.
+    for axis, count in enumerate(size):
+        many = shares.shape[axis]
+        finer = 1 if on_corners else max(1, math.ceil(many / count))
+        at = np.linspace(0, 1, count) if on_corners else (np.arange(count * finer) + 0.5) / (count * finer)
+        at = np.clip(at * (many - 1) if is_shared else at * many - 0.5, 0, many - 1)
+        low = np.minimum(at.astype(int), many - 2)
+        part = (at - low).astype(np.float32).reshape([-1 if each == axis else 1 for each in range(3)])
+        shares = np.take(shares, low, axis) * (1 - part) + np.take(shares, low + 1, axis) * part
+        if finer > 1:
+            shares = np.add.reduceat(shares, np.arange(0, count * finer, finer), axis) / finer
+    return shares
+
+
+class Export:
+    # An export's pictures, each by the row and column it is over, in tiles or in clusters, and how they lie.
+    def __init__(self, terrain, path, is_grey, is_tile, grows_north):
+        self.terrain, self.path, self.is_grey, self.notes = terrain, path, is_grey, []
+        self.reach = terrain.tile if is_tile else terrain.squares
+        self.many = many = terrain.squares // self.reach
+        self.is_turned = False
+        pictures = exported(path)
+        self.is_whole = None in pictures
+        self.place(pictures, grows_north)
+        edges = {}
+        for place, each in self.places.items():
+            pixels = self.read(each)
+            if edges and (pixels.shape, pixels.dtype) != (self.shape, self.kind):
+                raise GroundError(f'{each}: it is not of the size, channels and bits of the others')
+            self.shape, self.kind = pixels.shape, pixels.dtype
+            shares = shares_of(pixels)
+            # Its edges, north, south, west and east, and the samples next to those.
+            edges[place] = [each.copy() for each in (
+                shares[:2], shares[:-3:-1], shares[:, :2].swapaxes(0, 1), shares[:, :-3:-1].swapaxes(0, 1))]
+        self.look_at_joins(edges)
+        there = {(row // many, column // many) for row, column in self.places}
+        if self.is_whole:
+            there = {(self.corner[0] // many + row, self.corner[1] // many + column)
+                     for row in range(self.size[0] // many) for column in range(self.size[1] // many)}
+        self.clusters = sorted(there)
+
+    def place(self, pictures, grows_north):
+        # The ground goes as far as it does, or, where there is none yet, as far as the export, its middle at the origin.
+        many, clusters = self.many, self.terrain.clusters()
+        whole = pictures.get(None)
+        if self.is_whole:
+            count = max(1, max(read_tile(whole, self.is_grey).shape[:2]) // self.terrain.squares) * many
+            size = [count, count]
+        else:
+            size = [math.ceil((max(at[axis] for at in pictures) + 1) / many) * many for axis in (1, 0)]
+        if clusters:
+            corner = [min(each[axis] for each in clusters) * many for axis in (0, 1)]
+            room = [(max(each[axis] for each in clusters) + 1) * many - corner[axis] for axis in (0, 1)]
+            if not whole and (size[0] > room[0] or size[1] > room[1]):
+                raise GroundError(f'{self.path}: its tiles go {size[1]} across and {size[0]} down, and the terrain has '
+                                  f'room for {room[1]} and {room[0]}. Is each over a tile, or over a cluster?')
+            size = room
+        else:
+            corner = [-(count // many // 2) * many for count in size]
+        self.corner, self.size = corner, size
+        self.span = [count * self.reach for count in size] if whole else [self.reach] * 2
+        self.places = {tuple(corner): whole} if whole else {
+            (corner[0] + (size[0] - 1 - down if grows_north else down), corner[1] + across): each
+            for (across, down), each in pictures.items()}
+
+    def look_at_joins(self, edges):
+        # Which way up each picture is by itself, since a tool may turn every one over: by which of its edges meets the
+        # next one's. And whether two that meet have the same samples there.
+        upright, turned = 0.0, 0.0
+        for (row, column), own in edges.items():
+            if below := edges.get((row + 1, column)):
+                upright += np.abs(own[1][0] - below[0][0]).mean()
+                turned += np.abs(own[0][0] - below[1][0]).mean()
+        self.is_turned = turned < upright * MEETING
+        if self.is_turned:
+            edges = {place: (own[1], own[0], own[2][:, ::-1], own[3][:, ::-1]) for place, own in edges.items()}
+            self.notes.append('each tile was upside down, and was turned')
+        elif turned > 0 and turned * MEETING < upright:
+            self.notes.append('the tiles do not meet along their edges. Are they of one build, and do their numbers '
+                              'grow northwards as was said?')
+        step = 1.5 / (np.iinfo(self.kind).max if self.kind.kind == 'u' else WHOLE_HEIGHT)
+        joins = [(own[ours], edges[other][theirs]) for (row, column), own in edges.items()
+                 for other, ours, theirs in (((row + 1, column), 1, 0), ((row, column + 1), 3, 2)) if other in edges]
+        are_near = all(np.abs(ours[0] - theirs[0]).max() <= step for ours, theirs in joins)
+        # Where a picture is flat across a join, that they are alike says nothing.
+        alike = [ours[0] == theirs[0] for ours, theirs in joins]
+        says = np.concatenate([each[ours[0] != ours[1]] for each, (ours, _) in zip(alike, joins)] or [np.empty(0, bool)])
+        self.are_edges_same = are_near and bool(says.mean() > SAME) if says.size or not are_near else None
+        # An odd number of samples can only be on both edges, as the cook has it.
+        same = self.terrain.over['edges'] == 'shared' if self.are_edges_same is None else self.are_edges_same
+        self.is_shared = self.shape[0] % 2 == 1 or same
+
+    def read(self, path):
+        pixels = read_tile(path, self.is_grey)
+        return pixels[::-1] if self.is_turned else pixels
+
+    def window(self, place, span, samples):
+        # Where that much ground is in a grid of all of it, of so many samples a square, and one more if they are on its corners.
+        more = 1 if samples == 1 else 0
+        at = [(place[axis] - self.corner[axis]) * self.reach * samples for axis in (0, 1)]
+        return tuple(slice(at[axis], at[axis] + span[axis] * samples + more) for axis in (0, 1))
+
+    def of_cluster(self, cluster, samples):
+        return self.window([each * self.many for each in cluster], [self.terrain.squares] * 2, samples)
+
+
+def heights_from(terrain, export):
+    # shortcut: all the ground is held at once, 1.3 GB at 16 km square. Go a row of clusters at a time when one is larger.
+    side = [count * export.reach + 1 for count in export.size]
+    total, count = np.zeros(side, np.float32), np.zeros(side, np.uint8)
+    for place, path in export.places.items():
+        window = export.window(place, export.span, 1)
+        total[window] += sampled(shares_of(export.read(path)), [each + 1 for each in export.span],
+                                 export.is_shared, True)[..., 0]
+        count[window] += 1
+    if total.min() < 0 or (total > count + 1.0e-4).any():
+        export.notes.append('some heights are outside nought to one, and were cut off there')
+    files, others = {}, set(terrain.clusters()) - set(export.clusters)
+    for cluster in export.clusters:
+        window = export.of_cluster(cluster, 1)
+        if not count[window].all():
+            raise GroundError(f'{export.path}: there is no tile for a part of the cluster {name_of(cluster)}')
+        samples = np.round(np.clip(total[window] / count[window], 0, 1) * WHOLE_HEIGHT).astype(np.uint16)
+        # The ground beside it that stays keeps the samples they share.
+        for other in others:
+            down, right = other[0] - cluster[0], other[1] - cluster[1]
+            if abs(down) <= 1 and abs(right) <= 1:
+                samples[SHARED[down], SHARED[right]] = terrain.read_heights(other)[SHARED[-down], SHARED[-right]]
+        files[terrain.heights_file(cluster)] = samples
+    if export.kind == np.uint8:
+        export.notes.append('these heights are of 8 bits, which are steps of '
+                            f'{(terrain.highest - terrain.lowest) / 255:.2g} m. Export them of 16')
+    return files
+
+
+def paint_from(terrain, export, material):
+    if material not in terrain.names:
+        raise GroundError(f'of which material is this the paint? The terrain has {", ".join(terrain.names)}')
+    paints = np.zeros([count * export.reach * PAINT_TEXELS for count in export.size], np.uint8)
+    for cluster in export.clusters:
+        paints[export.of_cluster(cluster, PAINT_TEXELS)] = terrain.read_paint(material, cluster)
+    for place, path in export.places.items():
+        shares = sampled(shares_of(export.read(path)), [each * PAINT_TEXELS for each in export.span],
+                         export.is_shared, False)[..., 0]
+        paints[export.window(place, export.span, PAINT_TEXELS)] = np.round(np.clip(shares, 0, 1) * 255)
+    files = {}
+    for cluster in export.clusters:
+        path, paint = terrain.paint_file(material, cluster), paints[export.of_cluster(cluster, PAINT_TEXELS)]
+        if paint.any():
+            files[path] = paint
+        elif os.path.exists(path):
+            files[path] = None
+    return files
+
+
+def green_of(terrain, export):
+    # Which way a normal map's green runs, by how much it turns as the ground does, or None if that does not say.
+    ground = np.empty([count * export.reach + 1 for count in export.size], np.float32)
+    for cluster in export.clusters:
+        ground[export.of_cluster(cluster, 1)] = terrain.metres(terrain.read_heights(cluster))
+    sums = np.zeros((2, 5))
+    for place, path in export.places.items():
+        ways = sampled(shares_of(export.read(path))[..., :3], export.span, export.is_shared, False) * 2 - 1
+        heights = ground[export.window(place, export.span, 1)]
+        # Of each square, from its middle: how far the ground leans to the east and to the north.
+        down = (heights[1:, :-1] + heights[1:, 1:] - heights[:-1, :-1] - heights[:-1, 1:]) / (2 * terrain.spacing)
+        across = (heights[:-1, 1:] + heights[1:, 1:] - heights[:-1, :-1] - heights[1:, :-1]) / (2 * terrain.spacing)
+        length = np.sqrt(1 + down ** 2 + across ** 2)
+        for axis, leans in enumerate((-across / length, down / length)):
+            way = ways[..., axis]
+            sums[axis] += [np.sum(each, dtype=np.float64) for each in (np.ones_like(way), leans, way, leans ** 2, leans * way)]
+    turns = []
+    for count, leans, way, squares, both in sums:
+        varies = squares / count - (leans / count) ** 2
+        turns.append((both / count - leans * way / count ** 2) / varies if varies > LEAST_LEAN else None)
+    known = [turn for turn in turns if turn is not None]
+    if turns[0] is not None and turns[0] < -FOLLOWED:
+        export.notes.append('its red falls where the ground faces east: it is mirrored, or its red runs the other way')
+    elif known and max(map(abs, known)) < FOLLOWED:
+        export.notes.append("it does not follow the ground's slopes, which would be lit as if they were flat. Export the "
+                            'normals of the whole ground, and not of its detail alone')
+    if turns[1] is None or abs(turns[1]) < FOLLOWED:
+        return None
+    return 'up' if turns[1] > 0 else 'down'
+
+
+def maps_from(terrain, export, what):
+    if missing := [cluster for cluster in export.clusters if cluster not in terrain.clusters()]:
+        raise GroundError(f'{export.path}: it is over {name_of(missing[0])}, of which the terrain has no heights. Import those first')
+    if what == 'color' and export.kind.kind != 'u':
+        raise GroundError(f'{export.path}: a colour map is of 8 or 16 bits, in sRGB, and this is of floats')
+
+    def content(path):
+        if path.lower().endswith('.png') and not export.is_turned:
+            with open(path, 'rb') as file:
+                return file.read()
+        pixels = export.read(path)
+        return pixels if pixels.dtype.kind == 'u' else np.round(np.clip(pixels, 0, 1) * WHOLE_HEIGHT).astype(np.uint16)
+
+    files = {}
+    for place, path in export.places.items():
+        name = 'whole' if export.is_whole else os.path.join(
+            'tiles' if export.many > 1 else 'clusters', name_of(place))
+        files[os.path.join(terrain.folder, MAPS, f'{name}-{what}.png')] = functools.partial(content, path)
+    settings = {}
+    if export.shape[0] % 2 == 0 and export.are_edges_same is not None:
+        settings['edges'] = 'shared' if export.are_edges_same else 'apart'
+    if what == 'normal' and (green := green_of(terrain, export)):
+        settings['green'] = green
+    settings = {key: value for key, value in settings.items() if terrain.over[key] != value}
+    if settings:
+        with open(terrain.path, encoding='utf-8', newline='') as file:
+            files[terrain.path] = with_over(file.read(), settings)
+        export.notes.append(f"wrote {', '.join(f'{key}: {value}' for key, value in settings.items())} to the terrain's "
+                            "file, for all the maps over it")
+    return files
 
 
 def copy_live(terrain, live):
@@ -2044,15 +2350,14 @@ def changed_files(obj, notes):
     if (samples != before).any():
         files[terrain.heights_file(place)] = samples
         # The samples on a join are in the files either side of it.
-        ours = {-1: slice(0, 1), 0: slice(None), 1: slice(-1, None)}
         for other in terrain.clusters():
             down, right = other[0] - place[0], other[1] - place[1]
             if other == place or abs(down) > 1 or abs(right) > 1:
                 continue
             theirs = terrain.read_heights(other)
-            shared = theirs[ours[-down], ours[-right]]
-            if (shared != samples[ours[down], ours[right]]).any():
-                shared[...] = samples[ours[down], ours[right]]
+            shared = theirs[SHARED[-down], SHARED[-right]]
+            if (shared != samples[SHARED[down], SHARED[right]]).any():
+                shared[...] = samples[SHARED[down], SHARED[right]]
                 files[terrain.heights_file(other)] = theirs
     painted = [(item, item.name, 0) for item in ground.materials if item.name in terrain.names]
     painted += [(item, f'{PLANTS}/{item.name}', item.unpainted) for item in ground.plants]
@@ -2199,6 +2504,64 @@ class GROUND_OT_open(GroundOperator, bpy.types.Operator, ImportHelper):
             raise GroundError(f'not saved: {short(unsaved)}. Save, or open with Discard Changes')
         terrain = Terrain(self.filepath)
         self.tell(open_cluster(terrain, (self.row, self.column)))
+
+
+class GROUND_OT_import(GroundOperator, bpy.types.Operator, ImportHelper):
+    bl_idname = 'ground.import_tiles'
+    bl_label = 'Import Tiles'
+    bl_description = ("Takes in the tiles another program has made, such as World Machine or Gaea: heights, a material's "
+                      'paint, or a colour or a normal map to lie over the ground')
+
+    filename_ext = ''
+    filter_glob: bpy.props.StringProperty(default='*.png;*.tif;*.tiff;*.bmp;*.r16;*.raw', options={'HIDDEN'})
+    terrain: bpy.props.StringProperty(
+        name='Terrain', description=f'The {TERRAIN} file of the ground they are for, which has to be there')
+    what: bpy.props.EnumProperty(name='They Are', items=(
+        ('heights', 'Heights', "Grey, black the terrain file's lowest and white its highest"),
+        ('paint', 'Paint', 'A mask of where one material lies, grey, white where it is whole'),
+        ('color', 'Colour', 'A colour map to lie over the materials'),
+        ('normal', 'Normals', 'A normal map of the whole ground, in place of its own')))
+    material: bpy.props.StringProperty(name='Material', description='Which of its materials the paint is of')
+    over: bpy.props.EnumProperty(name='Each Over', items=(
+        ('tile', 'A Tile', "The terrain file's squares"),
+        ('cluster', 'A Cluster', "The terrain file's squares by its tiles")))
+    grows_north: bpy.props.BoolProperty(
+        name='Y Grows North', default=True, description='The tile of the greatest y is the northernmost, as in World Machine')
+    discard: bpy.props.BoolProperty(
+        name='Discard Changes', description='Take them in though the open ground has changes that are not saved',
+        options={'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls, context):
+        return True
+
+    def invoke(self, context, event):
+        if obj := ground_object():
+            self.terrain = obj.jettison_ground.path
+        return super().invoke(context, event)
+
+    def draw(self, context):
+        layout = self.layout
+        for name in ('terrain', 'what', *(('material',) if self.what == 'paint' else ()), 'over', 'grows_north', 'discard'):
+            layout.prop(self, name)
+
+    def run(self, context):
+        obj = ground_object()
+        if obj and not self.discard and (unsaved := changed_files(obj, [])):
+            raise GroundError(f'not saved: {short(unsaved)}. Save, or import with Discard Changes')
+        terrain = Terrain(self.terrain)
+        export = Export(terrain, self.filepath, self.what in ('heights', 'paint'), self.over == 'tile', self.grows_north)
+        files = {'heights': lambda: heights_from(terrain, export), 'paint': lambda: paint_from(terrain, export, self.material)
+                 }.get(self.what, lambda: maps_from(terrain, export, self.what))()
+        write_all(files)
+        self.report({'INFO'}, f'Took in {len(export.places)} pictures, written as {len(files)} files')
+        self.tell(export.notes)
+        # The ground as it now is, where it was open, or where the first of them is.
+        ground = obj.jettison_ground if obj else None
+        is_open = ground is not None and os.path.realpath(ground.path) == terrain.path
+        self.tell(open_cluster(Terrain(terrain.path), (ground.row, ground.column) if is_open else export.clusters[0]))
+        if live := preferences().live:
+            copy_live(terrain, bpy.path.abspath(live))
 
 
 class GROUND_OT_sculpt(GroundOperator, bpy.types.Operator):
@@ -2525,6 +2888,7 @@ class GROUND_PT_ground(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         layout.operator('ground.open', icon='FILE_FOLDER')
+        layout.operator('ground.import_tiles', icon='IMPORT')
         obj = ground_object()
         if obj is None:
             return
@@ -2660,7 +3024,7 @@ def keep_paint(_):
 
 
 CLASSES = (
-    GroundMaterial, GroundPlants, Ground, Road, GroundPreferences, GROUND_OT_open, GROUND_OT_sculpt, GROUND_OT_paint, GROUND_OT_paint_plants,
+    GroundMaterial, GroundPlants, Ground, Road, GroundPreferences, GROUND_OT_open, GROUND_OT_import, GROUND_OT_sculpt, GROUND_OT_paint, GROUND_OT_paint_plants,
     GROUND_OT_paint_holes, GROUND_OT_add_material, GROUND_OT_new_road, GROUND_OT_road, GROUND_OT_set_down, GROUND_OT_mark, GROUND_OT_save,
     GROUND_OT_show, GROUND_PT_ground, GROUND_PT_roads, GROUND_PT_folders)
 

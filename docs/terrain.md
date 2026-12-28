@@ -434,6 +434,12 @@ shown as they will be built, and what stands beside a road as stakes and lines.
 green for more than would grow by itself and red for less, and not by where it would grow, which the cook works out. A kind the terrain's file does not list is added to it by
 the save that has some painted, and paint that is all as it grows is no file.
 
+**Import Tiles** takes in another program's tiles (J169): heights, a material's paint, and the [maps laid over it](#maps-laid-over-it), from one picture of the set, the others being those named as it is but for
+their numbers. A tile is over one of the terrain's or over a cluster, and one picture with no numbers is over all of it. How they lie is told from the pictures: whether each is upside down by itself, by which of two rows meets the next
+tile's; whether the samples along a join are shared, by whether they are the same where the picture changes across it; and which way a normal map's green runs, by the heights. The last two are written into the terrain's
+file, for the cook to go by. Heights are fitted to a sample a corner, where a tile has another number, and those on a join are the mean of what meets there; beside ground that is not imported they are that ground's. A colour or a normal map in PNG
+that is the right way up is copied to the byte. It asks for the terrain's file, which it does not make, and puts the first cluster in the middle of the world where there is no ground yet. It has met made tiles alone, no real export of either program.
+
 **Holes** are painted as a mask of a texel a square, and the ground's material lets through each square with a sample that the [rule](#holes-and-what-is-set-into-the-ground) cuts, so the mesh keeps
 all its points. It shows whole squares where the game cuts a corner across, and at a cluster's edge it does not know the neighbour's marks. A save with none marked leaves no file. The ground in a
 [tunnel's](#bridges-tunnels-and-what-stands-beside-a-road) mouth goes the same way, by the cook's formula, and its lining and the walls at its mouths are drawn as a bridge is; the walls' tops

@@ -2,6 +2,7 @@
 file. Each case is a function here that Blender runs by its name, and what it left on the disk is judged outside."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -466,22 +467,22 @@ def blender_panel(content):
 
     bpy, ground, obj = start(content)
     bpy.ops.ground.paint(material='gravel')
-    assert draw(ground, 'GROUND_PT_ground')[:13] == [
-        ('Open Ground', False), ('Save Ground', False), ('Show in Game', False), 'hills, r0-c-1',
+    assert draw(ground, 'GROUND_PT_ground')[:14] == [
+        ('Open Ground', False), ('Import Tiles', False), ('Save Ground', False), ('Show in Game', False), 'hills, r0-c-1',
         '', ('r-1-c-1', False), ('r-1-c0', False), '', ('r0-c-1', True), ('r0-c0', False), '', '', '']
-    assert drawn[13:21] == [
+    assert drawn[14:22] == [
         ('Sculpt', False), 'Paint, the last over the others', ('grass', False), ('dirt (slope 17 to 24)', False),
         ('rock (slope 24 to 31)', False), ('ground-proving', False), ('gravel', True), ('tarmac', False)]
     plants = sorted(name[:-len('.yaml')] for name in os.listdir(os.path.join(content, 'defs', 'plants')))
-    assert drawn[21:23] == [('Add Material', False), 'Plants']
-    after = 23 + len(plants)
-    assert drawn[23:after + 1] == [*((name, False) for name in plants), ('Holes', False)]
+    assert drawn[22:24] == [('Add Material', False), 'Plants']
+    after = 24 + len(plants)
+    assert drawn[24:after + 1] == [*((name, False) for name in plants), ('Holes', False)]
     # What could not be read is said.
     assert len(drawn) == after + 8 and 'no-ktx' in drawn[after + 1]
     bpy.ops.ground.paint_holes()
     assert draw(ground, 'GROUND_PT_ground')[after] == ('Holes', True)
     bpy.ops.ground.paint_plants(plant='grass')
-    grass = 23 + plants.index('grass')
+    grass = 24 + plants.index('grass')
     assert draw(ground, 'GROUND_PT_ground')[grass:grass + 2] == [('grass', True), ('As It Grows', False)]
     bpy.ops.ground.paint(material='gravel')
     assert draw(ground, 'GROUND_PT_roads') == [('New Road', False), ('ring', False), 'Show Roads']
@@ -498,7 +499,7 @@ def blender_panel(content):
         ('kerb, left', False), ('kerb, right', False), ('posts, left', True), ('posts, right', False)]
     assert draw(ground, 'GROUND_PT_folders') == ['Library', 'Live', 'ktx']
     ground.close_cluster()
-    assert draw(ground, 'GROUND_PT_ground') == [('Open Ground', False)]
+    assert draw(ground, 'GROUND_PT_ground') == [('Open Ground', False), ('Import Tiles', False)]
     # As a button of the map does, and the save's.
     path = os.path.join(content, 'terrain', 'hills.terrain.yaml')
     bpy.ops.ground.open(filepath=path, row=0, column=0)
@@ -706,6 +707,185 @@ def blender_bridge(content):
     refused(bpy.ops.ground.save, 'cannot be a bridge all the way round')
 
 
+def whole_heights(ground, terrain):
+    import numpy
+    return numpy.block([[terrain.read_heights((row, column))[:256 + (row == 0), :256 + (column == 0)]
+                         for column in (-1, 0)] for row in (-1, 0)])
+
+
+def export_tiles(ground, folder, name, whole, squares, grows_north=True, is_turned=False):
+    import numpy
+    # As another program would write it, each tile with the samples along its edges, by a name given its x and its y.
+    count = (len(whole) - 1) // squares
+    for row in range(count):
+        for column in range(count):
+            tile = whole[row * squares:(row + 1) * squares + 1, column * squares:(column + 1) * squares + 1]
+            tile = tile[::-1] if is_turned else tile
+            path = os.path.join(folder, name(column, count - 1 - row if grows_north else row))
+            os.makedirs(folder, exist_ok=True)
+            if path.endswith('.r16'):
+                tile.astype('<u2').tofile(path)
+            elif path.endswith('.tif'):
+                import OpenImageIO as oiio
+                out = oiio.ImageOutput.create(path)
+                assert out.open(path, oiio.ImageSpec(len(tile), len(tile), 1, 'uint16'))
+                assert out.write_image(numpy.ascontiguousarray(tile[..., None])) and out.close()
+            else:
+                ground.write_png(path, tile)
+    return path
+
+
+def blender_import_heights(content):
+    import numpy
+    bpy, ground, obj = start(content)
+    terrain = ground.Terrain(obj.jettison_ground.path)
+    whole = whole_heights(ground, terrain)
+    exports = os.path.join(content, '..', 'exports')
+    for index, (name, grows_north, is_turned) in enumerate((
+            (lambda x, y: f'hills_x{x}_y{y}.png', True, False),
+            (lambda x, y: f'hills_x{x + 1}_y{y + 1}.r16', True, True),
+            (lambda x, y: f'hills_x{x:03}_y{y:03}.tif', False, True),
+            (lambda x, y: f'Height_y{y}_x{x}.png', False, False))):
+        path = export_tiles(ground, os.path.join(exports, str(index)), name, whole, 256, grows_north, is_turned)
+        ground.write_all({terrain.heights_file(place): numpy.zeros((257, 257), numpy.uint16)
+                          for place in terrain.clusters()})
+        assert bpy.ops.ground.import_tiles(
+            filepath=path, terrain=terrain.path, what='heights', grows_north=grows_north, discard=True) == {'FINISHED'}
+        assert (whole_heights(ground, terrain) == whole).all(), index
+        # What is open is the ground as it now is.
+        assert ground.save_cluster(ground.ground_object()) == ({}, [])
+
+    # Of 256 a side, the first and the last on the edges: near the ground there was, and the same on every join.
+    stretched = os.path.join(exports, 'stretched')
+    for row in (0, 1):
+        for column in (0, 1):
+            tile = whole[row * 256:row * 256 + 257, column * 256:column * 256 + 257, None] / numpy.float32(65535)
+            ground.write_all({os.path.join(stretched, f'a_x{column}_y{1 - row}.png'): numpy.round(
+                ground.sampled(tile, (256, 256), True, True)[..., 0] * 65535).astype(numpy.uint16)})
+    assert ground.Export(terrain, os.path.join(stretched, 'a_x0_y0.png'), True, False, True).is_shared
+    assert bpy.ops.ground.import_tiles(
+        filepath=os.path.join(stretched, 'a_x0_y0.png'), terrain=terrain.path, what='heights') == {'FINISHED'}
+    corner = [terrain.read_heights(place)[at] for place, at in (
+        ((-1, -1), (-1, -1)), ((-1, 0), (-1, 0)), ((0, -1), (0, -1)), ((0, 0), (0, 0)))]
+    assert len(set(corner)) == 1
+    assert (terrain.read_heights((0, -1))[:, -1] == terrain.read_heights((0, 0))[:, 0]).all()
+    off = numpy.abs(whole_heights(ground, terrain).astype(int) - whole)
+    assert off.max() < 200 and off.mean() < 10
+
+    # One alone keeps to the ground beside it, and one picture of it all is cut into its clusters.
+    single = os.path.join(exports, 'single', 'a_x0_y0.png')
+    ground.write_all({single: numpy.full((257, 257), 20000, numpy.uint16)})
+    before = terrain.read_heights((0, 0))
+    assert bpy.ops.ground.import_tiles(filepath=single, terrain=terrain.path, what='heights') == {'FINISHED'}
+    assert terrain.read_heights((0, -1))[100, 100] == 20000 and (terrain.read_heights((0, 0)) == before).all()
+    assert (terrain.read_heights((0, -1))[:, -1] == before[:, 0]).all()
+    ground.write_all({os.path.join(exports, 'all.png'): whole})
+    assert bpy.ops.ground.import_tiles(
+        filepath=os.path.join(exports, 'all.png'), terrain=terrain.path, what='heights') == {'FINISHED'}
+    assert (whole_heights(ground, terrain) == whole).all()
+
+    # Tiles smaller than a cluster, into ground that has no heights yet.
+    text = open(terrain.path, encoding='utf-8').read()
+    fresh = os.path.join(content, 'terrain', 'fresh.terrain.yaml')
+    ground.write_all({fresh: text.replace('squares: 256', 'squares: 128').replace('tiles: 1', 'tiles: 2')})
+    path = export_tiles(ground, os.path.join(exports, 'small'), lambda x, y: f'b_x{x}_y{y}.png', whole, 128)
+    assert bpy.ops.ground.import_tiles(filepath=path, terrain=fresh, what='heights', over='tile') == {'FINISHED'}
+    assert ground.Terrain(fresh).clusters() == [(-1, -1), (-1, 0), (0, -1), (0, 0)]
+    assert (whole_heights(ground, ground.Terrain(fresh)) == whole).all()
+    os.remove(path)
+    refused(lambda: bpy.ops.ground.import_tiles(filepath=path.replace('x3_y0', 'x0_y0'), terrain=fresh, what='heights'),
+            'there is no tile for a part of the cluster r0-c0')
+
+
+def blender_import_paint(content):
+    import numpy
+    bpy, ground, obj = start(content)
+    terrain = ground.Terrain(obj.jettison_ground.path)
+    folder = os.path.join(content, '..', 'exports')
+    # Of 1024 texels a cluster where the paint has 512: the mean of four. The south-east one is bare.
+    fine = numpy.zeros((2048, 2048), numpy.uint8)
+    fine[200:1500, 300:900] = 200
+    fine[1000, 1000] = 255
+    for row in (0, 1):
+        for column in (0, 1):
+            ground.write_all({os.path.join(folder, f'flow_x{column}_y{1 - row}.png'):
+                              fine[row * 1024:(row + 1) * 1024, column * 1024:(column + 1) * 1024]})
+    path = os.path.join(folder, 'flow_x0_y0.png')
+    refused(lambda: bpy.ops.ground.import_tiles(filepath=path, terrain=terrain.path, what='paint'), 'of which material')
+    assert bpy.ops.ground.import_tiles(
+        filepath=path, terrain=terrain.path, what='paint', material='gravel') == {'FINISHED'}
+    assert terrain.read_paint('gravel', (-1, -1))[100, 150] == 200 and terrain.read_paint('gravel', (-1, -1))[99, 150] == 0
+    assert terrain.read_paint('gravel', (-1, -1))[500, 500] == 64
+    assert not os.path.exists(terrain.paint_file('gravel', (0, 0)))
+
+
+def blender_import_maps(content):
+    import numpy
+    bpy, ground, obj = start(content)
+    terrain = ground.Terrain(obj.jettison_ground.path)
+    folder = os.path.join(content, '..', 'exports')
+    said = []
+    ground.GroundOperator.tell = lambda self, notes: said.extend(note for note in notes if 'no-ktx' not in note)
+
+    def take(name, tiles, what):
+        for (row, column), tile in tiles.items():
+            ground.write_all({os.path.join(folder, name, f'm_x{column}_y{1 - row}.png'): tile})
+        said.clear()
+        assert bpy.ops.ground.import_tiles(
+            filepath=os.path.join(folder, name, 'm_x0_y0.png'), terrain=terrain.path, what=what) == {'FINISHED'}
+        return ground.Terrain(terrain.path).over
+
+    def quarters(whole, side, is_shared):
+        return {(row, column): whole[row * (side - is_shared):][:side, column * (side - is_shared):][:, :side]
+                for row in (0, 1) for column in (0, 1)}
+
+    # The pictures as they are, and how their edges meet.
+    random = numpy.random.default_rng(1)
+    coarse = random.integers(40, 200, (9, 9, 4)) / numpy.float32(255)
+    colours = numpy.round(ground.sampled(coarse, (1024, 1024), True, True) * 255).astype(numpy.uint8)
+    apart = quarters(colours, 512, False)
+    assert take('apart', apart, 'color') == {'color': 1, 'normal': 1, 'green': 'up', 'edges': 'apart'} and not said
+    for (row, column), tile in apart.items():
+        written = os.path.join(terrain.folder, 'over', 'clusters', f'r{row - 1}-c{column - 1}-color.png')
+        with open(written, 'rb') as file, open(os.path.join(folder, 'apart', f'm_x{column}_y{1 - row}.png'), 'rb') as was:
+            assert file.read() == was.read()
+    assert take('shared', quarters(colours, 512, True), 'color')['edges'] == 'shared'
+    assert 'edges: shared' in said[0]
+
+    # The ground's own normals, green up its image and down it; its detail alone; and mirrored.
+    heights = terrain.metres(whole_heights(ground, terrain)).astype(numpy.float64)
+    down, across = numpy.gradient(heights)
+
+    def normals(red, green):
+        ways = numpy.stack([red, green, numpy.ones_like(red)], -1)
+        ways /= numpy.linalg.norm(ways, axis=-1, keepdims=True)
+        return quarters(numpy.round(ways * 32767 + 32768).astype(numpy.uint16), 257, True)
+
+    assert take('down', normals(-across, -down), 'normal')['green'] == 'down' and len(said) == 1
+    assert take('up', normals(-across, down), 'normal')['green'] == 'up' and len(said) == 1
+    take('detail', normals(across * 0, down * 0), 'normal')
+    assert "does not follow the ground's slopes" in said[0]
+    take('mirrored', normals(across, down), 'normal')
+    assert 'mirrored' in said[0]
+    # Each upside down by itself, and put right.
+    turned = {place: tile[::-1] for place, tile in normals(-across, down).items()}
+    assert take('turned', turned, 'normal')['green'] == 'up' and 'upside down' in said[0]
+    again = ground.read_image(os.path.join(terrain.folder, 'over', 'clusters', 'r0-c-1-normal.png'))[0]
+    assert (again == normals(-across, down)[1, 0]).all()
+
+    # One picture of the whole ground.
+    ground.write_all({os.path.join(folder, 'all.png'): colours})
+    assert bpy.ops.ground.import_tiles(
+        filepath=os.path.join(folder, 'all.png'), terrain=terrain.path, what='color') == {'FINISHED'}
+    assert os.path.exists(os.path.join(terrain.folder, 'over', 'whole-color.png'))
+    refused(lambda: bpy.ops.ground.import_tiles(
+        filepath=os.path.join(folder, 'all.png'), terrain=terrain.path, what='heights'), 'it is in colour')
+    # Work that is not saved is not lost.
+    ground.ground_object().data.vertices[3000].co.z += 1.0
+    refused(lambda: bpy.ops.ground.import_tiles(
+        filepath=os.path.join(folder, 'all.png'), terrain=terrain.path, what='color'), 'not saved')
+
+
 def blender_yaml(content):
     _, ground, _ = start(content)
     with open(os.environ['GROUND_EXPECTED'], encoding='utf-8') as file:
@@ -854,6 +1034,28 @@ def test_a_road_is_made_and_taken_away(content):
     after = files_of(content)
     assert {name for name in {*before, *after} if before.get(name) != after.get(name)} == {
         'road ring.yaml', 'road spur.yaml', 'hills.terrain.yaml'}
+
+
+def test_exported_heights_come_in_as_they_went_out_however_they_are_named_and_turned(content):
+    before = files_of(content)
+    run('import_heights', content)
+    after = files_of(content)
+    kept = {name for name in before if not re.fullmatch(r'hills/r-?\d+-c-?\d+\.png', name)}
+    assert {name: after[name] for name in kept} == {name: before[name] for name in kept}
+
+
+def test_an_exported_mask_is_a_materials_paint(content):
+    before = files_of(content)
+    run('import_paint', content)
+    after = files_of(content)
+    assert {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)} <= {
+        f'hills/gravel/{name}.png' for name in CLUSTERS}
+
+
+def test_exported_maps_are_laid_where_the_cook_reads_them_and_say_how_they_lie(content):
+    run('import_maps', content)
+    text = (content / 'terrain/hills.terrain.yaml').read_text()
+    assert yaml.safe_load(text)['over'] == {'edges': 'shared', 'green': 'up'}
 
 
 def test_the_panel_offers_what_there_is(content):

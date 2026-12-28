@@ -98,6 +98,36 @@ Grass, long grass and the rest are under **Plants** in the Ground tab, by their 
 - **At a cluster's edge** your stroke stops. Save, go to the neighbour by the map, and finish the hill from its side. The edge
   itself is always shared, so there is never a crack.
 
+## Ground from World Machine or Gaea
+
+**Import Tiles**, in the Ground tab, takes in a folder of tiles that another program has built, all of them at once: heights, masks, a colour map and a normal map.
+
+1. **The terrain's text file has to be there first,** `<name>.terrain.yaml` in the game's `terrain` folder. Copy the sample's and change it: `lowest` and `highest` are the heights, in metres, that the
+   program's black and white stand for; `spacing` is the metres between two heights; `squares` is how many of those a tile has along its side, and `tiles` how many tiles a cluster has along its own.
+   For tiles of 256 m that each stand alone: `spacing: 1`, `squares: 256`, `tiles: 1`.
+2. **Build the tiles in the program,** with these settings:
+
+| Setting | Heights | Masks, such as flow or snow | Colour map | Normal map |
+| --- | --- | --- | --- | --- |
+| Resolution of a tile | One more than its squares: 257 for 256 | Twice its squares: 512 | Up to 4096 | Up to 4096 |
+| Format | PNG or TIFF of 16 bits, or RAW of 16 bits (`.r16`, `.raw`) | Any | PNG of 8 bits, sRGB, with no light or shadow in it | PNG or TIFF of 16 bits |
+| Tiles' edges | Shared, if it can (World Machine's *Share edge vertices*) | Either | Either | Either |
+
+3. Press **Import Tiles** and choose any one tile. The rest are found by their names, `_x0_y0` as World Machine writes them or `_y0_x0` as Gaea does, from 0 or from 1.
+4. At the right of the file browser choose **They Are**, and whether **Each** is **Over** a tile or a cluster, and press **Import Tiles** there. For *Paint*, say which material the mask is of.
+   Take the heights in first: everything else is laid over them.
+
+- **A tile of 257 is best for heights,** since two that meet then have the same samples along the join. Tiles of 256 or 512 are taken too, and fitted, which moves a height by a little.
+- **It turns the tiles the right way up** if the program has flipped each one, by which of their edges meet. It cannot tell whether the whole ground is mirrored from north to south: if it is, import again
+  with **Y Grows North** the other way.
+- **It finds out which way a normal map's green runs** from the heights, and writes that in the terrain's file.
+- **A normal map has to be of the whole ground,** hills and all, as World Machine's own from the heights is. One of the fine detail alone would light the hills as if they were flat, and it says so.
+- **One picture of the whole terrain** does as well as tiles: one with no numbers in its name is laid over all of it, up to 8192 a side for a colour or a normal map.
+- **It writes over what was there** of the same kind, and cannot be undone in Blender. Save your ground in git first.
+- The colour and the normal map are seen in the game, not in Blender yet.
+
+What each file is called and how the maps lie over your paint is in [terrain](terrain.md#maps-laid-over-it).
+
 ## Laying a road
 
 You lay a road by its **nodes**, the points it goes through. Between them the ground is raised or cut to meet it, evenly, and
@@ -307,6 +337,8 @@ A change there shows in Blender after the next Save Ground.
 | "there is no defs/bridges/...", "defs/tunnels/..." or "defs/roadside/..." | The road has a kind whose file is gone. Put the file back, or untick it where it was |
 | A post stands in the wrong place at a node you put between two others | Choose the two nodes and tick again what you want there |
 | "two roads are named" | You copied a road. Give one of them another name in the panel |
+| "the tiles do not meet along their edges" | They are from two builds, or *Y Grows North* is the wrong way round |
+| "there is no tile for a part of the cluster" | Heights have to cover whole clusters. Build the tiles that are missing, or say that each is over a cluster |
 | "there is no kind of plant" | Its file is gone from `defs/plants`. Put it back, or take its name out of the terrain's file |
 | Nothing changes in the game | Did you press Save Ground, and start the game by Show in Game? The terminal Blender was started from says what was refused, and why |
 | "the game stopped by itself" | The same terminal says why, in its last lines |
@@ -315,4 +347,4 @@ A save that fails changes no file, and your work stays in Blender.
 
 ## Not there yet
 
-Scattering stones and logs, moving a cave or a cliff, new clusters, and rules set in the panel.
+Scattering stones and logs, moving a cave or a cliff, new clusters but by an import, and rules set in the panel.
