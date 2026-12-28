@@ -659,6 +659,39 @@ TEST_CASE("The same tree cooks to the same bytes twice")
 }
 
 
+TEST_CASE(
+    "A control file is copied as it is, and one the game would refuse is refused, the last good one "
+    "kept")
+{
+	const Fixture fixture{"control"};
+	const fs::path source = fixture.source / "animations" / "person.control.yaml";
+	const fs::path output = fixture.output / "animations" / "person.control.yaml";
+	const std::string good = "version: 1\n"
+	                         "layers: [{name: body}]\n"
+	                         "rules: [{layer: body, machine: moves}]\n"
+	                         "machines: # what follows what\n"
+	                         "  - name: moves\n"
+	                         "    states: [{name: ground, ways: [{to: ground, after: 1}]}]\n";
+	WriteText(source, good);
+	CHECK(fixture.Run().refusals.empty());
+	CHECK(ReadText(output) == good);
+
+	std::string broken = good;
+	broken.replace(broken.find("to: ground"), 10, "to: jump");
+	WriteText(source, broken);
+	const Cook::CookReport report = fixture.Run();
+	REQUIRE(report.refusals.size() == 1);
+	CHECK(
+	    Test::Contains(
+	        report.refusals, "Control file 'animations/person.control.yaml': machine 'moves', state "
+	                         "'ground' has a way to "
+	                         "'jump', which is no state of its machine"));
+	CHECK(ReadText(output) == good);
+	WriteText(source, good);
+	CHECK(fixture.Run().refusals.empty());
+}
+
+
 TEST_CASE("A source whose name breaks the rule, or a glTF the cook cannot read, is refused, naming it")
 {
 	const Fixture fixture{"refused"};

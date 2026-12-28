@@ -39,6 +39,7 @@
 #include "Terrain.h"
 #include "Texture.h"
 #include "ThreadBudget.h"
+#include <jettison/animation/ControlFile.h>
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
@@ -109,6 +110,9 @@ constexpr std::string_view kCinematicsDirectory = "cinematics";
 constexpr std::string_view kMaterialsDirectory = "materials";
 
 constexpr std::string_view kMaterialExtension = ".material.yaml";
+
+// A character's control file (docs/character-moves.md), copied once it reads as the game reads it.
+constexpr std::string_view kControlExtension = ".control.yaml";
 
 // Where a terrain's weights go, by the map words of the two images a tile's take.
 constexpr std::string_view kTexturesDirectory = "textures";
@@ -892,6 +896,7 @@ class TreeCook
 		// registered before they start.
 		m_defaults = DefaultSettingsLayer();
 		Physics::RegisterTypes();
+		Animation::RegisterControlFileTypes();
 		Geometry::RegisterMaterialTypes();
 		Geometry::RegisterTerrainTypes();
 
@@ -1326,6 +1331,8 @@ class TreeCook
 					break;
 				case Kind::Terrain: break; // CookTerrain's, piece by piece.
 				case Kind::Copy:
+					if (source.path.ends_with(kControlExtension))
+						Animation::ReadControlFile(Core::AsText(bytes), source.path);
 					Core::WriteFileDurably(m_output / source.outputs.front(), bytes);
 					break;
 			}

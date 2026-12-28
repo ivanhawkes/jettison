@@ -120,9 +120,10 @@ struct ControlFileRecord
 	std::vector<LimbRecord> limbs;
 	std::optional<LookRecord> look;
 };
+} // namespace
 
 
-void RegisterTypes()
+void RegisterControlFileTypes()
 {
 	static const bool registered = []
 	{
@@ -199,6 +200,8 @@ void RegisterTypes()
 }
 
 
+namespace
+{
 [[noreturn]] void Refuse(std::string_view file, const std::string &what)
 {
 	throw Serialise::FormatError(std::format("Control file '{}': {}", file, what));
@@ -513,7 +516,7 @@ ControlLook ReadLook(LookRecord &&record, std::string_view file)
 
 ControlFile ReadControlFile(std::string_view text, std::string_view name)
 {
-	RegisterTypes();
+	RegisterControlFileTypes();
 	auto record = Serialise::YamlArchive::ReadNamed<ControlFileRecord>(
 	    text, Serialise::FormatVersion{kControlFileVersion}, std::format("Control file '{}'", name));
 	ControlFile file;
@@ -632,7 +635,7 @@ ControlFile ReadControlFile(std::string_view text, std::string_view name)
 void RegisterControlFileLoader(Resource::ResourceManager &resources)
 {
 	// Before any decode on the worker, which reads the reflection tables.
-	RegisterTypes();
+	RegisterControlFileTypes();
 	resources.RegisterTextLoader<ControlFile>(&ReadControlFile);
 }
 } // namespace Jettison::Animation

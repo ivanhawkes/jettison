@@ -250,6 +250,10 @@ struct ControlFile
 // and the way.
 ControlFile ReadControlFile(std::string_view text, std::string_view name);
 
+// Registers the file's records with Reflect, which reading one does itself: for whoever reads them on
+// several threads, before it does.
+void RegisterControlFileTypes();
+
 // Registers the loader of Animation::ControlFile, from its virtual path, with the resource manager:
 // as a clip file's is (RegisterClipFileLoader). Once per manager.
 void RegisterControlFileLoader(Resource::ResourceManager &resources);

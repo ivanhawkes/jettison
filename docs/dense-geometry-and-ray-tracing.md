@@ -229,7 +229,8 @@ flowchart LR
   Deferred in [scope](scope.md)). A development run hot-reloads what lands in its asset folder, as
   the `ResourceManager` already does for loose files.
 - **Output mirrors the source tree.** A source's relative path is its output's, with the cooked
-  extension. A file the cook has no processor for is copied through, and so is a glTF under `cinematics/`, which is
+  extension. A file the cook has no processor for is copied through, a control file (`.control.yaml`) once it
+  [reads as the game reads it](character-moves.md#when-something-goes-wrong), and so is a glTF under `cinematics/`, which is
   [a sequence's camera](animation.md#a-camera-from-blender) and no model. A MetaHuman's source,
   `<name>.metahuman.yaml`, cooks to `<name>.glb` from the DNA it names ([a MetaHuman from its
   DNA](characters.md#a-metahuman-from-its-dna)). A terrain's, `terrain/<name>.terrain.yaml`, cooks with

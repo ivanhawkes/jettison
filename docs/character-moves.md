@@ -132,7 +132,7 @@ its cooked content, so have the cook running beside it, `jettison_cook <source> 
 
 | What you see | Look at |
 | --- | --- |
-| Nothing changes when the file is saved | The log: a file with a mistake is refused, naming the machine, the state and the way, and the last good one is kept |
+| Nothing changes when the file is saved | What the cook says: it refuses a file with a mistake, naming the machine, the state and the way, and keeps the last good one. The game's log says the same of a file it is given uncooked |
 | It never takes a way | The panel. `NOT SET by the game` is a value whose name differs from the game's, or that no one sets; it counts as 0 |
 | It stands at rest in one state | The log: `which <model> does not have` is a clip's name that differs from Blender's action |
 | It waits for an event for ever | The log says so if the clip does not have it. A blend's events are its heaviest clip's alone, and are not checked |
