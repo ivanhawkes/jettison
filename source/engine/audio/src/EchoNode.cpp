@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <type_traits>
 
+#include "Line.h"
+
 namespace Jettison::Audio
 {
 namespace
@@ -64,23 +66,8 @@ void EchoNode::Add(
     std::size_t echo, std::uint64_t frame, std::span<const float> stereo, float fromGain, float toGain)
 {
 	Line &line = m_lines[echo];
-	const std::size_t frames = stereo.size() / kMixChannels;
-	const float step = (toGain - fromGain) / static_cast<float>(frames);
-	std::size_t done = 0;
-	while (done < frames)
-	{
-		// As far as the line goes before it begins again.
-		const std::size_t at = (frame + done) % kLineFrames;
-		const std::size_t run = std::min(frames - done, kLineFrames - at);
-		float *pLine = &line.samples[at];
-		const float *pIn = &stereo[done * kMixChannels];
-		const float gain = 0.5f * (fromGain + step * static_cast<float>(done));
-		for (std::size_t each = 0; each < run; ++each)
-			pLine[each] += (pIn[2 * each] + pIn[2 * each + 1]) *
-			               (gain + 0.5f * step * static_cast<float>(static_cast<std::int32_t>(each)));
-		done += run;
-	}
-	line.until = std::max(line.until, frame + frames);
+	AddMean(line.samples, frame, stereo, fromGain, toGain);
+	line.until = std::max(line.until, frame + stereo.size() / kMixChannels);
 }
 
 

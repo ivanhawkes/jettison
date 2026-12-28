@@ -5,6 +5,7 @@
 #include "EchoNode.h"
 #include "MiniaudioAllocator.h"
 #include "PitchResampler.h"
+#include "ReflectionNode.h"
 #include "RoomNode.h"
 
 #include <jettison/audio/EventSounds.h>
@@ -142,10 +143,42 @@ constexpr double kFullEchoMetres = 17.0;
 // How much louder an echo is heard than what its face sends back, judged by ear.
 constexpr float kEchoLevel = 2.0f;
 
+// How much louder one that has its first reflections heard counts than one that comes for its place, 3
+// dB, so that two much alike do not take turns.
+constexpr float kReflectedKept = std::numbers::sqrt2_v<float>;
+
+// The most of its ring's energy a sound's first reflections have. By a wall they would be as loud as
+// the sound, and over a ring that is set by ear they would be the louder part of the place.
+constexpr float kMostGiven = 0.5f;
+
+// Reflections so many frames apart, a millisecond, add up as two sounds do, and nearer ones the more as
+// one: those of the middle of a room, all at once, are as loud as six would be.
+constexpr float kTogetherFrames = kMixRate / 1000.0f;
+
+// Nearer than this a sound is as loud as it is there: in metres, for one the listener holds or makes.
+constexpr double kNearestStraight = 1.0;
+
+// How much later a sound is by its bus, whose resampler holds a frame, than what goes round that.
+constexpr float kBusFrames = 1.0f;
+
+// Over how much of the longest delay there is a reflection goes to nothing.
+constexpr float kFarReflection = 0.25f;
+
 
 std::uint32_t AbsDifference(std::uint32_t a, std::uint32_t b)
 {
 	return a > b ? a - b : b - a;
+}
+
+
+// How loud a sound from a side is in the left and in the right, by how far it is to the right, from -1
+// to 1: as strong in all from any, and as itself in both from ahead.
+std::array<float, kMixChannels> SidesOf(double right)
+{
+	const double turn = (right + 1.0) * std::numbers::pi / 4.0;
+	return {
+	    static_cast<float>(std::numbers::sqrt2 * std::cos(turn)),
+	    static_cast<float>(std::numbers::sqrt2 * std::sin(turn))};
 }
 
 
@@ -832,12 +865,20 @@ struct MuffleNode
 	};
 	std::array<Echo, kEchoesHeard> echoes;
 
+	// The voice its first reflections are of, whether it writes in it, and whether the mix has eased it
+	// out of that, so that it can be given another. How much of it is written now is the mix thread's.
+	std::atomic<std::size_t> voice{0};
+	std::atomic<bool> reflects{false};
+	std::atomic<bool> reflectsNothing{true};
+	float reflected{0.0f};
+
 	// Set before the sound starts: what lowers the sound by its distance, and how far a rule has its
 	// bus down, null for no rules. The mix thread's to read.
 	const ma_gainer *pDistance{nullptr};
 	const float *pDucked{nullptr};
 	const std::atomic<const Acoustics::AirLosses *> *ppAir{nullptr};
 	EchoNode *pEchoes{nullptr};
+	ReflectionNode *pReflections{nullptr};
 
 	// The mix thread's: how muffled it is, what its way lets by and what it sends, now. The first mix
 	// takes the targets at once. The last the distance let through is 0 for not known.
@@ -845,9 +886,13 @@ struct MuffleNode
 	Acoustics::AirFilter air;
 	Filter heard;
 	Filter rung;
+	Filter givenBack;
 	float passed{1.0f};
 	float sent{0.0f};
 	float let{0.0f};
+
+	// The same on the mean of the two speakers' gains, which is what their mean has of a mono sound.
+	float letMean{0.0f};
 
 	// How far on the engine's clock it has been mixed.
 	std::uint64_t mixedTo{0};
@@ -877,6 +922,8 @@ struct MuffleNode
 			self.rung.amount = self.sendMuffle.load(std::memory_order_relaxed);
 			for (Echo &echo : self.echoes)
 				echo.now = echo.level.load(std::memory_order_relaxed) * ducked;
+			self.reflected = self.reflects.load(std::memory_order_acquire) ? ducked : 0.0f;
+			self.givenBack.amount = self.rung.amount;
 		}
 		const Acoustics::AirLosses *pLosses =
 		    self.ppAir != nullptr ? self.ppAir->load(std::memory_order_acquire) : nullptr;
@@ -898,12 +945,47 @@ struct MuffleNode
 		    self.echoes, [](const Echo &echo)
 		    { return echo.now != 0.0f || echo.level.load(std::memory_order_relaxed) != 0.0f; });
 		const bool rings = self.sent != 0.0f || sends != 0.0f;
-		const float letNow = echoes || rings ? self.LetThrough() : 0.0f;
+		const float reflects = self.reflects.load(std::memory_order_acquire) ? ducked : 0.0f;
+		const bool reflected = self.reflected != 0.0f || reflects != 0.0f;
+		const float meanBefore = self.letMean;
+		self.letMean = 0.0f;
+		const float letNow = echoes || rings || reflected ? self.LetThrough() : 0.0f;
 		const float letBefore = self.let > 0.0f ? self.let : letNow;
 		self.let = letNow;
 		self.Send(in, {ppOut[1], in.size()}, sends, letBefore);
+		if (!echoes && !reflected)
+			return;
+		const std::uint64_t begin = std::max(self.mixedTo, self.pEchoes->Now());
+		self.mixedTo = begin + frames;
 		if (echoes)
-			self.Answer(in, ducked, letBefore);
+			self.Answer(in, begin, ducked, letBefore);
+		if (reflected)
+			self.Reflect(in, begin, reflects, meanBefore > 0.0f ? meanBefore : self.letMean);
+	}
+
+
+	// Writes the sound into its voice, eased in and out of it.
+	void Reflect(std::span<const float> in, std::uint64_t begin, float to, float meanBefore)
+	{
+		const std::size_t into = voice.load(std::memory_order_relaxed);
+		const float muffled = sendMuffle.load(std::memory_order_relaxed);
+		const float meanStep = (letMean - meanBefore) / static_cast<float>(in.size());
+		constexpr std::size_t kBlockFrames = 128;
+		std::array<float, kBlockFrames * kMixChannels> dulled;
+		for (std::size_t from = 0; from < in.size(); from += dulled.size())
+		{
+			const std::span<const float> block =
+			    in.subspan(from, std::min(dulled.size(), in.size() - from));
+			const std::span<float> out = std::span{dulled}.first(block.size());
+			givenBack.Process(block, out, muffled);
+			const float most = kPassStep * static_cast<float>(block.size() / kMixChannels);
+			const float before = reflected / (meanBefore + meanStep * static_cast<float>(from));
+			reflected = std::clamp(to, reflected - most, reflected + most);
+			const float after =
+			    reflected / (meanBefore + meanStep * static_cast<float>(from + block.size()));
+			pReflections->Add(into, begin + from / kMixChannels, out, before, after);
+		}
+		reflectsNothing.store(reflected == 0.0f && to == 0.0f, std::memory_order_release);
 	}
 
 
@@ -964,11 +1046,9 @@ struct MuffleNode
 
 
 	// Writes the sound ahead into each echo it comes back by.
-	void Answer(std::span<const float> in, float ducked, float letBefore)
+	void Answer(std::span<const float> in, std::uint64_t begin, float ducked, float letBefore)
 	{
-		const std::uint64_t begin = std::max(mixedTo, pEchoes->Now());
 		const std::size_t frames = in.size() / kMixChannels;
-		mixedTo = begin + frames;
 		for (std::size_t index = 0; index < echoes.size(); ++index)
 		{
 			Echo &echo = echoes[index];
@@ -1009,19 +1089,22 @@ struct MuffleNode
 
 
 	// How much of the sound its distance lets through at the end of these frames, on the mean of the
-	// two speakers.
-	float LetThrough() const
+	// two speakers' power, and letMean.
+	float LetThrough()
 	{
 		const ma_gainer &gainer = *pDistance;
 		const ma_uint32 smooth = gainer.config.smoothTimeInFrames;
 		const float along =
 		    gainer.t >= smooth ? 1.0f : static_cast<float>(gainer.t) / static_cast<float>(smooth);
 		float power = 0.0f;
+		float sum = 0.0f;
 		for (std::size_t channel = 0; channel < kMixChannels; ++channel)
 		{
 			const float gain = std::lerp(gainer.pOldGains[channel], gainer.pNewGains[channel], along);
 			power += gain * gain;
+			sum += gain;
 		}
+		letMean = std::max(sum / kMixChannels, kLeastLet);
 		return std::max(std::sqrt(power / kMixChannels), kLeastLet);
 	}
 };
@@ -1101,6 +1184,10 @@ struct Source
 	// How much of its place is in a room, and whether an echo comes back of it.
 	float within{0.0f};
 	bool echoes{false};
+
+	// The voice its first reflections are of, and whether this Update found it loud enough for one.
+	std::optional<std::size_t> voice;
+	bool reflected{false};
 
 	// Whether it can rest: out of the mix while it cannot be heard, and back where it would have been.
 	// What is streamed cannot, having no place to go back to. Whether it does, and when it will on the
@@ -1252,6 +1339,11 @@ class AudioState
 			        m_engine, m_pDuck ? static_cast<ma_node *>(m_pDuck.get()) : pMaster,
 			        m_pDuck ? DuckNode::kRoomsInput : 0, m_losses, m_pEchoes),
 			    "the echoes");
+			Check(
+			    ReflectionNode::Make(
+			        m_engine, m_pDuck ? static_cast<ma_node *>(m_pDuck.get()) : pMaster,
+			        m_pDuck ? DuckNode::kRoomsInput : 0, m_pReflections),
+			    "the reflections");
 		}
 		if (m_device)
 			Core::Log(
@@ -1272,6 +1364,7 @@ class AudioState
 			ma_sound_group_uninit(*group);
 		for (Muffle &pMuffle : m_busMuffles)
 			pMuffle.reset();
+		m_pReflections.reset();
 		m_pEchoes.reset();
 		m_pRooms.reset();
 		m_pDuck.reset();
@@ -1647,6 +1740,7 @@ class AudioState
 			--m_counters.ringing;
 		if (std::exchange(source.echoes, false))
 			--m_counters.echoing;
+		LeaveVoice(source);
 		if (std::exchange(source.resting, false))
 			--m_counters.resting;
 		LetGo(source);
@@ -2254,6 +2348,9 @@ class AudioState
 		std::optional<std::size_t> ring;
 		std::uint64_t room{0};
 		float within{0.0f};
+
+		// What of the sound is left over its way within the room.
+		float fall{0.0f};
 	};
 
 
@@ -2276,7 +2373,11 @@ class AudioState
 			return {0.0f, 0.0f, std::nullopt, 0, way->within};
 		return {
 		    source.roomShare * way->gain * std::sqrt(fall) * Share(heard / kFaintestHeard - 1.0f),
-		    room.gain * m_roomsVolume, room.ring, room.id, way->within};
+		    room.gain * m_roomsVolume,
+		    room.ring,
+		    room.id,
+		    way->within,
+		    fall};
 	}
 
 
@@ -2289,9 +2390,10 @@ class AudioState
 		source.within = ringing.within;
 		MuffleNode &muffle = *source.pMuffle;
 		const float volume = source.bus == Bus::Master ? 1.0f : VolumeOf(source.bus);
+		const float sends =
+		    ringing.level * volume * std::sqrt(1.0f - AimReflections(source, ringing, volume));
 		muffle.send.store(
-		    into && (!source.ring || source.ring == into) ? ringing.level * volume : 0.0f,
-		    std::memory_order_relaxed);
+		    into && (!source.ring || source.ring == into) ? sends : 0.0f, std::memory_order_relaxed);
 		muffle.sendMuffle.store(
 		    source.bus == Bus::Master ? source.muffle : std::max(source.muffle, MuffleOf(source.bus)),
 		    std::memory_order_relaxed);
@@ -2307,7 +2409,7 @@ class AudioState
 				return;
 			source.ring.reset();
 			--m_counters.ringing;
-			muffle.send.store(into ? ringing.level * volume : 0.0f, std::memory_order_relaxed);
+			muffle.send.store(into ? sends : 0.0f, std::memory_order_relaxed);
 		}
 		source.room = into ? ringing.room : 0;
 		if (!into || source.ring)
@@ -2319,6 +2421,123 @@ class AudioState
 			return;
 		source.ring = into;
 		++m_counters.ringing;
+	}
+
+
+	// Gives the loudest sounds in the listener's room a voice each for what its walls give back of
+	// them. One that has a voice keeps it until another is louder by kReflectedKept, and one that has
+	// lost it is eased out of it before it may have another.
+	void ChooseReflected()
+	{
+		m_reflectable.clear();
+		if (m_walls && m_mostReflected > 0)
+			for (Source &source : m_sources)
+			{
+				if (!source.pSound || !source.ring || source.resting || !(source.within > 0.0f) ||
+				    source.room != m_walls->room)
+					continue;
+				const Loudness loudness = LoudnessOf(source, false);
+				if (!loudness.unheard)
+					m_reflectable.push_back(
+					    {.order = loudness.gain * (source.voice ? kReflectedKept : 1.0f),
+					     .pSource = &source});
+			}
+		const std::size_t places = std::min(m_reflectable.size(), m_mostReflected);
+		std::ranges::partial_sort(
+		    m_reflectable, m_reflectable.begin() + static_cast<std::ptrdiff_t>(places), Before);
+		for (const Candidate &candidate : std::span{m_reflectable}.first(places))
+			candidate.pSource->reflected = true;
+		for (Source &source : m_sources)
+		{
+			const bool reflected = std::exchange(source.reflected, false);
+			if (!reflected)
+				LeaveVoice(source);
+			else if (!source.voice && source.pMuffle->reflectsNothing.load(std::memory_order_acquire))
+			{
+				source.voice = m_pReflections->Take();
+				m_counters.reflected += source.voice ? 1 : 0;
+			}
+		}
+		m_pReflections->Settle();
+	}
+
+
+	void LeaveVoice(Source &source)
+	{
+		if (!source.voice)
+			return;
+		source.pMuffle->reflects.store(false, std::memory_order_relaxed);
+		m_pReflections->Leave(*std::exchange(source.voice, std::nullopt));
+		--m_counters.reflected;
+	}
+
+
+	// Aims what each wall gives back of a sound that has a voice for it: from its image behind the
+	// wall, as loud beside it as that is further off, and as the room is heard to ring. Returns what
+	// share of the energy of its ring that is.
+	float AimReflections(const Source &source, const Ringing &ringing, float volume)
+	{
+		if (!source.voice)
+			return 0.0f;
+		ReflectionNode::Each aims;
+		const float energy =
+		    m_walls && ringing.room == m_walls->room ? Images(source, ringing, aims) : 0;
+		const float level =
+		    ringing.level * ringing.heard * volume *
+		    (energy > 0.0f ? m_walls->amount * std::sqrt(std::min(kMostGiven / energy, 1.0f)) : 0.0f);
+		for (Acoustics::Reflection &aim : aims)
+			for (float &side : aim.sides)
+				side *= level;
+		m_pReflections->Aim(*source.voice, aims);
+		source.pMuffle->voice.store(*source.voice, std::memory_order_relaxed);
+		source.pMuffle->reflects.store(true, std::memory_order_release);
+		return std::min(energy, kMostGiven);
+	}
+
+
+	// What each wall gives back of a sound beside its ring, the ring being 1, and the energy of it all
+	// beside the ring's.
+	float Images(const Source &source, const Ringing &ringing, ReflectionNode::Each &aims) const
+	{
+		using Acoustics::Reflections;
+		const RoomWalls &walls = m_walls->walls;
+		const glm::dvec3 heard = (m_listenerPosition - walls.middle) * walls.axes;
+		const glm::dvec3 sound = (source.position - walls.middle) * walls.axes;
+		const double straight = glm::distance(heard, sound);
+		const float whole = std::sqrt(ringing.fall) * ringing.within * m_walls->share;
+		float energy = 0.0f;
+		for (std::size_t wall = 0; wall < aims.size(); ++wall)
+		{
+			const auto axis = static_cast<glm::length_t>(wall / 2);
+			const double way = wall % 2 == 0 ? -1.0 : 1.0;
+			const double before = walls.half[axis] - way * sound[axis];
+			const Acoustics::Absorption &absorbs = walls.absorbs[wall];
+			if (!(before > 0.0) || !(way * heard[axis] < walls.half[axis]) || !(absorbs.middle < 1.0f))
+				continue;
+			glm::dvec3 to = sound - heard;
+			to[axis] += 2.0 * way * before;
+			const double metres = glm::length(to);
+			Acoustics::Reflection &aim = aims[wall];
+			aim.delay =
+			    static_cast<float>((metres - straight) / m_speedOfSound * kMixRate) + kBusFrames;
+			aim.low = std::sqrt((1.0f - absorbs.low) / (1.0f - absorbs.middle));
+			aim.high = std::sqrt((1.0f - absorbs.high) / (1.0f - absorbs.middle));
+			const auto nearer = static_cast<float>(
+			    std::max(straight, kNearestStraight) / std::max(metres, kNearestStraight));
+			const float level = whole * std::sqrt(1.0f - absorbs.middle) * nearer *
+			                    Share((1.0f - aim.delay / Reflections::kMostDelay) / kFarReflection);
+			const glm::dvec3 from = m_listenerInverse * (walls.axes * to);
+			aim.sides = SidesOf(metres > 0.0 ? from.x / metres : 0.0);
+			for (std::size_t channel = 0; channel < kMixChannels; ++channel)
+			{
+				aim.sides[channel] *= level;
+				for (std::size_t other = 0; other <= wall; ++other)
+					energy += (other == wall ? 0.5f : 1.0f) * aim.sides[channel] *
+					          aims[other].sides[channel] *
+					          Share(1.0f - std::abs(aim.delay - aims[other].delay) / kTogetherFrames);
+			}
+		}
+		return energy;
 	}
 
 
@@ -2390,11 +2609,8 @@ class AudioState
 				continue;
 			const glm::dvec3 to = m_listenerInverse * (m_faces[index].point - m_listenerPosition);
 			const double metres = std::max(glm::length(to), 1.0);
-			const double turn = (to.x / metres + 1.0) * std::numbers::pi / 4.0;
-			m_pEchoes->Aim(
-			    index, static_cast<float>(std::numbers::sqrt2 * std::cos(turn)),
-			    static_cast<float>(std::numbers::sqrt2 * std::sin(turn)),
-			    static_cast<float>(2.0 * metres));
+			const std::array<float, kMixChannels> sides = SidesOf(to.x / metres);
+			m_pEchoes->Aim(index, sides[0], sides[1], static_cast<float>(2.0 * metres));
 		}
 	}
 
@@ -2402,8 +2618,13 @@ class AudioState
 	void SetRooms(std::span<const HeardRoom> rooms)
 	{
 		float within = 0.0f;
+		m_walls.reset();
 		for (const HeardRoom &room : rooms)
+		{
 			within += room.share;
+			if (room.walls && room.share > (m_walls ? m_walls->share : 0.0f))
+				m_walls = {room.id, room.share, room.sound.amount, *room.walls};
+		}
 		m_open = 1.0f - Share(within);
 		m_wanted.clear();
 		for (const HeardRoom &room : rooms)
@@ -2561,6 +2782,19 @@ class AudioState
 	EchoNode::Handle m_pEchoes;
 	std::array<EchoFace, kEchoesHeard> m_faces{};
 	float m_open{1.0f};
+
+	// Beside them, stopped while nothing is reflected; the walls about the listener, whose room it is,
+	// how much of that they are in and how loud it rings; and how many sounds are at most.
+	ReflectionNode::Handle m_pReflections;
+	struct Walls
+	{
+		std::uint64_t room{0};
+		float share{0.0f};
+		float amount{0.0f};
+		RoomWalls walls;
+	};
+	std::optional<Walls> m_walls;
+	std::size_t m_mostReflected{kMostReflected};
 	bool m_logMade{false};
 	bool m_resourcesMade{false};
 	bool m_contextMade{false};
@@ -2639,6 +2873,7 @@ class AudioState
 	// Kept for their storage, as is the next.
 	std::vector<Candidate> m_candidates;
 	std::vector<Candidate> m_crowd;
+	std::vector<Candidate> m_reflectable;
 	std::vector<Asked> m_asked;
 	AudioCounters m_counters;
 
@@ -2735,6 +2970,7 @@ SourceHandle AudioSystem::StartPlaced(
 	pSource->pMuffle->pDistance = &pSound->engineNode.spatializer.gainer;
 	pSource->pMuffle->ppAir = &m_pState->m_losses;
 	pSource->pMuffle->pEchoes = m_pState->m_pEchoes.get();
+	pSource->pMuffle->pReflections = m_pState->m_pReflections.get();
 	if (m_pState->m_pDuck && bus != Bus::Master)
 		pSource->pMuffle->pDucked = &m_pState->m_pDuck->SendOf(bus);
 	ma_sound_set_positioning(pSound, ma_positioning_relative);
@@ -2939,6 +3175,18 @@ float AudioSystem::RoomsVolume() const
 }
 
 
+void AudioSystem::SetReflected(std::size_t sounds)
+{
+	m_pState->m_mostReflected = std::min(sounds, kMostReflected);
+}
+
+
+std::size_t AudioSystem::Reflected() const
+{
+	return m_pState->m_mostReflected;
+}
+
+
 void AudioSystem::SetRoomShare(SourceHandle source, float share)
 {
 	Detail::Source *pSource = m_pState->Find(source);
@@ -3132,6 +3380,7 @@ void AudioSystem::Update()
 		if (source.pSound)
 			m_pState->FindWay(source);
 	m_pState->RankSounds();
+	m_pState->ChooseReflected();
 	for (std::uint32_t index = 1; index < sources.size(); ++index)
 	{
 		Detail::Source &source = sources[index];

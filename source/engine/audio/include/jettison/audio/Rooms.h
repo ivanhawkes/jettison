@@ -111,7 +111,8 @@ class Rooms
 	// box has the place first, and what it does not take the next has, so a cabin in a hangar is a
 	// cabin; boxes of a size share it evenly. A box has all of the place within it and less to none
 	// over its edge outside. A room the place is not in is heard through its doors and mouths that lead
-	// to where it is, by how large they are, how far open and how far off. A box naming no sound is
+	// to where it is, by how large they are, how far open and how far off. One the place is in has its
+	// walls about it, if it has a door and so walls at all. A box naming no sound is
 	// logged once, and is no room; so is a door a game opens that its entity has not. Good until the
 	// next call.
 	std::span<const HeardRoom> At(const entt::registry &scene, const glm::dvec3 &place);
@@ -263,7 +264,15 @@ class Rooms
 	void LayBoxes(const entt::registry &scene);
 	void JoinRooms();
 	void FindSounds();
+
+	// A room's walls, floor, ceiling and openings, in that order, of no area yet; and which of them a
+	// side of a box is.
+	using Linings = std::array<Acoustics::Lining, 4>;
+	Linings LiningsOf(const RoomDefinition &definition) const;
+	static std::size_t LiningOf(const Box &box, int axis, double way);
+	bool InAnother(const Box &box, std::size_t boxes, const glm::dvec3 &place) const;
 	RoomSound LinedSound(std::size_t room) const;
+	RoomWalls WallsAt(std::size_t room, const glm::dvec3 &place) const;
 	void HangDoors();
 	void HangDoor(const Cuboid &shape, int through, double way, double open, std::size_t from);
 	std::size_t RoomBeyond(const Cuboid &door, const glm::dvec3 &out) const;

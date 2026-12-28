@@ -8,6 +8,7 @@ How to make a place ring as it should, and be heard through its doors, with noth
 - **A door is a box** in the wall between two rooms, or between a room and the outside. A room is heard from outside it through its doors and no other way,
   louder the larger the door, the further it is open and the nearer one stands.
 - **A sound comes by the doors too.** A voice in the next room is heard from the door between, and hardly through the wall. Two doors on, it is heard from the last of them.
+- **The walls give a sound back** at once, before the room rings, each from its own side. That is told from the box round you, so a box that fits its walls sounds nearer the truth than one a metre too wide.
 - **An opening that never shuts**, a cave's mouth or a hole in a wall, is a door that nobody shuts.
 - **You draw no links.** A door joins the rooms it stands between, and where two ships dock, their hatches join by themselves.
 
@@ -68,6 +69,7 @@ In the running game's console:
 | See the boxes, rooms in blue-green and doors in pink | `rooms on` |
 | Ask what is heard where you stand | `rooms` |
 | Clap, in the ground sample or the test content | `cue clap` |
+| Hear the walls give a sound back, or not, to compare | `rooms reflections 0`, and `rooms reflections 8` to go back |
 | Turn the ring up, to hear what you are doing | `volume rooms 2`, and `volume rooms 1` to go back |
 
 **Each room is tuned by its own file**, `defs/rooms/<name>.yaml`, which can be changed as you listen: `amount` is how loud it rings, `seconds` how long, `bright` and `low` how dull and how deep ([what each takes](audio.md#rooms)). All but `amount` can be left out.

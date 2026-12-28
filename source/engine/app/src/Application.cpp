@@ -259,6 +259,9 @@ std::optional<DevTools::Palette> PaletteNamed(std::string_view name)
 // What the volume of the rooms' rings goes by, beside the buses' names.
 constexpr std::string_view kRoomsVolume = "rooms";
 
+// The setting of how many sounds the walls give back.
+constexpr std::string_view kReflectionsSetting = "audio.reflections";
+
 
 // A bus's volume in the settings, or the rooms': audio.master, audio.music, ...
 std::string VolumeKey(std::string_view name)
@@ -886,8 +889,8 @@ Application::Application(
 	    [this](Console::Console &, std::span<const std::string> arguments) { SendCue(arguments); });
 	m_console.RegisterCommand(
 	    "rooms",
-	    "Says how much of each room is heard here, or draws the rooms' and doors' boxes, or stops: "
-	    "rooms [on|off]",
+	    "Says how much of each room is heard here, or draws the rooms' and doors' boxes, or stops, or "
+	    "sets how many sounds the walls give back, 0 for none: rooms [on|off|reflections <0 to 8>]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    { ShowRooms(console, arguments); });
 	m_console.RegisterCommand(
@@ -1840,6 +1843,10 @@ void Application::InitAudio()
 	for (const Audio::Bus bus : Audio::kBuses)
 		m_pAudio->SetBusVolume(bus, SettingVolume(Audio::BusName(bus)));
 	m_pAudio->SetRoomsVolume(SettingVolume(kRoomsVolume));
+	if (const std::optional<double> sounds =
+	        m_settings ? m_settings->Values().GetNumber(kReflectionsSetting) : std::nullopt)
+		m_pAudio->SetReflected(
+		    static_cast<std::size_t>(std::max(0.0, std::min(*sounds, double{Audio::kMostReflected}))));
 
 	// After the world's session has registered every event type, in the resources stage: a definition
 	// naming an event Reflect does not know is refused here, by name.
@@ -3010,11 +3017,22 @@ void Application::SendCue(std::span<const std::string> arguments)
 
 void Application::ShowRooms(Console::Console &console, std::span<const std::string> arguments)
 {
+	if (arguments.size() == 2 && arguments[0] == "reflections" && m_pAudio)
+	{
+		const std::optional<std::uint32_t> sounds = Core::ParseNumber<std::uint32_t>(arguments[1]);
+		if (!sounds || *sounds > Audio::kMostReflected)
+			throw std::invalid_argument{
+			    std::format("takes how many sounds, 0 to {}", Audio::kMostReflected)};
+		m_pAudio->SetReflected(*sounds);
+		m_settings->Values().SetNumber(kReflectionsSetting, static_cast<double>(*sounds));
+		SaveSettings();
+		return;
+	}
 	if (!arguments.empty())
 	{
 		const std::optional<bool> on = Core::ParseSwitch(arguments[0]);
 		if (!on || arguments.size() > 1)
-			throw std::invalid_argument{"takes on or off"};
+			throw std::invalid_argument{"takes on, off, or reflections and how many"};
 		m_showRooms = *on;
 		return;
 	}
@@ -3032,6 +3050,11 @@ void Application::ShowRooms(Console::Console &console, std::span<const std::stri
 		        room.sound.low, room.sound.across));
 	if (heard.empty())
 		console.Print("no room");
+	if (m_pAudio)
+		console.Print(
+		    std::format(
+		        "first reflections of {} sounds, {} at most", m_pAudio->Counters().reflected,
+		        m_pAudio->Reflected()));
 }
 
 

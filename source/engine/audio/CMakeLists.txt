@@ -38,8 +38,11 @@ jettison_add_module(audio
 		src/EventSounds.cpp
 		src/Follow.h
 		src/LightSounds.cpp
+		src/Line.h
 		src/PitchResampler.cpp
 		src/PitchResampler.h
+		src/ReflectionNode.cpp
+		src/ReflectionNode.h
 		src/RoomNode.cpp
 		src/RoomNode.h
 		src/Rooms.cpp

@@ -42,7 +42,7 @@ What stays true of all of it: sound is heard as it reaches the listener, and spa
 - [x] [A smoother ring of three bands](../../03-done/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md)
 - [x] [Air and echoes outdoors](../../03-done/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md)
 - [ ] [Sound by the way it takes](../../02-in-progress/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md)
-- [ ] [First reflections from the walls](../../01-to-do/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md)
+- [ ] [First reflections from the walls](../../02-in-progress/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md)
 - [ ] [Rooms' numbers from their surfaces](../../02-in-progress/audio-and-animation/p4-ft-j187-rooms-numbers-from-their-surfaces.md)
 - [ ] [The sound of a place at its best](../../01-to-do/audio-and-animation/p6-ft-j188-the-sound-of-a-place-at-its-best.md)
 - [ ] [A hull heard from within, and a helmet](../../01-to-do/audio-and-animation/p4-ft-j189-a-hull-heard-from-within-and-a-helmet.md)

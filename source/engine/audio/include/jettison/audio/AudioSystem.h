@@ -18,6 +18,7 @@
 
 #include <jettison/acoustics/Air.h>
 #include <jettison/acoustics/Linings.h>
+#include <jettison/acoustics/Reflections.h>
 #include <jettison/acoustics/Reverb.h>
 #include <jettison/audio/Echoes.h>
 #include <jettison/core/Handle.h>
@@ -144,6 +145,20 @@ using RoomSound = Acoustics::RoomSound;
 // The most rooms heard at once: the one the listener is in, and what comes through a door or two.
 inline constexpr std::size_t kRoomsHeard = 3;
 
+// The most sounds whose first reflections from the walls about the listener are heard, each by itself.
+inline constexpr std::size_t kMostReflected = 8;
+
+// The walls about the listener: the box they are in, by its middle, its axes and how far it goes along
+// each; and what its sides take of a sound, by -x, +x, -y, +y, -z and +z, all of it for one that stands
+// open.
+struct RoomWalls
+{
+	glm::dvec3 middle{0.0};
+	glm::dmat3 axes{1.0};
+	glm::dvec3 half{0.0};
+	std::array<Acoustics::Absorption, Acoustics::Reflections::kCount> absorbs{};
+};
+
 // A room as it is heard from where the listener is (Rooms::At).
 struct HeardRoom
 {
@@ -163,6 +178,9 @@ struct HeardRoom
 	float through{0.0f};
 	glm::dvec3 from{0.0};
 	float around{1.0f};
+
+	// Its walls about the listener, for one they are in; none for a place that has none.
+	std::optional<RoomWalls> walls{};
 
 	// How loud it is heard, beside its amount and the rooms' volume.
 	float Gain() const;
@@ -258,6 +276,9 @@ struct AudioCounters
 
 	// Sounds that an echo comes back of now (SetEchoes).
 	std::size_t echoing{0};
+
+	// Sounds whose first reflections are heard by themselves now (SetReflected).
+	std::size_t reflected{0};
 
 	// Sounds playing that cannot be heard, or that the ranks have no place for, and so are left out of
 	// the mix (Update).
@@ -491,6 +512,15 @@ class AudioSystem
 	void SetRoomsVolume(float volume);
 
 	float RoomsVolume() const;
+
+	// How many sounds' first reflections are heard, the loudest in the room the listener is in, from
+	// the next Update: kMostReflected, as it starts, and at most; fewer for a slow machine, and 0 for
+	// none, which cost nothing. Each of the walls gives back a sound as late as its way by there is
+	// longer, from its side and by what it takes of it. What they are given a sound's ring does
+	// without, so that the place is as loud with them as without.
+	void SetReflected(std::size_t sounds);
+
+	std::size_t Reflected() const;
 
 	// How much of a positioned sound rings in the room, from 0 to 1, as it starts: 0 for one heard
 	// by radio, say, or within a helmet. A flat sound rings in none.

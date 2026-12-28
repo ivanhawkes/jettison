@@ -430,12 +430,8 @@ void Rooms::FindSounds()
 }
 
 
-// What is worked out of a room from its boxes, by going over places in each and on its sides: what of
-// one lies in another is counted once, and where one goes on into another there is no wall. A box's
-// floor and ceiling are by its own up, whichever way what carries it is turned.
-RoomSound Rooms::LinedSound(std::size_t room) const
+Rooms::Linings Rooms::LiningsOf(const RoomDefinition &definition) const
 {
-	const RoomDefinition &definition = m_rooms[room].sound->second;
 	const auto lining = [this](const std::string &surface)
 	{
 		const auto found = m_surfaces.find(surface);
@@ -443,20 +439,41 @@ RoomSound Rooms::LinedSound(std::size_t room) const
 	};
 	const auto orWalls = [&](const std::string &surface)
 	{ return lining(surface.empty() ? definition.walls : surface); };
-	std::array<Acoustics::Lining, 4> linings{
+	return {
 	    {{0.0, lining(definition.walls)},
 	     {0.0, orWalls(definition.floor)},
 	     {0.0, orWalls(definition.ceiling)},
 	     {0.0, kOpening}}};
-	auto &[walls, floor, ceiling, open] = linings;
+}
 
+
+std::size_t Rooms::LiningOf(const Box &box, int axis, double way)
+{
+	const std::string mouth{way < 0.0 ? '-' : '+', static_cast<char>('x' + axis)};
+	if (box.pRoom != nullptr && std::ranges::count(box.pRoom->mouths, mouth) > 0)
+		return 3;
+	if (axis != 1)
+		return 0;
+	return way < 0.0 ? 1 : 2;
+}
+
+
+// Whether a place is in one of the first so many boxes that is another of the same room.
+bool Rooms::InAnother(const Box &box, std::size_t boxes, const glm::dvec3 &place) const
+{
+	return std::ranges::any_of(
+	    std::span{m_boxes}.first(boxes), [&](const Box &other)
+	    { return &other != &box && other.room == box.room && other.shape.Holds(place); });
+}
+
+
+// What is worked out of a room from its boxes, by going over places in each and on its sides: what of
+// one lies in another is counted once, and where one goes on into another there is no wall. A box's
+// floor and ceiling are by its own up, whichever way what carries it is turned.
+RoomSound Rooms::LinedSound(std::size_t room) const
+{
+	Linings linings = LiningsOf(m_rooms[room].sound->second);
 	const auto at = [](int look) { return (2.0 * look + 1.0) / kLooksASide - 1.0; };
-	const auto inAnother = [&](const Box &self, std::size_t boxes, const glm::dvec3 &place)
-	{
-		return std::ranges::any_of(
-		    std::span{m_boxes}.first(boxes), [&](const Box &box)
-		    { return &box != &self && box.room == room && box.shape.Holds(place); });
-	};
 	double volume = 0.0;
 	for (std::size_t index = 0; index < m_boxes.size(); ++index)
 	{
@@ -470,19 +487,14 @@ RoomSound Rooms::LinedSound(std::size_t room) const
 				for (int z = 0; z < kLooksASide; ++z)
 					if (const glm::dvec3 place =
 					        shape.middle + shape.axes * (shape.half * glm::dvec3{at(x), at(y), at(z)});
-					    !inAnother(box, index, place))
+					    !InAnother(box, index, place))
 						volume += box.volume * kLook * kLook * kLook;
 		for (int axis = 0; axis < 3; ++axis)
 			for (const double way : {-1.0, 1.0})
 			{
 				const int along = (axis + 1) % 3;
 				const int up = (axis + 2) % 3;
-				const std::string mouth{way < 0.0 ? '-' : '+', static_cast<char>('x' + axis)};
-				Acoustics::Lining &side =
-				    box.pRoom != nullptr && std::ranges::count(box.pRoom->mouths, mouth) > 0 ? open
-				    : axis != 1                                                              ? walls
-				    : way < 0.0                                                              ? floor
-				                                                                             : ceiling;
+				Acoustics::Lining &side = linings[LiningOf(box, axis, way)];
 				for (int one = 0; one < kLooksASide; ++one)
 					for (int other = 0; other < kLooksASide; ++other)
 					{
@@ -496,8 +508,8 @@ RoomSound Rooms::LinedSound(std::size_t room) const
 						};
 
 						// The second is a wall two boxes share, had by the first of them.
-						if (!inAnother(box, m_boxes.size(), off(kMeets)) &&
-						    !inAnother(box, index, off(-kMeets)))
+						if (!InAnother(box, m_boxes.size(), off(kMeets)) &&
+						    !InAnother(box, index, off(-kMeets)))
 							side.area += shape.half[along] * shape.half[up] * kLook * kLook;
 					}
 			}
@@ -508,6 +520,53 @@ RoomSound Rooms::LinedSound(std::size_t room) const
 	sound.low = std::clamp(sound.low, kLeastLow, kMostLow);
 	sound.across = std::clamp(sound.across, kLeastAcross, kMostAcross);
 	return sound;
+}
+
+
+// Those of the box of it a place is in, or is nearest to. Where the room goes on past a side straight
+// before the place there is no wall, nor in a door as far as it is open.
+RoomWalls Rooms::WallsAt(std::size_t room, const glm::dvec3 &place) const
+{
+	const Box *pBox = nullptr;
+	double least = std::numeric_limits<double>::infinity();
+	for (const Box &box : m_boxes)
+		if (box.room == room)
+			if (const double off = glm::distance(place, box.shape.Nearest(place)); off < least)
+			{
+				least = off;
+				pBox = &box;
+			}
+	const Cuboid &shape = pBox->shape;
+	const Linings linings = LiningsOf(m_rooms[room].sound->second);
+	RoomWalls walls{shape.middle, shape.axes, shape.half};
+	const glm::dvec3 within = glm::clamp((place - shape.middle) * shape.axes, -shape.half, shape.half);
+	for (std::size_t side = 0; side < walls.absorbs.size(); ++side)
+	{
+		const auto axis = static_cast<int>(side / 2);
+		const double way = side % 2 == 0 ? -1.0 : 1.0;
+		const auto before = [&](double metres)
+		{
+			glm::dvec3 on = within;
+			on[axis] = way * (shape.half[axis] + metres);
+			return shape.middle + shape.axes * on;
+		};
+		Acoustics::Absorption &absorbs = walls.absorbs[side];
+		absorbs = InAnother(*pBox, m_boxes.size(), before(kMeets))
+		              ? kOpening
+		              : linings[LiningOf(*pBox, axis, way)].absorbs;
+		for (const auto &[of, index] :
+		     std::ranges::equal_range(m_doorsOf, room, {}, &std::pair<std::size_t, std::size_t>::first))
+		{
+			const Opening &opening = m_doors[index].opening;
+			const glm::dvec3 in = glm::abs((before(0.0) - opening.middle) * opening.axes);
+			if (in.x > opening.half.x || in.y > opening.half.y || in.z > opening.half.z + kMeets)
+				continue;
+			const auto open = static_cast<float>(std::exp(opening.logOpen));
+			for (float *pTaken : {&absorbs.low, &absorbs.middle, &absorbs.high})
+				*pTaken += (1.0f - *pTaken) * open;
+		}
+	}
+	return walls;
 }
 
 
@@ -715,11 +774,13 @@ std::span<const HeardRoom> Rooms::At(const entt::registry &scene, const glm::dve
 	m_heard.resize(std::min(m_heard.size(), kRoomsHeard));
 
 	m_listened.clear();
-	for (const HeardRoom &heard : m_heard)
+	for (HeardRoom &heard : m_heard)
 	{
 		const auto room =
 		    static_cast<std::size_t>(std::ranges::find(m_rooms, heard.id, &Room::id) - m_rooms.begin());
 		m_listened.push_back({room, NearestIn(room, place)});
+		if (heard.share > 0.0f && m_rooms[room].walled)
+			heard.walls = WallsAt(room, place);
 	}
 	return m_heard;
 }

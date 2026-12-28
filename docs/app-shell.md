@@ -316,7 +316,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `tag <entity> <tag>`, `tag <entity> <tag> off` | Holds an animation tag on the scene entity of that id, which its control file reads, or lets one hold go ([tags and the control file](animation.md#tags-and-the-control-file)) |
 | `say <entity> <sound>` | Says a line from the scene entity of that id, once, on the voice bus, its face moved by its model's clip of the sound file's name ([lip sync](characters.md#lip-sync)) |
 | `cue <name> [entity]` | Sends a [cue](cues.md) from the scene entity of that id, or from where the listener is, for whatever answers it: `cue clap` in the ground sample, to hear a room by |
-| `rooms [on or off]` | Says how much of each [room](audio.md#rooms) is heard where the camera is, or draws the rooms' and the doors' boxes, or stops |
+| `rooms [on, off or reflections <0 to 8>]` | Says how much of each [room](audio.md#rooms) is heard where the camera is, or draws the rooms' and the doors' boxes, or stops; or sets how many sounds' [first reflections](audio.md#first-reflections) are heard, and saves it |
 | `value <entity> <name> <number>`, `value <entity> <name> off` | Sets a value the control file of the scene entity of that id asks for, or takes it away ([a character's moves](character-moves.md)) |
 | `animation <entity>` | Logs what the control file of the scene entity of that id has it doing and why it left what it did before, as the Animation panel shows for each ([seeing it work](character-moves.md#seeing-it-work)) |
 | `locomotion <entity> <x> <y> <z>`, `locomotion <entity> off` | Sets the velocity, on its model's axes, the blend spaces of the scene entity of that id play by, or takes it away ([blend spaces](animation.md#blend-spaces)) |

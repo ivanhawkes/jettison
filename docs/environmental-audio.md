@@ -126,6 +126,9 @@ as far off as the whole way is long, and muffled by how sharply it turns.
 
 ### First reflections
 
+[Built](audio.md#first-reflections) by J186, for the eight loudest and from the room's box: some 5 µs a sound for six. The rest share none: what they would add is under eight louder sounds, and their ring has all of its own. What it changes, in a hall of 8 by 14 m, in a carpeted room and in the
+sample's tunnel, is 7 to 9 dB under a voice and 5 to 7 under footsteps, by thirds of an octave 0.5 dB on the whole and 2 to 5 at most: more than the pairs [above](#the-answer) had, as one walks by the wall.
+
 The walls of a box mirror the sound, and each mirror image is one more delayed copy from its own side. **Six are enough:** 27 listeners could not tell six from all of them, for speech in nine empty box-shaped rooms [25].
 A study of 2025 in a living room, a pub and an underground station found that images of the first order alone sounded most like the full model with three orders, so long as the late ring was right, and that a plain box
 stands in well for the real shape [26].
@@ -257,7 +260,7 @@ Each is a card of [its epic](kanban/00-epics/audio-and-animation/p4-ep-j180-envi
 | 3 | [A smoother ring of three bands](kanban/03-done/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md) | Tried, cheap, and it brings the module and its measures |
 | 4 | [Air and echoes outdoors](kanban/03-done/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md) | One number for each sound, and a few delays |
 | 5 | [Sound by the way it takes](kanban/02-in-progress/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md) | Stands on the doors |
-| 6 | [First reflections from the walls](kanban/01-to-do/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md) | Subtle, and dearer than the ring |
+| 6 | [First reflections from the walls](kanban/02-in-progress/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md) | Subtle, and dearer than the ring |
 | 7 | [Rooms' numbers from their surfaces](kanban/02-in-progress/audio-and-animation/p4-ft-j187-rooms-numbers-from-their-surfaces.md) | Saves handwork once there are many rooms |
 | 8 | [The sound of a place at its best](kanban/01-to-do/audio-and-animation/p6-ft-j188-the-sound-of-a-place-at-its-best.md) | Only if it is heard |
 | 9 | [A hull heard from within, and a helmet](kanban/01-to-do/audio-and-animation/p4-ft-j189-a-hull-heard-from-within-and-a-helmet.md) | As a game needs it |

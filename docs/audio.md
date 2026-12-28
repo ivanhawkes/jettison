@@ -29,6 +29,7 @@ sees it: it raises events, and presentation decides what the player hears
 | Muffled | Quieter and duller, by an amount from 0 to 1: a sound's or a bus's, set by a game, or a sound's while something stands before it ([muffling and occlusion](#muffling-and-occlusion)). |
 | Room | A place that rings: a box in the scene (`Scene::RoomComponent`) or a model's empty, and a definition of how it sounds (`Audio::RoomSound`, under `defs/rooms`) ([rooms](#rooms)). |
 | Door | An opening a room is heard through from outside it (`Scene::DoorComponent`, or a model's empty), open by 0 to 1 as a game says ([doors](#doors)). |
+| First reflection | A sound as one wall about the listener gives it back, before the room rings (`Acoustics::Reflections`) ([first reflections](#first-reflections)). |
 | Way | How a sound in another room comes to the listener, by the doors between or through the wall (`Audio::SoundWay`) ([the way it takes](#the-way-it-takes)). |
 | Output | Where the mix goes (`Audio::Output`): the playback device, miniaudio's null backend, or none. |
 
@@ -403,6 +404,21 @@ neither clicks.
   (`SetRoomShare`): 0 for one heard by radio.
 - **Only what can be heard** rings (`CanBeHeard`), faded out over the last 6 dB, so a thousand sounds with forty near are forty in the ring
   (`AudioCounters::ringing`).
+
+<a id="first-reflections"></a>**First reflections.** The loudest eight sounds in the listener's room come back from each of its six sides by themselves, before the ring and beside it: how near a wall is, and on which side. They are
+the box's the listener is in (`HeardRoom::walls`), the sound mirrored in each.
+
+- **How late** is by how much longer the way by the wall is than the sound's own, to the sample. **From where** is the image's side. **How loud** is as much less as its way is longer, the wall's three bands of [absorption](#what-a-room-is-of), and the room's `amount`, as its ring is.
+- **Not twice the same sound.** What the six have of a sound, its ring does without, at most half of the ring's energy. So a place is as loud with them as without, within 1.5 dB wherever one stands, and `amount` means what it did.
+  Those that come within a millisecond of one another are weighed as the one sound they then are, so the middle of a room, where all six come at once, is no tin pipe.
+- **What gives nothing back:** a `mouths` side, a side the room goes on past straight before the listener, a door as far as it is open there, and a room with [no door](#the-way-it-takes), which has no walls. A sound in another room gives none, but for its ring by the door.
+- **As one walks** each goes smoothly to where it now is, between samples too, so its pitch bends as it should and wavers by under 0.5 % at 10 m/s. One that is suddenly elsewhere, by a cut or round a bend, fades and comes up there.
+- **Eight, and one keeps its place** until another is 3 dB louder. One that loses it, or is over, still comes back from what it had sent, which is why there are twelve voices. The rest are heard as before, all of their ring theirs.
+- **By its bus and its muffling** as the ring is, and by its `room` share. What stands before the sound does not dull them.
+- **Fewer, or none:** `SetReflected`, the setting `audio.reflections`, from 0 to 8. At 0 the mix is to the bit what it was before there were any, and so it is with no room, or none with a door.
+
+**What it costs**, roughly (3900X, Release, 2026-12-29, other work running, 40 sounds, the least of 3,000 mixes of 10 ms, by the suite's [benchmark](build-and-gates.md#benchmark)): some 41 µs for eight, stood by or walked by, 11 to 17 for two and 5 to 8 for one, and 4 µs of the main thread.
+Nothing is allocated or locked on the mixer's thread.
 
 The reverb is the engine's own, a feedback delay network of eight lines (`Acoustics::Reverb`), and one small class is all the mixer knows
 of it ([why](decisions.md#audio)). Its lows, middle and highs die away each in their time, and its matrix turns slowly, so no pitch outlasts the rest and rings like metal
@@ -871,13 +887,14 @@ scene.emplace_or_replace<Scene::CameraPoseComponent>(
 ### In the shell
 
 The shell makes the audio system at start-up with the content's duck rules, sound ranks and surfaces, sets each bus and the rooms from the settings (`audio.master`,
-`audio.music`, ..., `audio.rooms` in the config's user layer, 1 when unset), and plays `audio/music/drift.flac`
+`audio.music`, ..., `audio.rooms` in the config's user layer, 1 when unset) and how many sounds the walls give back (`audio.reflections`, 8 when unset), and plays `audio/music/drift.flac`
 if the content has it, as the test content does. These console commands drive it:
 
 ```text
 volume                 # prints every bus's volume
 volume music 0.25      # sets the music bus, 0 to 4, and saves it in the settings
 volume rooms 0.5       # sets how loud rooms ring, the same way
+rooms reflections 2    # sets how many sounds the walls give back, 0 to 8, the same way
 music off              # fades the music out over a second; "music on" fades it in, "music" toggles
 say guide audio/voice/hail.wav   # the scene's entity of that id says a line, its face moved by its clip
 ```
@@ -905,7 +922,10 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 - Every box of a scene is held against every other of its sound each frame, and every door against every box: some 5 µs of the main thread for twenty of each and 50 for a hundred. Hundreds want a grid.
 - A model that comes into a scene of thousands is looked at within some frames (512 a frame), and its rooms are heard from then on.
 - What stands in a room is not counted in what is [worked out](#what-a-room-is-of), nor a door that is open.
-- A room has no single early reflections, and its walls are not looked for: a box is where it is put. A box that sticks out through a wall is heard out there.
+- A room's walls are not looked for: a box is where it is put. A box that sticks out through a wall is heard out there, and [first reflections](#first-reflections) come as late as the box is large, a metre too wide being 3 ms.
+- First reflections are of the listener's box alone, once each, off flat sides: not off what stands in the room, and off a side it is judged by the place straight before the listener whether there is a wall. In a room of several boxes they fade and come up again from one box to the next.
+- A sound that begins between two `Update`s, and is mixed before the second, has the first 10 ms or so of its first reflections eased in.
+- What a moving sound's Doppler shift does is in its first reflections too, over what their own ways' change does.
 - What would better the rooms, in order, is in [environmental audio](environmental-audio.md#in-what-order).
 - An echo is looked for round the listener and not round the sound, so a cliff that a far shot stands under answers only by where the listener is.
 - An echo is not muffled by what stands before it, nor by its sound's own muffling, and a sound that moves fast has no Doppler in it.
@@ -944,6 +964,7 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions, their doors, and what is heard of them where the listener is;
   `src/RoomNode.h`, the three heard in the mix.
 - `source/engine/audio/src/SoundWays.cpp`: the way a sound takes through the doors, `Rooms::WayOf`. `source/engine/audio/include/jettison/audio/SurfaceSounds.h`: what a wall of a surface lets by.
+- `source/engine/acoustics/include/jettison/acoustics/Reflections.h`: what six walls give back of a sound, with no mixer in it; `source/engine/audio/src/ReflectionNode.h`, the voices of the sounds given back.
 - `source/engine/audio/include/jettison/audio/Echoes.h`: what answers round the listener; `src/EchoNode.h`, the two heard in the mix.
 - `source/engine/acoustics/include/jettison/acoustics/Air.h`: what air takes from a sound, and the filter that takes it.
 - `source/engine/acoustics/include/jettison/acoustics/Reverb.h`: how a room rings, with no mixer in it, and
