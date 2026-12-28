@@ -18,7 +18,7 @@ The flames under a wok strike it, spread along its underside, climb its sides an
 
 ## What remains
 
-In [J194](p3-ft-j194-fire-of-any-colour.md)'s scene each flame is a flat picture of one that burned in open air, which stands still and is cut off where it meets the pan. A body for
+In [J194](../../03-done/rendering/p3-ft-j194-fire-of-any-colour.md)'s scene each flame is a flat picture of one that burned in open air, which stands still and is cut off where it meets the pan. A body for
 the pan would change nothing: no particle moves there to be stopped, and the flame's shape is in the picture.
 
 - **All the way round:** by the user's eye, J194's orange shows only at the back and comes through the pan a little. So it does: its licks stand at half the pan's radius or less, from its middle to its back and none before it, and

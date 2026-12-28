@@ -683,6 +683,47 @@ TEST_CASE("Scene: a light's lumens can move with time, and is saved with its wav
 }
 
 
+TEST_CASE("Scene: a lamp that names a flame takes its mean colour, and is saved with the name")
+{
+	const Scratch scratch;
+	scratch.Put(
+	    "content/materials/green.material.yaml",
+	    "version: 1\nprogram: particle\nheat:\n  - {at: 0, color: [0, 1, 0.5], nits: 100}\n");
+	scratch.Put("content/materials/cold.material.yaml", "version: 1\nprogram: particle\n");
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"base", scratch.Path("content")});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Scene scene{&resources};
+	const auto lamp = [](const std::string &light)
+	{ return "version: 3\nentities:\n  - id: lamp\n    light:\n      range: 4\n" + light; };
+
+	scene.LoadText(lamp("      flame: materials/green.material.yaml\n"));
+	const auto lights = scene.Registry().view<const LightComponent>();
+	const glm::vec3 color = lights.get<const LightComponent>(lights.front()).color;
+	CHECK(color.r == 0.0f);
+	CHECK(color.g == 1.0f);
+	CHECK(color.b == doctest::Approx(0.5f));
+	const std::string saved = scene.SaveText();
+	CHECK(saved.find("flame: materials/green.material.yaml") != std::string::npos);
+	CHECK(saved.find("color:") == std::string::npos);
+	scene.LoadText(saved);
+	CHECK(scene.SaveText() == saved);
+
+	const auto refuses = [&](const std::string &light, const char *reason)
+	{ CHECK_THROWS_WITH(scene.LoadText(lamp(light)), doctest::Contains(reason)); };
+	refuses(
+	    "      flame: materials/green.material.yaml\n      color: [1, 0, 0]\n", "a color and a flame");
+	refuses("      flame: materials/cold.material.yaml\n", "has no heat");
+	refuses("      flame: materials/none.material.yaml\n", "is in no mount");
+	Scene bare;
+	CHECK_THROWS_WITH(
+	    bare.LoadText(lamp("      flame: materials/green.material.yaml\n")),
+	    doctest::Contains("resource manager"));
+}
+
+
 TEST_CASE(
     "Scene: a light flickers and has a sound, a mesh glows with it, and each is saved and checked")
 {

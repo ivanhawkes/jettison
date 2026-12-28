@@ -43,7 +43,7 @@ Nothing in the simulation changed: no save, snapshot or hash. No Linux-only code
 `render.fineSmoke` will be on it.
 
 The user judged the first fire to look like a jet's: thrown up by a source with a speed, in upright stripes that Blender's flame vorticity draws. It was made again without either. What
-is left of it is with [fire of any colour](../../01-to-do/rendering/p3-ft-j194-fire-of-any-colour.md), which has the jet, the torch, the burner and the green fire.
+is left of it is with [fire of any colour](p3-ft-j194-fire-of-any-colour.md), which has the jet, the torch, the burner and the green fire.
 
 ## Exit criterion, as met
 

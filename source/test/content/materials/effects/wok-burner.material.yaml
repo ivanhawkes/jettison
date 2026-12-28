@@ -1,0 +1,16 @@
+# A wok burner's jets (docs/fire-colours.md): a gas flame with its air mixed in, blue all over and clear.
+version: 1
+program: particle
+parameters:
+  - name: sheet
+    value: [8, 8, 64, 0.7]
+  - name: turn
+    value: [0.04, 0, 0.5, 0]
+textures:
+  - slot: mask
+    path: textures/effects/narrow-flame-mask.png
+heat:
+  - {at: 0.05, color: [0.02, 0.03, 0.25], nits: 6}
+  - {at: 0.25, color: [0.02, 0.09, 1], nits: 70}
+  - {at: 0.45, color: [0.03, 0.18, 1], nits: 90}
+  - {at: 0.7, color: [0.06, 0.3, 1], nits: 20}

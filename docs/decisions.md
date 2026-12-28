@@ -1476,6 +1476,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   1,900 K is a deep orange in the display's own colours, so the pale foot of a flame is given as a colour. What a flame hides is apart from what it
   gives out: flames that only add go to white, or to pink, where they lie over one another.
   [The colour of fire](rendering-effects.md#the-colour-of-fire)
+- **A lamp takes its colour from a flame's material by name** (2026-12-28, J194), so a green fire cannot throw an orange light: `flame` in place of `color`, both refused,
+  worked out once as the scene is read and saved as the name. The colour is the mean of the ramps over the sixteen even heats, each weighed by how little hot a sheet holds of it,
+  taken as the square of how far a heat is below the most: an even mean gave the jet, whose blue is its hottest heats alone, a white light. Weighing by the sheet's own heats would read a texture as the
+  scene loads. [The colour of fire](rendering-effects.md#the-colour-of-fire)
+- **A small flame with a shape is dots, and a flame from a nozzle is pinched in the bake** (2026-12-28, J194). A torch's inner cone is a stream of round dots that shrink as they go, so
+  no sheet is baked for it; the narrow flame's frames are drawn in towards their foot, which Blender's column leaves as a blunt block.
 - **A smoky emitter is sorted on the GPU, and a soft one puts the transparent draws after the
   opaque pass** (2026-12-12, J24). An emitter is sorted when its opacity is above 0, with no switch
   of its own: one of light alone needs no order, and one that hides what is behind it is wrong

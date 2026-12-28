@@ -1,0 +1,650 @@
+# Four fires of other colours (docs/fire-colours.md), by night, each before a stretch of pale wall that catches its light:
+# an oxy-acetylene torch, a jet of gas, a wok's burner and a fire with copper in it, left to right. Every flame is one of two
+# sheets, the narrow flame's and the camp fire's, coloured by its material, and every lamp names the material whose light it
+# throws. The camera orbits the yard; "orbit <yaw> <pitch> <distance> torch|jet|wok|green" looks at one.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 7}
+  - id: sun
+    transform: {translation: [-5.0e10, 8.0e10, 9.0e10]}
+    sun: {color: [0.55, 0.65, 1], lux: 1.5}
+  - id: sky
+    sky: {starLux: 0.02, seed: 11, stars: 3000}
+  - id: yard
+    transform: {translation: [0, 1, 0]}
+  - id: torch
+    transform: {translation: [-5.25, 1, 0]}
+  - id: jet
+    transform: {translation: [-1.75, 1.05, 0]}
+  - id: wok
+    transform: {translation: [1.75, 0.8, 0]}
+  - id: green
+    transform: {translation: [5.25, 0.7, 0]}
+  - id: ground
+    transform: {translation: [0, -0.25, 0], scale: [14, 0.25, 8]}
+    mesh: {shape: box, color: [0.16, 0.15, 0.14]}
+  - id: wall
+    transform: {translation: [0, 1.5, -0.9], scale: [8, 1.5, 0.1]}
+    mesh: {shape: box, color: [0.55, 0.53, 0.5]}
+  # The torch: a brass nozzle on a bent pipe, its inner cone a stream of dots that shrink to a point, in the long pale flame.
+  - id: torch-nozzle
+    transform: {translation: [-5.62, 1, 0], scale: [0.09, 0.028, 0.028]}
+    mesh: {shape: box, color: [0.45, 0.32, 0.12]}
+  - id: torch-pipe
+    transform: {translation: [-5.75, 0.5, 0], scale: [0.025, 0.5, 0.025]}
+    mesh: {shape: box, color: [0.12, 0.12, 0.13]}
+  - id: torch-flame
+    transform: {translation: [-5.277,1,0], rotation: [0, -1.5708, 0]}
+    particles:
+      material: materials/effects/torch.material.yaml
+      glowsWith: torch-light
+      rate: 4
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.6, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.6, color: [1, 1, 1, 1], opacity: 0.02}
+        - {at: 0.8, size: 0.6, color: [1, 1, 1, 1], opacity: 0.02}
+        - {at: 1, size: 0.6, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 8
+      seed: 21
+      warm: true
+  - id: torch-cone
+    transform: {translation: [-5.522, 1, 0], rotation: [0, -1.5707963, 0]}
+    particles:
+      glowsWith: torch-light
+      rate: 900
+      lifetime: 0.12
+      lifetimeJitter: 0
+      speed: 0.75
+      speedJitter: 0
+      spread: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.03, color: [0.6, 0.8, 1, 45], opacity: 0}
+        - {at: 0.5, size: 0.02, color: [0.35, 0.65, 1, 35], opacity: 0}
+        - {at: 1, size: 0.001, color: [0.15, 0.4, 1, 25], opacity: 0}
+      capacity: 128
+      seed: 22
+      warm: true
+  - id: torch-light
+    transform: {translation: [-5.3, 1, 0.1]}
+    light: {type: point, flame: materials/effects/torch.material.yaml, lumens: 600, range: 3, animation: {flicker: {kind: flame, seed: 21}, from: 0.85}}
+  # The jet: a broken pipe blowing sideways.
+  - id: jet-pipe
+    transform: {translation: [-2.8, 1.05, 0], scale: [0.25, 0.05, 0.05]}
+    mesh: {shape: box, color: [0.2, 0.2, 0.22]}
+  - id: jet-post
+    transform: {translation: [-2.95, 0.5, 0], scale: [0.05, 0.5, 0.05]}
+    mesh: {shape: box, color: [0.12, 0.12, 0.13]}
+  - id: jet-flame
+    transform: {translation: [-1.743,1.074,0], rotation: [1.5708, -1.5408, 0]}
+    particles:
+      material: materials/effects/jet.material.yaml
+      glowsWith: jet-light
+      rate: 2
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 1.9, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 1.9, color: [1, 1, 1, 0.7], opacity: 0.3}
+        - {at: 0.8, size: 1.9, color: [1, 1, 1, 0.7], opacity: 0.3}
+        - {at: 1, size: 1.9, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 8
+      seed: 31
+      warm: true
+  - id: jet-light
+    transform: {translation: [-1.6, 1.15, 0.15]}
+    light: {type: point, flame: materials/effects/jet.material.yaml, lumens: 2000, range: 3.4, castsShadows: true, size: 0.6, animation: {flicker: {kind: flame, seed: 31}, from: 0.6}}
+  # The wok: a ring of sixteen blue jets from a burner under an iron pan, and orange that leaps round its rim and is gone.
+  - id: wok-stand
+    transform: {translation: [1.75, 0.22, 0], scale: [0.16, 0.22, 0.16]}
+    mesh: {shape: box, color: [0.07, 0.07, 0.08]}
+  - id: wok-burner-head
+    transform: {translation: [1.75, 0.47, 0], scale: [0.21, 0.045, 0.21]}
+    mesh: {shape: icosphere, color: [0.09, 0.085, 0.08]}
+  - id: wok-pan
+    transform: {translation: [1.75, 0.82, 0], scale: [0.36, 0.11, 0.36]}
+    mesh: {shape: icosphere, color: [0.035, 0.032, 0.03]}
+  - id: wok-jet-1
+    transform: {translation: [1.945,0.59,0], rotation: [1.5708, -0.245, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.245, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.245, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.245, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.245, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 41
+      warm: true
+  - id: wok-jet-2
+    transform: {translation: [1.93,0.59,0.075], rotation: [1.6662, -0.226, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.230, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.230, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.230, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.230, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 42
+      warm: true
+  - id: wok-jet-3
+    transform: {translation: [1.888,0.59,0.138], rotation: [1.7458, -0.1724, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.298, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.298, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.298, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.298, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 43
+      warm: true
+  - id: wok-jet-4
+    transform: {translation: [1.825,0.59,0.18], rotation: [1.7978, -0.0929, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.182, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.182, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.182, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.182, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 44
+      warm: true
+  - id: wok-jet-5
+    transform: {translation: [1.75,0.59,0.195], rotation: [1.8158, 0, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.239, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.239, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.239, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.239, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 45
+      warm: true
+  - id: wok-jet-6
+    transform: {translation: [1.675,0.59,0.18], rotation: [1.7978, 0.0929, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.250, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.250, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.250, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.250, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 46
+      warm: true
+  - id: wok-jet-7
+    transform: {translation: [1.612,0.59,0.138], rotation: [1.7458, 0.1724, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.200, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.200, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.200, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.200, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 47
+      warm: true
+  - id: wok-jet-8
+    transform: {translation: [1.57,0.59,0.075], rotation: [1.6662, 0.226, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.309, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.309, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.309, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.309, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 48
+      warm: true
+  - id: wok-jet-9
+    transform: {translation: [1.555,0.59,0], rotation: [1.5708, 0.245, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.227, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.227, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.227, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.227, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 49
+      warm: true
+  - id: wok-jet-10
+    transform: {translation: [1.57,0.59,-0.075], rotation: [1.4754, 0.226, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.225, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.225, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.225, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.225, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 50
+      warm: true
+  - id: wok-jet-11
+    transform: {translation: [1.612,0.59,-0.138], rotation: [1.3958, 0.1724, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.265, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.265, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.265, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.265, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 51
+      warm: true
+  - id: wok-jet-12
+    transform: {translation: [1.675,0.59,-0.18], rotation: [1.3438, 0.0929, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.172, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.172, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.172, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.172, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 52
+      warm: true
+  - id: wok-jet-13
+    transform: {translation: [1.75,0.59,-0.195], rotation: [1.3258, 0, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.275, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.275, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.275, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.275, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 53
+      warm: true
+  - id: wok-jet-14
+    transform: {translation: [1.825,0.59,-0.18], rotation: [1.3438, -0.0929, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.258, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.258, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.258, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.258, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 54
+      warm: true
+  - id: wok-jet-15
+    transform: {translation: [1.888,0.59,-0.138], rotation: [1.3958, -0.1724, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.220, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.220, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.220, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.220, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 55
+      warm: true
+  - id: wok-jet-16
+    transform: {translation: [1.93,0.59,-0.075], rotation: [1.4754, -0.226, 0]}
+    particles:
+      material: materials/effects/wok-burner.material.yaml
+      glowsWith: wok-blue
+      rate: 3
+      lifetime: 1
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 0.296, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.296, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 0.8, size: 0.296, color: [1, 1, 1, 0.9], opacity: 0.05}
+        - {at: 1, size: 0.296, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 56
+      warm: true
+  - id: wok-lick-1
+    transform: {translation: [1.576,1.073,0.043], rotation: [1.678, 0.4098, 0]}
+    particles:
+      material: materials/effects/wok-lick.material.yaml
+      glowsWith: wok-orange
+      rate: 1.5
+      lifetime: 0.6
+      lifetimeJitter: 0.7
+      speed: 0.3
+      speedJitter: 0.5
+      radius: 0.05
+      overLife:
+        - {at: 0, size: 0.775, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.775, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 0.8, size: 0.775, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 1, size: 0.775, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 62
+      warm: true
+  - id: wok-lick-2
+    transform: {translation: [1.596,1.026,-0.058], rotation: [1.4142, 0.3944, 0]}
+    particles:
+      material: materials/effects/wok-lick.material.yaml
+      glowsWith: wok-orange
+      rate: 1.5
+      lifetime: 0.6
+      lifetimeJitter: 0.7
+      speed: 0.3
+      speedJitter: 0.5
+      radius: 0.05
+      overLife:
+        - {at: 0, size: 0.625, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.625, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 0.8, size: 0.625, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 1, size: 0.625, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 63
+      warm: true
+  - id: wok-lick-3
+    transform: {translation: [1.920,1.057,0.035], rotation: [1.66, -0.4139, 0]}
+    particles:
+      material: materials/effects/wok-lick.material.yaml
+      glowsWith: wok-orange
+      rate: 1.5
+      lifetime: 0.6
+      lifetimeJitter: 0.7
+      speed: 0.3
+      speedJitter: 0.5
+      radius: 0.05
+      overLife:
+        - {at: 0, size: 0.725, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.725, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 0.8, size: 0.725, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 1, size: 0.725, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 64
+      warm: true
+  - id: wok-lick-4
+    transform: {translation: [1.897,1.010,-0.059], rotation: [1.4041, -0.3904, 0]}
+    particles:
+      material: materials/effects/wok-lick.material.yaml
+      glowsWith: wok-orange
+      rate: 1.5
+      lifetime: 0.6
+      lifetimeJitter: 0.7
+      speed: 0.3
+      speedJitter: 0.5
+      radius: 0.05
+      overLife:
+        - {at: 0, size: 0.575, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.575, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 0.8, size: 0.575, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 1, size: 0.575, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 65
+      warm: true
+  - id: wok-lick-5
+    transform: {translation: [1.695,1.065,-0.169], rotation: [1.1662, 0.1265, 0]}
+    particles:
+      material: materials/effects/wok-lick.material.yaml
+      glowsWith: wok-orange
+      rate: 1.5
+      lifetime: 0.6
+      lifetimeJitter: 0.7
+      speed: 0.3
+      speedJitter: 0.5
+      radius: 0.05
+      overLife:
+        - {at: 0, size: 0.750, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.750, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 0.8, size: 0.750, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 1, size: 0.750, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 66
+      warm: true
+  - id: wok-lick-6
+    transform: {translation: [1.812,1.026,-0.152], rotation: [1.176, -0.1557, 0]}
+    particles:
+      material: materials/effects/wok-lick.material.yaml
+      glowsWith: wok-orange
+      rate: 1.5
+      lifetime: 0.6
+      lifetimeJitter: 0.7
+      speed: 0.3
+      speedJitter: 0.5
+      radius: 0.05
+      overLife:
+        - {at: 0, size: 0.625, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.625, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 0.8, size: 0.625, color: [1, 1, 1, 1], opacity: 0.4}
+        - {at: 1, size: 0.625, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.03
+      capacity: 6
+      seed: 67
+      warm: true
+  - id: wok-cone-1
+    transform: {translation: [1.92, 0.522, 0], rotation: [1.5708, -0.245, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.151, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 101, warm: true}
+  - id: wok-cone-2
+    transform: {translation: [1.907, 0.522, 0.065], rotation: [1.6662, -0.226, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.099, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 102, warm: true}
+  - id: wok-cone-3
+    transform: {translation: [1.87, 0.522, 0.12], rotation: [1.7458, -0.1724, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.162, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 103, warm: true}
+  - id: wok-cone-4
+    transform: {translation: [1.815, 0.522, 0.157], rotation: [1.7978, -0.0929, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.143, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 104, warm: true}
+  - id: wok-cone-5
+    transform: {translation: [1.75, 0.522, 0.17], rotation: [1.8158, 0, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.134, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 105, warm: true}
+  - id: wok-cone-6
+    transform: {translation: [1.685, 0.522, 0.157], rotation: [1.7978, 0.0929, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.174, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 106, warm: true}
+  - id: wok-cone-7
+    transform: {translation: [1.63, 0.522, 0.12], rotation: [1.7458, 0.1724, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.106, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 107, warm: true}
+  - id: wok-cone-8
+    transform: {translation: [1.593, 0.522, 0.065], rotation: [1.6662, 0.226, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.139, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 108, warm: true}
+  - id: wok-cone-9
+    transform: {translation: [1.58, 0.522, 0], rotation: [1.5708, 0.245, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.146, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 109, warm: true}
+  - id: wok-cone-10
+    transform: {translation: [1.593, 0.522, -0.065], rotation: [1.4754, 0.226, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.116, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 110, warm: true}
+  - id: wok-cone-11
+    transform: {translation: [1.63, 0.522, -0.12], rotation: [1.3958, 0.1724, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.180, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 111, warm: true}
+  - id: wok-cone-12
+    transform: {translation: [1.685, 0.522, -0.157], rotation: [1.3438, 0.0929, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.132, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 112, warm: true}
+  - id: wok-cone-13
+    transform: {translation: [1.75, 0.522, -0.17], rotation: [1.3258, 0, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.131, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 113, warm: true}
+  - id: wok-cone-14
+    transform: {translation: [1.815, 0.522, -0.157], rotation: [1.3438, -0.0929, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.155, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 114, warm: true}
+  - id: wok-cone-15
+    transform: {translation: [1.87, 0.522, -0.12], rotation: [1.3958, -0.1724, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.100, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 115, warm: true}
+  - id: wok-cone-16
+    transform: {translation: [1.907, 0.522, -0.065], rotation: [1.4754, -0.226, 0]}
+    particles: {glowsWith: wok-blue, rate: 500, lifetime: 0.160, lifetimeJitter: 0.2, speed: 0.7, speedJitter: 0.2, spread: 0, radius: 0, overLife: [{at: 0, size: 0.038, color: [0.1, 0.42, 1, 24], opacity: 0}, {at: 1, size: 0.002, color: [0.02, 0.12, 1, 16], opacity: 0}], capacity: 64, seed: 116, warm: true}
+  - id: wok-blue
+    transform: {translation: [1.75, 0.6, 0.42]}
+    light: {type: point, flame: materials/effects/wok-burner.material.yaml, lumens: 700, range: 3, animation: {flicker: {kind: flame, seed: 41}, from: 0.8}}
+  - id: wok-orange
+    transform: {translation: [1.75, 1.15, 0.25]}
+    light: {type: point, flame: materials/effects/wok-lick.material.yaml, lumens: 300, range: 3, animation: {flicker: {kind: flame, seed: 61}, from: 0.2}}
+  # Copper's green, on three sticks.
+  - id: green-log-1
+    transform: {translation: [5.24, 0.055, 0.15], rotation: [0, 0.14, 0], scale: [0.36, 0.055, 0.045]}
+    mesh: {shape: box, color: [0.09, 0.06, 0.045]}
+  - id: green-log-2
+    transform: {translation: [5.19, 0.05, -0.11], rotation: [0, -0.3, 0], scale: [0.32, 0.05, 0.045]}
+    mesh: {shape: box, color: [0.08, 0.055, 0.04]}
+  - id: green-log-3
+    transform: {translation: [5.56, 0.085, 0.05], rotation: [0, 1.15, 0.12], scale: [0.2, 0.04, 0.045]}
+    mesh: {shape: box, color: [0.06, 0.04, 0.03]}
+  - id: green-flames
+    transform: {translation: [5.25,0.516,0], rotation: [1.5708, 0, 0]}
+    particles:
+      material: materials/effects/copper-green.material.yaml
+      glowsWith: green-light
+      rate: 1.4
+      lifetime: 2.6
+      lifetimeJitter: 0.3
+      speed: 0
+      radius: 0.05
+      overLife:
+        - {at: 0, size: 1.2, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 1.2, color: [1, 1, 1, 1], opacity: 0.6}
+        - {at: 0.8, size: 1.2, color: [1, 1, 1, 1], opacity: 0.6}
+        - {at: 1, size: 1.2, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.11
+      capacity: 16
+      seed: 71
+      warm: true
+  - id: green-licks
+    transform: {translation: [5.25,0.27,0.04], rotation: [1.5708, 0, 0]}
+    particles:
+      material: materials/effects/copper-green.material.yaml
+      glowsWith: green-light
+      rate: 3
+      lifetime: 0.9
+      lifetimeJitter: 0.5
+      speed: 0
+      radius: 0.05
+      overLife:
+        - {at: 0, size: 0.6, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.2, size: 0.6, color: [1, 1, 1, 1], opacity: 0.3}
+        - {at: 0.8, size: 0.6, color: [1, 1, 1, 1], opacity: 0.3}
+        - {at: 1, size: 0.6, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.11
+      capacity: 32
+      seed: 72
+      warm: true
+  - id: green-light
+    transform: {translation: [5.25, 0.6, 0.15]}
+    light: {type: point, flame: materials/effects/copper-green.material.yaml, lumens: 1600, range: 3, castsShadows: true, size: 0.35, animation: {flicker: {kind: flame, seed: 71}}}
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.05
+      active: true
+      orbit: {target: yard, distance: 13, yaw: 0, pitch: 0.06, minDistance: 0.4}

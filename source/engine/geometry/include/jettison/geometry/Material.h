@@ -231,6 +231,11 @@ struct MaterialDefinition
 	std::vector<HeatStop> heatEnd;
 };
 
+// The colour of the light a flame's material throws: the mean of its ramps' light over the even heats,
+// the low ones counting for more, linear, its brightest channel 1. Throws Serialise::FormatError naming
+// the material for one with no heat, or none that gives light, or a ramp that is no ramp.
+glm::vec3 FlameColor(const MaterialDefinition &material, std::string_view name);
+
 // Registers what a material or program file holds, as reading or writing one does. Safe to call again.
 void RegisterMaterialTypes();
 

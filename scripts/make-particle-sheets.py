@@ -1,6 +1,6 @@
 # Makes the test content's particle sheets, source/test/content/textures/effects, with Blender, headless, no window:
 #
-#   blender -b --factory-startup --python scripts/make-particle-sheets.py [-- smoke|camp-fire]
+#   blender -b --factory-startup --python scripts/make-particle-sheets.py [-- smoke|camp-fire|narrow-flame]
 #
 # smoke-mask.png is a puff of smoke from its beginning until it has thinned away, to be played once over a particle's
 # life. camp-fire-mask.png is a fire on a bed of wood that burns on, its last frames mixed into those before its first, to
@@ -40,6 +40,10 @@ REACH = 2.5
 
 # The part of a frame's side a flame comes in over from its foot.
 FLAME_FOOT = 0.06
+
+# A flame from a nozzle: how wide it is where it leaves, as a share of what the simulation made, and how far up the
+# frame it is before it is that wide.
+NOZZLE, NOZZLE_REACH = 0.5, 0.3
 
 # How strongly smoke faces its way, in a frame's strongest, below which it is taken more and more for a ball's: where it
 # is thin, or its slopes undo one another, what is left changes from one texel to the next, which shows as specks.
@@ -203,7 +207,15 @@ def gusting(flow, frames, fuel, course):
         flow.keyframe_insert('fuel_amount', frame=frame)
 
 
-def flame_sheet(name, build):
+def pinched(image):
+    """A frame drawn in about its middle towards its foot, as a flame is where it leaves a nozzle."""
+    rise = np.clip(((np.arange(CELL) + 0.5) / CELL - FLAME_FOOT) / NOZZLE_REACH, 0.0, 1.0)
+    width = NOZZLE + (1.0 - NOZZLE) * rise * rise * (3.0 - 2.0 * rise)
+    across = np.arange(CELL) + 0.5 - 0.5 * CELL
+    return np.stack([np.interp(across / share, across, row, left=0.0, right=0.0) for row, share in zip(image, width)])
+
+
+def flame_sheet(name, build, shape=lambda image: image):
     """A flame that burns on: how hot what is seen of it is, and what of it covers."""
     cells = []
     for _, flame in simulate(FLAME_BEFORE + FRAMES, build):
@@ -217,7 +229,7 @@ def flame_sheet(name, build):
         share = np.clip((frame + 1 - (FRAMES - FLAME_MIXED)) / (FLAME_MIXED + 1), 0.0, 1.0)
         image = framed(cells[FLAME_BEFORE + frame] * (1.0 - share) + cells[FLAME_BEFORE + frame - FRAMES] * share
                        if share > 0.0 else cells[FLAME_BEFORE + frame])
-        heat, cover = (faded(image[..., part]) * risen[:, None] for part in (0, 1))
+        heat, cover = (faded(shape(image[..., part])) * risen[:, None] for part in (0, 1))
         # It gives light and takes none, so it faces no way.
         masks.append(np.stack([np.full_like(heat, 0.5), np.full_like(heat, 0.5), heat, cover], -1))
     save(name, masks)
@@ -246,7 +258,18 @@ def make_camp_fire():
     flame_sheet('camp-fire-mask.png', build)
 
 
+def make_narrow_flame():
+    def build(settings):
+        # One jet from the cube's foot, thrown up fast: a torch's, a burner's or a jet's.
+        settings.burning_rate, settings.flame_vorticity = 0.75, 0.5
+        settings.vorticity = 0.3
+        source((0.0, 0.0, -0.86), 0.10, 'FIRE', fuel_amount=1.0,
+               use_initial_velocity=True, velocity_coord=(0.0, 0.0, 3.0), velocity_random=0.5)
+
+    flame_sheet('narrow-flame-mask.png', build, pinched)
+
+
 os.makedirs(OUT, exist_ok=True)
-SHEETS = {'smoke': make_smoke, 'camp-fire': make_camp_fire}
+SHEETS = {'smoke': make_smoke, 'camp-fire': make_camp_fire, 'narrow-flame': make_narrow_flame}
 for each in sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else SHEETS:
     SHEETS[each]()

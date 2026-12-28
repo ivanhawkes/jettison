@@ -848,8 +848,12 @@ heat:
 - **What it hides** is apart from what it gives out: the emitter's `opacity`, over the mask's alpha. A camp fire is thick with soot, 0.8, which also keeps flames
   that lie over one another from adding up to white; a gas flame is all but clear, 0 to 0.1.
 
-**The light it throws** is an ordinary lamp, whose colour is set beside it: take the ramp's own about its middle, or the walls glow another colour than the
-fire. With `glowsWith: <the lamp>` the emitter's light goes with the lamp's `animation`, so fire and walls swell as one.
+**The light it throws** is an ordinary lamp. It names the flame's material, `flame: materials/effects/camp-fire.material.yaml`, in place of a `color`, and takes the flame's mean
+colour (`Geometry::FlameColor`): the light of both ramps over the even heats, the low ones counting for more, its brightest channel 1. It is worked out once, as the scene is read, so
+a ramp edited with the game running colours the lamp at the scene's next load. Its `lumens` stay its own. With `glowsWith: <the lamp>` the emitter's light goes with the lamp's
+`animation`, so fire and walls swell as one.
+
+[Fires of other colours](fire-colours.md) has the ramps of a torch, a jet, a wok's burner and a green fire, and how to make one's own.
 
 A stop with neither a colour nor a kelvin, or both, stops that do not rise, a kelvin outside 800 to 40,000, or a light that is no number is
 refused with the file named, and the flame stays as it last was.

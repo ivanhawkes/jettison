@@ -1,0 +1,20 @@
+# A jet of gas under pressure (docs/fire-colours.md): blue where it leaves the pipe, which is the hottest of the sheet,
+# going over through a pale yellow into orange, and a dull red where it thins away. Dim enough to keep its insides.
+version: 1
+program: particle
+parameters:
+  - name: sheet
+    value: [8, 8, 64, 0.8]
+  - name: turn
+    value: [0.02, 0, 0.5, 0]
+textures:
+  - slot: mask
+    path: textures/effects/narrow-flame-mask.png
+heat:
+  - {at: 0.05, kelvin: 1000, nits: 10}
+  - {at: 0.18, color: [1, 0.09, 0.004], nits: 70}
+  - {at: 0.33, color: [1, 0.2, 0.008], nits: 150}
+  - {at: 0.47, color: [1, 0.38, 0.03], nits: 240}
+  - {at: 0.58, color: [1, 0.55, 0.1], nits: 300}
+  - {at: 0.66, color: [0.8, 0.68, 0.62], nits: 310}
+  - {at: 0.72, color: [0.3, 0.45, 1], nits: 360}

@@ -493,6 +493,31 @@ ResolvedMaterial ResolveDefaults(const ProgramDefinition &program)
 }
 
 
+glm::vec3 FlameColor(const MaterialDefinition &material, std::string_view name)
+{
+	if (material.heat.empty())
+		Refuse("Material", name, "has no heat, so a light can take no colour from it");
+	std::vector<glm::vec4> ramps;
+	AppendRamp(material.heat, "heat", name, ramps);
+	if (!material.heatEnd.empty())
+		AppendRamp(material.heatEnd, "heatEnd", name, ramps);
+	// A sheet holds less of a heat the higher it is, taken here as the square of how far it is below
+	// the most. shortcut: a guess at every sheet; weigh by the sheet's own heats if a lamp's colour
+	// ever looks off.
+	glm::vec3 sum{0.0f};
+	for (std::size_t step = 0; step < ramps.size(); ++step)
+	{
+		const float below =
+		    1.0f - static_cast<float>(step % kHeatSteps) / static_cast<float>(kHeatSteps - 1);
+		sum += glm::vec3{ramps[step]} * (below * below);
+	}
+	const float most = std::max({sum.r, sum.g, sum.b});
+	if (!(most > 0.0f) || !std::isfinite(most))
+		Refuse("Material", name, "gives no light, so a light can take no colour from it");
+	return sum / most;
+}
+
+
 ResolvedMaterial ResolveMaterial(
     const ProgramDefinition &program, const MaterialDefinition &material, std::string_view name)
 {

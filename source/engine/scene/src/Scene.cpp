@@ -91,7 +91,10 @@ struct CameraRecord
 struct LightRecord
 {
 	LightType type{LightType::Point};
-	glm::vec3 color{LightComponent{}.color};
+	std::optional<glm::vec3> color;
+
+	// A flame's material, whose colour the light takes in place of one of its own.
+	std::string flame;
 	float lumens{LightComponent{}.lumens};
 	std::optional<float> range;
 	std::optional<float> innerConeAngle;
@@ -350,6 +353,7 @@ void RegisterTypes()
 		RegisterType<LightRecord>("Scene.Light")
 		    .Field<&LightRecord::type>("type", kSaved)
 		    .Field<&LightRecord::color>("color", kSaved)
+		    .Field<&LightRecord::flame>("flame", kSaved)
 		    .Field<&LightRecord::lumens>("lumens", kSaved)
 		    .Field<&LightRecord::range>("range", kSaved)
 		    .Field<&LightRecord::innerConeAngle>("innerConeAngle", kSaved)
@@ -536,6 +540,12 @@ void CheckLight(const LightRecord &light, const std::string &id)
 		Refuse("Light size cannot be negative, and must be finite: " + id);
 	if (!light.sound.empty() && !Cues::IsName(light.sound))
 		Refuse("Light '" + id + "' has a sound that is no name (light.tube): '" + light.sound + "'");
+	if (!light.flame.empty())
+	{
+		CheckVirtualPath(light.flame, "a flame", id);
+		if (light.color)
+			Refuse("Light '" + id + "' has a color and a flame, whose color it takes");
+	}
 	const bool hasCone = light.innerConeAngle || light.outerConeAngle;
 	CheckLightAnimation(light, id);
 	if (light.type != LightType::Spot)
@@ -949,11 +959,26 @@ void Validate(const SceneDocument &document)
 }
 
 
+// The colour a lamp takes from the flame's material it names, the mounts' patches and all.
+glm::vec3 FlameColorOf(const Vfs::FileSystem &mounts, const std::string &path)
+{
+	const std::optional<Vfs::PatchedFile> found = mounts.ReadPatched(path);
+	if (!found)
+		throw std::runtime_error(std::format("Flame '{}' is in no mount", path));
+	Geometry::RegisterMaterialTypes();
+	return Geometry::FlameColor(
+	    Serialise::YamlArchive::ReadLayered<Geometry::MaterialDefinition>(
+	        Serialise::LayersOf(*found), Serialise::FormatVersion{Geometry::kMaterialFormatVersion}),
+	    path);
+}
+
+
 LightComponent ToComponent(const LightRecord &record)
 {
 	LightComponent light;
 	light.type = record.type;
-	light.color = record.color;
+	light.color = record.color.value_or(light.color);
+	light.flame = record.flame;
 	light.lumens = record.lumens;
 	light.range = *record.range;
 	light.innerConeAngle = record.innerConeAngle.value_or(light.innerConeAngle);
@@ -971,7 +996,9 @@ LightRecord ToRecord(const LightComponent &light)
 {
 	LightRecord record;
 	record.type = light.type;
-	record.color = light.color;
+	if (light.flame.empty())
+		record.color = light.color;
+	record.flame = light.flame;
 	record.lumens = light.lumens;
 	record.range = light.range;
 	if (light.type == LightType::Spot)
@@ -1617,7 +1644,20 @@ bool Scene::Make(File &file, std::size_t &steps)
 				}
 			}
 			if (record.light)
-				m_registry.emplace<LightComponent>(entity, ToComponent(*record.light));
+			{
+				LightComponent light = ToComponent(*record.light);
+				if (!light.flame.empty())
+				{
+					if (m_pResources == nullptr)
+						throw std::runtime_error(
+						    "Entity '" + record.id +
+						    "' takes a flame's colour, whose material is read through a resource "
+						    "manager "
+						    "this scene was not given");
+					light.color = FlameColorOf(m_pResources->Files(), light.flame);
+				}
+				m_registry.emplace<LightComponent>(entity, std::move(light));
+			}
 			if (record.room)
 				m_registry.emplace<RoomComponent>(entity, *record.room);
 			if (record.door)

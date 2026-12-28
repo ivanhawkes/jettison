@@ -240,6 +240,10 @@ struct LightComponent
 {
 	LightType type{LightType::Point};
 	glm::vec3 color{1.0f};
+
+	// A flame's material, empty for none: the scene that reads it gives the light that flame's mean
+	// colour, once (Geometry::FlameColor), and saves the name in the colour's place.
+	std::string flame;
 	float lumens{75000.0f};
 	float range{10.0f};
 	float innerConeAngle{0.0f};
