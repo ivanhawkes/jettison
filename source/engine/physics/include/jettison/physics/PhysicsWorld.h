@@ -330,6 +330,14 @@ class PhysicsWorld final : public Sim::WorldService
 	// name that is no piece's.
 	std::shared_ptr<const void> ReadWith(std::string_view piece, std::size_t companion) const;
 
+	// Reads a piece again whose file has changed, between steps, as a development build does
+	// (PieceWatch).
+	// Its bodies are made anew by the next step, and what moves over it is put as much higher or lower
+	// as the ground under it is. The world is then one that cannot be replayed
+	// (Sim::SimWorld::Replayable). False, and nothing done, where the piece is not here. Throws
+	// std::runtime_error naming one that cannot be read, which stays as it was.
+	bool RereadPiece(Sim::SimWorld &world, std::string_view name);
+
 	// A piece of a world too large to hold whole (docs/streaming-a-world.md): a shape static bodies can
 	// name as any other, by its box in their axes, and read by that name only as a body is made of it.
 	// Its entity has a Body from the start, and a Piece, by which physics makes the body only while it

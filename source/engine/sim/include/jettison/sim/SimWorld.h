@@ -533,6 +533,18 @@ class SimWorld
 		return m_recorded;
 	}
 
+	// The content the world steps by was changed under it, as a development build does (physics'
+	// RereadPiece): what is recorded no longer replays it. Until a load, which starts a recording anew.
+	void MarkUnreplayable()
+	{
+		m_replayable = false;
+	}
+
+	bool Replayable() const
+	{
+		return m_replayable;
+	}
+
 	// The whole state: the clock, the generator, the commands still queued, the entities, every
 	// registered component and every service. Little-endian, in the binary archive's layout.
 	std::vector<std::byte> Save() const;
@@ -599,6 +611,7 @@ class SimWorld
 	std::vector<const Quiet *> m_quietOrder;
 	bool m_recording{false};
 	bool m_partWay{false};
+	bool m_replayable{true};
 	std::vector<AppliedCommand> m_recorded;
 
 	// Saved in the order they were added. After the registry, so they go before it: a service's

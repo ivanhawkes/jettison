@@ -4,11 +4,15 @@
 
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/physics/PieceWatch.h>
 #include <jettison/physics/Shape.h>
 #include <jettison/physics/SnapshotPicker.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 #include <jettison/test/Checks.h>
+#include <jettison/test/LogCapture.h>
+#include <jettison/test/Scratch.h>
+#include <jettison/vfs/FileSystem.h>
 
 #include <atomic>
 #include <cmath>
@@ -67,11 +71,12 @@ std::string PieceName(int piece)
 
 
 // Level ground of two surfaces, and a slab beside it of one, as a cluster and its bridge are.
-Physics::ShapeDefinition PieceShape(int piece)
+Physics::ShapeDefinition PieceShape(int piece, double raised = 0.0)
 {
 	Physics::ShapeDefinition ground;
 	ground.kind = Physics::ShapeKind::HeightField;
-	Physics::HeightField field{17, kSide / 16.0f, -8.0f, 8.0f, {}};
+	const auto up = static_cast<float>(raised);
+	Physics::HeightField field{17, kSide / 16.0f, -8.0f + up, 8.0f + up, {}};
 	field.heights.assign(17 * 17, std::numeric_limits<std::uint16_t>::max() / 2);
 	field.surfaces = {"grass", "stone"};
 	field.squares.assign(16 * 16, static_cast<std::uint8_t>(piece % 2));
@@ -79,7 +84,7 @@ Physics::ShapeDefinition PieceShape(int piece)
 	Physics::ShapeDefinition slab;
 	slab.kind = Physics::ShapeKind::Box;
 	slab.halfExtents = {1.0f, 0.25f, 1.0f};
-	slab.offset = {2.0f, 0.75f, 2.0f};
+	slab.offset = {2.0f, 0.75f + up, 2.0f};
 	slab.surface = "concrete";
 	Physics::ShapeDefinition shape;
 	shape.kind = Physics::ShapeKind::Compound;
@@ -103,7 +108,7 @@ struct Field
 			    ++reads[name];
 			    if (name == missing)
 				    throw std::runtime_error{"there is no such file"};
-			    return PieceShape(name.back() - '0');
+			    return PieceShape(name.back() - '0', raised);
 		    });
 		for (int piece = 0; piece < kPieces; ++piece)
 		{
@@ -155,6 +160,7 @@ struct Field
 
 
 	std::string missing;
+	double raised{0.0};
 	std::map<std::string, int> reads;
 	Sim::SimWorld world{kStep, 1};
 	Physics::PhysicsWorld *physics{nullptr};
@@ -253,6 +259,103 @@ TEST_CASE("Physics: a piece that cannot be read stops the step before it changes
 	CHECK_THROWS_AS(
 	    field.physics->AttachPieces(field.world, [](const std::string &) { return PieceShape(0); }),
 	    std::logic_error);
+}
+
+
+TEST_CASE("Physics: a piece whose file has changed is read again, and what stands on it stays on it")
+{
+	// How far Jolt lets what rests sink in.
+	constexpr double kSinks = 0.02;
+	Field field;
+	const std::size_t beside = field.physics->ReadWithPieces(
+	    [&field](const std::string & /*piece*/) { return std::make_shared<double>(field.raised); });
+	const auto readWith = [&]
+	{ return *std::static_pointer_cast<const double>(field.physics->ReadWith("piece-0", beside)); };
+	field.AddPieces();
+	const entt::entity grounded = field.Add("crate", {8.0, 0.5, 8.0});
+	const entt::entity stacked = field.Add("crate", {8.0, 1.5, 8.0});
+	const entt::entity over = field.Add("crate", {2.0, 1.5, 2.0});
+	const entt::entity next = field.Add("crate", {24.0, 0.5, 8.0});
+	const auto height = [&](entt::entity entity)
+	{ return field.world.Registry().get<Sim::Transform>(entity).position.y; };
+	const auto steps = [&](int count)
+	{
+		for (int step = 0; step < count; ++step)
+			field.world.Step();
+	};
+	steps(240);
+	const std::vector<double> before{height(grounded), height(stacked), height(over), height(next)};
+	CHECK(field.world.Replayable());
+	CHECK_FALSE(field.physics->RereadPiece(field.world, "crate"));
+	CHECK(field.world.Replayable());
+
+	// Higher than its box was made for, which grows; then lower than it was.
+	for (const double raised : {3.0, -2.0})
+	{
+		CAPTURE(raised);
+		field.raised = raised;
+		CHECK(field.physics->RereadPiece(field.world, "piece-0"));
+		CHECK_FALSE(field.world.Replayable());
+		steps(120);
+		CHECK(std::abs(height(grounded) - (before[0] + raised)) < kSinks);
+		CHECK(std::abs(height(stacked) - (before[1] + raised)) < kSinks);
+		CHECK(std::abs(height(over) - (before[2] + raised)) < kSinks);
+		CHECK(height(next) == before[3]);
+		CHECK(readWith() == raised);
+	}
+	CHECK(field.physics->ShapeBounds("piece-0").second.y >= 3.0f);
+	CHECK(field.physics->ShapeBounds("piece-0").first.y <= -2.0f);
+
+	// One that cannot be read leaves the ground there was.
+	field.missing = "piece-0";
+	CHECK_THROWS_AS(field.physics->RereadPiece(field.world, "piece-0"), std::runtime_error);
+	steps(1);
+	CHECK(field.Solid(0));
+	CHECK(std::abs(height(grounded) - (before[0] - 2.0)) < kSinks);
+
+	// A load is of a state, which what comes after can be replayed from.
+	field.missing.clear();
+	field.world.Load(field.world.Save());
+	CHECK(field.world.Replayable());
+}
+
+
+TEST_CASE("Physics: a watch reads again the pieces whose files have changed")
+{
+	const Test::Scratch scratch{"piece-watch"};
+	Vfs::FileSystem files;
+	files.AddMount({"base", scratch.Directory(), false});
+	for (int piece = 0; piece < kPieces; ++piece)
+		scratch.Put(PieceName(piece), "first");
+	Field field;
+	const std::vector<entt::entity> pieces = field.AddPieces();
+	field.Hold(pieces[3], false);
+	field.world.Step();
+	Physics::PieceWatch watch{
+	    files, [](const std::string &piece) { return std::vector{piece, piece + ".beside"}; }};
+	CHECK(watch.RereadChanged(field.world, *field.physics) == 0);
+	CHECK(watch.RereadChanged(field.world, *field.physics) == 0);
+
+	// One changed, one whose other file has come, and one that is not here.
+	scratch.Put(PieceName(0), "second");
+	scratch.Put(PieceName(1) + ".beside", "first");
+	scratch.Put(PieceName(3), "second");
+	CHECK(watch.RereadChanged(field.world, *field.physics) == 2);
+	CHECK(watch.RereadChanged(field.world, *field.physics) == 0);
+	CHECK(field.reads == std::map<std::string, int>{{"piece-0", 2}, {"piece-1", 2}, {"piece-2", 1}});
+
+	// Said once, and tried again once it is written again.
+	field.missing = "piece-2";
+	scratch.Put(PieceName(2), "second");
+	{
+		const Test::LogCapture log{"physics", Core::Severity::Warning};
+		CHECK(watch.RereadChanged(field.world, *field.physics) == 0);
+		CHECK(watch.RereadChanged(field.world, *field.physics) == 0);
+		CHECK(log.Records().size() == 1);
+	}
+	field.missing.clear();
+	scratch.Put(PieceName(2), "the third");
+	CHECK(watch.RereadChanged(field.world, *field.physics) == 1);
 }
 
 

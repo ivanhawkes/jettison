@@ -5808,6 +5808,10 @@ TEST_CASE("Navigation meshes are baked of what is cooked, and again only where t
 		REQUIRE(pieced.size() == 1);
 		const Ai::PiecedMesh &mesh = pieced.at("hills/person");
 		CHECK(mesh.read("collision/terrain/moon/r0-c0.collision") == nullptr);
+		CHECK(mesh.file("collision/terrain/moon/r0-c0.collision").empty());
+		CHECK(
+		    mesh.file("collision/terrain/hills/r0-c0.collision") ==
+		    "navigation/hills/person/r0-c0.navigation");
 		CHECK_THROWS_AS(mesh.read("collision/terrain/hills/r5-c0.collision"), std::runtime_error);
 		const Ai::NavigationMesh parts{
 		    "hills/person",

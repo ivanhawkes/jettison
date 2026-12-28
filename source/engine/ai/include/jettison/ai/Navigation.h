@@ -462,8 +462,11 @@ struct PiecedMesh
 	WalkerDefinition walker;
 	std::vector<NavigationLink> links;
 
-	// By a piece's name, its collision file's. Null for one that is not of this terrain. From any
-	// thread; throws std::runtime_error for one whose file is not there.
+	// The part's file, by a piece's name, its collision file's. Empty for one not of this terrain.
+	std::function<std::string(const std::string &piece)> file;
+
+	// The part itself, or null for one not of this terrain. From any thread; throws std::runtime_error
+	// for one whose file is not there.
 	std::function<std::shared_ptr<const NavigationPart>(const std::string &piece)> read;
 };
 using PiecedMeshes = std::map<std::string, PiecedMesh, std::less<>>;

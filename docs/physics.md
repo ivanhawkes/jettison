@@ -171,6 +171,12 @@ The world is then part-way through a step (`SimWorld::PartWay`), from which only
 the run with the error at its next reach for the world, and `Sim::SaveGame::Of` refuses to make a save of it, so
 the last good one stays. A game checks as it starts that every piece's file is there.
 
+**Edited ground,** in a development build: a `Physics::PieceWatch`, asked a few times a second between steps, has a piece
+whose file has changed, or the file of what is read with it, read again (`PhysicsWorld::RereadPiece`). The next step makes
+its body anew, and what moves in the world is put as much higher or lower as the nearest ground under it now is, so nothing is
+buried and a stack stays stacked. What is static keeps its place. A file that cannot be read is logged, and the ground
+stays as it was. The run is then one that no recording replays (`SimWorld::Replayable`), and the log says so.
+
 **Another module may have something of its own read with each piece** (`PhysicsWorld::ReadWithPieces`), on the same
 thread and kept as long: a [navigation mesh's part](ai.md#navigation-meshes) is.
 

@@ -13,6 +13,8 @@
 
 #include <jettison/math/Vector.h>
 
+#include "Convert.h"
+
 namespace Jettison::Physics::Detail
 {
 namespace
@@ -161,6 +163,31 @@ std::vector<double> Pieces::Need(const std::vector<Piece *> &pieces, Jobs::Worke
 		if (load->error)
 			std::rethrow_exception(load->error);
 	return waited;
+}
+
+
+std::shared_ptr<const ShapeEntry> Pieces::Reread(Piece &piece)
+{
+	if (!piece.load)
+		return nullptr;
+
+	// Whatever the reader has begun is let end, or it would be put in this one's place.
+	Read(piece, *piece.load);
+	piece.load->done.wait(false, std::memory_order_acquire);
+	const auto load = std::make_shared<Load>();
+	Read(piece, *load);
+	if (load->error)
+		std::rethrow_exception(load->error);
+	std::shared_ptr<const ShapeEntry> was = piece.load->entry;
+
+	// Higher or lower ground than its box was made for.
+	const JPH::Vec3 centre = load->entry->shape->GetCenterOfMass();
+	const JPH::AABox bounds = load->entry->shape->GetLocalBounds();
+	const std::scoped_lock lock{m_mutex};
+	piece.least = glm::min(piece.least, ToGlmFloat(centre + bounds.mMin));
+	piece.greatest = glm::max(piece.greatest, ToGlmFloat(centre + bounds.mMax));
+	piece.load = load;
+	return was;
 }
 
 

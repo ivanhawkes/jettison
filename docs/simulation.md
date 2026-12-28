@@ -275,8 +275,8 @@ are the world's (`Commit`, which cannot throw). Physics is the engine's one serv
 ([physics](physics.md#determinism-and-saves)).
 
 With `SetRecording(true)`, every command the queue applies is kept with its step (`Recorded()`). Fed
-back to a world started the same way, the commands replay the session to the same hash. A load
-clears the recording.
+back to a world started the same way, the commands replay the session to the same hash. A load clears the recording. Content changed under a running world, as [edited ground](physics.md#keepers) is, leaves it one
+whose recording does not replay (`Replayable()`), until a load.
 
 ### Prediction
 

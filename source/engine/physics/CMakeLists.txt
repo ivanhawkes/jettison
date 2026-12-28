@@ -23,6 +23,7 @@ jettison_add_module(physics
 		include/jettison/physics/Layer.h
 		include/jettison/physics/Parts.h
 		include/jettison/physics/PhysicsWorld.h
+		include/jettison/physics/PieceWatch.h
 		include/jettison/physics/Shape.h
 		include/jettison/physics/SnapshotPicker.h
 		include/jettison/physics/Wheels.h
@@ -44,6 +45,7 @@ jettison_add_module(physics
 		src/Parts.cpp
 		src/PhysicsLog.h
 		src/PhysicsWorld.cpp
+		src/PieceWatch.cpp
 		src/Pieces.cpp
 		src/Pieces.h
 		src/Shapes.cpp

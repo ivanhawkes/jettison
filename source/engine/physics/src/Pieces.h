@@ -99,6 +99,10 @@ class Pieces
 	// in order. How long each was waited for, in milliseconds.
 	std::vector<double> Need(const std::vector<Piece *> &pieces, Jobs::WorkerPool &workers);
 
+	// Reads the piece again and gives the shape it had, or does nothing and gives null where it is not
+	// here. Throws as Need does for one that cannot be read, which stays as it was.
+	std::shared_ptr<const ShapeEntry> Reread(Piece &piece);
+
 	// Keeps the piece with no body of it, and has it read beside the step if it is not here; or no
 	// longer.
 	void Want(Piece &piece, bool wanted);

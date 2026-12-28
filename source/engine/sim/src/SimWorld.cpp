@@ -519,6 +519,7 @@ void SimWorld::Load(std::span<const std::byte> save)
 
 	// What was recorded led to the state just replaced.
 	m_recorded.clear();
+	m_replayable = true;
 	m_partWay = false;
 }
 

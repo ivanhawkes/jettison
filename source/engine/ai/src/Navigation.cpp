@@ -1351,16 +1351,22 @@ NavigationMeshes LoadNavigation(
 			const std::string directory = std::format("{}/{}", kNavigationDirectory, name);
 			if (pPieced != nullptr && !navigation.terrain.empty())
 			{
-				const auto read = [&files, name, directory, walker = *pWalker,
-				                   clusters =
-				                       std::format("{}/{}/", kTerrainCollision, navigation.terrain)](
-				                      const std::string &piece) -> std::shared_ptr<const NavigationPart>
+				const auto file = [directory, clusters = std::format(
+				                                  "{}/{}/", kTerrainCollision, navigation.terrain)](
+				                      const std::string &piece)
 				{
 					if (!piece.starts_with(clusters))
-						return nullptr;
+						return std::string{};
 					const std::filesystem::path cluster{piece.substr(clusters.size())};
-					const std::string path = std::format(
+					return std::format(
 					    "{}/{}{}", directory, cluster.stem().string(), kNavigationExtension);
+				};
+				const auto read = [&files, name, file, walker = *pWalker](
+				                      const std::string &piece) -> std::shared_ptr<const NavigationPart>
+				{
+					const std::string path = file(piece);
+					if (path.empty())
+						return nullptr;
 					const std::optional<std::vector<std::byte>> bytes = files.Read(path);
 					if (!bytes)
 						throw std::runtime_error{
@@ -1371,7 +1377,7 @@ NavigationMeshes LoadNavigation(
 				if (files.Enumerate(directory).empty())
 					throw std::runtime_error{
 					    std::format("Navigation: nothing under {}: content not baked", directory)};
-				pPieced->emplace(name, PiecedMesh{*pWalker, navigation.links, read});
+				pPieced->emplace(name, PiecedMesh{*pWalker, navigation.links, file, read});
 				continue;
 			}
 			std::vector<NavigationPiece> pieces;

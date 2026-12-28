@@ -116,6 +116,10 @@ struct Record
 	Velocity velocity;
 	Detail::FrameWorld *world{nullptr};
 
+	// Its shape has been read again since it was made (PhysicsWorld::RereadPiece). Not saved: a load
+	// makes every body of the shape there is.
+	bool stale{false};
+
 	// What the last step a dynamic body was awake for added to its velocity: gravity less its frame's
 	// change of speed. Asleep, it is left so while it is pulled the same (StaysAsleep). Not saved: a
 	// load leaves none, so the first step after it wakes a sleeper that is pulled.
@@ -1778,6 +1782,88 @@ std::shared_ptr<const void> PhysicsWorld::ReadWith(std::string_view piece, std::
 }
 
 
+namespace
+{
+// How far under a hit the next is looked for, in metres.
+constexpr double kPastHit = 0.01;
+
+
+// The height of the shape's surface under or over a place, of those there are the nearest to one.
+std::optional<double> SurfaceNear(const ShapeEntry &entry, const glm::dvec3 &place, double height)
+{
+	constexpr glm::dvec3 kDown{0.0, -1.0, 0.0};
+
+	std::optional<double> nearest;
+
+	// From over all of it, and to under all of it.
+	const JPH::AABox bounds = entry.shape->GetLocalBounds();
+	const JPH::Vec3 centre = entry.shape->GetCenterOfMass();
+	double from = double{(centre + bounds.mMax).GetY()} + 1.0;
+	const double least = double{(centre + bounds.mMin).GetY()} - 1.0;
+	while (const std::optional<Detail::ShapeHit> hit =
+	           Detail::CastRayOnShape(*entry.shape, {place.x, from, place.z}, kDown, from - least))
+	{
+		const double at = from - hit->distance;
+		if (!nearest || std::abs(at - height) < std::abs(*nearest - height))
+			nearest = at;
+
+		// From inside a solid the next is where it begins.
+		if (hit->distance <= 0.0)
+			break;
+		from = at - kPastHit;
+	}
+	return nearest;
+}
+} // namespace
+
+
+bool PhysicsWorld::RereadPiece(Sim::SimWorld &world, std::string_view name)
+{
+	Impl &impl = *m_pImpl;
+	Detail::Pieces::Piece *piece = impl.pieces ? impl.pieces->Find(name) : nullptr;
+	if (piece == nullptr)
+		return false;
+	const std::shared_ptr<const ShapeEntry> was = impl.pieces->Reread(*piece);
+	if (!was)
+		return false;
+	const ShapeEntry &now = *piece->load->entry;
+	entt::registry &registry = world.Registry();
+	std::size_t moved = 0;
+	for (auto &[ground, record] : impl.records)
+	{
+		if (record.body.shape != name)
+			continue;
+		record.stale = true;
+		const Sim::Transform at = registry.get<Sim::Transform>(ground);
+		for (const auto &[entity, other] : impl.records)
+		{
+			const auto *body = registry.try_get<Body>(entity);
+			if (other.key != record.key || body == nullptr || registry.all_of<OnRails>(entity) ||
+			    (body->kind != BodyKind::Dynamic && body->kind != BodyKind::Character))
+				continue;
+			auto &place = registry.get<Sim::Transform>(entity);
+			const glm::dvec3 local = glm::conjugate(at.orientation) * (place.position - at.position);
+			const std::optional<Detail::ShapeHit> under =
+			    Detail::CastRayOnShape(*was->shape, local, {0.0, -1.0, 0.0}, 2.0 * was->radius);
+			if (!under)
+				continue;
+			const double height = local.y - under->distance;
+			if (const std::optional<double> to = SurfaceNear(now, local, height); to && *to != height)
+			{
+				place.position += at.orientation * glm::dvec3{0.0, *to - height, 0.0};
+				++moved;
+			}
+		}
+	}
+	world.MarkUnreplayable();
+	Core::Log(
+	    Core::Severity::Info, kPhysics,
+	    "piece '{}' is read again, {} bodies moved with its ground: this run cannot be replayed", name,
+	    moved);
+	return true;
+}
+
+
 PieceReads PhysicsWorld::Reads() const
 {
 	return m_pImpl->pieces ? m_pImpl->pieces->Reads() : PieceReads{};
@@ -2184,7 +2270,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	{
 		const Body *body = bodyStorage.contains(entity) ? &bodyStorage.get(entity) : nullptr;
 		const LocalFrame *local = localFrameOf(entity);
-		if (!body || isLetGo(entity) || !transforms.contains(entity) ||
+		if (!body || record.stale || isLetGo(entity) || !transforms.contains(entity) ||
 		    frameOf(entity) != record.key.frame ||
 		    (local ? std::string_view{local->body} : std::string_view{}) != record.key.localFrame ||
 		    (IsPutBy(registry, entity) ? MadeAs(registry, entity, *body) != record.body
@@ -2918,7 +3004,7 @@ std::uint64_t PhysicsWorld::QuietFrom(
 			continue;
 		++bodies;
 		const auto found = impl.records.find(entity);
-		if (found == impl.records.end() ||
+		if (found == impl.records.end() || found->second.stale ||
 		    (IsPutBy(registry, entity) ? MadeAs(registry, entity, body) != found->second.body
 		                               : body != found->second.body) ||
 		    KeyOf(registry, entity) != found->second.key)

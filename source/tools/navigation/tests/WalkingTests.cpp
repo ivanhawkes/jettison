@@ -87,7 +87,7 @@ Ai::PiecedMeshes LandMeshes()
 			            PieceName(piece), {}, ground, {0, piece, 1, 1, double{kSide}}, Serially)));
 		return made;
 	}();
-	return {{kLand, {{}, {}, [](const std::string &piece) { return parts.at(piece); }}}};
+	return {{kLand, {{}, {}, {}, [](const std::string &piece) { return parts.at(piece); }}}};
 }
 
 
