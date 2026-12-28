@@ -193,18 +193,26 @@ if(JETTISON_PRESENTATION)
 	# Audio, behind audio (phase 8c). The libvorbis and libopus decoders are off: each is a system
 	# library found on one machine and not another, and miniaudio decodes WAV, FLAC and MP3 itself.
 	# Its playback backends (PulseAudio, ALSA, JACK) are loaded at run time, not linked. In every
-	# presentation tree since 8c.
+	# presentation tree since 8c. One patch, for speed: miniaudio-gains.patch has the loop that gives a
+	# sound its gains, twice for each sound mixed, know that it has one channel or two, where upstream has
+	# a TODO. The samples are the same to the bit, and 40 sounds mix in 34 us for each 10 ms, not 52
+	# (2026-12-28, J182).
 	block()
 		set(MINIAUDIO_NO_LIBVORBIS ON)
 		set(MINIAUDIO_NO_LIBOPUS ON)
 		set(MINIAUDIO_BUILD_EXAMPLES OFF)
 		set(MINIAUDIO_BUILD_TESTS OFF)
 		set(MINIAUDIO_BUILD_TOOLS OFF)
+		jettison_patches_hash(miniaudio_patches_hash
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-gains.patch")
 		FetchContent_Declare(
 		  miniaudio
 		  GIT_REPOSITORY https://github.com/mackron/miniaudio.git
 		  GIT_TAG 0.11.26
 		  GIT_SHALLOW TRUE
+		  PATCH_COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> checkout -- .
+		  COMMAND "${CMAKE_COMMAND}" -E echo "patches ${miniaudio_patches_hash}"
+		  COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> apply "${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-gains.patch"
 		  SYSTEM
 		  EXCLUDE_FROM_ALL
 		)

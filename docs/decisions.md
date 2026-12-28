@@ -1619,8 +1619,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   that name one sound are one room, which a tunnel's bend and a cave need, so no other shape is wanted. The smallest box has a place first, for a room in
   a room needs no order written down. [Rooms](audio.md#rooms)
 - **The mixer's resampler is the engine's, giving miniaudio's samples to the bit** (2026-12-28, J182). miniaudio runs every sound and bus through its linear
-  resampler a sample at a time, pitched or not, which was 58 % of the mix. It takes another through its own interface, so nothing of it is patched. A
+  resampler a sample at a time, pitched or not, which was 58 % of the mix. It takes another through its own interface. A
   sound at its own pitch is copied, and 40 of them mix in 52 µs for each 10 ms, not 137; pitched, in 95, not 152. Dividing four at once was tried and was slower.
+  The loop that gives a sound its gains, the next dearest, has no such way in, so it is patched (`miniaudio-gains.patch`): 34 µs, to the same bits.
 - **Past its `maxDistance` a sound goes to nothing** (2026-12-28, J182). It was held there at what it had fallen to, however far off: a footstep 60 m
   away was as loud at 5 km, so nothing was ever too far to be mixed. Within the distance nothing changed. [Audio](audio.md#sounds-nobody-hears)
 - **The sound of a place stays the engine's own** (2026-12-28, J180; the user leans to it, so that it can be tuned and made cheaper for slower machines). Doors, reflections and distance are

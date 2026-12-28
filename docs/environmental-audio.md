@@ -212,7 +212,7 @@ Each is a card of [its epic](kanban/00-epics/audio-and-animation/p4-ep-j180-envi
 | | Card | Why there |
 | --- | --- | --- |
 | 1 | [A room heard from outside it](kanban/01-to-do/audio-and-animation/p4-ft-j181-a-room-heard-from-outside-it.md) | The largest change of the three tried: as loud as the sound itself, where the ring's is 3 dB under it and the reflections' 12 to 19 dB under |
-| 2 | [Sounds nobody hears, rested](kanban/02-in-progress/audio-and-animation/p4-ft-j182-sounds-nobody-hears-rested.md) | Heard by nobody, and worth most to a slow machine |
+| 2 | [Sounds nobody hears, rested](kanban/03-done/audio-and-animation/p4-ft-j182-sounds-nobody-hears-rested.md) | Heard by nobody, and worth most to a slow machine |
 | 2b | [The sounds that matter, first](kanban/01-to-do/audio-and-animation/p4-ft-j191-the-sounds-that-matter-first.md) | Rests what the second card would still mix, when there is too much. Added after this was written |
 | 3 | [A smoother ring of three bands](kanban/01-to-do/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md) | Tried, cheap, and it brings the module and its measures |
 | 4 | [Air and echoes outdoors](kanban/01-to-do/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md) | One number for each sound, and a few delays |

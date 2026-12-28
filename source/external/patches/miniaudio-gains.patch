@@ -1,0 +1,24 @@
+--- a/miniaudio.h
++++ b/miniaudio.h
+@@ -45086,8 +45086,20 @@ MA_API void ma_copy_and_apply_volume_factor_per_channel_f32(float* pFramesOut, c
+ {
+     ma_uint64 iFrame;
+ 
++    /* With the channel count known the compiler does several samples at once, to the same bits. */
++    if (channels == 1) {
++        ma_copy_and_apply_volume_factor_f32(pFramesOut, pFramesIn, frameCount, pChannelGains[0]);
++        return;
++    }
++
+     if (channels == 2) {
+-        /* TODO: Do an optimized implementation for stereo and mono. Can do a SIMD optimized implementation as well. */
++        const float gain0 = pChannelGains[0];
++        const float gain1 = pChannelGains[1];
++        for (iFrame = 0; iFrame < frameCount; iFrame += 1) {
++            pFramesOut[iFrame*2 + 0] = pFramesIn[iFrame*2 + 0] * gain0;
++            pFramesOut[iFrame*2 + 1] = pFramesIn[iFrame*2 + 1] * gain1;
++        }
++        return;
+     }
+ 
+     for (iFrame = 0; iFrame < frameCount; iFrame += 1) {

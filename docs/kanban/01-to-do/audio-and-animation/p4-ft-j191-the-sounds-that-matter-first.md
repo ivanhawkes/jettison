@@ -27,5 +27,5 @@ When too much sounds at once, what matters most to play is heard, and the rest i
 
 ## Why
 
-The user named it (2026-12-28). [Resting](../../02-in-progress/audio-and-animation/p4-ft-j182-sounds-nobody-hears-rested.md) leaves out what nobody could hear; this chooses among what could be, so that the mix is not mud.
+The user named it (2026-12-28). [Resting](../../03-done/audio-and-animation/p4-ft-j182-sounds-nobody-hears-rested.md) leaves out what nobody could hear; this chooses among what could be, so that the mix is not mud.
 Overwatch does it, as its sound team told GDC in 2016 (*The Elusive Goal: Play by Sound*). What is written here is from others' notes of that talk, not the talk: a sound's importance is worked out and puts it in one of about four ranks, the lowest left out, and the notes [differ](http://heyizhou.net/notes/overwatch-sound-design) [on](https://igordallavanzi.wixsite.com/gamenoise/single-post/2016/10/04/mastery-through-sounds-the-challenge-of-overwatch) the ranks' sizes.
