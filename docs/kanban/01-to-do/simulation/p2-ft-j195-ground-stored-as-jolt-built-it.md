@@ -1,6 +1,6 @@
 ---
 title: 'Ground stored as Jolt built it'
-description: 'A shape the cook builds, read in half a millisecond'
+description: 'A shape the cook builds, read in half a ms'
 date: '2026-12-28'
 author: Ivan Hawkes
 params:
