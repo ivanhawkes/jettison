@@ -2031,6 +2031,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   to change: five seconds drawn and unwritten before a recording's first picture (`kLeadSeconds`), x264 at a quality of
   16. [Recording](recording.md)
 
+- **A video has 8 bits a channel, its colour changed by way of 10 and dithered down** (2026-12-29, J175). The steps in a slow sky came of the change of
+  colour, which rounded an already dithered picture again without a dither. Tried and not kept: pictures of 10 bits from the engine, which made the video no
+  smoother and take a pass, 66 MiB and a format more; x264's `-tune grain`, which leaves more steps; High 10 as the default, which Windows' own decoder does not
+  read, so it is `--bits 10`. A best guess, open to change: x264's `-aq-strength` at 1.3. [Recording](recording.md#8-bits-or-10)
+
 - **A recording asks for the pages of meshes ahead of its view, by a tenth of their distance** (2026-12-29, J197). By the camera's own
   speed was no better and more to keep. A best guess, open to change (`kRecordedPagesAhead`). [Streaming
   meshlets](rendering.md#streaming-meshlets)

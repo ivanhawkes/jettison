@@ -37,6 +37,15 @@ AAC_PRIMING_FRAMES = 1024
 # Of x264's scale: nothing to be seen lost, before YouTube encodes it again.
 QUALITY = 16
 
+# The change of colour goes by 10 bits. ffmpeg dithers what it brings down to 8 from more, and not what comes to it at 8:
+# straight to 8 the picture's own dither is rounded off again, which is steps in a slow gradient, of colour most of all.
+CHANGE_COLOUR = ("scale=threads=8:in_range=full:out_range=limited:out_color_matrix=bt709:"
+                 "flags=accurate_rnd+full_chroma_int,format=yuv420p10le,")
+TO_BITS = {8: "scale=threads=8,format=yuv420p,", 10: ""}
+
+# For x264. At 8 bits what is flat and slow gets more of the rate than by default, 1, or its dither is smoothed off.
+ENCODING = {8: ["-profile:v", "high", "-aq-strength", "1.3"], 10: ["-profile:v", "high10"]}
+
 # Near what a frame takes at 3840 x 2160 with every costly setting on: what the cost said first is reckoned by.
 FRAME_SECONDS = 0.03
 
@@ -53,14 +62,13 @@ class FoundLate(Failed):
     """A stretch to be made again with every sample waited for."""
 
 
-def pictures_command(size, rate, quality, preset, out):
+def pictures_command(size, rate, bits, quality, preset, out):
     group = max(1, round(rate / 2))
     return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
             "-f", "rawvideo", "-pixel_format", "bgr0", "-video_size", size, "-framerate", str(rate), "-i", "pipe:0",
-            "-vf", ("scale=threads=8:in_range=full:out_range=limited:out_color_matrix=bt709:"
-                    "flags=accurate_rnd+full_chroma_int,format=yuv420p,"
+            "-vf", (CHANGE_COLOUR + TO_BITS[bits] +
                     "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"),
-            "-c:v", "libx264", "-profile:v", "high", "-preset", preset, "-crf", str(quality), "-bf", str(B_FRAMES),
+            "-c:v", "libx264", *ENCODING[bits], "-preset", preset, "-crf", str(quality), "-bf", str(B_FRAMES),
             "-g", str(group), "-flags", "+cgop",
             "-movflags", "+negative_cts_offsets", "-use_editlist", "0", "-f", "mp4", out]
 
@@ -196,7 +204,7 @@ def plan_of(arguments):
         "program": arguments.program, "built": [built.st_size, built.st_mtime_ns],
         "from": str(arguments.start), "to": str(arguments.end), "size": arguments.size, "rate": str(arguments.rate),
         "samples": arguments.samples, "shutter": arguments.shutter, "lead": arguments.lead, "best": arguments.best,
-        "stretch": arguments.stretch, "quality": arguments.quality, "preset": arguments.preset}
+        "stretch": arguments.stretch, "bits": arguments.bits, "quality": arguments.quality, "preset": arguments.preset}
 
 
 def open_parts(parts, plan):
@@ -249,7 +257,8 @@ def draw(arguments, parts, stretches, making):
             engine = [*arguments.program, *engine_flags(arguments, first / rate, last / rate, card),
                       "--record-samples", str(arguments.samples), "--record-shutter", str(arguments.shutter),
                       "--record-lead", str(arguments.lead)]
-            encoder = pictures_command(arguments.size, rate, arguments.quality, arguments.preset, unfinished)
+            encoder = pictures_command(
+                arguments.size, rate, arguments.bits, arguments.quality, arguments.preset, unfinished)
             log = os.path.join(parts, f"engine-{number}.log")
             try:
                 try:
@@ -368,6 +377,8 @@ def parse(argv):
     parser.add_argument("--gpu", action="append", help="part of a graphics card's name; again for each to use")
     parser.add_argument("--stretch", type=float, default=30, help="the seconds each engine makes at a time, or near")
     parser.add_argument("--lead", type=float, default=5, help="the seconds each draws, unwritten, before them")
+    parser.add_argument("--bits", type=int, choices=sorted(ENCODING), default=8,
+                        help="a channel's: 8 opens in the most places; 10 is smaller and as smooth where it opens")
     parser.add_argument("--quality", type=int, default=QUALITY, help="x264's -crf: lower is better and larger")
     parser.add_argument("--preset", default="medium", help="x264's preset: how long it takes over the size")
     parser.add_argument("program", nargs="+", help="after --, the engine program and its arguments")

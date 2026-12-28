@@ -95,6 +95,32 @@ def test_the_picture_and_the_sound_are_whole_and_in_step(tmp_path, engine, rate)
     assert b"elst" not in data
 
 
+@pytest.mark.parametrize("bits", [8, 10])
+def test_a_slow_gradient_has_no_steps(tmp_path, bits):
+    # Four levels of grey across the picture, dithered as the engine's output pass does (colour.glsl). At a finer quality
+    # than the default's: it is the change of colour that is held here, and so small a picture gives x264 little to go by.
+    width, height, block = 512, 64, 32
+    shade = [40 + 4 * x / width for x in range(width)]
+    picture = bytearray()
+    for y in range(height):
+        for x in range(width):
+            share = (0.75487767 * x + 0.56984029 * y) % 1 - 0.5
+            picture += bytes([round(shade[x] + share * 0.98)] * 3 + [0])
+    out = tmp_path / "gradient.mp4"
+    subprocess.run(
+        record_video.pictures_command(f"{width}x{height}", 60, bits, 10, "medium", str(out)),
+        input=bytes(picture) * 4, check=True)
+    form, kind = {8: ("yuv420p", "B"), 10: ("yuv420p10le", "H")}[bits]
+    luma = array.array(kind, decoded(out, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", form))[:width * height]
+
+    # What an eye makes of each block is the light that was drawn there, whatever level is nearest.
+    for left in range(0, width, block):
+        seen = sum(sum(luma[y * width + left:y * width + left + block]) for y in range(height))
+        seen /= height * block * 2 ** (bits - 8)
+        drawn = 16 + sum(shade[left:left + block]) / block * 219 / 255
+        assert abs(seen - drawn) < 0.15, left
+
+
 def test_an_engine_that_fails_leaves_no_video(tmp_path, engine, monkeypatch, capsys):
     monkeypatch.setenv("FAIL", "40")
     code, out = make(tmp_path, engine, "--to", "3")

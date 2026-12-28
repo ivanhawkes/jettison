@@ -23,6 +23,7 @@ settings.
 | `--best` | [Every costly setting at its best](#at-its-best) |
 | `--gpu` | A graphics card to draw on, by part of its name; again for each |
 | `--stretch`, `--lead` | The seconds each engine makes at a time, 30, and draws unwritten before them, 5 |
+| `--bits` | A channel's: 8, which opens in the most places, or [10](#8-bits-or-10) |
 | `--quality`, `--preset` | x264's `-crf`, 16, and its preset, `medium` |
 
 A preview is one frame a picture. The video itself is `--best --samples 16`, on every card there is:
@@ -44,6 +45,18 @@ step.
 
 The video is written under another name and takes its own once it is whole: the engines and the encoders ended well, and it
 has every picture asked for. A run that failed leaves none.
+
+### 8 bits or 10
+
+The engine's pictures are dithered as they are rounded to 8 bits ([the frame](rendering.md#the-frame)), so what lies between two
+levels is in them. The change of colour to 4:2:0 rounds again, and ffmpeg dithers that only where it comes down from more bits: straight from 8 to 8
+it put the steps back. It goes by 10 bits, therefore, and is dithered on the way down. x264 then smooths off some of the dither, less with more of its
+rate given to what is flat (`-aq-strength` 1.3).
+
+`--bits 10` leaves out the way down, and encodes H.264 High 10 from the same pictures: a file a quarter smaller, or in a sky less than half as large, and about as smooth or smoother.
+It opens in fewer places. Windows' own H.264 decoder has [no profile past High](https://learn.microsoft.com/en-us/windows/win32/medfound/h-264-video-decoder), and players
+and editors built on ffmpeg read it. YouTube takes it but [recommends HEVC, VP9 or AV1](https://support.google.com/youtube/answer/7126552) for 10 bits, and High for a video of ordinary range
+(both read 2026-12-29). So 8 is the default. The measurements are on [J175's card](kanban/03-done/rendering/p4-ft-j175-the-last-rounding-dithered.md).
 
 ### In stretches
 
