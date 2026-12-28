@@ -27,6 +27,11 @@ reason:
     helm_held: "他の誰かが機体を操縦しています"
     not_at_helm: "送信者は機体を操縦していません"
     no_such_tree: "振る舞い{0}は存在しません"
+    no_such_mesh: "歩ける場所{0}は存在しません"
+    not_on_mesh: "そこへは歩いて行けません"
+    off_mesh: "近くに歩ける場所がありません"
+    no_way: "そこへ行く道がありません"
+    in_the_way: "何かが道をふさいでいます"
   physics:
     not_at_helm: "送信者は機体を操縦していません"
     not_controller: "送信者はそのキャラクターを指揮していません"

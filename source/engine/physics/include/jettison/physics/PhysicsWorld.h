@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/physics/Components.h>
@@ -309,6 +310,10 @@ class PhysicsWorld final : public Sim::WorldService
 	// What steering keeps clear of a body. Throws
 	// std::invalid_argument for a shape that is not defined.
 	double ShapeRadius(std::string_view name) const;
+
+	// The defined shape's box in its body's axes, its least corner and then its greatest: how high a
+	// character's middle is over its feet, or what of a floor a door shuts. Throws as ShapeRadius does.
+	std::pair<glm::vec3, glm::vec3> ShapeBounds(std::string_view name) const;
 
 	// The largest ShapeRadius of any shape defined: how far beyond a point a body's shape can reach,
 	// which a query for what is near widens itself by. None while no shape is defined.

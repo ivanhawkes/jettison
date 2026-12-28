@@ -331,7 +331,7 @@ flowchart TD
 
 | Sanitised suite | Why it runs under the sanitisers |
 |---|---|
-| `sim`, `spatial`, `physics`, `ai`, `dock`, `transit` | Their state hashes are pinned, and must be the same under the sanitisers; `transit`'s passages are saved and loaded mid-way |
+| `sim`, `spatial`, `physics`, `ai`, `navigation`, `dock`, `transit` | Their state hashes are pinned, and must be the same under the sanitisers; `transit`'s passages are saved and loaded mid-way |
 | `vfs` | Packs are bytes from a [mod](glossary.md#mod) |
 | `script` | Script modules are bytes from a mod (its test modules are built explicitly) |
 | `serialise` | The binary reader parses every save and its truncations |
@@ -353,7 +353,7 @@ A gate builds both trees, but runs only the suites that carry a CTest label (`LA
 
 | Label | Suites | Run in |
 |---|---|---|
-| `fingerprint` | `sim`, `spatial`, `physics`, `ai`, `dock`, `transit`: the suites whose state hashes are pinned | `clang-release` |
+| `fingerprint` | `sim`, `spatial`, `physics`, `ai`, `navigation`, `dock`, `transit`: the suites whose state hashes are pinned | `clang-release` |
 | `smoke` | `host` (a session's start-up, a server's session) and `sample-ground` (the ground sample's game, played against a server) | `clang-release` (both); `clang-cpu` (`host`: the sample is not built there) |
 
 `--weekly` runs every suite of both trees. A suite that pins hashes, or starts a session, takes its label

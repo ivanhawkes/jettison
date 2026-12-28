@@ -1,8 +1,10 @@
 #include <jettison/ai/BehaviourTree.h>
 #include <jettison/ai/Helm.h>
+#include <jettison/ai/Navigation.h>
 #include <jettison/ai/Steering.h>
 #include <jettison/ai/Types.h>
 #include <jettison/ai/UtilityAi.h>
+#include <jettison/ai/Walking.h>
 
 #include <jettison/physics/Components.h>
 #include <jettison/reflect/Reflect.h>
@@ -33,7 +35,12 @@ void RegisterTypes()
 		    .Value<Reason::NoPilot>("no_pilot")
 		    .Value<Reason::HelmHeld>("helm_held")
 		    .Value<Reason::NotAtHelm>("not_at_helm")
-		    .Value<Reason::NoSuchTree>("no_such_tree");
+		    .Value<Reason::NoSuchTree>("no_such_tree")
+		    .Value<Reason::NoSuchMesh>("no_such_mesh")
+		    .Value<Reason::NotOnMesh>("not_on_mesh")
+		    .Value<Reason::OffMesh>("off_mesh")
+		    .Value<Reason::NoWay>("no_way")
+		    .Value<Reason::InTheWay>("in_the_way");
 		constexpr Attribute kDefined = Attribute::Saved;
 		RegisterEnum<Curve>("Ai.Curve")
 		    .Value<Curve::Linear>("Linear")
@@ -164,6 +171,95 @@ void RegisterTypes()
 		    .Field<&DestinationRefused::sender>("sender", Attribute::Saved)
 		    .Field<&DestinationRefused::vehicle>("vehicle", Attribute::Saved)
 		    .Field<&DestinationRefused::reason>("reason", Attribute::Saved);
+
+		RegisterType<WalkerDefinition>("Ai.WalkerDefinition")
+		    .Field<&WalkerDefinition::height>("height", kDefined)
+		    .Field<&WalkerDefinition::radius>("radius", kDefined)
+		    .Field<&WalkerDefinition::step>("step", kDefined)
+		    .Field<&WalkerDefinition::slope>("slope", kDefined)
+		    .Field<&WalkerDefinition::costs>("costs", kDefined);
+		RegisterType<NavigationSolid>("Ai.NavigationSolid")
+		    .Field<&NavigationSolid::collision>("collision", kDefined)
+		    .Field<&NavigationSolid::shape>("shape", kDefined);
+		RegisterType<NavigationLink>("Ai.NavigationLink")
+		    .Field<&NavigationLink::from>("from", kDefined)
+		    .Field<&NavigationLink::to>("to", kDefined)
+		    .Field<&NavigationLink::kind>("kind", kDefined)
+		    .Field<&NavigationLink::cost>("cost", kDefined)
+		    .Field<&NavigationLink::both>("both", kDefined);
+		RegisterType<NavigationDefinition>("Ai.NavigationDefinition")
+		    .Field<&NavigationDefinition::walkers>("walkers", kDefined)
+		    .Field<&NavigationDefinition::terrain>("terrain", kDefined)
+		    .Field<&NavigationDefinition::solids>("solids", kDefined)
+		    .Field<&NavigationDefinition::links>("links", kDefined);
+		RegisterType<NavigationTile>("Ai.NavigationTile")
+		    .Field<&NavigationTile::row>("row", kDefined)
+		    .Field<&NavigationTile::column>("column", kDefined)
+		    .Field<&NavigationTile::base>("base", kDefined)
+		    .Field<&NavigationTile::vertices>("vertices", kDefined)
+		    .Field<&NavigationTile::sides>("sides", kDefined)
+		    .Field<&NavigationTile::surfaces>("surfaces", kDefined)
+		    .Field<&NavigationTile::corners>("corners", kDefined)
+		    .Field<&NavigationTile::triangleCounts>("triangleCounts", kDefined)
+		    .Field<&NavigationTile::triangles>("triangles", kDefined)
+		    .Field<&NavigationTile::points>("points", kDefined);
+		RegisterType<NavigationPiece>("Ai.NavigationPiece")
+		    .Field<&NavigationPiece::cell>("cell", kDefined)
+		    .Field<&NavigationPiece::heightCell>("heightCell", kDefined)
+		    .Field<&NavigationPiece::tileCells>("tileCells", kDefined)
+		    .Field<&NavigationPiece::surfaces>("surfaces", kDefined)
+		    .Field<&NavigationPiece::tiles>("tiles", kDefined);
+
+		RegisterEnum<WalkState>("Ai.WalkState")
+		    .Value<WalkState::Going>("Going")
+		    .Value<WalkState::Arrived>("Arrived")
+		    .Value<WalkState::Blocked>("Blocked")
+		    .Value<WalkState::AtLink>("AtLink");
+		RegisterEnum<WalkEnd>("Ai.WalkEnd")
+		    .Value<WalkEnd::Turn>("Turn")
+		    .Value<WalkEnd::Destination>("Destination")
+		    .Value<WalkEnd::Short>("Short")
+		    .Value<WalkEnd::Link>("Link")
+		    .Value<WalkEnd::Aside>("Aside");
+		RegisterType<Walker>("Ai.Walker")
+		    .Field<&Walker::mesh>("mesh", Attribute::Saved)
+		    .Field<&Walker::on>("on", Attribute::Saved)
+		    .Field<&Walker::speed>("speed", Attribute::Saved)
+		    .Field<&Walker::arrival>("arrival", Attribute::Saved);
+		RegisterType<WalkTo>("Ai.WalkTo")
+		    .Field<&WalkTo::destination>("destination", Attribute::Saved)
+		    .Field<&WalkTo::corner>("corner", Attribute::Saved)
+		    .Field<&WalkTo::after>("after", Attribute::Saved)
+		    .Field<&WalkTo::corners>("corners", Attribute::Saved)
+		    .Field<&WalkTo::end>("end", Attribute::Saved)
+		    .Field<&WalkTo::state>("state", Attribute::Saved)
+		    .Field<&WalkTo::link>("link", Attribute::Saved)
+		    .Field<&WalkTo::back>("back", Attribute::Saved)
+		    .Field<&WalkTo::asideFor>("asideFor", Attribute::Saved)
+		    .Field<&WalkTo::due>("due", Attribute::Saved)
+		    .Field<&WalkTo::mark>("mark", Attribute::Saved)
+		    .Field<&WalkTo::marked>("marked", Attribute::Saved);
+		RegisterType<Blocks>("Ai.Blocks");
+		RegisterType<SetWalk>("Ai.SetWalk")
+		    .Field<&SetWalk::sender>("sender", Attribute::Saved)
+		    .Field<&SetWalk::walker>("walker", Attribute::Saved)
+		    .Field<&SetWalk::destination>("destination", Attribute::Saved);
+		RegisterType<ClearWalk>("Ai.ClearWalk")
+		    .Field<&ClearWalk::sender>("sender", Attribute::Saved)
+		    .Field<&ClearWalk::walker>("walker", Attribute::Saved);
+		RegisterType<WalkArrived>("Ai.WalkArrived")
+		    .Field<&WalkArrived::walker>("walker", Attribute::Saved);
+		RegisterType<WalkBlocked>("Ai.WalkBlocked")
+		    .Field<&WalkBlocked::walker>("walker", Attribute::Saved)
+		    .Field<&WalkBlocked::reason>("reason", Attribute::Saved);
+		RegisterType<WalkerAtLink>("Ai.WalkerAtLink")
+		    .Field<&WalkerAtLink::walker>("walker", Attribute::Saved)
+		    .Field<&WalkerAtLink::kind>("kind", Attribute::Saved)
+		    .Field<&WalkerAtLink::to>("to", Attribute::Saved);
+		RegisterType<WalkRefused>("Ai.WalkRefused")
+		    .Field<&WalkRefused::sender>("sender", Attribute::Saved)
+		    .Field<&WalkRefused::walker>("walker", Attribute::Saved)
+		    .Field<&WalkRefused::reason>("reason", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;

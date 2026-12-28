@@ -450,6 +450,28 @@ FetchContent_MakeAvailable(mikktspace)
 add_library(mikktspace STATIC EXCLUDE_FROM_ALL "${mikktspace_SOURCE_DIR}/mikktspace.c")
 target_include_directories(mikktspace SYSTEM PUBLIC "${mikktspace_SOURCE_DIR}")
 
+# Navigation meshes, baked by the cook and by nothing that runs (source/tools/navigation): Recast, the
+# usual tool for them, zlib. Chosen over a cut of the ground into rectangles of ours, which made ten times
+# the polygons of a room set askew (J156). Detour, its other half, is not built: it takes a tile's offsets
+# as they are, unchecked, and can shut part of a mesh only by baking tiles as the game runs. Its last release
+# is of May 2023, so the pin is its main of 2026-02-27. Built from its sources, whose own project makes
+# warnings errors and builds a demo, without FMAs, so that every build type bakes the same bytes.
+# mergeRegionHoles (RecastContour.cpp) reads an entry of an array past those it has written, by the wrong
+# index (their issue 442, open since 2023, and pull request 860), so what it bakes could hang on what was in
+# memory: the baker gives it an allocator that clears (NavigationBake.cpp).
+FetchContent_Declare(
+  recastnavigation
+  GIT_REPOSITORY https://github.com/recastnavigation/recastnavigation.git
+  GIT_TAG 9f4ce64458dfae86e1239c525ddc219c4e9e06f1
+  SOURCE_SUBDIR _fetchcontent_no_cmake
+)
+FetchContent_MakeAvailable(recastnavigation)
+file(GLOB recast_sources "${recastnavigation_SOURCE_DIR}/Recast/Source/*.cpp")
+add_library(recast STATIC EXCLUDE_FROM_ALL ${recast_sources})
+target_include_directories(recast SYSTEM PUBLIC "${recastnavigation_SOURCE_DIR}/Recast/Include")
+target_compile_options(recast PRIVATE -ffp-contract=off)
+target_compile_definitions(recast PUBLIC RC_DISABLE_ASSERTS)
+
 # Mesh optimisation, behind geometry: vertex cache and fetch order, simplification for levels of
 # detail, the vertex and index codecs of the cooked GLB's EXT_meshopt_compression, and the meshlet
 # hierarchy of the page file with the meshlet codec. Chosen

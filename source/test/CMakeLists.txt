@@ -166,6 +166,7 @@ if(JETTISON_DEPENDENCY_PROBE)
 		Tracy::TracyClient
 		GPUOpen::VulkanMemoryAllocator
 		mikktspace
+		recast
 		meshoptimizer
 		Jolt
 		Freetype::Freetype

@@ -14,7 +14,7 @@ target_include_directories(jettison_cook_tree PRIVATE "${PROJECT_SOURCE_DIR}/ass
 target_link_options(jettison_cook_tree PUBLIC "LINKER:--build-id")
 target_link_libraries(jettison_cook_tree
 	PUBLIC Jettison::Geometry
-	PRIVATE jettison_collision_bake Jettison::Animation Jettison::Jobs Jettison::Physics Jettison::Platform
+	PRIVATE jettison_collision_bake jettison_navigation_bake Jettison::Animation Jettison::Jobs Jettison::Physics Jettison::Platform
 		Jettison::Serialise
 		Jettison::Reflect Jettison::Core Jettison::Math fastgltf glm ktx openriglogic_dna stb yaml-cpp::yaml-cpp
 		jettison_warnings)
@@ -31,7 +31,7 @@ if(JETTISON_BUILD_TESTS)
 		JETTISON_COOK_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 	target_include_directories(jettison_cook_tests PRIVATE "${PROJECT_SOURCE_DIR}/assets/shaders/include")
 	target_link_libraries(jettison_cook_tests PRIVATE
-		jettison_cook_tree Jettison::Animation Jettison::Physics Jettison::Core fastgltf glm ktx openriglogic_dna stb
+		jettison_cook_tree Jettison::Ai Jettison::Animation Jettison::Physics Jettison::Core fastgltf glm ktx openriglogic_dna stb
 		yaml-cpp::yaml-cpp jettison_test_support doctest::doctest_with_main jettison_warnings)
 	set_target_properties(jettison_cook_tests PROPERTIES FOLDER "Test")
 	add_test(NAME cook COMMAND jettison_cook_tests)

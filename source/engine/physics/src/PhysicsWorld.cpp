@@ -68,6 +68,9 @@ namespace Jettison::Physics
 {
 namespace
 {
+// Jolt's, whose own is declared with no definition, so nothing may take a reference to it.
+constexpr JPH::CollisionGroup::GroupID kNoGroup = JPH::CollisionGroup::cInvalidGroup;
+
 // The layout Save writes inside the world's save, which a world's own version does not see. Until
 // player testing a change to it changes it in place (docs/decisions.md, "Formats change in place
 // until player testing"), and a save of another layout is refused.
@@ -256,7 +259,7 @@ std::optional<std::string> Unmakeable(
 		return std::format("names shape '{}', which is not defined", body.shape);
 	if (body.layer && !layers.contains(*body.layer))
 		return std::format("is in layer '{}', which is not defined", *body.layer);
-	if (body.group == JPH::CollisionGroup::cInvalidGroup)
+	if (body.group == kNoGroup)
 		return std::format("is in group {}, which Jolt keeps for none", *body.group);
 
 	// Also what keeps a body from being made again every step: a NaN is unequal to itself, so a
@@ -611,7 +614,7 @@ class CastBodies final : public JPH::BodyFilter
 		// An ungrouped body is in Jolt's group for none, which no group asked for matches.
 		const JPH::CollisionGroup::GroupID group = body.GetCollisionGroup().GetGroupID();
 		return (m_options.sensors || !body.IsSensor()) && EntityOf(body) != m_options.ignore &&
-		       (group == JPH::CollisionGroup::cInvalidGroup || m_options.group != group);
+		       (group == kNoGroup || m_options.group != group);
 	}
 
   private:
@@ -1226,9 +1229,7 @@ struct PhysicsWorld::Impl
 	{
 		if (!body.group && !jointed)
 			return {};
-		return {
-		    apart.GetPtr(), body.group.value_or(JPH::CollisionGroup::cInvalidGroup),
-		    entt::to_integral(entity)};
+		return {apart.GetPtr(), body.group.value_or(kNoGroup), entt::to_integral(entity)};
 	}
 
 
@@ -1743,6 +1744,19 @@ double PhysicsWorld::ShapeRadius(std::string_view name) const
 	if (!entry)
 		throw std::invalid_argument{std::format("Physics: shape '{}' is not defined", name)};
 	return entry->radius;
+}
+
+
+std::pair<glm::vec3, glm::vec3> PhysicsWorld::ShapeBounds(std::string_view name) const
+{
+	const ShapeEntry *entry = m_pImpl->FindShape(name);
+	if (!entry)
+		throw std::invalid_argument{std::format("Physics: shape '{}' is not defined", name)};
+
+	// Jolt has a shape's bounds from its centre of mass, which a compound's is moved to.
+	const JPH::Vec3 centre = entry->shape->GetCenterOfMass();
+	const JPH::AABox bounds = entry->shape->GetLocalBounds();
+	return {Detail::ToGlmFloat(centre + bounds.mMin), Detail::ToGlmFloat(centre + bounds.mMax)};
 }
 
 

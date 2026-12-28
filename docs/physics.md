@@ -481,7 +481,7 @@ cannot be made ([why](decisions.md#physics)).
 | Component | Holds |
 | --- | --- |
 | `Physics::Character` | How it walks, read every step: its steepest slope, its highest step, the most it pushes with, and the size of its ground grid. One without walks by Jolt's defaults, 50 degrees, 40 cm and 100 N, and has no grid |
-| `Physics::CharacterControls` | The velocity it is asked to walk at, relative to what it stands on, in its own axes (+X right, +Y up, forward along -Z, as a vehicle's). State, set only by the command `Physics::SetCharacterControls` |
+| `Physics::CharacterControls` | The velocity it is asked to walk at, relative to what it stands on, in its own axes (+X right, +Y up, forward along -Z, as a vehicle's). State, set only by the command `Physics::SetCharacterControls`, and for one that [walks](ai.md#walking) by `Ai::Walking` |
 | `Physics::CharacterState` | What it stood on as the last step ended: its `GroundState` (on the ground, on ground too steep, touching what does not hold it, in the air), the entity, the ground's normal and velocity, and its **locomotion velocity**. Written every step, saved, and shown in snapshots |
 | `Physics::CharacterGround` | The ground about it, for its feet: a grid of cells in its own axes, each with a height and a normal. Written every step for a character with a grid, and shown in snapshots; not state, so neither saved nor hashed |
 

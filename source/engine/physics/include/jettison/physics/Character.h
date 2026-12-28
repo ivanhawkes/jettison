@@ -55,9 +55,9 @@ struct Character
 // What a character is asked to do: walk at this velocity relative to what it stands on, in metres a
 // second in its own axes, which its Sim::Transform's orientation gives (+X to its right, +Y up, forward
 // along -Z, as a vehicle's). Taken from the ground only: upward is a jump, and in the air the character
-// carries on as it left the ground. State, set only by SetCharacterControls. Registered with Reflect,
-// its field Saved, by RegisterTypes; a world registers it as a component with
-// PhysicsWorld::AttachCharacters.
+// carries on as it left the ground. State, set only by SetCharacterControls, and for a walker by
+// Ai::Walking. Registered with Reflect, its field Saved, by RegisterTypes; a world registers it as a
+// component with PhysicsWorld::AttachCharacters.
 struct CharacterControls
 {
 	glm::vec3 velocity{0.0f};

@@ -30,6 +30,11 @@ reason:
     helm_held: someone else is at the vehicle's helm
     not_at_helm: its sender is not at the vehicle's helm
     no_such_tree: there is no behaviour {0}
+    no_such_mesh: there is no mesh {0} to walk on
+    not_on_mesh: that is no place to walk to
+    off_mesh: there is nowhere near to walk
+    no_way: there is no way there
+    in_the_way: something is in the way
   physics:
     not_at_helm: its sender is not at the vehicle's helm
     not_controller: its sender does not command the character

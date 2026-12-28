@@ -387,6 +387,18 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   A vehicle kept clear by its shape is slowed only in its speed towards the face it would meet, so it
   slides along one met aslant rather than stopping against it. Both found flying a vehicle 20 m long
   in under a roof 8 m over its berth; neither softens thrust. [AI](ai.md)
+- **Recast bakes the navigation meshes, and nothing of it runs** (2026-12-28, J156). Our own cut of the ground into
+  rectangles was tried first, and a room turned by 30 degrees took 756 polygons to Recast's 62. Its bake gave the same bytes at
+  every level of optimisation and on any number of threads, so long as no multiply and add are fused and its memory is cleared, for it
+  reads some it has not written. Detour, which searches such meshes, is not used: it takes a file's offsets unchecked, and to
+  shut a door bakes a tile as the game runs. The reader, the search and the cuts round what stands there are ours, some
+  hundreds of lines, checked against damaged files. [AI](ai.md#navigation-meshes)
+- **A walker's next two corners are saved, and its way is not** (2026-12-28, J156). The way is looked for again twice a
+  second, so it need not be; but a world loaded that looked afresh at once would walk on otherwise than the one
+  saved. [AI](ai.md#determinism-and-saves)
+- **The first by entity goes first** (2026-12-28, J156; a best guess, open to change). Avoidance alone leaves two people head on in a doorway
+  for ever, each waiting. A rule that ranks any two the same way in every machine cannot, and whoever makes way takes
+  the rank of the one it is for, so a crowd at a door lets one through at a time. [AI](ai.md#walking)
 - **Agents act through commands applied at once** (2026-11-12). A behaviour tree's task sends the
   commands a player would, and `Sim::SimWorld::Apply` applies each as it is sent, through the same
   handler and checks. They are not queued, because the queue is what a session records, and a replay

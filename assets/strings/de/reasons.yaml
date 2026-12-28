@@ -27,6 +27,11 @@ reason:
     helm_held: jemand anderes ist am Steuer des Fahrzeugs
     not_at_helm: der Absender ist nicht am Steuer des Fahrzeugs
     no_such_tree: es gibt kein Verhalten {0}
+    no_such_mesh: es gibt kein Wegenetz {0}
+    not_on_mesh: dorthin kann man nicht gehen
+    off_mesh: in der Nähe kann man nirgends gehen
+    no_way: es führt kein Weg dorthin
+    in_the_way: etwas steht im Weg
   physics:
     not_at_helm: der Absender ist nicht am Steuer des Fahrzeugs
     not_controller: der Absender befehligt die Figur nicht

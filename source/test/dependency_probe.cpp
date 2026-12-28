@@ -14,6 +14,7 @@
 #include <riglogic/RigLogic.h>
 
 #include <GLFW/glfw3.h>
+#include <Recast.h>
 #include <enet/enet.h>
 #include <entt/entt.hpp>
 #include <fastgltf/core.hpp>
@@ -419,6 +420,17 @@ TEST_CASE("WAMR runs a module")
 	wasm_runtime_deinstantiate(instance);
 	wasm_runtime_unload(loaded);
 	wasm_runtime_destroy();
+}
+
+
+TEST_CASE("Recast finds the bounds of points")
+{
+	const std::array<float, 6> points{1.0f, 5.0f, 3.0f, 4.0f, 2.0f, 6.0f};
+	std::array<float, 3> least{};
+	std::array<float, 3> greatest{};
+	rcCalcBounds(points.data(), 2, least.data(), greatest.data());
+	CHECK(least == std::array{1.0f, 2.0f, 3.0f});
+	CHECK(greatest == std::array{4.0f, 5.0f, 6.0f});
 }
 
 

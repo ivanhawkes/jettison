@@ -50,6 +50,7 @@
 #include "Texture.h"
 #include "ThreadBudget.h"
 #include "Watch.h"
+#include <jettison/ai/Navigation.h>
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Playback.h>
@@ -66,11 +67,13 @@
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Shape.h>
 #include <jettison/serialise/Archive.h>
+#include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 #include <jettison/test/Checks.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/TreeSource.h>
+#include <jettison/vfs/FileSystem.h>
 
 using namespace Jettison;
 namespace fs = std::filesystem;
@@ -5731,6 +5734,88 @@ TEST_CASE("The cook refuses a road it cannot lay, and warns of one too steep, na
 	REQUIRE(records.size() == 2);
 	CHECK(records[0].message.find("node 1, at x 4 and z -10, climbs or falls") != std::string::npos);
 	CHECK(records[1].message.find("node 2, at x 7 and z 9, is banked 6 degrees") != std::string::npos);
+}
+
+
+TEST_CASE("Navigation meshes are baked of what is cooked, and again only where that has changed")
+{
+	const Hills hills{"navigation"};
+	const fs::path defs = hills.fixture.source / "defs";
+	const std::string walker = "version: 1\nheight: 1.7\nradius: 0.25\nslope: 45\n";
+	WriteText(defs / "walkers" / "person.yaml", walker);
+
+	// The terrain, with a hut on it in the one cluster, and the model's ground as a place of its own.
+	const std::string ground =
+	    "version: 1\nwalkers: [person]\nterrain: hills\nsolids:\n  - shape: {kind: Box, "
+	    "halfExtents: [2, 4, 2], offset: [16, 6, 16]}\n";
+	WriteText(defs / "navigation" / "hills.yaml", ground);
+	WriteText(
+	    defs / "navigation" / "yard.yaml",
+	    "version: 1\nwalkers: [person]\nsolids:\n  - collision: collision/terrain.collision\n");
+	const std::vector<std::string> all{
+	    "navigation/hills/person/r-1-c0.navigation", "navigation/hills/person/r0-c0.navigation",
+	    "navigation/yard/person/all.navigation"};
+	const auto meshes = [](std::vector<std::string> names)
+	{
+		std::erase_if(names, [](const std::string &name) { return !name.starts_with("navigation/"); });
+		return Sorted(std::move(names));
+	};
+	Cook::CookReport report = hills.fixture.Run();
+	CHECK(report.refusals.empty());
+	CHECK(meshes(report.cooked) == all);
+	CHECK(meshes(hills.fixture.Run().skipped) == all);
+
+	const auto load = [&]
+	{
+		Vfs::FileSystem files;
+		files.AddMount({"base", hills.fixture.output, false});
+		Sim::DefinitionRegistry definitions{files};
+		return Ai::LoadNavigation(files, definitions);
+	};
+	const std::shared_ptr<const Ai::NavigationMesh> pMesh = load().at("hills/person");
+	const auto from = pMesh->Nearest({16.0, 6.7, -20.0}, 3.0);
+	const auto to = pMesh->Nearest({16.0, 6.7, 24.0}, 3.0);
+	REQUIRE(from);
+	REQUIRE(to);
+	const Ai::Way way = pMesh->FindWay(*from, *to);
+	CHECK(way.whole);
+	CHECK(way.cost > 44.1);
+	CHECK(way.cost < 46.0);
+	CHECK_FALSE(pMesh->Nearest({16.0, 6.7, 16.0}, 1.0));
+
+	// A bump far from the join is one cluster's; one by it is both's, though the collision file of one
+	// alone may have changed.
+	hills.Write(8, 12);
+	CHECK(meshes(hills.fixture.Run().cooked).size() == 2);
+	WriteText(defs / "walkers" / "person.yaml", walker + "step: 0.3\n");
+	CHECK(meshes(hills.fixture.Run().cooked) == all);
+	WriteText(defs / "walkers" / "person.yaml", walker + "step: 0.3\ncosts: {gravel: 2}\n");
+	CHECK(meshes(hills.fixture.Run().cooked) == all);
+	WriteText(defs / "walkers" / "person.yaml", walker + "step: 0.3\ncosts: {gravel: 3}\n");
+	CHECK(meshes(hills.fixture.Run().cooked).empty());
+
+	// One that is wrong is refused, and what was last baked is kept.
+	const auto kept = Core::ReadFile(hills.fixture.output / all.front());
+	for (const auto &[right, wrong] :
+	     {std::pair{"[person]", "[giant]"}, std::pair{"terrain: hills", "terrain: moon"},
+	      std::pair{"[person]", "[]"}})
+	{
+		CAPTURE(wrong);
+		std::string changed = ground;
+		changed.replace(changed.find(right), std::string{right}.size(), wrong);
+		WriteText(defs / "navigation" / "hills.yaml", changed);
+		report = hills.fixture.Run();
+		REQUIRE(report.refusals.size() == 1);
+		CHECK(report.refusals.front().find("hills") != std::string::npos);
+		CHECK(Core::ReadFile(hills.fixture.output / all.front()) == kept);
+	}
+
+	// One taken away takes its meshes with it.
+	fs::remove(defs / "navigation" / "hills.yaml");
+	report = hills.fixture.Run();
+	CHECK(report.refusals.empty());
+	CHECK(meshes(report.deleted) == std::vector{all[0], all[1]});
+	CHECK(load().size() == 1);
 }
 
 

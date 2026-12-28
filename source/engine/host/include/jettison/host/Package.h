@@ -34,7 +34,8 @@ inline constexpr std::string_view kEngineMount = "engine";
 // files baked from models (Physics::ReadCollisionFile), so a server collides as a client does and
 // reads no model. The rest of a package (models, textures, scenes, UI, sounds, string tables) is
 // presentation.
-inline constexpr std::array<std::string_view, 3> kWorldDirectories{"defs", "scripts", "collision"};
+inline constexpr std::array<std::string_view, 4> kWorldDirectories{
+    "defs", "scripts", "collision", "navigation"};
 
 // Which side of a networked game a package is for ("side" in mod.yaml): both, the default, or the
 // client alone, as a cosmetic mod is. A server leaves a client's package out, and its players need not

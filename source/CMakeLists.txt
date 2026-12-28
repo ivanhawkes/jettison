@@ -213,6 +213,7 @@ add_subdirectory("engine")
 
 add_subdirectory("tools/pack")
 add_subdirectory("tools/collision")
+add_subdirectory("tools/navigation")
 add_subdirectory("tools/cook")
 add_subdirectory("tools/blender")
 

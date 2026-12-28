@@ -27,6 +27,11 @@ reason:
     helm_held: "quelqu’un d’autre est aux commandes du véhicule"
     not_at_helm: "l’expéditeur n’est pas aux commandes du véhicule"
     no_such_tree: "il n’y a pas de comportement {0}"
+    no_such_mesh: "il n’y a pas de sol {0} où marcher"
+    not_on_mesh: "on ne peut pas marcher jusque-là"
+    off_mesh: "il n’y a nulle part où marcher à proximité"
+    no_way: "aucun chemin n’y mène"
+    in_the_way: "quelque chose barre le passage"
   physics:
     not_at_helm: "l’expéditeur n’est pas aux commandes du véhicule"
     not_controller: "l’expéditeur ne commande pas le personnage"

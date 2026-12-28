@@ -9,16 +9,22 @@
 #include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "Fixture.h"
+
 #include <doctest/doctest.h>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
+#include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -134,6 +140,76 @@ TEST_CASE("Physics: a collision file is a compound of hulls, meshes and height f
 	CHECK_THROWS_WITH_AS(
 	    Physics::ReadCollisionFile(files, "collision/none.collision"),
 	    doctest::Contains("no collision file at 'collision/none.collision'"), std::runtime_error);
+}
+
+
+TEST_CASE(
+    "Physics: a shape's triangles are where its body has them, named and closed, and so its bounds")
+{
+	ShapeDefinition box;
+	box.halfExtents = {1.0f, 2.0f, 3.0f};
+	box.offset = {10.0f, 0.0f, 0.0f};
+	box.turn = glm::angleAxis(glm::radians(90.0f), glm::vec3{0.0f, 1.0f, 0.0f});
+	box.surface = "metal";
+	ShapeDefinition ball;
+	ball.kind = ShapeKind::Sphere;
+	ball.radius = 1.0f;
+	ShapeDefinition sheet;
+	sheet.kind = ShapeKind::Mesh;
+	sheet.vertices = {{0.0f, 5.0f, 0.0f}, {0.0f, 5.0f, 1.0f}, {1.0f, 5.0f, 0.0f}};
+	sheet.indices = {0, 1, 2};
+
+	// The box twice, once in a compound within, moved up.
+	ShapeDefinition inner;
+	inner.kind = ShapeKind::Compound;
+	inner.parts = {box, ball};
+	inner.offset = {0.0f, 20.0f, 0.0f};
+	inner.surface = "rubber";
+	ShapeDefinition whole;
+	whole.kind = ShapeKind::Compound;
+	whole.parts = {box, sheet, inner};
+
+	struct Extent
+	{
+		glm::vec3 least{std::numeric_limits<float>::max()};
+		glm::vec3 greatest{std::numeric_limits<float>::lowest()};
+		std::set<std::string> surfaces;
+	};
+	std::map<std::uint32_t, Extent> solids;
+	for (const Physics::SurfaceTriangle &triangle : Physics::SurfaceTriangles("whole", whole))
+	{
+		Extent &extent = solids[triangle.solid];
+		extent.surfaces.emplace(triangle.surface);
+		for (const glm::vec3 &corner : triangle.corners)
+		{
+			extent.least = glm::min(extent.least, corner);
+			extent.greatest = glm::max(extent.greatest, corner);
+		}
+	}
+	REQUIRE(solids.size() == 4);
+	const auto spans = [&](std::uint32_t solid, const glm::vec3 &least, const glm::vec3 &greatest)
+	{
+		CAPTURE(solid);
+		CHECK(glm::distance(solids.at(solid).least, least) < 1e-4f);
+		CHECK(glm::distance(solids.at(solid).greatest, greatest) < 1e-4f);
+	};
+	spans(0, {0.0f, 5.0f, 0.0f}, {1.0f, 5.0f, 1.0f});
+	spans(1, {7.0f, -2.0f, -1.0f}, {13.0f, 2.0f, 1.0f});
+	spans(2, {7.0f, 18.0f, -1.0f}, {13.0f, 22.0f, 1.0f});
+	CHECK(solids.at(0).surfaces == std::set<std::string>{""});
+	CHECK(solids.at(1).surfaces == std::set<std::string>{"metal"});
+	CHECK(solids.at(3).surfaces == std::set<std::string>{"rubber"});
+
+	Sim::SimWorld world{PhysicsTests::kStep, 1};
+	PhysicsTests::Prepare(world);
+	Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
+	physics.DefineShape("whole", whole);
+	const auto [least, greatest] = physics.ShapeBounds("whole");
+	CHECK(glm::distance(least, glm::vec3{-1.0f, -2.0f, -1.0f}) < 0.01f);
+	CHECK(glm::distance(greatest, glm::vec3{13.0f, 22.0f, 1.0f}) < 0.01f);
+	CHECK_THROWS_AS((void)physics.ShapeBounds("none"), std::invalid_argument);
+	whole.parts.clear();
+	CHECK_THROWS_AS((void)Physics::SurfaceTriangles("whole", whole), std::invalid_argument);
 }
 
 

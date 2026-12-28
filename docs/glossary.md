@@ -467,6 +467,12 @@ Mounts are stacked at start-up, bottom to top: `engine`, `base` (the game's cont
 directory, outside the mounts. A later mount shadows an earlier one path by path. See [Files, packs
 and mods](files-and-mods.md).
 
+### Navigation mesh
+
+The ground a walker of one size may stand on, as convex polygons joined at their edges
+(`Ai::NavigationMesh`), baked by the [cook](#cook) from what is solid. See
+[AI](ai.md#navigation-meshes).
+
 ### Neutral
 
 Free of any one game's setting. The engine names its capabilities in words any game would use, such

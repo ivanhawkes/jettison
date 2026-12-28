@@ -3,6 +3,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -110,4 +111,21 @@ struct ShapeDefinition
 // square's, or the part's, or its compound's; empty for none. It is the shape's for as long as that
 // lives.
 std::string_view SurfaceOf(const ShapeDefinition &shape, std::uint32_t part, std::uint32_t surface);
+
+// A triangle of what a shape collides as, its corners in the shape's axes and in metres, counter-
+// clockwise seen from outside, and what it is of (SurfaceOf), the shape's for as long as that lives.
+struct SurfaceTriangle
+{
+	std::array<glm::vec3, 3> corners;
+	std::string_view surface;
+
+	// Which of the shape's solids it closes, from 1; 0 for a mesh's or a height field's, which have no
+	// inside.
+	std::uint32_t solid{0};
+};
+
+// Every triangle of the shape as Jolt has it, holes left out, part after part: what is made of the
+// ground, such as a navigation mesh, is then of what is stood on. A round shape's are a coarse cut of
+// it. Throws std::invalid_argument naming the shape for one DefineShape would refuse.
+std::vector<SurfaceTriangle> SurfaceTriangles(std::string_view name, const ShapeDefinition &shape);
 } // namespace Jettison::Physics

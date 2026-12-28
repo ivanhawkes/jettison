@@ -1,6 +1,6 @@
 # AI
 
-The `ai` module gives a game's automated actors their choices and their movement, through five
+The `ai` module gives a game's automated actors their choices and their movement, through seven
 tools of no genre, each usable alone. What an actor weighs, what its tasks do and where it goes are
 the game's; the engine supplies the mechanisms and runs them in the
 [simulation](glossary.md#simulation), deterministically, so every player and every replay sees the
@@ -11,6 +11,8 @@ same choices.
 | Tool | What it answers | Header |
 | --- | --- | --- |
 | Pathfinding | The cheapest way across a graph of the caller's nodes and edges | `ai/Pathfinding.h` |
+| Navigation meshes | Where somebody on foot may go, and the way there | `ai/Navigation.h` |
+| Walking | How a character gets there, round doors and other people | `ai/Walking.h` |
 | Courses | A way through space round spheres in the way, as straight legs | `ai/Courses.h` |
 | Steering | How a vehicle (any body the flight model flies) gets to a place without hitting anything | `ai/Steering.h` |
 | Utility AI | Which of several options scores best, for choices that are scoring problems | `ai/UtilityAi.h` |
@@ -26,15 +28,17 @@ choice or change a sequence by a [patch](glossary.md#patch), with no code change
 
 ### Where AI runs in a step
 
-Steering and behaviour trees are [systems](glossary.md#system) that run every
-[step](glossary.md#step); the other three are functions a game or a system calls. The diagram shows
+Steering, walking and behaviour trees are [systems](glossary.md#system) that run every
+[step](glossary.md#step); the other four are functions a game or a system calls. The diagram shows
 the order of the systems that matter here within one step.
 
 ```mermaid
 flowchart LR
     B["behaviour<br/>ticks every tree"] --> S["spatial<br/>rebuilds the octrees"]
     S --> St["steering<br/>sets FlightControls"]
+    S --> W["walking<br/>sets CharacterControls"]
     St --> F["flight<br/>assist reaches the velocity"]
+    W --> F
     F --> P["physics<br/>Jolt steps"]
     P --> D["dock<br/>clamps a landed vehicle"]
 ```
@@ -55,6 +59,87 @@ that are lengths.
 The search is deterministic: open nodes are expanded by estimated cost, then by index, and a node's
 way in is replaced only by a strictly cheaper one, so of several shortest paths the same one comes
 back every run. A bad start, goal, edge, cost or estimate throws `std::invalid_argument`.
+
+### Navigation meshes
+
+A **navigation mesh** (`Ai::NavigationMesh`) is the ground a walker's middle may be over, as convex polygons that know
+their neighbours. The [cook](dense-geometry-and-ray-tracing.md#the-cook) bakes it from what is solid, for one size of
+walker, and the world reads it: it is content, never changes, and no save holds it. Two definitions ask for one:
+
+| Definition | What it says |
+| --- | --- |
+| `defs/walkers/<name>.yaml` (`Ai::WalkerDefinition`) | `height`, `radius`, `step`, the highest it walks up, and `slope`, the steepest, in degrees: no more than its `Physics::Character` walks. `costs`: what a metre of a [surface](physics.md#shapes) costs it, 1 for any not named |
+| `defs/navigation/<name>.yaml` (`Ai::NavigationDefinition`) | A place: its `walkers`; a `terrain`, by name; `solids`, collision files or shapes, where they stand; and `links` |
+
+```yaml
+# defs/navigation/lounge.yaml
+version: 1
+walkers: [person]
+solids:
+  - collision: collision/lounge.collision
+  - shape: {kind: Box, halfExtents: [0.8, 0.4, 0.5], offset: [3, 0.4, 2]}
+links:
+  - {from: [4, 0, 4.5], to: [4, 3, 7.5], kind: ladder, cost: 6}
+```
+
+**The bake** (`Bake::BakePiece`, `source/tools/navigation`) is Recast's, and only the bake: it cuts the ground into
+cells of half a walker's radius, drops what is too steep, too low overhead or inside a solid, takes the walker's
+radius off every edge, and draws polygons round what is left, in tiles of 32 m. A tile looks past its edges, so tiles
+baked apart meet, and is in whole numbers, so every build reads the same. A place is a file,
+`navigation/<place>/<walker>/all.navigation`; a terrain's is one a cluster, `r0-c0.navigation`, baked again
+only when its own or a neighbour's collision changes. The files are [world content](files-and-mods.md#the-servers-world-content).
+The sample's hills, 512 m square with a bridge, a tunnel and a cave, are 1,239 polygons in some 130 KB, and take the cook 2
+seconds.
+
+**Nearest** finds the place on the mesh by a point, and **FindWay** the way between two such places: A* over the edges
+between polygons, each crossed where the straight line to the end is nearest, and then pulled tight, which leaves the
+corners alone. It is seldom the very shortest over open ground, and always the same one. A way that is not `whole`
+ends as near as it could get. A search that has looked at 4,096 edges (`kMostEdges`) ends so too. A point that is not finite, or
+is nowhere near, has no place.
+
+**What stands there** shuts a part without a bake: `Ai::NavigationCuts` cuts each polygon a `Blocker` stands on,
+widened by the walker's radius, into the pieces round it. The mesh is not touched, so many may be cut
+differently at once.
+
+**A link** is a way that is no walk: a ladder, a lift, a jump. A way goes over one where that is cheaper, one way or
+`both`, and says which is first. What taking it means is the game's.
+
+Everything is in the mesh's own axes, so a deck's mesh is the deck's wherever it flies. The console's
+`navigation on` draws it ([app shell](app-shell.md#the-console)).
+
+### Walking
+
+An entity with `Ai::Walker`, a [character](physics.md#characters) that names its mesh and what the mesh is on, goes where
+`Ai::SetWalk` sends it (`Ai::Walking::Attach`). Each step, for its walkers in entity order, the system `walking`:
+
+1. **looks for ways,** for the 16 longest due (`kMostWays`), over the [worker pool](architecture.md#threading), each again
+   half a second later (`kLookAgain`), round every body with `Ai::Blocks`: a door that shuts turns them round. A walker
+   off the mesh, by up to 6 m, goes straight back onto it;
+2. **heads for the next corner,** aside from the others by the velocity, of some twenty tried, that keeps it nearest its
+   way and longest clear of them. Of two who meet each takes half the turn, and both turn right;
+3. **has way made,** for one that has not moved in three quarters of a second. Whoever is on its way, standing or
+   coming, steps aside to the nearest place clear of it, waits two seconds, and goes on. **The first by entity goes
+   first,** and who makes way for it goes in its place, so of any number that meet where one can pass, one always does.
+
+It then turns the character to face as it walks and sets its `Physics::CharacterControls`, which nothing else may.
+A walker is never still in silence; these events say why:
+
+| Event | When |
+| --- | --- |
+| `Ai::WalkArrived` | It is there, or held up within 2.5 m by somebody who is |
+| `Ai::WalkBlocked` | It cannot get on. Said once; it goes on looking, and goes when it can |
+| `Ai::WalkerAtLink` | It is at a link's near end, for the game to take over and send on from the other |
+| `Ai::WalkRefused` | The command was refused |
+
+| Reason key | When |
+| --- | --- |
+| `reason.ai.no_such_mesh` | It is no walker, or of a mesh there is not |
+| `reason.ai.not_on_mesh` | The destination is not a number, or not on the mesh |
+| `reason.ai.off_mesh` | It is too far off the mesh to get back |
+| `reason.ai.no_way` | It is as near as it can get |
+| `reason.ai.in_the_way` | It has not moved in five seconds, by something the mesh does not know of |
+| `reason.ai.destination_gone`, `destination_other_frame` | What its mesh is on has gone, or is in another frame |
+| `reason.ai.not_controller` | The sender does not command it |
 
 ### Courses
 
@@ -378,9 +463,13 @@ vehicle whose helm they hold. A game that has no commands to take the helm regis
 ### Determinism and saves
 
 The module is `DETERMINISTIC` ([coding standards](coding-standards.md#simulation-code)): its
-systems walk entities in entity order and its definitions are kept in ordered maps. `Ai::Steered`,
-`Ai::Destination`, `Ai::Behaviour`, `Ai::Blackboard` and `Sim::Helm` are saved with the world, and the commands and
+systems go through entities in entity order and its definitions are kept in ordered maps. `Ai::Steered`,
+`Ai::Destination`, `Ai::Walker`, `Ai::WalkTo`, `Ai::Blocks`, `Ai::Behaviour`, `Ai::Blackboard` and `Sim::Helm` are saved with the world, and the commands and
 events are reflected, so a session can be recorded and replayed.
+
+`Ai::WalkTo` holds the destination, the next two corners, the step the walker looks again and where it last got on. Two
+corners and not the whole way: a walker looks again before it needs a third. They are saved, since a world
+loaded has to walk on as the one saved does, and looking afresh at once would make it differ.
 
 ## Using it
 
@@ -418,6 +507,17 @@ const auto round = waypoints.PlotCourse({-10.0, 0.0, 0.0}, {10.0, 0.0, 0.0});
 REQUIRE(round);
 CHECK(round->points.size() == 3);
 CHECK(round->points[1] == glm::dvec3{0.0, 1.5, 0.0});
+```
+
+### Sending somebody on foot
+
+```cpp
+// Once the world has its characters (Physics::PhysicsWorld::AttachCharacters).
+Ai::Walking::Attach(world, physics, indices, Ai::LoadNavigation(files, definitions));
+
+registry.emplace<Ai::Walker>(person, "lounge/person", deck);  // the place and the walker; null for no deck
+registry.emplace<Ai::Blocks>(door);                            // a body that shuts the ground it stands on
+world.Commands().Push(Ai::SetWalk{sender, person, {4.0, 0.0, 2.0}});  // in the mesh's axes
 ```
 
 ### Steering a vehicle
@@ -574,7 +674,12 @@ trees.world.Commands().Push(Ai::LeaveHelm{one, second});
   berth, which only the shape sweep stops it short of ([docks](docks.md#a-covered-berth)).
 - An obstacle is a sphere, found through the spatial index; physics' overlap queries and all-hit
   casts ([physics](physics.md#casts-and-picking)) are there for a game that wants them.
-- Pathfinding is over graphs only, not meshes or grids; meshes are [J156](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md).
+- A mesh is loaded whole, every cluster's file: pieces that come and go as the world does wait for
+  [ground's collision to](streaming-a-world.md).
+- A body with `Ai::Blocks` shuts the box its shape has, seen from above, so one body of many parts, such as the sample's
+  wood, shuts all between them too. Each a body, or baked, they do not.
+- A walker is not told of what is solid and neither baked nor `Ai::Blocks`: it slides along it, or says it is in the way.
+- Walkers of more than one breadth in one place each have a mesh of their own, and make way only for those on the same.
 
 ## Decisions
 
@@ -584,9 +689,10 @@ once, trees that resume and are never interrupted) are in [decided](decisions.md
 ## Source
 
 - Module: `source/engine/ai` (depends on `core`, `math`, `physics`, `profile`, `reflect`,
-  `serialise`, `sim`, `spatial`).
-- Headers: `source/engine/ai/include/jettison/ai/Pathfinding.h`, `Courses.h`, `Steering.h`,
+  `serialise`, `sim`, `spatial`, `vfs`).
+- Headers: `source/engine/ai/include/jettison/ai/Pathfinding.h`, `Navigation.h`, `Walking.h`, `Courses.h`, `Steering.h`,
   `UtilityAi.h`, `BehaviourTree.h`, `Helm.h`, and `Types.h` (`Ai::Reason`, `Ai::RegisterTypes`).
+- The baker: `source/tools/navigation`, and its suite, `navigation`, which also walks a world over what it bakes.
 - Tests: `source/engine/ai/tests` (the `ai` suite).
 - Related: `source/engine/sim/include/jettison/sim/Controller.h` (`Controller`, `ControlledBy`,
   `Helm`, `MayCommand`, `MayFly`), `source/engine/spatial/include/jettison/spatial/FrameIndices.h`,

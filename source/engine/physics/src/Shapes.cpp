@@ -17,6 +17,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -25,11 +26,20 @@
 #include <string>
 
 #include "Convert.h"
+#include "JoltRuntime.h"
 
 #include <jettison/math/Vector.h>
 
 namespace Jettison::Physics
 {
+namespace
+{
+// How many triangles Jolt is asked for at once, no fewer than it takes.
+constexpr std::size_t kTrianglesAtOnce = 256;
+static_assert(kTrianglesAtOnce >= JPH::Shape::cGetTrianglesMinTrianglesRequested);
+} // namespace
+
+
 float HeightOf(const HeightField &field, std::uint16_t height)
 {
 	const double lowest = field.lowest;
@@ -49,6 +59,79 @@ std::string_view SurfaceOf(const ShapeDefinition &shape, std::uint32_t part, std
 		return met.heightField->surfaces[surface];
 	const std::optional<std::string> &whole = met.surface ? met.surface : shape.surface;
 	return whole ? std::string_view{*whole} : std::string_view{};
+}
+
+
+std::vector<SurfaceTriangle> SurfaceTriangles(std::string_view name, const ShapeDefinition &shape)
+{
+	Detail::EnsureJolt();
+	std::vector<SurfaceTriangle> triangles;
+
+	// Refused as a body of it would be.
+	const JPH::RefConst<JPH::Shape> pShape = Detail::BuildShape(name, shape);
+	if (shape.kind == ShapeKind::Compound)
+	{
+		const JPH::Quat turn = Detail::ToJolt(glm::normalize(glm::dquat{shape.turn}));
+		std::uint32_t solids = 0;
+		for (const ShapeDefinition &part : shape.parts)
+		{
+			std::vector<SurfaceTriangle> its = SurfaceTriangles(name, part);
+			for (SurfaceTriangle &triangle : its)
+			{
+				for (glm::vec3 &corner : triangle.corners)
+					corner = Detail::ToGlmFloat(
+					    (turn * Detail::ToJolt(corner)) + Detail::ToJolt(shape.offset));
+				if (triangle.surface.empty() && shape.surface)
+					triangle.surface = *shape.surface;
+				if (triangle.solid != 0)
+					triangle.solid += solids;
+				triangles.push_back(triangle);
+			}
+			for (const SurfaceTriangle &triangle : its)
+				solids = std::max(solids, triangle.solid);
+		}
+		return triangles;
+	}
+
+	// Jolt gives the triangles of the shape within one that places it, and not of that itself.
+	const JPH::Shape *pInner = pShape;
+	JPH::Quat turn = JPH::Quat::sIdentity();
+	if (pInner->GetSubType() == JPH::EShapeSubType::RotatedTranslated)
+	{
+		const auto *pPlaced = JPH::StaticCast<JPH::RotatedTranslatedShape>(pInner);
+		turn = pPlaced->GetRotation();
+		pInner = pPlaced->GetInnerShape();
+	}
+	const JPH::PhysicsMaterialList *pMaterials =
+	    pInner->GetSubType() == JPH::EShapeSubType::HeightField
+	        ? &JPH::StaticCast<JPH::HeightFieldShape>(pInner)->GetMaterialList()
+	        : nullptr;
+	const bool hollow = shape.kind == ShapeKind::Mesh || shape.kind == ShapeKind::HeightField;
+	JPH::Shape::GetTrianglesContext context;
+	pInner->GetTrianglesStart(
+	    context, JPH::AABox::sBiggest(), pShape->GetCenterOfMass(), turn, JPH::Vec3::sReplicate(1.0f));
+	std::array<JPH::Float3, 3 * kTrianglesAtOnce> corners;
+	std::array<const JPH::PhysicsMaterial *, kTrianglesAtOnce> materials{};
+	while (const int count = pInner->GetTrianglesNext(
+	           context, static_cast<int>(kTrianglesAtOnce), corners.data(), materials.data()))
+		for (std::size_t index = 0; index < static_cast<std::size_t>(count); ++index)
+		{
+			SurfaceTriangle &triangle = triangles.emplace_back();
+			triangle.solid = hollow ? 0 : 1;
+			for (std::size_t corner = 0; corner < 3; ++corner)
+				triangle.corners[corner] = Detail::ToGlmFloat(JPH::Vec3{corners[(index * 3) + corner]});
+			std::uint32_t surface = 0;
+			if (pMaterials != nullptr)
+			{
+				const auto found = std::ranges::find_if(
+				    *pMaterials, [&](const JPH::PhysicsMaterialRefC &material)
+				    { return material == materials[index]; });
+				if (found != pMaterials->end())
+					surface = static_cast<std::uint32_t>(found - pMaterials->begin());
+			}
+			triangle.surface = SurfaceOf(shape, 0, surface);
+		}
+	return triangles;
 }
 } // namespace Jettison::Physics
 

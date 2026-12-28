@@ -39,6 +39,8 @@
 #include "Terrain.h"
 #include "Texture.h"
 #include "ThreadBudget.h"
+#include <NavigationBake.h>
+#include <jettison/ai/Navigation.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Rig.h>
@@ -984,6 +986,7 @@ class TreeCook
 		for (const Source &source : sources)
 			if (source.kind == Kind::Terrain)
 				CookTerrain(source);
+		CookNavigation();
 
 		DeleteLostOutputs();
 		Core::WriteFileDurably(
@@ -2007,6 +2010,44 @@ class TreeCook
 				                                      { return path.starts_with(directory); }) ||
 				                                  path == TerrainIndexPath(source.path)))
 					m_next.sources.try_emplace(path, entry);
+		}
+	}
+
+
+	// The meshes walkers go by, made of the collision and the definitions as cooked, so last. A mesh at
+	// a time, its tiles over the threads, since a cluster's ground takes some hundreds of megabytes.
+	void CookNavigation()
+	{
+		// Those it has stay until it is known which are asked for, and what the source no longer has
+		// asks for none.
+		const std::string directory = std::format("{}/", Ai::kNavigationDirectory);
+		std::set<std::string> earlier;
+		for (const auto &[path, entry] : m_previous.sources)
+			if (path.starts_with(directory) && m_next.sources.try_emplace(path, entry).second)
+				earlier.insert(path);
+		DeleteLostOutputs();
+		try
+		{
+			const std::vector<Bake::NavigationFile> files = Bake::NavigationFiles(m_output);
+			for (const std::string &path : earlier)
+				m_next.sources.erase(path);
+			ThreadBudget threads{Jobs::WorkerPool::DefaultThreads()};
+			for (const Bake::NavigationFile &file : files)
+				Take(
+				    {file.output, Kind::Terrain, {file.output}},
+				    CookPiece(
+				        {{file.output},
+				         file.key,
+				         [&](const std::string & /*key*/)
+				         {
+					         Core::WriteFileDurably(
+					             m_output / file.output,
+					             file.bake(std::bind_front(&ThreadBudget::ParallelFor, &threads)));
+				         }}));
+		}
+		catch (const std::exception &error)
+		{
+			Refuse(std::string{Ai::kNavigationDefinitions}, error.what());
 		}
 	}
 
