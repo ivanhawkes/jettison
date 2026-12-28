@@ -710,6 +710,43 @@ TEST_CASE("Serialise: binary streams carry a sequence of values under a format's
 }
 
 
+TEST_CASE_TEMPLATE(
+    "Serialise: a vector of numbers is taken whole, and refused where the data ends", Number,
+    std::uint8_t, std::uint16_t, std::uint32_t, float)
+{
+	const std::vector<Number> numbers{
+	    Number{0}, Number{1}, std::numeric_limits<Number>::max(), std::numeric_limits<Number>::lowest(),
+	    Number{201}};
+	BinaryWriter writer{"SerialiseTests.Numbers"};
+	writer.Write(numbers);
+	const std::vector<std::byte> bytes = writer.Finish({1});
+	const std::size_t payload = 4 + numbers.size() * sizeof(Number);
+
+	BinaryReader reader{bytes, "SerialiseTests.Numbers", {1}};
+	std::vector<Number> read(9, Number{7});
+	reader.Read(read);
+	reader.End();
+	CHECK(read == numbers);
+
+	const auto refused = [](std::span<const std::byte> data)
+	{
+		BinaryReader damaged{data, "SerialiseTests.Numbers", {1}};
+		std::vector<Number> into;
+		CHECK_THROWS_WITH_AS(damaged.Read(into), doctest::Contains("bytes short"), FormatError);
+
+		// No more than what the data held.
+		CHECK(into.capacity() < 64);
+	};
+	refused(std::span{bytes}.first(bytes.size() - 1));
+	for (const std::byte high : {std::byte{0x01}, std::byte{0xff}})
+	{
+		std::vector<std::byte> counted = bytes;
+		counted[bytes.size() - payload + 3] = high;
+		refused(counted);
+	}
+}
+
+
 TEST_CASE("Serialise: an optional field is written when it holds a value and left out when not")
 {
 	RegisterTypes();

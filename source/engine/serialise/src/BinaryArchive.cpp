@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <cstring>
 #include <format>
 #include <limits>
@@ -486,6 +488,20 @@ class Reader
 	}
 
 
+	// Whether the value is a vector of these numbers, and then takes count of them at once: a cluster's
+	// million heights took 78 ms one by one. Not of a count the data cannot hold, which allocates
+	// nothing here and is refused where the data ends, as for any sequence.
+	template <typename Number> bool TakeNumbers(entt::meta_any &value, std::uint32_t count)
+	{
+		auto *numbers = value.try_cast<std::vector<Number>>();
+		if (numbers == nullptr || count > (m_bytes.size() - m_offset) / sizeof(Number))
+			return false;
+		numbers->resize(count);
+		std::memcpy(numbers->data(), Take(count * sizeof(Number)).data(), count * sizeof(Number));
+		return true;
+	}
+
+
 	void Value(entt::meta_any &value)
 	{
 		Value(value, Detail::ShapeOf(value.type(), m_path));
@@ -557,6 +573,13 @@ class Reader
 				}
 				if (count == 0)
 					return;
+
+				// The bytes are little-endian, as the memory they are taken into has to be.
+				if constexpr (std::endian::native == std::endian::little)
+					if (TakeNumbers<std::uint8_t>(value, count) ||
+					    TakeNumbers<std::uint16_t>(value, count) ||
+					    TakeNumbers<std::uint32_t>(value, count) || TakeNumbers<float>(value, count))
+						return;
 
 				// One shape for every element, each read where the container put it; std::vector<bool>
 				// packs its elements as bits and hands out no reference to one, so each of its is read
