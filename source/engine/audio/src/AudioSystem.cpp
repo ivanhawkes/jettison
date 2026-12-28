@@ -1501,8 +1501,7 @@ class AudioState
 		if (source.bus != Bus::Master)
 			gain *= VolumeOf(source.bus);
 		if (source.positioned)
-			gain *=
-			    FallOf(source) * std::max(source.pMuffle->send.load(std::memory_order_relaxed), 1.0f);
+			gain *= FallOf(source) * std::max(SendOf(source), 1.0f);
 		if (source.pLoudest)
 		{
 			// From the block before, since the clock may be a buffer ahead of what has been mixed.
@@ -1624,20 +1623,25 @@ class AudioState
 	}
 
 
-	// How much a positioned sound sends to the rooms, of what is left of it at its distance: the ring
-	// falls by the square root of what the sound itself does, so far off it is mostly ring. One that
-	// can barely be heard sends less, down to none, and is detached, so the rooms are given what is
-	// heard and no more, however many play.
+	// How much a positioned sound sends to the rooms, of what is left of it at its distance, or would
+	// but that it rests: the ring falls by the square root of what the sound itself does, so far off it
+	// is mostly ring. One that can barely be heard sends less, down to none, and is detached, so the
+	// rooms are given what is heard and no more, however many play.
+	float SendOf(const Source &source) const
+	{
+		if (!m_roomsHeard || source.roomShare <= 0.0f)
+			return 0.0f;
+		const float fall = FallOf(source);
+		const float heard = source.volume * fall;
+		return heard > kFaintestHeard
+		           ? source.roomShare * Share(heard / kFaintestHeard - 1.0f) / std::sqrt(fall)
+		           : 0.0f;
+	}
+
+
 	void SendToRooms(Source &source)
 	{
-		float send = 0.0f;
-		if (m_roomsHeard && source.roomShare > 0.0f && !source.resting)
-		{
-			const float fall = FallOf(source);
-			const float heard = source.volume * fall;
-			if (heard > kFaintestHeard)
-				send = source.roomShare * Share(heard / kFaintestHeard - 1.0f) / std::sqrt(fall);
-		}
+		const float send = source.resting ? 0.0f : SendOf(source);
 		MuffleNode &muffle = *source.pMuffle;
 		muffle.send.store(send, std::memory_order_relaxed);
 		const bool rings = send > 0.0f || (source.rings && !source.resting &&

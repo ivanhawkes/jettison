@@ -20,6 +20,7 @@ When too much sounds at once, what matters most to play is heard, and the rest i
 - **How much each sound matters**, from what it is and what a game says of it now: who makes it, whether it threatens the player, how near it is.
 - **A few ranks, with so many places in each**: the first few as they are, the next lowered, the rest [rested](../../../audio.md#sounds-nobody-hears).
 - **Eased between ranks, and slow to change its mind**, so that a sound on the edge of two does not pump.
+- **What is dropped is weighed together**, not one by one: [resting](../../../audio.md#sounds-nobody-hears) judges each sound alone at 60 dB under full scale, and a thousand just under that add up to some 30 dB under, a crowd that would be heard.
 - **The rules are data**, as the [duck rules](../../../audio.md#giving-way) are, and what a sound matters to play is the game's to say.
 
 **Done when** of 200 sounds that could all be heard, no more are mixed than the ranks have places, the one a game puts first is always among them, and none changes rank more than twice a second. By ear: in a fight, the one who threatens the listener is heard through it, and nothing is noticed to go.

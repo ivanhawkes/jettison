@@ -6,6 +6,7 @@
 #include <jettison/audio/DuckRules.h>
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/LightSounds.h>
+#include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundSources.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/cues/CueQueue.h>
@@ -2418,6 +2419,37 @@ TEST_CASE("Audio: a sound that cannot be heard as it starts rests, and ends when
 		CHECK(audio.Counters().resting == 0);
 	}
 	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Audio: a sound too quiet to be heard is back once the room it would ring in is")
+{
+	// 62 dB under full where it is, and its ring some 14 dB over that.
+	Scratch scratch;
+	scratch.Put("quiet.wav", Tones({200.0}, 0.05));
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const Audio::SourceHandle source =
+	    audio.Play("quiet.wav", Bus::Effects, {0.0, 0.0, -60.0}, true, {1.0f, 100.0f, 1.0f});
+	CHECK(audio.Counters().resting == 1);
+	Hear(audio, 20);
+	const std::array rooms{Audio::HeardRoom{"hall", {.seconds = 2.0f, .amount = 1.0f}, 1.0f}};
+	audio.SetRooms(rooms);
+	const std::vector<float> heard = Hear(audio, 60);
+	CHECK(audio.Counters().resting == 0);
+	CHECK(audio.Counters().ringing == 1);
+	CHECK(Level(std::span{heard}.last(9600), 200.0) > 0.001);
+
+	// Its share of the room none, its ring is not what keeps it.
+	audio.SetRoomShare(source, 0.0f);
+	Hear(audio, 20);
+	CHECK(audio.Counters().resting == 1);
+	audio.SetRoomShare(source, 1.0f);
+	Hear(audio, 1);
+	CHECK(audio.Counters().resting == 0);
+
+	// The room left, it rests again.
+	Hear(audio, 30, [&](int) { audio.SetRooms({}); });
+	CHECK(audio.Counters().resting == 1);
 }
 
 
