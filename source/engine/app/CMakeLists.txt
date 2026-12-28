@@ -4,6 +4,7 @@
 # (platform/src/CpuBaseline.h) into every executable the shell is in.
 jettison_add_module(app
 	DEPENDS
+		ai
 		animation
 		audio
 		console

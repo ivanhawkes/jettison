@@ -239,6 +239,19 @@ so a trunk stops a vehicle and its branches do not. `sequence wood` stands in it
 build/clang-release/source/samples/ground/ground --run 'wood on' --run 'sequence wood'
 ```
 
+### Walkers
+
+The walker of the stroll goes by the clock alone. The console's `ramblers on` sends twenty more from the start by a
+[navigation mesh](ai.md#navigation-meshes) of the hills (`src/Ramblers.cpp`, `defs/navigation/hills.yaml`): over the
+bridge, through the tunnel and back, again and again, a round of some seven minutes; `ramblers off` takes them away. While they walk, all that stands on the
+ground but the wood shuts it to them (`Ai::Blocks`), so a trunk is one they slide along. `navigation on` draws the mesh and their ways.
+`sequence ramblers-high` looks straight down on all of it, and `sequence ramblers` stands before them as they set out, over the bridge from its
+600th second, and in the tunnel from its 1,200th.
+
+```bash
+build/clang-release/source/samples/ground/ground --run 'ramblers on' --run 'navigation on' --run 'sequence ramblers'
+```
+
 ### The hooks it uses
 
 Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-session)):
@@ -277,6 +290,8 @@ Its suite, `sample-ground` (`source/samples/ground/tests`), starts the world thr
 a session over the sample's content, as the shell does, and checks that:
 
 - the rover drives ahead and turns on the ground, under gravity, at its helm;
+- the hills' mesh goes over the bridge, through the tunnel, into the cave and across the clusters' joins, and the
+  ramblers set out by it with none held up;
 - it grips: in a full turn at 12 m/s the middle of its rear axle slips under 1.5 degrees from its way, and it
   brakes out of the turn without coming round; it holds within a micrometre for ten seconds on slopes of 15 to
   30 degrees, across and up, and drives across them;

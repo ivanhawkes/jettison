@@ -1,0 +1,5 @@
+# Where a person can walk on the hills, their bridge, their tunnel and their cave (docs/sample-game.md,
+# "Walkers"). What else stands there shuts it as the world runs.
+version: 1
+walkers: [person]
+terrain: hills

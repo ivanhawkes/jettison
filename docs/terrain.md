@@ -673,7 +673,7 @@ kerbs and rings. Tunnels came with J136i's holes. A crossing's own lines wait fo
 | Lines and ruts | A tile with a road has one more image: how far along and across each place is. The ground's program lays the road's own texture by it, at any level of detail, with nothing drawn twice (*ours*). A [variant](rendering.md#program-variants), so other tiles pay nothing. Kerbs are models along the curve |
 | Junctions | Roads that share a node agree there, and heights where two overlap are mixed by nearness. The crossing is plain road, its lines [decals](kanban/01-to-do/rendering/p4-ft-j133d-decals.md) |
 | Bridges, tunnels | A stretch may be marked so: the ground is left alone between its two nodes, and a model with its own collision goes there |
-| Drivers | The file is text a server reads too. Shared nodes make it a graph for the [path finding there is](ai.md#pathfinding), and the line and width a course to steer by. Walkers have their [navigation mesh](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md) |
+| Drivers | The file is text a server reads too. Shared nodes make it a graph for the [path finding there is](ai.md#pathfinding), and the line and width a course to steer by. Walkers have their [navigation mesh](ai.md#navigation-meshes) |
 
 ## Plants and clutter
 

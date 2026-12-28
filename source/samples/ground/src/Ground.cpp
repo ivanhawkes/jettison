@@ -33,12 +33,8 @@ namespace Jettison::Sample
 {
 namespace
 {
-// The hills, by their index's name (defs/terrain), and the layer their bodies are in, which steering
-// does not go round.
+// The hills, by their index's name (defs/terrain).
 constexpr std::string_view kHills = "hills";
-constexpr std::string_view kGroundLayer = "ground";
-
-constexpr std::string_view kWalkerShape = "walker";
 
 // Where the walker starts: beside the rover's line and behind the chase camera, which looks ahead
 // from 9 m behind the rover, so the sample opens on the rover alone, as its reference frame holds.
@@ -93,9 +89,6 @@ constexpr float kHold = kGravity / kStepsASecond / kLanderSpeed;
 
 // How far above where it stands its thrust is cut, in metres: a little over what physics rests it at.
 constexpr double kTouchdown = 0.02;
-
-// A person's mass, in kilograms, which is what it pushes with.
-constexpr float kWalkerMass = 70.0f;
 
 // The stroll's moments, in seconds, and its speeds in metres a second: the walk's and the run's.
 constexpr double kStrollWalks = 1.0;
@@ -303,10 +296,8 @@ Stroll StrollAt(double seconds)
 
 entt::entity FindWalker(const entt::registry &world)
 {
-	for (const auto [entity, body] : world.view<const Physics::Body>().each())
-		if (body.kind == Physics::BodyKind::Character)
-			return entity;
-	return entt::null;
+	const auto walkers = world.view<const Physics::Character>();
+	return walkers.empty() ? entt::entity{entt::null} : walkers.front();
 }
 
 

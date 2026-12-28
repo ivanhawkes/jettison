@@ -1,0 +1,8 @@
+# Straight down on all of the hills, for the mesh the ramblers walk by (docs/sample-game.md, "Walkers"): the console's
+# sequence ramblers-high, with its navigation on.
+version: 1
+shots:
+  - duration: 600
+    rail: [[0, 500, 0.5]]
+    lookAt: [0, 0, 0]
+    fov: [56]

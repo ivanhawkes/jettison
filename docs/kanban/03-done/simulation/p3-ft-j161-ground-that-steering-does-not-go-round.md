@@ -31,7 +31,7 @@ A vehicle that steers itself can go about on a floor, where now it is turned asi
 In [decisions](../../../decisions.md). By bodies and not shapes: a maximum over the registry's bodies
 does not depend on the order anything was defined or made in. A destination kept clear by its shape
 still sweeps the shape against such a layer: a shape swept is not a sphere. What keeps a vehicle off a
-hillside is not this: a walker has its [navigation mesh](../../01-to-do/simulation/p3-ft-j156-navigation-meshes.md),
+hillside is not this: a walker has its [navigation mesh](p3-ft-j156-navigation-meshes.md),
 and a flyer may cast ahead once a game asks.
 
 ## Exit criterion met

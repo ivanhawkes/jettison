@@ -20,6 +20,7 @@
 #include <functional>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -30,6 +31,8 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/ai/Types.h>
+#include <jettison/ai/Walking.h>
 #include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/Components.h>
@@ -294,6 +297,17 @@ constexpr glm::vec4 kKinematicBody{1.0f, 0.65f, 0.15f, 1.0f};
 constexpr glm::vec4 kDynamicBody{0.3f, 1.0f, 0.4f, 1.0f};
 constexpr glm::vec4 kCharacterBody{0.3f, 0.85f, 1.0f, 1.0f};
 constexpr glm::vec4 kSensorBody{0.75f, 0.4f, 1.0f, 1.0f};
+
+
+// A mesh's lines, by their kind (Ai::NavigationMesh::Line), a walker's way, and how far off the ground
+// they are drawn, in metres.
+constexpr std::array<glm::vec4, 3> kNavigationLines{{
+    {0.1f, 0.9f, 1.0f, 1.0f},
+    {0.1f, 0.35f, 0.75f, 0.6f},
+    {1.0f, 0.8f, 0.1f, 1.0f},
+}};
+constexpr glm::vec4 kNavigationWay{1.0f, 1.0f, 1.0f, 1.0f};
+constexpr double kNavigationLift = 0.05;
 
 
 glm::vec4 BodyColour(const Physics::Body &body)
@@ -734,6 +748,24 @@ Application::Application(
 		    m_showBodies = *on;
 	    });
 	m_console.RegisterCommand(
+	    "navigation",
+	    "Draws where walkers may go in the frame the game picks in, round what stands there, and their "
+	    "ways, or stops: navigation [on|off]",
+	    [this](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    const std::optional<bool> on =
+		        arguments.empty() ? std::optional{!m_showNavigation} : Core::ParseSwitch(arguments[0]);
+		    if (!on)
+			    throw std::invalid_argument{"takes on or off"};
+		    if (*on && !m_navigation)
+		    {
+			    Ai::RegisterTypes();
+			    Sim::DefinitionRegistry definitions{m_assets};
+			    m_navigation = Ai::LoadNavigation(m_assets, definitions);
+		    }
+		    m_showNavigation = *on;
+	    });
+	m_console.RegisterCommand(
 	    "sequence",
 	    "Plays a cinematic in cinematics/ from a time in seconds, on the active camera, or stops "
 	    "the one playing: sequence <name> [seconds] | stop",
@@ -1102,7 +1134,11 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Presentation,
 	     {},
 	     {"scene.debug"},
-	     [this](entt::registry &, double) { DrawBodies(); }});
+	     [this](entt::registry &, double)
+	     {
+		     DrawBodies();
+		     DrawNavigation();
+	     }});
 
 	// Before the render, so a texture or material that finished loading, or reloaded, draws this
 	// frame.
@@ -3537,6 +3573,61 @@ void Application::DrawBodies()
 	    Render::ActiveCameraView(m_pScene->Registry()).position,
 	    [this](entt::entity, const Physics::Body &body, const glm::dvec3 &from, const glm::dvec3 &to)
 	    { m_debugDraw.Line(from, to, BodyColour(body), Render::DebugDepth::Overlay); });
+}
+
+
+void Application::DrawNavigation()
+{
+	const std::optional<PickSpace> space =
+	    m_showNavigation ? m_pGame->PickIn(*this) : std::optional<PickSpace>{};
+	Sim::SimWorld &world = World();
+	const auto *pPhysics = dynamic_cast<const Physics::PhysicsWorld *>(
+	    world.FindService(Physics::PhysicsWorld::kServiceName));
+	if (!space || pPhysics == nullptr)
+		return;
+	const entt::registry &registry = world.Registry();
+	const auto line = [&](const Sim::Transform &on, const glm::dvec3 &from, const glm::dvec3 &to,
+	                      const glm::vec4 &colour)
+	{
+		const auto drawn = [&](const glm::dvec3 &at)
+		{ return on.position + (on.orientation * (at + glm::dvec3{0.0, kNavigationLift, 0.0})); };
+		m_debugDraw.Line(drawn(from), drawn(to), colour, Render::DebugDepth::Overlay);
+	};
+
+	// By each mesh and what it is on.
+	std::map<std::pair<std::string, entt::entity>, Sim::Transform> places;
+	for (const auto [entity, walker, frame] :
+	     registry.view<const Ai::Walker, const Sim::InFrame>().each())
+	{
+		const auto *pOn =
+		    registry.valid(walker.on) ? registry.try_get<Sim::Transform>(walker.on) : nullptr;
+		const Sim::Transform on = pOn != nullptr ? *pOn : Sim::Transform{};
+		if (frame.frame != space->frame)
+			continue;
+		places.emplace(std::pair{walker.mesh, walker.on}, on);
+		const auto *pTo = registry.try_get<Ai::WalkTo>(entity);
+		const auto *pAt = registry.try_get<Sim::Transform>(entity);
+		if (pTo == nullptr || pAt == nullptr || pTo->corners == 0)
+			continue;
+		line(
+		    on, glm::conjugate(on.orientation) * (pAt->position - on.position), pTo->corner,
+		    kNavigationWay);
+		line(on, pTo->corner, pTo->after, kNavigationWay);
+	}
+	if (places.empty())
+		for (const auto &[name, pMesh] : *m_navigation)
+			places.emplace(std::pair{name, entt::entity{entt::null}}, Sim::Transform{});
+	for (const auto &[place, on] : places)
+	{
+		const auto found = m_navigation->find(place.first);
+		if (found == m_navigation->end())
+			continue;
+		const Ai::NavigationCuts cuts{
+		    *found->second, Ai::BlockersOn(registry, *pPhysics, space->frame, on)};
+		found->second->Lines(
+		    cuts, [&](const glm::dvec3 &from, const glm::dvec3 &to, Ai::NavigationMesh::Line kind)
+		    { line(on, from, to, kNavigationLines.at(static_cast<std::size_t>(kind))); });
+	}
 }
 
 

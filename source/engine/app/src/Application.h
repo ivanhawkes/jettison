@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include <jettison/ai/Navigation.h>
 #include <jettison/app/AppArguments.h>
 #include <jettison/app/Game.h>
 #include <jettison/app/SmokeSequence.h>
@@ -401,6 +402,11 @@ class Application final : private Shell
 	// them (SnapshotPicker::DrawBodies): the dev tools' Physics bodies, or the console's bodies.
 	void DrawBodies();
 
+	// The meshes walkers go by in the frame the game picks in (Ai::NavigationMesh), round what stands
+	// on them, with the ways the walkers know of; every mesh there is, in the frame's own axes, while
+	// none walks: the console's navigation.
+	void DrawNavigation();
+
 	// An entity as the log names it: the game's name for it (Game::Describe), or its number.
 	std::string Describe(entt::entity simEntity) const;
 
@@ -735,6 +741,10 @@ class Application final : private Shell
 	Render::DebugDraw m_debugDraw;
 	bool m_showSceneDebug{false};
 	bool m_showBodies{false};
+
+	// Read as the console first shows them.
+	std::optional<Ai::NavigationMeshes> m_navigation;
+	bool m_showNavigation{false};
 
 	// The renderer's cluster check over the run, which the headless run turns on and judges once the
 	// renderer is gone: copied out of it as the frame loop ends.

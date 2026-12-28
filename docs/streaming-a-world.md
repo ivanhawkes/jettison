@@ -243,7 +243,7 @@ of a piece from a cold disk.
 [J144](kanban/03-done/content-and-mods/p2-ft-j144-groups-placed-as-one.md) (a group comes and goes as
 the scene runs, and gives the simulation nothing) and
 [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) (a cluster is a piece, its collision all held
-at first) are done. One open card gains a few lines:
-[J156](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md) (a mesh a piece, joined at the
-edges). Streaming other than ground's has no card: the game that needs it calls
+at first) are done, as is
+[J156](kanban/03-done/simulation/p3-ft-j156-navigation-meshes.md) (a mesh a cluster, joined at the
+edges as the world is loaded, all held at first too). Streaming other than ground's has no card: the game that needs it calls
 for it.

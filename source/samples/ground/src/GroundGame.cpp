@@ -9,6 +9,7 @@
 #include <map>
 #include <stdexcept>
 
+#include <jettison/ai/Types.h>
 #include <jettison/animation/Components.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/Rig.h>
@@ -35,6 +36,7 @@
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/spatial/FrameIndices.h>
 #include <jettison/ui/DataModel.h>
 #include <jettison/ui/StringTable.h>
 #include <jettison/ui/UiSystem.h>
@@ -42,6 +44,7 @@
 #include "Course.h"
 #include "Ground.h"
 #include "Jointed.h"
+#include "Ramblers.h"
 #include "Vehicles.h"
 #include "Wood.h"
 
@@ -122,6 +125,31 @@ entt::entity DrawTree(entt::registry &scene, const WoodTree &tree, Resource::Res
 	scene.emplace<Scene::RigComponent>(drawn, resources.Load<Animation::Rig>(kTreeModel));
 	scene.emplace<Scene::MeshComponent>(drawn).model = kTreeModel;
 	return drawn;
+}
+
+
+// A person's model, on the proxy of one who walks.
+entt::entity DrawPerson(entt::registry &scene, entt::entity proxy, Resource::ResourceManager &resources)
+{
+	const entt::entity drawn = scene.create();
+	scene.emplace<Scene::BuiltComponent>(drawn);
+	scene.emplace<Scene::TransformComponent>(drawn, kWalkerModelPlace, kWalkerModelTurn);
+	scene.emplace<Scene::ParentComponent>(drawn, proxy);
+	Scene::MeshComponent model;
+	model.model = kWalkerModel;
+	scene.emplace<Scene::RigComponent>(drawn, resources.Load<Animation::Rig>(model.model));
+	scene.emplace<Scene::MeshComponent>(drawn, std::move(model));
+	scene.emplace<Animation::AnimationControlComponent>(drawn).file = kWalkerControl;
+	scene.emplace<Animation::ValuesComponent>(drawn).values.emplace(kRiseValue, 0.0f);
+	return drawn;
+}
+
+
+// How a character walks, in its model's axes.
+glm::vec3 ModelLocomotion(const Physics::CharacterState *pState)
+{
+	const glm::vec3 locomotion = pState != nullptr ? pState->locomotion : glm::vec3{0.0f};
+	return {-locomotion.x, locomotion.y, -locomotion.z};
 }
 
 
@@ -210,6 +238,8 @@ void GroundWorld::RegisterTypes()
 	RegisterJointedTypes();
 	RegisterVehicleTypes();
 	RegisterWoodTypes();
+	RegisterRamblerTypes();
+	Ai::RegisterTypes();
 }
 
 
@@ -226,6 +256,7 @@ void GroundWorld::LoadContent(
 	definitions.Load<Physics::PartsDefinition>(
 	    Physics::kPartsDirectory, Serialise::FormatVersion{Physics::kPartsVersion});
 	LoadVehicles(definitions);
+	m_meshes = Ai::LoadNavigation(files, definitions);
 }
 
 
@@ -248,6 +279,7 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 	m_pParts = &parts;
 	Sim::AuthoredThings::Attach(world);
 	Physics::WheeledVehicles::Attach(world, physics).Define(definitions);
+	AttachRamblers(world, physics, Spatial::FrameIndices::Attach(world), m_meshes);
 }
 
 
@@ -334,6 +366,17 @@ void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    if (arguments.size() != 1 || (arguments[0] != "on" && arguments[0] != "off"))
 			    throw std::invalid_argument{"takes on or off"};
 		    shell.World().Commands().Push(GrowWood{arguments[0] == "on"});
+	    });
+	console.RegisterCommand(
+	    "ramblers",
+	    "Sends twenty people from the start round the hills, over the bridge and through the tunnel, "
+	    "or "
+	    "takes them away: ramblers on|off",
+	    [&shell](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() != 1 || (arguments[0] != "on" && arguments[0] != "off"))
+			    throw std::invalid_argument{"takes on or off"};
+		    shell.World().Commands().Push(SendRamblers{arguments[0] == "on"});
 	    });
 	console.RegisterCommand(
 	    "board", "Gets into a vehicle, by name: board rover|truck",
@@ -571,6 +614,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 		BindCones(scene, m_cones, shell.World().Registry());
 		KeepTrailer(shell);
 		KeepWood(shell);
+		KeepRamblers(shell);
 		BindVehicles(shell);
 		return;
 	}
@@ -587,6 +631,8 @@ void GroundGame::BindProxy(App::Shell &shell)
 	KeepTrailer(shell);
 	m_woodDrawn.clear();
 	KeepWood(shell);
+	m_ramblers.clear();
+	KeepRamblers(shell);
 	m_vehicles.clear();
 	BindVehicles(shell);
 
@@ -600,17 +646,8 @@ void GroundGame::BindProxy(App::Shell &shell)
 
 	// By their ids the walker and the lander are roles of the sample's sequences (cinematics/moves).
 	scene.emplace<Scene::SceneEntityId>(m_walkerProxy, "walker");
-	m_walkerModel = scene.create();
-	scene.emplace<Scene::BuiltComponent>(m_walkerModel);
+	m_walkerModel = DrawPerson(scene, m_walkerProxy, shell.Resources());
 	scene.emplace<Scene::SceneEntityId>(m_walkerModel, "walker-model");
-	scene.emplace<Scene::TransformComponent>(m_walkerModel, kWalkerModelPlace, kWalkerModelTurn);
-	scene.emplace<Scene::ParentComponent>(m_walkerModel, m_walkerProxy);
-	Scene::MeshComponent model;
-	model.model = kWalkerModel;
-	scene.emplace<Scene::RigComponent>(
-	    m_walkerModel, shell.Resources().Load<Animation::Rig>(model.model));
-	scene.emplace<Scene::MeshComponent>(m_walkerModel, std::move(model));
-	scene.emplace<Animation::AnimationControlComponent>(m_walkerModel).file = kWalkerControl;
 	m_seated = false;
 	m_airborne = false;
 
@@ -698,9 +735,8 @@ void GroundGame::AnimateWalker(entt::registry &scene, const App::Shell &shell)
 		return;
 	const Sim::Snapshot &snapshot = shell.Snapshot();
 	const auto *state = snapshot.Get<Physics::CharacterState>(m_walker);
-	const glm::vec3 locomotion = state != nullptr ? state->locomotion : glm::vec3{0.0f};
 	scene.get_or_emplace<Animation::LocomotionComponent>(m_walkerModel).velocity =
-	    glm::vec3{-locomotion.x, locomotion.y, -locomotion.z};
+	    ModelLocomotion(state);
 
 	// Its feet on the ground physics found about it, from where the last step left it to where it is
 	// drawn, between that step and the one before.
@@ -815,10 +851,35 @@ void GroundGame::KeepWood(App::Shell &shell)
 }
 
 
+void GroundGame::KeepRamblers(App::Shell &shell)
+{
+	entt::registry &scene = shell.Scene().Registry();
+	const std::vector<entt::entity> ramblers = FindRamblers(shell.World().Registry());
+	if (!std::ranges::equal(ramblers, m_ramblers, {}, {}, &DrawnRambler::rambler))
+	{
+		for (const DrawnRambler &drawn : m_ramblers)
+		{
+			scene.destroy(drawn.model);
+			scene.destroy(drawn.proxy);
+		}
+		m_ramblers.clear();
+		for (const entt::entity rambler : ramblers)
+		{
+			const entt::entity proxy = MakeProxy(scene, rambler);
+			m_ramblers.push_back({rambler, proxy, DrawPerson(scene, proxy, shell.Resources())});
+		}
+	}
+	for (const DrawnRambler &drawn : m_ramblers)
+		scene.get_or_emplace<Animation::LocomotionComponent>(drawn.model).velocity =
+		    ModelLocomotion(shell.Snapshot().Get<Physics::CharacterState>(drawn.rambler));
+}
+
+
 void GroundGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 {
 	KeepTrailer(shell);
 	KeepWood(shell);
+	KeepRamblers(shell);
 	if (m_walker != entt::null)
 	{
 		const Physics::CharacterControls walking{StrollAt(shell.Snapshot().time).velocity};

@@ -12,6 +12,8 @@ add_library(jettison_sample_ground STATIC
 	src/Jointed.cpp
 	src/Jointed.h
 	src/PadLamp.cpp
+	src/Ramblers.cpp
+	src/Ramblers.h
 	src/RoverInput.cpp
 	src/Vehicles.cpp
 	src/Vehicles.h
@@ -67,7 +69,7 @@ target_link_libraries(ground PRIVATE jettison_sample_ground jettison_warnings)
 if(JETTISON_BUILD_TESTS)
 	add_executable(jettison_sample_ground_tests
 		tests/AuthoredTests.cpp tests/CourseTests.cpp tests/GroundTests.cpp tests/HillsTests.cpp
-		tests/JointedTests.cpp tests/VehicleTests.cpp)
+		tests/JointedTests.cpp tests/RamblersTests.cpp tests/VehicleTests.cpp)
 	target_include_directories(jettison_sample_ground_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 	# The prediction cases play their network on the net module's DelayLine.
 	target_link_libraries(jettison_sample_ground_tests PRIVATE

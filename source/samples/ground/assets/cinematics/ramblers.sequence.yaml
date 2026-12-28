@@ -1,0 +1,16 @@
+# The ramblers (docs/sample-game.md, "Walkers") setting out, on the bridge and in the tunnel, ten minutes each: the
+# console's sequence ramblers, from 0, 600 and 1200 seconds.
+version: 1
+shots:
+  - duration: 600
+    rail: [[23, 3.2, 31]]
+    lookAt: [9, 0.8, 26]
+    fov: [50]
+  - duration: 600
+    rail: [[28, 6.5, 103]]
+    lookAt: [54, 1.2, 94.5]
+    fov: [50]
+  - duration: 600
+    rail: [[-111.6, 0.5, -4]]
+    lookAt: [-113.8, -0.6, 14]
+    fov: [62]

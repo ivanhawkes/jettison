@@ -41,6 +41,13 @@ namespace Jettison::Sample
 inline constexpr float kWalkerRadius = 0.2f;
 inline constexpr float kWalkerHalfHeight = 0.65f;
 
+// Its shape's name, and a person's mass, in kilograms, which is what it pushes with.
+inline constexpr std::string_view kWalkerShape = "walker";
+inline constexpr float kWalkerMass = 70.0f;
+
+// The layer the hills' bodies are in, which steering does not go round.
+inline constexpr std::string_view kGroundLayer = "ground";
+
 // Half of each side of the lander's hull, which its model has too (scripts/make-test-models.py).
 inline constexpr glm::vec3 kLanderHalfExtents{1.5f, 0.6f, 2.0f};
 
@@ -113,7 +120,8 @@ void MendGround(Sim::SimWorld &world);
 // The ground's bodies, one a cluster.
 std::vector<entt::entity> FindGround(const entt::registry &world);
 
-// The walker, the one character the world has, or null for none.
+// The walker, the one character the world has whose feet find the ground (Physics::Character), or null
+// for none.
 entt::entity FindWalker(const entt::registry &world);
 
 // The lander, the one vehicle the world has with Physics::Parts, or null for none.

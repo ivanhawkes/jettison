@@ -35,7 +35,7 @@ The rows below that are Out only because no game needed them are being judged ag
 | --- | --- | --- |
 | In | Built. Open work on it is a backlog item, linked | Animation, with cinematics' leftovers still open ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
 | Open | Accepted but not built yet: a backlog item, linked | A prebuilt SDK ([J18](kanban/01-to-do/runtime-and-platform/p3-ft-j18-a-prebuilt-sdk.md)) |
-| Reframed | The need is real, but the usual solution is the wrong one here; the row says what serves it instead | Pathfinding: A* over graphs, not over navigation meshes |
+| Reframed | The need is real, but the usual solution is the wrong one here; the row says what serves it instead | Space's pathfinding: A* over graphs, not over navigation meshes |
 | Deferred | Possibly needed, but built only on measured evidence or when a consumer asks | Containers other than the standard ones, until a profile names one |
 | Out | Not built | VR |
 | Manifest | A game's, not the engine's: Manifest builds it on the engine's neutral parts | Orbital mechanics, on the engine's [rails](glossary.md#rails) |
@@ -144,10 +144,10 @@ How: [AI](ai.md).
 | --- | --- | --- |
 | Behaviour trees | In | Sequences such as undock, fly, dock, trade, as data, saved where each entity is, with reactive and parallel nodes, subtrees, a blackboard and trees ticked less often |
 | Utility AI | In | Choices that are scoring problems (which trade, which route), as data |
-| Pathfinding | Reframed | A* over graphs, and courses round spheres; not over navigation meshes or grids |
+| Pathfinding in space | Reframed | A* over graphs, and courses round spheres; not over navigation meshes or grids |
 | Steering | In | Seek, arrive, avoidance and separation, so automated vehicles keep clear; courses round spheres and among a structure's boxes |
 | [Helm](glossary.md#helm) | In | A player takes an entity's controls and its behaviour stands down |
-| Navigation meshes | Open | For whoever goes on foot ([J156](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md)) |
+| Navigation meshes | In | For whoever goes on foot: baked by the cook with Recast, cut round doors as the world runs, and walked with others ([AI](ai.md#navigation-meshes)) |
 | Trader policies, faction strategy | Manifest | A game's rules |
 
 ## Persistence

@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include <jettison/ai/Navigation.h>
 #include <jettison/app/Game.h>
 #include <jettison/host/Session.h>
 #include <jettison/physics/Character.h>
@@ -62,6 +63,7 @@ class GroundWorld final : public Host::Game
 
 	// The content's, from LoadContent on.
 	std::unique_ptr<const Hills> m_pHills;
+	Ai::NavigationMeshes m_meshes;
 };
 
 // A display setting (App::DisplaySetting) as the settings screen shows it, in the player's language:
@@ -109,9 +111,10 @@ class GroundGame final : public App::Game
 
 	// lander, which flies it up to hover or down to its pad, and part, which drives one of its parts:
 	// what works them, as a game's keys and rules would. gate, which opens it and lets it shut,
-	// trailer, which hitches one behind the rover or takes it away, and wood, which has the wood stand
-	// or not. board, which gets into a vehicle by name, and drive, which holds the controls of the one
-	// driven in the keys' place, for a frame captured of it driving.
+	// trailer, which hitches one behind the rover or takes it away, wood, which has the wood stand
+	// or not, and ramblers, which sends twenty round the hills or takes them away. board, which gets
+	// into a vehicle by name, and drive, which holds the controls of the one driven in the keys' place,
+	// for a frame captured of it driving.
 	void AddCommands(Console::Console &console, App::Shell &shell) override;
 
 	// The camera behind the rover, after the shell's rigs, the walker's animation, before the scene's
@@ -196,6 +199,10 @@ class GroundGame final : public App::Game
 	// The wood's trees drawn as the world comes to have it, and no longer as it does not.
 	void KeepWood(App::Shell &shell);
 
+	// The ramblers (Ramblers.h) drawn while the world has them, as the walker is, and their models
+	// given their locomotion.
+	void KeepRamblers(App::Shell &shell);
+
 	void PlaceCamera(entt::registry &scene, App::Shell &shell, double deltaTime);
 
 	void ShowDisplay(const App::Shell &shell);
@@ -215,6 +222,15 @@ class GroundGame final : public App::Game
 
 	// The wood's trees, none while it does not stand.
 	std::vector<entt::entity> m_woodDrawn;
+
+	// A rambler, its proxy, and the proxy's child that draws its model.
+	struct DrawnRambler
+	{
+		entt::entity rambler{entt::null};
+		entt::entity proxy{entt::null};
+		entt::entity model{entt::null};
+	};
+	std::vector<DrawnRambler> m_ramblers;
 
 	// The proving ground's cones' proxies (DrawCourse).
 	std::vector<entt::entity> m_cones;

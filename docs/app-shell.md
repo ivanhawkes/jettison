@@ -321,6 +321,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `grade <name> [strength] [blend]`, `grade off` | Grades the frame by a `.cube` table in `grades/`, cross-faded from the grade before over the blend, in seconds (none by default) |
 | `layer <environment, traffic or effects> [on or off]` | Draws a layer of the scene or stops, as the Scene panel's Layers do, or says whether it is drawn |
 | `bodies [on or off]` | Draws the physics bodies as Jolt has their shapes, as the Scene panel's Physics bodies does ([physics](physics.md#seeing-the-bodies)) |
+| `navigation [on or off]` | Draws where walkers may go, light where their ground ends and dark between its polygons, with links in yellow and the walkers' ways in white ([AI](ai.md#navigation-meshes)) |
 | `scripts` | Lists the loaded scripts, their calls, traps and fuel ([scripts](scripts.md)) |
 | `script_bindings <directory>` | Writes the C and Rust bindings for this build's types |
 | `log [severity]`, `log <category> <severity or off>` | Says the log levels, or sets the general one or a category's, `off` giving it back to the general one; for the run, not kept ([logging](runtime.md#logging)) |

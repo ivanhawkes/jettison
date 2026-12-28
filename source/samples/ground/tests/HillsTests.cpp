@@ -533,7 +533,7 @@ TEST_CASE(
 	CHECK(*drive.Ground(-141.0, 17.0) > 8.0);
 
 	// The same in every build, as below.
-	CHECK(drive.world.StateHash() == 0xba39f383134b78e1ull);
+	CHECK(drive.world.StateHash() == 0xe327bc6c93c6c504ull);
 }
 
 
@@ -585,7 +585,7 @@ TEST_CASE("Hills: the rover drives through the hill by the road's tunnel, under 
 	CHECK(*drive.Ground(-114.0, 12.0) > 6.5);
 
 	// The same in every build, as below.
-	CHECK(drive.world.StateHash() == 0x5d8c0282c346177bull);
+	CHECK(drive.world.StateHash() == 0x14d7ae9d48a0c14aull);
 }
 
 
@@ -620,7 +620,7 @@ TEST_CASE("Hills: the rover drives along under the cliff that hangs over their f
 	CHECK(covered > steps / 3);
 
 	// The same in every build, as below.
-	CHECK(drive.world.StateHash() == 0xa2fb535ad4117c27ull);
+	CHECK(drive.world.StateHash() == 0xa7b2a9ec32d6ebdaull);
 }
 
 
@@ -698,5 +698,5 @@ TEST_CASE("Hills: a world saved on them goes on to the same bits, and as every b
 
 	// The same in every build: a change of it is a change of the hills, of the rover's wheels, of what
 	// a world saves, or of Jolt.
-	CHECK(unbroken.world.StateHash() == 0xed31d6dd5109d0f9ull);
+	CHECK(unbroken.world.StateHash() == 0x66f5fa5ccd202c98ull);
 }

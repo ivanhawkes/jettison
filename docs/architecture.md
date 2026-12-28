@@ -70,7 +70,8 @@ jettison/
     │   │                       sequences, proxies of the simulation's entities
     │   ├── input/              actions, contexts, bindings, devices
     │   ├── physics/            Jolt integration: bodies, frames, flight, picking
-    │   ├── ai/                 utility AI, behaviour trees, graph pathfinding, courses, steering
+    │   ├── ai/                 utility AI, behaviour trees, graph pathfinding, navigation meshes
+    │   │                       and walking, courses, steering
     │   ├── transit/            motion profiles, passages, portals, slots
     │   ├── dock/               platforms' berths and the vehicles on them
     │   ├── script/             the WebAssembly host: scripts, their limits, bindings
@@ -88,6 +89,7 @@ jettison/
     │   ├── collision/          the library that bakes a model's collision file, for the cook
     │   ├── cook/               jettison_cook: a source tree cooked into a game's asset tree, once
     │   │                       or as it changes (--watch)
+    │   ├── navigation/         the library that bakes navigation meshes, for the cook
     │   └── pack/               jettison_pack: a directory into a pack file
     ├── samples/
     │   └── ground/             a rover and a truck driven under gravity: its scene, keys,
@@ -266,7 +268,9 @@ why each exists:
 | `scene` → `animation` | The scene's update drives the animation clip players |
 | `scene` → `sim` | The scene's proxies of simulation entities are made from `Sim::Snapshot` (`scene/SimProxies.h`) |
 | `spatial` → `sim` | A simulation system keeps each frame's spatial index from the world's components |
-| `ai` → `physics` | Steering flies a vehicle through its flight controls and keeps it clear of bodies |
+| `ai` → `physics` | Steering flies a vehicle through its flight controls and keeps it clear of bodies, and walking walks its characters |
+| `ai` → `vfs` | The navigation meshes the world is loaded with are files |
+| `app` → `ai` | The console draws the navigation meshes (`navigation`) |
 | `transit` → `ai`, `physics` | A passage takes an entity's body out of physics and gives it back, and gives up a steered entity's destination |
 | `dock` → `ai`, `physics` | Steering flies a vehicle onto its berth, and physics holds it there |
 | `video` → `render`, `audio` | A film's picture is a `Render::Picture` a screen shows, and its sound a feed the mixer plays (`Audio::StreamFeed`) |
