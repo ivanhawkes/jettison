@@ -12,7 +12,7 @@ params:
         - p6-ep-j136-ground-plants-and-water
         - p6-ft-j136b-plants-by-the-thousand
         - p4-ep-j135-bounced-light
-        - p0-ft-j169-far-ground-painted-over
+        - p6-ft-j169-far-ground-painted-over
 ---
 
 Hills that show no repeats, and one cheap answer to what colour the ground is.
@@ -43,7 +43,7 @@ materials; not encoded, for the joins.
 0.78 against 0.92 with one ([measured](../../../terrain.md#measured)).
 
 **Left out:** painting the far image over, and the tint of near ground that only that needs, went to
-[J169](../../02-in-progress/rendering/p0-ft-j169-far-ground-painted-over.md). Plants take their tint from the image in J136b.
+[J169](p6-ft-j169-far-ground-painted-over.md). Plants take their tint from the image in J136b.
 
 **Known:** the edges between materials are soft from 160 m to some 400. From 120 to 160 m the rock's repeat can still be faintly made out. The
 images add 1.4 MB a tile, 22 a cluster of 16 tiles. A stroke of paint takes the cook 1.6 s where it took 0.7.

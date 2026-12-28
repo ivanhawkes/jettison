@@ -487,6 +487,8 @@ triangles and 2.4 MB.
 
 - **Maps laid over it**, a colour and a normal both, cost the opaque pass 0.13 ms more over one material, 0.32 over three and 0.31 over four from 1.7 m, and
   0.1 from 230 m, measured the same way with `--maps`. At 45 degrees it is 0.05 at most.
+- **Cooking them:** the sample's pair, 2048 texels a tile, makes a stroke of a material 1.1 s longer (5.1 for 4.0), since every map is read at each run of the cook. A stroke of colour on one tile takes 15.6 s, nearly all of it
+  encoding: on a map of the 1024 a tile that Blender begins with, a quarter as many texels. On a machine in use, 2026-12-28.
 - **A road** that fills much of the view costs 0.4 ms of the opaque pass and 0.5 of the frame, measured the same way in the sample with its roads and without. The
   bridge, with its rails, posts and kerbs, costs 0.1 to 0.15 more. Where neither is near, the difference is under 0.15 either way.
 
@@ -645,8 +647,8 @@ edge texels the same at every level, and lists what crosses in both tiles ([the 
   cheat. We use the [two nearest](#s-biplanar) of the three, only where the slope needs them, as
   [Wildlands](#s-wild) did.
 - **From afar** the [far colour](#far-off) has taken over by 200 m, so nothing repeats.
-  Its alpha holds how much sky each place sees, so valleys darken for nothing. Painted over, it would tint the near
-  too: [J169](kanban/02-in-progress/rendering/p0-ft-j169-far-ground-painted-over.md).
+  Its alpha holds how much sky each place sees, so valleys darken for nothing. A [map laid over](#maps-laid-over-it)
+  tints both.
 
 The everyday level reads 12 textures a pixel on the flat, 21 on a slope, and the far colour and a mean a material over that. Past 200 m two a material take the place of three, and past 800 m none.
 

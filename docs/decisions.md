@@ -1364,6 +1364,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   sight until then; and finer texels, four times the memory for each halving. [Terrain](terrain.md#far-off)
 - **Plants are real triangles, placed by the GPU, with nothing kept for one** (2026-12-28, J172). Each is a small opaque model, so the prepass, occlusion and temporal
   anti-aliasing draw it as they draw anything. Rejected: cards cut out by alpha, which shade many pixels to show few. [Plants](rendering.md#plants)
+- **A map of colour laid over the ground tints each material by that material's own mean** (2026-12-28, J169), so where grass gives way to dirt both are the map's colour. Rejected: one tint for the blend, which left the
+  borders pink and green; and the map in place of the materials, which takes their grain. [Terrain](terrain.md#maps-laid-over-it)
+- **A map of normals takes the place of the ground's own** (2026-12-28, J169), as terrain tools write them, hills and all. Rejected: adding it as detail, which counts the hills twice. Paint by slope goes by the heights
+  still, so that a map changes no material.
+- **Maps that differ where two meet are named by the cook, and laid** (2026-12-28, J169), at the mean of both along the line. Areas of free shape are left out: a map's alpha has any shape.
 - **What grows on a tile hangs from its ground's material** (2026-12-28, J172), so painting it reloads as the ground's paint does, and one place darkens the ground beneath. Rejected: files of its own a tile, with their own streaming.
 - **Plants cast no shadow, and no ray hits them** (2026-12-28, J172, open to change): the ground is darkened by how much grows there, for a read of a texture. A cascade would draw them all
   again, and a ray structure would hold each. A mirror shows bare ground.

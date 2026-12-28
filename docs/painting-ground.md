@@ -108,6 +108,7 @@ Dry grass on a sunny slope, a damp hollow, a stain below a cliff: **Colour**, at
 4. Press **Save Ground**.
 
 - **Paint broad things.** It has four dots a metre, and what is narrower than a metre is gone a hundred metres off. A path is a material, or a road.
+- **It takes longer to show in the game** than paint does: some fifteen seconds where the map has eight dots a metre, as the sample's has.
 - **The game shows it at any distance,** without a line where the far ground begins. Materials repeat, and a little colour over a hillside hides that better than anything.
 - **It does not go on roads** or their shoulders.
 - **Near black and near white look wrong.** The light is the game's to make. The cook warns of a map that has the sun in it.

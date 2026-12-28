@@ -133,6 +133,9 @@ round the grid, rock from 24, and a gravel track from the walker's way behind th
 [made in Blender](terrain.md#ground-made-in-blender) since. Each has a surface of its own, and the walker's steps a sound for each (`defs/sounds`): his
 stroll ends across the gravel. `sequence track` looks at the track's edge.
 
+[A colour and a normal map](terrain.md#maps-laid-over-it) of 4096 texels a side lie over all of it, 8 texels a metre, by `scripts/make-ground-maps.py` from the heights: dry grass on what stands high, damp in the dip, bands in the rock of
+the edge, and gullies and ledges down its steep sides and the hill's, which are smooth in the heights. The proving ground has none of either. They are PNGs of 4.7 and 8.4 MB, and 14 MB as cooked.
+
 [Grass grows](terrain.md#plants) wherever the ground is of grass (`defs/plants`), with groups of long grass thicker where it meets dirt, patches of clover, daisies in drifts and poppies at the dirt's edge; low shrubs stand on the dirt of
 the slopes, and ferns and a bed of poppies by the road are painted (`scripts/make-ground-paint.py`). `scripts/make-plant-models.py` makes their models. `sequence grass-eye` stands in it, `grass-sun` looks
 towards the sun along it, `grass-high` looks down on it, `grass-drive` goes slowly through it for ten seconds, and `grass-cover` stands among the shrubs and the poppies. `--plants off` takes it away and `--plants high` thickens it.

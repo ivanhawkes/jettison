@@ -1025,6 +1025,8 @@ def content(tmp_path):
     # One road alone, so that what a node of it does is not shared with another there.
     (root / BRIDGE).unlink()
     (root / TUNNEL).unlink()
+    # And no maps over it but those a case lays there.
+    shutil.rmtree(root / 'terrain/hills/over')
     return root
 
 
