@@ -2183,6 +2183,9 @@ A program with no `.mesh.spv`, such as a game's own, draws indexed.
   no stage reads. A material's pipelines for meshlets are made for what it reads on the meshes it is drawn on (`Geometry::VertexReads`, `include/vertex_reads.glsl`): a colour, sets past the
   first, a glow's scale, tangents; and the prepass's for whether shadows are soft. The picture is the same, and drawn with the full pipelines until these are made. A vertex colour, a second set or a normal map is
   thus worth leaving off a mesh seen by the thousand. A leaf (a material with `through`) keeps its normal map, and finds its tangent at the pixel from how its place and coordinates change there (`GradientTangent`).
+- **What can be had without them is not handed on** (J136d). The prepass's pixels have the instance's object ID and history in one number, and look the instance up only where it is fading or outlined
+  (`include/prepass_instance.glsl`): in the wood four values cost 0.13 ms more than the one. `mesh.frag` finds where a surface is from its depth (`RenderPositionHere`), 0.3 ms there.
+- **Tried and dearer (J136d):** the prepass's values a primitive (`perprimitiveEXT`) and not a vertex, and a tree's wind worked out in the task stage and handed to the mesh stage.
 - **Tried and dearer (J173):** leaving out in the mesh stage, by `gl_CullPrimitiveEXT` or by packing what is left, the triangles that cover no sample or that the depth pyramid hides, on the RTX 5060 Ti. What it saves is
   less than the shared memory and the second look at each vertex take.
 - **The meshlet buffer**, one a model (`PackMeshlets`, `render/vulkan/Model.h`), made with its
@@ -2602,7 +2605,7 @@ A [tree](trees.md#a-trees-file) is one draw on the CPU, of the one mesh it is fa
 - **The wind** is [the grass's](#plants), field and moment, and one rule of a place in a tree (`TreeCarried`, `include/wind.glsl`) that every vertex of every part asks, so nothing comes apart: the whole leans by
   its height and comes back slowly, and a limb swings by how far it is from the trunk, by a phase of the side it is on. A branch's own vertices flutter besides (`LeafFlutter`). A tree's turn about its trunk sets it
   apart from its neighbours. The last frame's place is the same rule with the last frame's wind. A meshlet is culled where the wind has it, its bounds let out by the most it is stretched (`TreeSlack`). It sways from
-  15 pixels a metre and whole from 30, some 80 and 40 m off at 1440p. Rays meet it at rest, so its shadow is still where they trace it.
+  15 pixels a metre and whole from 30, some 80 and 40 m off at 1440p, and a leaf flutters where that is more than half a pixel from end to end, to some 30 m. Rays meet it at rest, so its shadow is still where they trace it.
 - **Light through a leaf.** A material's `through` is the share of the sun's light that comes through it (`include/through.glsl`, which a plant's is by too): seen against the
   sun it is brighter by that, and does not mirror the sun behind it. Lamps do not shine through one yet ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)), and the sky does
   [under trees](#light-under-trees) alone.
@@ -2618,6 +2621,16 @@ and grass included:
 The same views with no trees are 0.4 and 1.6 of the two passes. The wind is 0.4 ms of them. The first of it took 4.8 and 17.8 within, and 7.2 and 28.8 at the edge: what a vertex hands on
 ([above](#drawing-meshlets)) was the most of that, then the cut. On the CPU a thousand trees are some 1 ms. The aim within is 4 ms of prepass, opaque and shadows together
 ([J173](kanban/03-done/rendering/p2-ft-j173-trees-from-parts.md)); trees past the swap have [a budget of their own](#pictures-of-trees).
+
+Since then (J136d, 2026-12-28), the medians of five runs in turn with the base's, by the sample's views of the wood:
+
+| View | Prepass | Opaque | Frame |
+| --- | --- | --- | --- |
+| Within (`wood`) | 2.29 to 2.10 | 7.43 to 6.69 | 13.19 to 12.27 |
+| Its edge (`wood-edge`) | 2.55 to 2.36 | 6.86 to 6.57 | 11.66 to 11.25 |
+| Its corner (`wood-corner`) | 0.83 to 0.80 | 3.16 to 2.93 | 6.73 to 6.47 |
+
+The leaves' tint is in their texture and no longer a colour a vertex, 0.3 ms within and 0.1 from the edge; the rest is [what is not handed on](#drawing-meshlets), and normals turned by the transform's cross products and not its inverse.
 
 #### Pictures of trees
 

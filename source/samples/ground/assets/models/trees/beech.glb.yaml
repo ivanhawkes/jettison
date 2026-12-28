@@ -4,3 +4,5 @@ version: 1
 tree: true
 meshlets: {leaves: true}
 lod: {maxLevels: 1}
+# Its bark's tint, which the bark's material asks for by this name: a leaf's is in its texture.
+colorSets: [bark]

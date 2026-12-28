@@ -137,6 +137,8 @@ Shape Whole(const Geometry::GltfFile &tree, const std::vector<PictureMaterial> &
 					tints = Read<vec4>(asset, accessor);
 			}
 			places.resize(positions.size());
+			if (!materials[*primitive.materialIndex].coloured)
+				tints.clear();
 			tints.resize(positions.size(), vec4{1.0f});
 			const std::vector<std::uint32_t> indices =
 			    Read<std::uint32_t>(asset, asset.accessors[*primitive.indicesAccessor]);

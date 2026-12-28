@@ -20,6 +20,7 @@ import os
 import random
 import sys
 import tempfile
+from statistics import NormalDist
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -195,9 +196,9 @@ def object_of(name, shape):
 
 # ---- The branches: a stem along X, its leaves' upper side towards Z ----------------------------------------
 
-def leaf_tint(rng):
-    light = math.exp(rng.gauss(0.0, 0.16))
-    yellow = max(0.0, rng.gauss(0.0, 0.10))
+def leaf_tint(lighter, yellower):
+    """By how far it is from the middling leaf, in the spreads leaves have."""
+    light, yellow = math.exp(0.16 * lighter), max(0.0, 0.10 * yellower)
     return (min(1.0, 0.86 * light * (1.0 + 1.2 * yellow)), min(1.0, 0.86 * light * (1.0 + 0.4 * yellow)),
             min(1.0, 0.86 * light * (1.0 - yellow)))
 
@@ -234,7 +235,7 @@ def branch(seed, long, offshoots, reach, hang, lift, rolled):
                 way += Vector((rng.gauss(0, 0.16), rng.gauss(0, 0.16), rng.gauss(-0.24, 0.24)))
                 leaves.append((places[index], way,
                                up + Vector((rng.gauss(0, 0.40), rng.gauss(0, 0.40), 0.0)), rng.uniform(0.80, 1.25),
-                               leaf_tint(rng), rng.randrange(LEAF_CELLS ** 2), rng.uniform(-0.06, 0.16)))
+                               leaf_tint(rng.gauss(0.0, 1.0), rng.gauss(0.0, 1.0)), rng.randrange(LEAF_CELLS ** 2), rng.uniform(-0.06, 0.16)))
 
         def grow(places, radius, up, order):
             total = len(places) - 1
@@ -679,6 +680,13 @@ def make_textures(out):
     colour = rgb(0.074, 0.126, 0.018) * np.exp(0.10 * own[..., :1] + 0.06 * soft[..., None] + 0.05 * grain[..., None])
     colour = mix(colour, rgb(0.120, 0.156, 0.022), np.clip(0.25 + 0.22 * own[..., 1], 0.0, 0.7))
     colour = mix(colour, rgb(0.15, 0.20, 0.065), np.clip(0.75 * rib + 0.50 * vein, 0.0, 1.0))
+    # A tint a cell, as leaves are spread, gone at its edge, which no leaf reaches. The model has one a leaf, which the
+    # leaves' material does not read: a colour handed on by every vertex costs a wood 0.3 ms.
+    spread = [NormalDist().inv_cdf((share + 0.5) / LEAF_CELLS ** 2) for share in range(LEAF_CELLS ** 2)]
+    tints = np.array([leaf_tint(*each) for each in zip(rng.permutation(spread), rng.permutation(spread))], np.float32)
+    tints = tints.reshape(LEAF_CELLS, LEAF_CELLS, 3)[np.floor(at).astype(int)][:, np.floor(at).astype(int)]
+    inside = 0.5 - np.maximum(np.abs(x - 0.5), y)
+    colour *= mix(np.ones(3, np.float32), tints, smooth(0.0, 0.05, inside))
     heights = 0.00045 * (1.0 - veins) - 0.0008 * rib + 0.00003 * grain
     finish(LEAF, colour, heights, 0.60 + 0.04 * grain + 0.10 * np.maximum(rib, vein), metres, 0.003)
 

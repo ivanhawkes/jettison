@@ -76,7 +76,7 @@ A beech some 11 m tall and 10 across, made whole by `scripts/make-tree-models.py
 | File, of the ground sample | What it is |
 | --- | --- |
 | `models/trees/beech.glb` | The tree. Its skeleton is of 12 bones: the trunk's two, its two leaders' and the eight heaviest limbs'. A branch's stem goes along +X from its origin |
-| `materials/trees`, `textures/trees` | Bark, a metre a repeat, and sixteen leaves' surfaces in an image, both at about the ground's texels to a metre |
+| `materials/trees`, `textures/trees` | Bark, a metre a repeat, and sixteen leaves' surfaces in an image, each of a tint of its own, both at about the ground's texels to a metre. The model has a tint a leaf besides, in the colour set its cook settings name `bark`, which the leaves' material does not read: every vertex pays for a colour ([drawing meshlets](rendering.md#drawing-meshlets)) |
 | `build/trees/beech.blend`, not committed | The scene the glTF is of, to look at and edit |
 
 | Part | Placed | Triangles | Far off |

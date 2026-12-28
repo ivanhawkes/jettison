@@ -57,7 +57,7 @@ shadows, and its first costs; wind; solid trunks. Built so far:
 A frame standing in the wood of a thousand takes 13.2 ms, and 4.3 with no trees in view ([light under trees](../../../rendering.md#light-under-trees)), so the wood is well over the 4 ms set for it.
 The user has it as good enough for now (2026-12-28), as the wood and its branches are denser than a game's view of one is likely to be.
 
-If a game asks for more, by what was tried: the leaves' tint is 0.9 ms as a colour a vertex; 0.4 more is the prepass's object, frames and fade handed on apart; and the rest is
+More was taken since, by [J136d](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md): the leaves' tint, the prepass's object, history and fade, and the place, none of which a vertex hands on now ([measured](../../../rendering.md#trees)). The rest is
 the triangles themselves, of which there are more than pixels lit by them.
 
 **Done when** the rover drives through a wood of a thousand such trees and is stopped by a trunk, they sway with no trails, a tree's parts are

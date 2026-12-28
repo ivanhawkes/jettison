@@ -1849,7 +1849,8 @@ class TreeCook
 	};
 
 
-	PictureSurface PictureSurfaceOf(const std::string &path, std::uint64_t &key) const
+	PictureSurface PictureSurfaceOf(
+	    const std::string &path, std::span<const std::string> colourRoles, std::uint64_t &key) const
 	{
 		const Bytes bytes = Core::ReadFile(m_output / path);
 		key = Core::HashCombine(key, Core::Fnv1a64(bytes));
@@ -1877,6 +1878,10 @@ class TreeCook
 		PictureSurface surface;
 		surface.through = value(kThroughParameter, glm::vec4{0.0f}).x;
 		surface.material.leaf = surface.through > 0.0f;
+		const std::string_view colours = definition.vertexColor.empty()
+		                                     ? Geometry::kDefaultColorRole
+		                                     : std::string_view{definition.vertexColor};
+		surface.material.coloured = std::ranges::find(colourRoles, colours) != colourRoles.end();
 		surface.material.tint = glm::vec3{value("baseColor", glm::vec4{1.0f})};
 		surface.material.colour = levels("baseColor");
 		constexpr std::uint8_t kFull = 255;
@@ -1902,7 +1907,8 @@ class TreeCook
 		auto pSurfaces = std::make_shared<std::vector<PictureSurface>>();
 		const auto pCooked = Geometry::GltfFile::Parse(Core::ReadFile(m_output / glb), glb);
 		for (std::size_t index = 0; index < pCooked->Asset().materials.size(); ++index)
-			pSurfaces->push_back(PictureSurfaceOf(pCooked->LibraryMaterial(index), key));
+			pSurfaces->push_back(
+			    PictureSurfaceOf(pCooked->LibraryMaterial(index), pCooked->Sets(0).colors, key));
 		return {
 		    {material, colour, surface},
 		    key,

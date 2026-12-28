@@ -5937,6 +5937,24 @@ TEST_CASE(
 	    Cook::EncodeLevels(pictures.surface, "surface", Cook::ColourSpace::Linear, 1) ==
 	    Cook::EncodeLevels(again.surface, "surface", Cook::ColourSpace::Linear, 7));
 
+	// Its mesh's colour shows in them only where its material reads it.
+	std::vector<Cook::PictureMaterial> plain = materials;
+	plain.front().coloured = false;
+	const Cook::Pictures white = Cook::DrawPictures(
+	    *tree, plain, kAcross, kSide, std::bind_front(&Cook::ThreadBudget::ParallelFor, &threads));
+	const std::vector<std::uint8_t> &tinted = pictures.colour.front().pixels;
+	const std::vector<std::uint8_t> &untinted = white.colour.front().pixels;
+	for (std::size_t texel = 0; texel < tinted.size(); texel += 4)
+		if (tinted[texel + 3] != 0)
+		{
+			REQUIRE(
+			    glm::u8vec3{tinted[texel], tinted[texel + 1], tinted[texel + 2]} ==
+			    glm::u8vec3{0, 255, 0});
+			REQUIRE(
+			    glm::u8vec3{untinted[texel], untinted[texel + 1], untinted[texel + 2]} ==
+			    glm::u8vec3{255, 255, 255});
+		}
+
 	// From along +z, where the trunk's triangle, the low branch's two and the high one's, twice as
 	// large, stand apart from each other and face who looks.
 	constexpr glm::uvec2 kCell{kAcross - 1, 0};

@@ -37,6 +37,8 @@ struct PictureMaterial
 	std::vector<TextureLevel> colour;
 	glm::vec3 tint{1.0f};
 	bool leaf{false};
+	// Whether it reads its mesh's colours.
+	bool coloured{true};
 };
 
 // The parts of a tree as Geometry::WriteTree has it, by its materials in their order: so many pictures

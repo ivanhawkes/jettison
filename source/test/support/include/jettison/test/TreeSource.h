@@ -13,12 +13,15 @@
 #include <vector>
 
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <jettison/geometry/GltfBuilder.h>
 
 namespace Jettison::Test
 {
 inline constexpr float kTreeBoneHeight = 2.0f;
+// The colour of every corner of it.
+inline constexpr glm::vec4 kTreeColour{0.0f, 1.0f, 0.0f, 1.0f};
 
 // A trunk of one triangle on two bones, the second kTreeBoneHeight up the first; a branch of two
 // triangles on each bone, a metre out from it, the second's twice as large; and one triangle for it far
@@ -48,6 +51,8 @@ inline std::vector<std::byte> MakeTree(std::string_view farNode, float squash = 
 		primitive.attributes.push_back({"POSITION", position});
 		primitive.attributes.push_back(
 		    {"NORMAL", builder.Add(std::vector(positions.size(), glm::vec3{0, 0, 1}), Vec3, kFloat)});
+		primitive.attributes.push_back(
+		    {"COLOR_0", builder.Add(std::vector(positions.size(), kTreeColour), Vec4, kFloat)});
 		primitive.indicesAccessor = builder.Add(indices, Scalar, fastgltf::ComponentType::UnsignedInt);
 		primitive.materialIndex = 0;
 		fastgltf::Mesh &added = asset.meshes.emplace_back();

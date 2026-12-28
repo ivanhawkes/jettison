@@ -2,6 +2,7 @@
 # on a trunk, and as much less on thinner wood as brings it round whole.
 version: 1
 program: mesh
+vertexColor: bark
 parameters:
   # The orm map has the roughness.
   - name: metallicRoughness
