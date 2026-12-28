@@ -6,7 +6,8 @@
 # scenes in the render test, the shell with no game, then the ground sample, which drives the flight
 # and the pick, in its own executable (source/samples/ground), then the ray-tracing bench, whose figures
 # cross their levels of detail under the ray check, and the transmission bench, which makes the opaque
-# copy late.
+# copy late. The sequence's stages and the frames --run names count only frames with nothing loading, so a
+# busy machine takes longer and does the same.
 #
 # The project builds GLFW Wayland-only by default, so a headless run needs the
 # 'clang-headless' preset, which turns on GLFW's X11 backend, and a Vulkan implementation
@@ -109,7 +110,7 @@ while [ "$#" -gt 0 ]; do
 		shift 2
 		;;
 	-h | --help)
-		sed -n '2,36p' "$0"
+		sed -n '2,39p' "$0"
 		exit 0
 		;;
 	*)
@@ -267,7 +268,9 @@ run_app() {
 	for traced_args in "" "--geometry-budget 3 --ray-shadows --ambient-occlusion --ray-occlusion --ray-reflections"; do
 		echo "smoke-test: the ray-tracing bench ${traced_args:-in the budget of the others}"
 		traced_user="$(mktemp -d "${TMPDIR:-/tmp}/jettison-smoke-user.XXXXXX")"
-		traced_command=("$@")
+		# At a fixed step a frame: a change of level fades by the clock, which a fast machine's few frames
+		# would leave where it was.
+		traced_command=("$@" --frame-step 1/60)
 		[ "$packed" -eq 0 ] || traced_command+=(--assets "$PWD/$pack" --content "$PWD/$content")
 		# shellcheck disable=SC2086 # words, or none
 		if ! "${traced_command[@]}" $traced_args --scene "$scenes/traced.yaml" \
@@ -291,6 +294,8 @@ run_app() {
 	for word in "$@"; do
 		[ "$word" = --smoke-test ] || refraction_command+=("$word")
 	done
+	# Without the sequence it would play on the machine's own device.
+	refraction_command+=(--no-sound)
 	[ "$packed" -eq 0 ] || refraction_command+=(--assets "$PWD/$pack" --content "$PWD/$content")
 	if ! "${refraction_command[@]}" --scene "$scenes/transmission.yaml" --run "layer effects off" \
 		--run "@$refraction_frame layer effects on" --screenshot "$refraction_shot" --user-dir "$refraction_user" 2>&1 |
@@ -334,6 +339,13 @@ if [ -n "${app_log:-}" ]; then
 	elif [ -n "${VK_SMOKE_VERBOSE:-}" ]; then
 		echo "smoke-test: validation reported nothing (log: $app_log)"
 	fi
+fi
+
+# Nothing here is heard: a run that opened the machine's own device played, stuttering, on somebody's speakers.
+if [ -n "${app_log:-}" ] && grep 'Playing through' "$app_log" | grep -qv 'Playing through Null'; then
+	echo "smoke-test: FAIL (a run played through a real sound device)" >&2
+	grep 'Playing through' "$app_log" | grep -v 'Playing through Null' >&2
+	status=1
 fi
 
 # The meshlet check compared what the task stage kept wherever the path was on: a run that drew

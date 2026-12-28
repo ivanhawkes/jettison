@@ -1329,7 +1329,8 @@ void Application::RegisterFrameSystems()
 		     int width = 0;
 		     int height = 0;
 		     glfwGetWindowSize(m_pRenderer->GetGLFWWindow(), &width, &height);
-		     m_smokeSequence->Advance(m_frameResized, width, height, SmokeSequence::Clock::now());
+		     m_smokeSequence->Advance(
+		         m_frameResized, width, height, m_smokeWaits, SmokeSequence::Clock::now());
 	     }});
 	m_frame.Register(
 	    {"shell.benchmark",
@@ -2167,7 +2168,8 @@ void Application::RunDueCommands()
 {
 	// Timed by the run's own seconds: the world shown may be one a game steps itself, which joins at
 	// a server's time, so its clock says nothing of how long the run has gone.
-	++m_frameIndex;
+	if (!m_smokeWaits)
+		++m_frameIndex;
 	for (const std::string &line : TakeDueCommands(m_pendingCommands, m_frameIndex, m_runSeconds))
 		RunCommandLine(line);
 }
@@ -2180,7 +2182,10 @@ void Application::Tick()
 	// What the renderer streams, it reads as it draws: a recording's ticks that draw nothing do not
 	// wait.
 	const bool draws = !m_recorder || m_recorder->Tick().sample;
-	const bool loading = m_pResources->Loading() != 0 || (draws && m_pRenderer->Streaming());
+	const bool resourcesLoading = m_pResources->Loading() != 0;
+	const bool loading = resourcesLoading || (draws && m_pRenderer->Streaming());
+	if (m_smokeSequence)
+		m_smokeWaits = std::exchange(m_smokeSceneNew, false) || resourcesLoading;
 	if (loading && m_arguments.offscreen && m_benchmarkFrame < kBenchmarkWarmUp)
 		std::this_thread::sleep_for(kOffscreenLoadingPause);
 
@@ -3398,6 +3403,7 @@ SmokeActions Application::MakeSmokeActions()
 	{
 		ReloadScene();
 		m_pResources->ReloadAll();
+		m_smokeSceneNew = true;
 	};
 
 	// The pilot's stages are a game's to drive (DriveSmoke): the shell has nothing to fly.

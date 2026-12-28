@@ -2,7 +2,10 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <optional>
+#include <string>
+#include <utility>
 
 using Jettison::App::SmokeActions;
 using Jettison::App::SmokeSequence;
@@ -103,7 +106,7 @@ bool RunSequence(
 		    requests > handled && ((requests == 1 && firstResize) || (requests == 2 && secondResize));
 		if (resize)
 			handled = requests;
-		sequence.Advance(resize, 640, 480, SmokeSequence::Clock::now());
+		sequence.Advance(resize, 640, 480, false, SmokeSequence::Clock::now());
 	}
 	REQUIRE_MESSAGE(close, sequence.Summary());
 	INFO(sequence.Summary());
@@ -187,7 +190,7 @@ TEST_CASE("Smoke sequence: a pick sent and never answered is a failure")
 	bool closed = false;
 	SmokeSequence sequence{Prompt(closed, true), true};
 	for (int frame = 0; frame < 400 && !closed; ++frame)
-		sequence.Advance(frame == 5 || frame == 15, 640, 480, SmokeSequence::Clock::now());
+		sequence.Advance(frame == 5 || frame == 15, 640, 480, false, SmokeSequence::Clock::now());
 	REQUIRE(closed);
 	CHECK(sequence.Summary().find("picks=0") != std::string::npos);
 	CHECK_FALSE(sequence.Passed());
@@ -200,9 +203,9 @@ TEST_CASE("Smoke sequence: a run the watchdog closes during the last settle is a
 	SmokeSequence sequence{Prompt(closed), true};
 	int frame = 0;
 	for (; frame < 400 && sequence.Summary().find("stage=10") == std::string::npos; ++frame)
-		sequence.Advance(frame == 5 || frame == 15, 640, 480, SmokeSequence::Clock::now());
+		sequence.Advance(frame == 5 || frame == 15, 640, 480, false, SmokeSequence::Clock::now());
 	REQUIRE_FALSE(closed);
-	sequence.Advance(false, 640, 480, SmokeSequence::Clock::now() + std::chrono::minutes(3));
+	sequence.Advance(false, 640, 480, false, SmokeSequence::Clock::now() + std::chrono::minutes(3));
 	CHECK(closed);
 	CHECK_FALSE(sequence.Passed());
 
@@ -210,8 +213,43 @@ TEST_CASE("Smoke sequence: a run the watchdog closes during the last settle is a
 	closed = false;
 	SmokeSequence settled{Prompt(closed), true};
 	for (frame = 0; frame < 400 && !closed; ++frame)
-		settled.Advance(frame == 5 || frame == 15, 640, 480, SmokeSequence::Clock::now());
+		settled.Advance(frame == 5 || frame == 15, 640, 480, false, SmokeSequence::Clock::now());
 	REQUIRE(closed);
-	settled.Advance(false, 640, 480, SmokeSequence::Clock::now() + std::chrono::minutes(3));
+	settled.Advance(false, 640, 480, false, SmokeSequence::Clock::now() + std::chrono::minutes(3));
 	CHECK(settled.Passed());
+}
+
+
+TEST_CASE(
+    "Smoke sequence: frames while content loads are no stage's, and the watchdog ends a load that "
+    "hangs")
+{
+	// Three frames of loading before each that counts, the resizes handled in one of the three.
+	bool closed = false;
+	SmokeSequence sequence{Prompt(closed), true};
+	SmokeSequence quick{Prompt(closed), true};
+	for (int frame = 0; frame < 400 && !closed; ++frame)
+	{
+		const bool resized = frame == 5 || frame == 15;
+		const std::string before = sequence.Summary();
+		for (int loading = 0; loading < 3; ++loading)
+			sequence.Advance(resized && loading == 1, 640, 480, true, SmokeSequence::Clock::now());
+		CHECK(sequence.Summary() == before);
+		CHECK_FALSE(closed);
+		sequence.Advance(false, 640, 480, false, SmokeSequence::Clock::now());
+		const bool ended = std::exchange(closed, false);
+		quick.Advance(resized, 640, 480, false, SmokeSequence::Clock::now());
+		CHECK(closed == ended);
+		CHECK(sequence.Summary() == quick.Summary());
+	}
+	REQUIRE(closed);
+	CHECK(sequence.Passed());
+
+	closed = false;
+	SmokeSequence hung{Prompt(closed), true};
+	hung.Advance(false, 640, 480, true, SmokeSequence::Clock::now());
+	CHECK_FALSE(closed);
+	hung.Advance(false, 640, 480, true, SmokeSequence::Clock::now() + std::chrono::minutes(3));
+	CHECK(closed);
+	CHECK_FALSE(hung.Passed());
 }

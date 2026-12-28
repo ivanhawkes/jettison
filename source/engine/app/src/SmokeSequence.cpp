@@ -53,7 +53,24 @@ SmokeSequence::SmokeSequence(SmokeActions actions, bool canIconify)
 }
 
 
-void SmokeSequence::Advance(bool frameResized, int windowWidth, int windowHeight, TimePoint now)
+void SmokeSequence::Advance(
+    bool frameResized, int windowWidth, int windowHeight, bool loading, TimePoint now)
+{
+	if (loading)
+		m_resizedLoading = m_resizedLoading || frameResized;
+	else
+		AdvanceStages(
+		    std::exchange(m_resizedLoading, false) || frameResized, windowWidth, windowHeight);
+
+	// A stage that cannot finish is a hung engine, and a hung engine under CI is a hung CI. The
+	// watchdog closes the window and the gate fails on the stage the run stopped at, the settle and a
+	// load that never ends included.
+	if (!m_settled && now - m_start > kWatchdog)
+		m_actions.close();
+}
+
+
+void SmokeSequence::AdvanceStages(bool frameResized, int windowWidth, int windowHeight)
 {
 	// A resize that has arrived ends the resize stages early: the frames that follow it are the
 	// settle, and the next stage's action belongs in the frame after the settle, not in one of
@@ -128,12 +145,6 @@ void SmokeSequence::Advance(bool frameResized, int windowWidth, int windowHeight
 		m_settled = true;
 		m_actions.close();
 	}
-
-	// A stage that cannot finish is a hung engine, and a hung engine under CI is a hung CI. The
-	// watchdog closes the window and the gate fails on the stage the run stopped at, the settle
-	// included.
-	if (!m_settled && now - m_start > kWatchdog)
-		m_actions.close();
 }
 
 

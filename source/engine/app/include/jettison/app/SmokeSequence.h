@@ -79,8 +79,10 @@ class SmokeSequence
 	// One frame. frameResized says this frame recreated the swapchain, which is the only way the
 	// sequence can see a resize the engine handled; windowWidth and windowHeight are the window's
 	// current size, which the resize stages move relative to. now is the steady clock's, which the
-	// watchdog reads: a fixed frame step's clock stands still while anything loads.
-	void Advance(bool frameResized, int windowWidth, int windowHeight, TimePoint now);
+	// watchdog reads: a fixed frame step's clock stands still while anything loads. A frame while
+	// content is loading is no stage's, so what the stages do does not hang on how fast it loads; a
+	// resize handled in one is counted in the next that is.
+	void Advance(bool frameResized, int windowWidth, int windowHeight, bool loading, TimePoint now);
 
 	// The gate. Reaching the last stage is not enough: a stage that ran with its action refused
 	// by a window manager is a stage the engine was not tested on, a pick sent and never answered is a
@@ -92,6 +94,9 @@ class SmokeSequence
 	std::string Summary() const;
 
   private:
+	// One frame with nothing loading.
+	void AdvanceStages(bool frameResized, int windowWidth, int windowHeight);
+
 	// The action of one stage, taken before the stage advances.
 	void Act(int stage, int windowWidth, int windowHeight);
 
@@ -105,6 +110,7 @@ class SmokeSequence
 
 	int m_stage{0};
 	int m_resizes{0};
+	bool m_resizedLoading{false};
 	int m_reloads{0};
 
 	// The piloting stages that had something to fly. Not a verdict: the shell has nothing to pilot.

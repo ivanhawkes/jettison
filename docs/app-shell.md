@@ -260,7 +260,7 @@ and ends the program with failure.
 | `--record-samples <n>`, `--record-shutter <share>` | Draws this many frames for each picture, which is their mean, over this share of its step, 0.5 ([recording](recording.md#many-drawn-for-each-written)) |
 | `--run [@<frame> or @<seconds>s] <line>` | Runs a console line before the first frame, at a frame, or at a run time, the seconds the frames before have moved the run on (the frame step each, or the frame's real seconds): not any world's clock, so a world the game shows, which joins at a server's time, does not fire later lines early |
 | `--benchmark <frames>` | Times this many frames after a warm-up, prints each pass's GPU time, and closes |
-| `--smoke-test` | Runs the headless render test's sequence ([below](#the-render-test)) |
+| `--smoke-test` | Runs the headless render test's sequence ([below](#the-render-test)), whose frames, and those of `--run`, are counted only while nothing loads |
 
 `--frame-step` with `--screenshot` makes a frame the same in every run: what it shows depends only
 on how many frames have been drawn since the scene had everything it asked for, and hot reload is
@@ -414,7 +414,10 @@ time and the simulation runs at its own rate. With vsync too, the slower sets th
 
 `--smoke-test` runs `App::SmokeSequence` (`app/SmokeSequence.h`): eleven stages that walk the paths
 that have broken this engine before. Each runs four frames, or as many as a piloting or pick stage
-needs, inside a 120-second watchdog. The sequence is a state machine driven once a frame, acting
+needs, inside a 120-second watchdog. A frame drawn while a resource is loading counts neither for a
+stage nor for a `--run` line given a frame, so what a run does is the same however fast the machine
+loads; a load that hangs is the watchdog's to end. Meshlet pages being streamed are not waited for, as
+in a small geometry budget they may never end. The sequence is a state machine driven once a frame, acting
 through the callbacks of `App::SmokeActions`, which the shell binds to its window and scene, so it
 names no GLFW, Vulkan or scene type.
 

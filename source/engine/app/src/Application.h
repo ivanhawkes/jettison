@@ -554,6 +554,11 @@ class Application final : private Shell
 	// sequence to satisfy.
 	std::unique_ptr<SmokeSequence> m_smokeSequence;
 
+	// Whether this frame of a smoke run counts neither for its stages nor for the --run lines given a
+	// frame: something is loading, or no frame has yet asked for what the scene just loaded draws.
+	bool m_smokeWaits{false};
+	bool m_smokeSceneNew{true};
+
 	// The scene's update: made with the resource manager, which it reads the rigs from.
 	std::optional<Scene::SceneUpdateSystem> m_sceneUpdateSystem;
 
@@ -605,7 +610,8 @@ class Application final : private Shell
 	// (AppArguments::frameStep).
 	double m_fixedTime{0.0};
 
-	// Frames ticked, held ones included: against m_fixedTime, how many a load held.
+	// Frames ticked, held ones included, but for those a smoke run waits through (m_smokeWaits):
+	// against m_fixedTime, how many a load held.
 	std::uint64_t m_frameIndex{0};
 
 	// The seconds the frames before this one moved the run on, which times the --run lines given
