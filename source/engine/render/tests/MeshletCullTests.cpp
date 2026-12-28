@@ -281,6 +281,9 @@ struct StreamedRock
 	// Whether each frame ends the cross-fade its pages started, as a fade of no time does.
 	bool settle{true};
 
+	// How far ahead of the view each frame asks (WriteMeshletFeedback).
+	float ahead{0.0f};
+
 	StreamedRock(const Rock &streamed, std::uint32_t slots) : rock{streamed}, residency{slots}
 	{
 		pinned.resize(rock.file.pages.size());
@@ -304,7 +307,7 @@ struct StreamedRock
 		const auto visible = CullMeshlets(view, instance, *tables);
 		std::vector<std::uint32_t> words(pinned.size() + rock.tables.groups.size());
 		const auto stamp = static_cast<std::uint32_t>(frame);
-		WriteMeshletFeedback(view, instance, *tables, meshletPages, words, stamp);
+		WriteMeshletFeedback(view, instance, *tables, meshletPages, words, stamp, ahead);
 		residency.Feedback(id, words, stamp, frame);
 		for (const MeshletResidency::Request &request : residency.Requests(16))
 			residency.Place(request.id, request.page, frame);
@@ -763,6 +766,110 @@ TEST_CASE("Meshlet streaming: a group a pinned page took a page of is not read a
 	}
 	CHECK(residency.Evicted() == 1);
 	CHECK(residency.TakeTables(first->id)->groups[1].error.y == 0.0f);
+}
+
+
+TEST_CASE(
+    "Meshlet streaming: what is asked for ahead is in as the view comes to want it, and changes no cut")
+{
+	const Rock rock = LoadRock();
+	const GpuMeshletView view = OpenView(1.0f, false);
+
+	// Whether all that is wanted a twelfth of the way nearer is in once nothing more is asked for here.
+	const auto ready = [&](double distance, float ahead)
+	{
+		const auto far = Instance(rock, glm::translate(glm::dmat4{1.0}, {0, 0, -distance}));
+		const auto near =
+		    Instance(rock, glm::translate(glm::dmat4{1.0}, {0, 0, -distance * 11.0 / 12.0}));
+		StreamedRock streamed{rock, 1024};
+		streamed.ahead = ahead;
+		for (int frame = 0; frame < 16; ++frame)
+			(void)streamed.Frame(view, far);
+		CHECK(CullMeshlets(view, far, *streamed.tables) == CullMeshlets(view, far, rock.tables));
+		CHECK_FALSE(streamed.residency.WantsMore());
+		return CullMeshlets(view, near, *streamed.tables) == CullMeshlets(view, near, rock.tables);
+	};
+	int late = 0;
+	for (double distance = 20.0; distance < 400.0; distance *= 1.2)
+	{
+		CAPTURE(distance);
+		late += ready(distance, 0.0f) ? 0 : 1;
+		CHECK(ready(distance, 0.1f));
+	}
+	CHECK(late > 0);
+}
+
+
+TEST_CASE("Meshlet streaming: a page asked for ahead gives way to one the view wants, and to no other")
+{
+	MeshletResidency residency{4};
+	const std::vector<bool> pinned{true, false, false};
+	const auto first = residency.Add({TwoGroups(), {0, 1, 2}, pinned}, 0);
+	const auto second = residency.Add({TwoGroups(), {0, 1, 2}, pinned}, 0);
+	REQUIRE(first);
+	REQUIRE(second);
+	const auto feed = [&](std::uint32_t frame, std::uint32_t firstBits, bool secondWants)
+	{
+		const std::uint32_t asked = frame | firstBits;
+		residency.Feedback(
+		    first->id, std::array<std::uint32_t, 5>{frame, asked, asked, 0, asked}, frame, frame);
+		const std::uint32_t wanted = secondWants ? frame : 0;
+		residency.Feedback(
+		    second->id, std::array<std::uint32_t, 5>{frame, wanted, wanted, 0, wanted}, frame, frame);
+	};
+	const auto place = [&](const std::vector<MeshletResidency::Request> &requests, std::uint64_t frame)
+	{
+		for (const MeshletResidency::Request &request : requests)
+			CHECK(residency.Place(request.id, request.page, frame));
+		return requests.size();
+	};
+
+	// Asked for ahead alone: read, and nothing waits for it.
+	feed(1, kMeshletAhead, false);
+	CHECK_FALSE(residency.WantsMore());
+	const auto requests = residency.Requests(64);
+	CHECK_FALSE(residency.Busy());
+	CHECK(place(requests, 1) == 2);
+	CHECK_FALSE(residency.Busy());
+	CHECK(residency.TakeTables(first->id)->groups[1].error.y != 0.0f);
+
+	// The other's group is wanted by the view, and takes their slots.
+	feed(2, kMeshletAhead, true);
+	CHECK(residency.WantsMore());
+	CHECK(place(residency.Requests(64), 2) == 2);
+	CHECK(residency.Evicted() == 2);
+
+	// Asked for ahead again, there is no room: nothing is read, frame after frame, nor said to be full.
+	for (std::uint32_t frame = 3; frame < 8; ++frame)
+	{
+		feed(frame, kMeshletAhead, true);
+		CHECK(residency.Requests(64).empty());
+		CHECK_FALSE(residency.Full());
+	}
+	CHECK(residency.Evicted() == 2);
+}
+
+
+TEST_CASE("Meshlet streaming: a page being read ahead is waited for once the view wants it")
+{
+	MeshletResidency residency{3};
+	const auto added = residency.Add({TwoGroups(), {0, 1, 2}, {true, false, false}}, 0);
+	REQUIRE(added);
+	const auto feed = [&](std::uint32_t frame, std::uint32_t word)
+	{
+		residency.Feedback(added->id, std::array<std::uint32_t, 5>{frame, 0, 0, 0, word}, frame, frame);
+	};
+	feed(1, 1 | kMeshletAhead);
+	const auto requests = residency.Requests(64);
+	REQUIRE(requests.size() == 2);
+	CHECK_FALSE(residency.Busy());
+	feed(2, 2);
+	CHECK(residency.Requests(64).empty());
+	CHECK(residency.Busy());
+	for (const MeshletResidency::Request &request : requests)
+		CHECK(residency.Place(request.id, request.page, 2));
+	feed(3, 0);
+	CHECK_FALSE(residency.Busy());
 }
 
 

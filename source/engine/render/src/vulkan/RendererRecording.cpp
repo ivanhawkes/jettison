@@ -33,14 +33,13 @@ std::vector<std::string_view> Renderer::SampleWants()
 	lacks(!m_frameHistory, "a history");
 	lacks(m_pModels->WantsPages(), "a mesh's page");
 	lacks(m_pModels->WantsLevels(), "a mesh's level");
-	lacks(m_pModels->Streaming(), "a mesh on its way");
 	lacks(m_pMaterials->Streaming(), "a texture");
 	lacks(m_pPipelines->Making(), "a pipeline");
 	return wants;
 }
 
 
-const Screenshot *Renderer::KeepSample()
+Screenshot *Renderer::KeepSample()
 {
 	FrameData &frame = m_frames[LastSlot()];
 	if (MeansSamples())

@@ -80,6 +80,9 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// looked up, in metres; y: the area of leaf over the camera, metre over metre.
 	vec4 canopy[2];
 	vec4 canopyBeside;
+	// The meshlets' pages asked for ahead of the view, x: by what share of its distance nearer a mesh is taken to be
+	// (meshlet_cull.glsl's MeshletAheadSphere), 0 in a frame that asks for what it draws alone.
+	vec4 meshletAhead;
 } frame;
 
 // The exposure, which exposure.comp makes before anything is lit, and meter.comp counts the finished frame's light

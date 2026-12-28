@@ -14,6 +14,8 @@
 #include <jettison/render/Camera.h>
 #include <jettison/render/IRenderer.h>
 
+#include "StepThread.h"
+
 namespace Jettison::Render
 {
 struct Screenshot;
@@ -81,7 +83,7 @@ class RecordTimeline
 // floats. Each tick, Advance says where the run is to be; a picture drawn before all it shows was in is
 // drawn again at the same time, so none is written coarse, left out or written twice.
 //
-// Throws std::runtime_error for anything not written, at once: a full disk, a pipe closed. What it
+// Throws std::runtime_error for anything not written: a full disk, a pipe closed. What it
 // wrote until then is no recording, which the run's failure says.
 class Recorder
 {
@@ -126,7 +128,10 @@ class Recorder
 	// wanted, and Finish says how many there were.
 	bool Keep(std::span<const std::string_view> wants, bool loading);
 
-	void Write(const Render::Screenshot &picture);
+	// Hands the picture to a thread that writes it, taking its pixels and giving back the last one's
+	// room: one is written while the next is drawn, and the run waits for that and for no more. What
+	// could not be written is thrown by the next call, or by Finish.
+	void Write(Render::Screenshot &picture);
 
 	// The files whole and closed. Throws where the run ended before the recording did.
 	void Finish();
@@ -180,5 +185,10 @@ class Recorder
 	std::optional<Render::CameraView> m_seen;
 	std::uint32_t m_width{0};
 	std::uint32_t m_height{0};
+
+	// The pixels being written, and the thread that writes them, last so that it has ended before the
+	// file closes; none for a recording of the sound alone.
+	std::vector<std::uint8_t> m_writing;
+	std::optional<StepThread> m_writer;
 };
 } // namespace Jettison::App

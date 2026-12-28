@@ -87,6 +87,12 @@ inline constexpr std::uint32_t kMeshletCountWords = 2 * kMeshletViews + 1;
 // The least samples of a recorded frame whose mean is smooth with none of the frames' histories.
 inline constexpr std::uint32_t kSamplesWithoutHistory = 8;
 
+// The share of its distance nearer, or further into the view, that a mesh is asked for by in a
+// recording: what is wanted two or three frames on is then in. At 50 m/s that is what is 6 m off or
+// more, with half a picture's step between two frames; and what a camera turning 6 degrees between them
+// brings in.
+inline constexpr float kRecordedPagesAhead = 0.1f;
+
 // The frame, as the declared pass list docs/rendering.md describes ("The frame"): the sun's
 // shadow cascades, each a depth-only rendering of every draw into one layer of the shadow map; the
 // cluster passes (the index list's allocator zeroed, then the clusters' bounds and the lights
@@ -526,7 +532,7 @@ class Renderer : private GradeTables
 
 	std::vector<std::string_view> SampleWants();
 
-	const Screenshot *KeepSample();
+	Screenshot *KeepSample();
 
 	void SkipFrame(const Scene::Scene &scene, double presentationTime);
 
@@ -1095,6 +1101,13 @@ class Renderer : private GradeTables
 	bool MeansSamples() const
 	{
 		return m_sample && m_sample->count > 1;
+	}
+
+	// How far beyond its view the frame asks for the meshlets' pages (FrameUBO::meshletAhead): 0 but
+	// for a recording's, none of which may be drawn without what its view wants.
+	float PagesAhead() const
+	{
+		return m_sample ? kRecordedPagesAhead : 0.0f;
 	}
 
 	// Whether so many are summed that each is drawn by itself: temporal anti-aliasing and the histories

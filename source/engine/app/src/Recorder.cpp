@@ -129,7 +129,10 @@ Recorder::Recorder(const RecordArguments &recording, double step)
 	std::signal(SIGPIPE, SIG_IGN);
 #endif
 	if (!recording.pictures.empty())
+	{
 		m_pictures = Open(recording.pictures);
+		m_writer.emplace("recording");
+	}
 	if (!recording.sound.empty())
 	{
 		m_sound = Open(recording.sound);
@@ -262,7 +265,7 @@ void Recorder::Count(bool whole)
 }
 
 
-void Recorder::Write(const Render::Screenshot &picture)
+void Recorder::Write(Render::Screenshot &picture)
 {
 	if (m_picturesWritten == 0)
 	{
@@ -272,14 +275,21 @@ void Recorder::Write(const Render::Screenshot &picture)
 	if (picture.width != m_width || picture.height != m_height ||
 	    picture.order != Render::PixelOrder::Bgra)
 		throw std::runtime_error("the recording's pictures changed their size or their form");
-	const Profile::ScopedEvent event{"recording", "the pictures' reader"};
-	Put(m_pictures, m_recording.pictures, picture.pixels.data(), picture.pixels.size());
+	{
+		const Profile::ScopedEvent event{"recording", "the pictures' reader"};
+		m_writer->Wait();
+	}
+	std::swap(m_writing, picture.pixels);
+	m_writer->Start([this]
+	                { Put(m_pictures, m_recording.pictures, m_writing.data(), m_writing.size()); });
 	++m_picturesWritten;
 }
 
 
 void Recorder::Finish()
 {
+	if (m_writer)
+		m_writer->Wait();
 	if (!m_tick.last || (m_pictures && m_picturesWritten != m_timeline.Pictures()))
 		throw std::runtime_error(
 		    std::format(

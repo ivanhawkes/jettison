@@ -43,6 +43,10 @@ struct MeshletPageMap
 // the pages placed meanwhile wait out of its tables, held from eviction while they are wanted, for the
 // next. A page evicted leaves both cuts at once, as its slot holds another's.
 //
+// A page the feedback uses or wants only from where the camera may soon be (kMeshletAhead) is asked for
+// after every one the view wants, into slots neither has a use for, and gives way to those the view
+// wants. Nothing waits for one, and nothing says so where it has no room.
+//
 // shortcut: eviction scans every page for the least recently used, linear in the pool's slots; an
 // ordered set when a pool of many thousands of slots shows in a profile.
 class MeshletResidency
@@ -125,13 +129,15 @@ class MeshletResidency
 	// time for a fade of another length is.
 	void Retime(ModelId id, double began);
 
-	// Whether pages are being read, the last Requests left wanted ones for its limit, or no feedback
-	// has been read yet from a frame drawn with the last pages placed or the last model added, which
-	// may want more: what a capture waits on. Wanted pages the pool has no room for are not waited on,
-	// nor is a cross-fade, which a run of fixed frames holds the clock still for while this is busy.
+	// Whether pages the view wants are being read, the last Requests left wanted ones for its limit, or
+	// no feedback has been read yet from a frame drawn with the last pages placed or the last model
+	// added, which may want more: what a capture waits on. Wanted pages the pool has no room for are
+	// not waited on, nor is a cross-fade, which a run of fixed frames holds the clock still for while
+	// this is busy.
 	bool Busy() const
 	{
-		return m_reading > 0 || m_unmet || (!m_models.empty() && m_lastFeedback < m_settleFrame);
+		return m_reading > m_readingAhead || m_unmet ||
+		       (!m_models.empty() && m_lastFeedback < m_settleFrame);
 	}
 
 	// Whether the last feedback wanted a group that was not resident, whether or not it can be.
@@ -174,8 +180,14 @@ class MeshletResidency
 	{
 		std::uint32_t slot{kNoSlot};
 		std::uint64_t lastUse{0};
+
+		// The last frame that used it from where the camera may soon be.
+		std::uint64_t lastAhead{0};
 		bool pinned{false};
 		bool reading{false};
+
+		// Being read for that alone.
+		bool ahead{false};
 		bool failed{false};
 	};
 	struct Model
@@ -191,8 +203,9 @@ class MeshletResidency
 		std::vector<std::vector<std::uint32_t>> groupPages;
 		std::vector<std::vector<std::uint32_t>> coarser;
 
-		// What the last feedback wanted.
+		// What the last feedback wanted, and what it wanted ahead of the view alone.
 		std::vector<std::uint32_t> wanted;
+		std::vector<std::uint32_t> wantedAhead;
 
 		// The pages its tables mark the cut now with, and the cut it is fading from, a flag a page:
 		// those in a slot, less the ones placed while it fades.
@@ -209,16 +222,33 @@ class MeshletResidency
 	// Marks the model's tables again if its pages changed, starting a cross-fade where its cut does.
 	static void Mark(Model &model);
 
-	// A free slot, or an evicted page's; nullopt when there is neither. inUse: a page the last
-	// feedback used may be evicted too, for a pinned page.
-	std::optional<std::uint32_t> TakeSlot(bool inUse = false);
-
-	// The pages that could be evicted, inUse as TakeSlot's.
-	std::size_t Evictable(bool inUse = false) const;
-
-	bool CanEvict(const Page &page, bool inUse = false) const
+	// What a slot is for, each of which may take a page's that the last feedback did not use, but for:
+	// ahead, one it used ahead of the view; and pinned, any at all.
+	enum class SlotFor : std::uint8_t
 	{
-		return page.slot != kNoSlot && !page.pinned && (inUse || page.lastUse < m_lastFeedback);
+		Ahead,
+		View,
+		Pinned
+	};
+
+	// What the last feedback wanted, for the view or ahead of it, that is not in: added to the reads.
+	void Ask(SlotFor use, std::size_t limit, std::vector<Request> &requests);
+
+	// A read ended, whether or not its page is in.
+	void EndRead(Page &page);
+
+	// A free slot, or an evicted page's; nullopt when there is neither.
+	std::optional<std::uint32_t> TakeSlot(SlotFor use);
+
+	// The pages that could be evicted for it.
+	std::size_t Evictable(SlotFor use) const;
+
+	bool CanEvict(const Page &page, SlotFor use) const
+	{
+		if (page.slot == kNoSlot || page.pinned)
+			return false;
+		return use == SlotFor::Pinned || (page.lastUse < m_lastFeedback &&
+		                                  (use == SlotFor::View || page.lastAhead < m_lastFeedback));
 	}
 
 	std::uint32_t m_slotCount{0};
@@ -234,6 +264,7 @@ class MeshletResidency
 	// The first frame drawn with the last pages placed or the last model added.
 	std::uint64_t m_settleFrame{0};
 	std::size_t m_reading{0};
+	std::size_t m_readingAhead{0};
 	std::uint64_t m_evicted{0};
 	bool m_unmet{false};
 	bool m_full{false};

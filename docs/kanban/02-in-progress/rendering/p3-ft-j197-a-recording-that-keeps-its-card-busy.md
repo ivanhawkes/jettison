@@ -22,7 +22,7 @@ was at work 46 to 59 % of the time and the second 63 to 79.
 
 - **It is not the encoder.** x264's `medium` with the change of colour before it takes 45 ms a picture by itself, where a whole recording takes some 110, and `ultrafast` in its place saved 1 s of 39.
 - **The RTX 5070 Ti is to be measured as the RTX 5060 Ti was,** below.
-- **Samples drawn with no wait for each,** as the counts below allow, and the writing on a thread of its own, the pictures in their order.
+- **Samples drawn with no wait for each,** as [the counts](#pages-asked-for-ahead) allow: a verdict a picture, taken before it is written, and a stretch with one found wanting made again with the wait at every sample.
 - **The change of colour** on eight threads takes 35 ms with the encoder and not 45, to the same bytes (`threads=8` in `scale`): worth having once the encoder is what is waited for.
 
 ## Measured before the change
@@ -51,6 +51,32 @@ While the engine waits the card works; it idles in the other three, 18 to 37 % o
 - **What was wanted** was a page of a mesh in 115 of the 124, by itself in 109. The rest were a mesh's level, 7, a texture, 1, and a file still loading, 1. Most were whole when drawn twice more; none was kept without what it wanted.
 - **When:** 70 of the 124 were a picture's first sample, after the half of the picture's time the shutter is shut. Of the ground's 14, four were the first sample after a cut.
 - **Why so late:** a page is asked for by the frame that lacks it (`MeshletWants` in `meshlet.task`, at the threshold it is drawn by), never before.
+
+## The writing on a thread of its own
+
+A picture is written while the next is drawn, from two buffers that change places, so the run waits for the reader only when it is a whole picture behind, and memory does not grow. The wait at the pipe went from 4.3 ms a frame to none
+in `moves` 3 to 6 s, on the RTX 5060 Ti with builds beside it. An error of the writer is thrown by the next picture, or by the end.
+
+## Pages asked for ahead
+
+A recording's frames ask for the pages of meshes a tenth of their distance nearer, and as much further into the view ([streaming meshlets](../../../rendering.md#streaming-meshlets)). The same runs, the same waits:
+
+| | Samples after the lead | Found wanting | Pictures touched | Wanting a page alone |
+| --- | --- | --- | --- | --- |
+| `moves`, 5 to 30 s, in two runs | 12,000 | 3 | 3 of 1,500 | 2, each the first sample after a cut |
+| `along`, 60 to 72 s | 5,760 | 14 | 14 of 720 | 0 |
+| `along`, 100 to 112 s | 5,760 | 28 | 27 of 720 | 0 |
+| `cross`, 40 to 52 s | 5,760 | 15 | 14 of 720 | 0 |
+| The hall | 3,840 | 0 | 0 of 480 | 0 |
+
+- **What is left is known without waiting for the card:** a mesh's level, a texture or a file still loading, nearly all as a new piece of ground comes in. The run knows of each as soon as it has recorded the frame, before the sample is
+  taken into the mean, so it is drawn again as now and undoes nothing. Only a page is learnt of from the card.
+- **The same to the byte:** `moves`, `along` 60 to 72 s and the hall, as encoded, are what the program before drew at eight samples. So the cut drawn does not depend on what else is in.
+- **With one sample a picture they differ** where one was found wanting: a frame drawn again goes into the temporal history again, so fewer drawn again leaves another history. Each program gives the same bytes twice. In `along`
+  60 to 72 s, where 114 pictures were touched before and 25 are now, the least alike picture is 42.9 dB from what it was. With none found wanting after the lead nothing should differ, which was not tried.
+- **The pool:** 491 pages were read over `along` 60 to 72 s where 433 were, and at most 816 of its 4,076 slots used where 758 were. A page asked for ahead takes only slots nothing else uses, and gives way to the view's (`MeshletCullTests.cpp`).
+- **Two ways were counted** over `along` 60 to 72 s. A tenth of the distance left 14 samples, none for a page alone; how far the camera would be in a picture's time by its speed and its turning left 16, two for a page alone. So the first, which is the
+  simpler, stayed. One page alone was still late in `moves`, of a mesh that came into the view whole: draws just outside it are now asked for too.
 
 ## Going back one picture
 

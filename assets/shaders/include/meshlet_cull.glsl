@@ -199,6 +199,18 @@ bool MeshletWants(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGrou
 	return MeshletInView(MeshletSphereInView(meshlet.sphere, model, scale), view, 0.0f);
 }
 
+// The bit of a feedback word that says what set it was the view ahead alone (MeshletAheadSphere).
+const uint kMeshletAhead = 0x80000000u;
+
+// A sphere of the mesh's grown by a share of its distance, so that it is as near, and as far into the view, as it may be
+// from where the camera will soon be. A group's sphere still holds its finer groups', each grown so, and what the view uses
+// or wants of the entries as they are it does of them grown.
+vec4 MeshletAheadSphere(vec4 sphere, mat4 model, float scale, float ahead)
+{
+	vec4 seen = MeshletSphereInView(sphere, model, scale);
+	return vec4(sphere.x, sphere.y, sphere.z, sphere.w + ahead * length(vec3(seen)) / scale);
+}
+
 // The cuts the view draws the instance's meshlet in (kMeshletCutNow and kMeshletCutBefore), 0 for
 // none: the cut before only where before is true, as the camera's view is, which dithers between the
 // two; a cascade's draws the cut now, as the shadow pass has no fragment stage to dither with. The

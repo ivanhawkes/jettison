@@ -2946,6 +2946,7 @@ void Renderer::PlanHistory(
 	m_frameHistory = m_lastView && m_clockRuns && m_lastView->entity == m_frameView.entity &&
 	                 !CameraJumped(m_lastView->camera, camera);
 	m_jitterIndex = m_sample ? m_sample->turn : m_frameHistory ? m_jitterIndex + 1 : 0;
+	constants.meshletAhead.x = PagesAhead();
 
 	// The rays' debug view is drawn over the frame, with nothing to smooth it.
 	m_jitter = m_debugView == DebugView::Rays ? glm::vec2{0.0f}
@@ -3775,11 +3776,17 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				    passes.transparent = 0;
 			    drawPasses[drawIndex] = passes;
 
+			    // One by meshlets near the view asks for its pages before it is in it, where a frame
+			    // asks ahead: the task stage draws none of it.
+			    Math::DSphere bounds = draw.bounds;
+			    if (meshlets[drawIndex] != 0)
+				    bounds.radius += double{PagesAhead()} * glm::length(bounds.centre);
+
 			    // A skinned draw's pose can leave its model's bounds, so it is always drawn.
 			    const bool skinned = draw.Skinned();
 			    if (chosen)
 				    seen[drawIndex] = Seen::NotDrawn;
-			    else if (!skinned && !Intersects(m_frameFrustum, draw.bounds))
+			    else if (!skinned && !Intersects(m_frameFrustum, bounds))
 				    seen[drawIndex] = Seen::OutsideView;
 			    else if (
 			        !skinned && std::ranges::any_of(

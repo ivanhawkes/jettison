@@ -50,6 +50,15 @@ bool Hidden(vec4 sphere, uint which)
 	                       pyramid.depths[PyramidTexel(level, at.z, at.w)])));
 }
 
+// Sets a word of the feedback for the view ahead, where the view itself has not in this frame. One that is set
+// between the two is the frame's either way.
+void MarkAhead(MeshletFeedback feedback, uint word)
+{
+	uint was = atomicOr(feedback.words[word], 0u);
+	if (was != draw.stamp)
+		atomicCompSwap(feedback.words[word], was, draw.stamp | kMeshletAhead);
+}
+
 void main()
 {
 	uint local = gl_LocalInvocationIndex;
@@ -112,6 +121,22 @@ void main()
 			    draw.stamp);
 		if (MeshletWants(entry, group, refined, instance.model, instance.meshlet.x, view))
 			atomicExchange(feedback.words[header.pageCount + entry.refined], draw.stamp);
+
+		// And what it may use and want soon, in a frame that asks ahead: where the view itself does neither.
+		float ahead = frame.meshletAhead.x;
+		if (ahead != 0.0)
+		{
+			MeshletCullEntry near = entry;
+			MeshletGroupEntry nearGroup = group;
+			MeshletGroupEntry nearRefined = refined;
+			near.sphere = MeshletAheadSphere(entry.sphere, instance.model, instance.meshlet.x, ahead);
+			nearGroup.sphere = MeshletAheadSphere(group.sphere, instance.model, instance.meshlet.x, ahead);
+			nearRefined.sphere = MeshletAheadSphere(refined.sphere, instance.model, instance.meshlet.x, ahead);
+			if (MeshletPageUsed(nearGroup, instance.model, instance.meshlet.x, view))
+				MarkAhead(feedback, MeshletDraws(MeshletAddress(header.drawOffset)).draws[meshlet].page);
+			if (MeshletWants(near, nearGroup, nearRefined, instance.model, instance.meshlet.x, view))
+				MarkAhead(feedback, header.pageCount + entry.refined);
+		}
 		uint firstBit = floatBitsToUint(instance.meshlet.z);
 		bool keep = cuts != 0u;
 		if (keep && any(notEqual(draw.kept, uvec2(0u))) && firstBit != kMeshletUnchecked)

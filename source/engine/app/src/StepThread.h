@@ -8,13 +8,14 @@
 
 namespace Jettison::App
 {
-// The thread a world's steps run on beside the frame (Game::StepsBesideFrame): one piece of work at
-// a time, which Start hands it and Wait waits for, rethrowing what it threw. It holds a crash stack,
-// as the engine's other threads do.
+// A thread that runs beside the frame: a world's steps (Game::StepsBesideFrame), or a recording's
+// writing. One piece of work at a time, which Start hands it and Wait waits for, rethrowing what it
+// threw. It holds a crash stack, as the engine's other threads do.
 class StepThread
 {
   public:
-	StepThread();
+	// The name is a literal, for a debugger.
+	explicit StepThread(const char *pName = "sim step");
 
 	// Waits for the work under way, dropping what it threw, then stops the thread.
 	~StepThread();
@@ -32,6 +33,7 @@ class StepThread
   private:
 	void Run();
 
+	const char *m_pName;
 	std::mutex m_mutex;
 	std::condition_variable m_changed;
 	std::function<void()> m_work;

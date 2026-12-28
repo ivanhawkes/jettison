@@ -22,6 +22,7 @@ using namespace glm;
 } // namespace Glsl
 
 static_assert(Glsl::kMeshletNoGroup == kMeshletNoGroup);
+static_assert(Glsl::kMeshletAhead == kMeshletAhead);
 static_assert(Glsl::kMeshletMaxVertices == kMeshletMaxVertices);
 static_assert(Glsl::kMeshletMaxTriangles == kMeshletMaxTriangles);
 static_assert(Glsl::kMeshletTaskGroup == kMeshletTaskGroup);
@@ -230,7 +231,8 @@ std::vector<std::uint32_t> CullMeshlets(
 
 void WriteMeshletFeedback(
     const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
-    std::span<const std::uint32_t> meshletPages, std::span<std::uint32_t> words, std::uint32_t stamp)
+    std::span<const std::uint32_t> meshletPages, std::span<std::uint32_t> words, std::uint32_t stamp,
+    float ahead)
 {
 	if (std::size_t{instance.firstMeshlet} + instance.meshletCount > tables.meshlets.size() ||
 	    meshletPages.size() != tables.meshlets.size() || words.size() < tables.groups.size())
@@ -251,6 +253,25 @@ void WriteMeshletFeedback(
 		if (Glsl::MeshletWants(
 		        ToGlsl(meshlet), group, refined, instance.model, instance.scale, glslView))
 			words[pageCount + meshlet.refined] = stamp;
+		if (ahead == 0.0f)
+			continue;
+		const auto grown = [&](auto entry)
+		{
+			entry.sphere =
+			    Glsl::MeshletAheadSphere(entry.sphere, instance.model, instance.scale, ahead);
+			return entry;
+		};
+		const auto mark = [&](std::uint32_t &word)
+		{
+			if (word != stamp)
+				word = stamp | kMeshletAhead;
+		};
+		if (Glsl::MeshletPageUsed(grown(group), instance.model, instance.scale, glslView))
+			mark(words[meshletPages[index]]);
+		if (Glsl::MeshletWants(
+		        grown(ToGlsl(meshlet)), grown(group), grown(refined), instance.model, instance.scale,
+		        glslView))
+			mark(words[pageCount + meshlet.refined]);
 	}
 }
 

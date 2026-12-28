@@ -68,7 +68,7 @@ The RTX 5070 Ti and the RTX 5060 Ti drew the same pictures to the byte; a card o
 a second, best given as a ratio (`1/60`): a decimal is out by a picture in some minutes.
 
 - **`--record-pictures <file>`**: each picture whole and raw, one after another, 8 bits a channel, blue, green, red and one unused,
-  rows from the top: 33 MB at 3840 x 2160. The file may be a pipe, and the run waits for its reader.
+  rows from the top: 33 MB at 3840 x 2160. The file may be a pipe. One picture is written while the next is drawn, and the run waits for a reader further behind than that.
 - **`--record-sound <file.wav>`**: the mix, 48 kHz stereo in 32-bit floats.
 
 A recording is offscreen and unheard. It draws as every run with a fixed step does, whatever the player's
@@ -83,7 +83,8 @@ order meanwhile. Times are counted in pictures and not summed, so neither the pi
 **Whole pictures.** After each picture the run waits for the graphics card and asks whether it had all its view
 wanted: a level of detail or a texture not in yet, or a view with no history, as after a cut. If not, the time stands and it
 is drawn again, its history kept, until it has, or until nothing more is on its way. So no picture shows a thing
-sharpening, and nothing is faded in for having come late. The log names each picture or sample found wanting as it is kept, with what it lacked and how often it was
+sharpening, and nothing is faded in for having come late. A recording's frames ask for the finer parts of meshes [ahead of the
+view](rendering.md#streaming-meshlets), so few are drawn again. The log names each picture or sample found wanting as it is kept, with what it lacked and how often it was
 drawn again, and ends with how many there were in the lead and after it.
 
 ### Many drawn for each written

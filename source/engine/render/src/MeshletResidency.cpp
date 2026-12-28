@@ -25,7 +25,7 @@ std::optional<MeshletResidency::Added> MeshletResidency::Add(MeshletPageMap map,
 		throw std::invalid_argument(
 		    "a meshlet page map with no tables, or pages not one a meshlet within its flags");
 	const auto pinned = static_cast<std::size_t>(std::ranges::count(map.pinned, true));
-	if (pinned > m_free.size() + Evictable(true))
+	if (pinned > m_free.size() + Evictable(SlotFor::Pinned))
 		return std::nullopt;
 
 	Model model;
@@ -56,7 +56,7 @@ std::optional<MeshletResidency::Added> MeshletResidency::Add(MeshletPageMap map,
 			continue;
 		Page &placed = model.pages[page];
 		placed.pinned = true;
-		placed.slot = *TakeSlot(true);
+		placed.slot = *TakeSlot(SlotFor::Pinned);
 		placed.lastUse = frame;
 		added.slots[page] = placed.slot;
 	}
@@ -79,12 +79,11 @@ std::vector<std::uint32_t> MeshletResidency::Remove(ModelId id)
 	const auto found = m_models.find(id);
 	if (found == m_models.end())
 		return slots;
-	for (const Page &page : found->second.pages)
+	for (Page &page : found->second.pages)
 	{
 		if (page.slot != kNoSlot)
 			slots.push_back(page.slot);
-		if (page.reading)
-			--m_reading;
+		EndRead(page);
 	}
 	m_models.erase(found);
 	return slots;
@@ -112,12 +111,23 @@ void MeshletResidency::Feedback(
 		        "{} feedback words for {} pages and {} groups", words.size(), model.pages.size(),
 		        model.all->groups.size()));
 	for (std::size_t page = 0; page < model.pages.size(); ++page)
+	{
+		Page &used = model.pages[page];
 		if (words[page] == stamp)
-			model.pages[page].lastUse = std::max(model.pages[page].lastUse, frame);
+			used.lastUse = std::max(used.lastUse, frame);
+		else if (words[page] == (stamp | kMeshletAhead))
+			used.lastAhead = std::max(used.lastAhead, frame);
+	}
 	model.wanted.clear();
+	model.wantedAhead.clear();
 	for (std::size_t group = 0; group < model.all->groups.size(); ++group)
-		if (words[model.pages.size() + group] == stamp)
+	{
+		const std::uint32_t word = words[model.pages.size() + group];
+		if (word == stamp)
 			model.wanted.push_back(static_cast<std::uint32_t>(group));
+		else if (word == (stamp | kMeshletAhead))
+			model.wantedAhead.push_back(static_cast<std::uint32_t>(group));
+	}
 }
 
 
@@ -126,6 +136,17 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 	std::vector<Request> requests;
 	m_unmet = false;
 	m_full = false;
+	Ask(SlotFor::View, limit, requests);
+	Ask(SlotFor::Ahead, limit, requests);
+	return requests;
+}
+
+
+void MeshletResidency::Ask(SlotFor use, std::size_t limit, std::vector<Request> &requests)
+{
+	const bool ahead = use == SlotFor::Ahead;
+	std::vector<std::uint32_t> Model::*const pWanted = ahead ? &Model::wantedAhead : &Model::wanted;
+	std::uint64_t Page::*const pLastUse = ahead ? &Page::lastAhead : &Page::lastUse;
 
 	// The pages a wanted group waits on that are not in or being read: all of them or none, since a
 	// group read in part draws nothing finer, and its pages would be evicted for the next. Those it
@@ -135,6 +156,7 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 	{
 		std::vector<std::uint32_t> missing;
 		std::vector<std::uint32_t> held;
+		std::vector<std::uint32_t> ahead;
 		bool failed{false};
 	};
 	const auto waits = [&](const Model &model, std::uint32_t wanted)
@@ -156,7 +178,9 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 				if (page.slot == kNoSlot && !page.reading && !page.failed &&
 				    std::ranges::find(found.missing, pageIndex) == found.missing.end())
 					found.missing.push_back(pageIndex);
-				if (CanEvict(page) && std::ranges::find(found.held, pageIndex) == found.held.end())
+				if (page.reading && page.ahead)
+					found.ahead.push_back(pageIndex);
+				if (CanEvict(page, use) && std::ranges::find(found.held, pageIndex) == found.held.end())
 					found.held.push_back(pageIndex);
 			}
 			stack.insert(stack.end(), model.coarser[group].begin(), model.coarser[group].end());
@@ -169,24 +193,32 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 	// next is not given to a read that a later model's hold would leave no slot for.
 	for (auto &[id, model] : m_models)
 	{
-		if (model.wanted.empty())
+		if ((model.*pWanted).empty())
 			continue;
 		Mark(model);
-		for (const std::uint32_t wanted : model.wanted)
-			if (Waits found = waits(model, wanted); !found.failed && found.missing.empty())
+		for (const std::uint32_t wanted : model.*pWanted)
+		{
+			const Waits found = waits(model, wanted);
+			if (!found.failed && found.missing.empty())
 				for (const std::uint32_t pageIndex : found.held)
-					model.pages[pageIndex].lastUse = m_lastFeedback;
+					model.pages[pageIndex].*pLastUse = m_lastFeedback;
+
+			// What was asked for ahead and is wanted now is waited for as any other.
+			if (!ahead)
+				for (const std::uint32_t pageIndex : found.ahead)
+					m_readingAhead -= std::exchange(model.pages[pageIndex].ahead, false) ? 1 : 0;
+		}
 	}
 
-	const std::size_t capacity = m_free.size() + Evictable();
+	const std::size_t capacity = m_free.size() + Evictable(use);
 	std::size_t room = capacity > m_reading ? capacity - m_reading : 0;
 	for (auto &[id, model] : m_models)
 	{
-		if (model.wanted.empty())
+		if ((model.*pWanted).empty())
 			continue;
 
 		// The coarsest wanted first, as the closest to drawing.
-		std::vector<std::uint32_t> order = model.wanted;
+		std::vector<std::uint32_t> order = model.*pWanted;
 		std::ranges::sort(
 		    order,
 		    [&](std::uint32_t left, std::uint32_t right)
@@ -201,11 +233,11 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 			before.push_back(waits(model, wanted));
 		for (const std::uint32_t wanted : order)
 		{
-			auto [missing, held, failed] = waits(model, wanted);
+			auto [missing, held, readAhead, failed] = waits(model, wanted);
 			const auto hold = [&]
 			{
 				for (const std::uint32_t pageIndex : held)
-					model.pages[pageIndex].lastUse = m_lastFeedback;
+					model.pages[pageIndex].*pLastUse = m_lastFeedback;
 				room -= held.size();
 			};
 			if (failed)
@@ -232,33 +264,44 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 				    !std::ranges::all_of(other.missing, coming))
 					continue;
 				for (const std::uint32_t pageIndex : other.held)
-					if (CanEvict(model.pages[pageIndex]) &&
+					if (CanEvict(model.pages[pageIndex], use) &&
 					    std::ranges::find(held, pageIndex) == held.end())
 						held.push_back(pageIndex);
 			}
 			if (missing.size() + held.size() > room)
 			{
-				m_full = true;
+				m_full = m_full || !ahead;
 				continue;
 			}
 
 			// Past the limit, but whole: a group waiting on more pages than the limit is read alone.
 			if (limit == 0 || (!requests.empty() && requests.size() + missing.size() > limit))
 			{
-				m_unmet = true;
+				m_unmet = m_unmet || !ahead;
 				continue;
 			}
 			hold();
 			for (const std::uint32_t pageIndex : missing)
 			{
 				model.pages[pageIndex].reading = true;
+				model.pages[pageIndex].ahead = ahead;
 				requests.push_back({id, pageIndex});
 			}
 			m_reading += missing.size();
+			m_readingAhead += ahead ? missing.size() : 0;
 			room -= missing.size();
 		}
 	}
-	return requests;
+}
+
+
+void MeshletResidency::EndRead(Page &page)
+{
+	if (!page.reading)
+		return;
+	page.reading = false;
+	--m_reading;
+	m_readingAhead -= page.ahead ? 1 : 0;
 }
 
 
@@ -271,14 +314,18 @@ std::optional<std::uint32_t> MeshletResidency::Place(
 	Page &placed = found->second.pages.at(page);
 	if (!placed.reading)
 		throw std::logic_error(std::format("meshlet page {} is placed but was not being read", page));
-	placed.reading = false;
-	--m_reading;
-	const std::optional<std::uint32_t> slot = TakeSlot();
+	EndRead(placed);
+	const std::optional<std::uint32_t> slot = TakeSlot(placed.ahead ? SlotFor::Ahead : SlotFor::View);
 	if (!slot)
 		return std::nullopt;
 	placed.slot = *slot;
-	placed.lastUse = frame;
 	found->second.stale = true;
+	if (placed.ahead)
+	{
+		placed.lastAhead = frame;
+		return slot;
+	}
+	placed.lastUse = frame;
 	m_settleFrame = std::max(m_settleFrame, frame);
 	return slot;
 }
@@ -290,9 +337,7 @@ void MeshletResidency::Fail(ModelId id, std::uint32_t page)
 	if (found == m_models.end())
 		return;
 	Page &failed = found->second.pages.at(page);
-	if (failed.reading)
-		--m_reading;
-	failed.reading = false;
+	EndRead(failed);
 	failed.failed = true;
 }
 
@@ -413,7 +458,7 @@ void MeshletResidency::Mark(Model &model)
 }
 
 
-std::optional<std::uint32_t> MeshletResidency::TakeSlot(bool inUse)
+std::optional<std::uint32_t> MeshletResidency::TakeSlot(SlotFor use)
 {
 	if (!m_free.empty())
 	{
@@ -423,11 +468,12 @@ std::optional<std::uint32_t> MeshletResidency::TakeSlot(bool inUse)
 	}
 
 	// The least recently used, the first in the models' and pages' order among equals.
+	const auto last = [](const Page &page) { return std::max(page.lastUse, page.lastAhead); };
 	Page *pOldest = nullptr;
 	Model *pOwner = nullptr;
 	for (auto &[id, model] : m_models)
 		for (Page &page : model.pages)
-			if (CanEvict(page, inUse) && (pOldest == nullptr || page.lastUse < pOldest->lastUse))
+			if (CanEvict(page, use) && (pOldest == nullptr || last(page) < last(*pOldest)))
 			{
 				pOldest = &page;
 				pOwner = &model;
@@ -441,12 +487,12 @@ std::optional<std::uint32_t> MeshletResidency::TakeSlot(bool inUse)
 }
 
 
-std::size_t MeshletResidency::Evictable(bool inUse) const
+std::size_t MeshletResidency::Evictable(SlotFor use) const
 {
 	std::size_t count = 0;
 	for (const auto &[id, model] : m_models)
-		count += static_cast<std::size_t>(std::ranges::count_if(
-		    model.pages, [&](const Page &page) { return CanEvict(page, inUse); }));
+		count += static_cast<std::size_t>(
+		    std::ranges::count_if(model.pages, [&](const Page &page) { return CanEvict(page, use); }));
 	return count;
 }
 } // namespace Jettison::Render

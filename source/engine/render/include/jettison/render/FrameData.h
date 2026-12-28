@@ -107,8 +107,12 @@ struct FrameUBO
 	// sides are looked up, y: the leaves over the camera.
 	alignas(16) std::array<glm::vec4, kCanopyLevels> canopy{};
 	alignas(16) glm::vec4 canopyBeside{0.0f};
+
+	// x: the share of its distance nearer that a mesh's pages are asked for by, 0 in a frame that asks
+	// for those it draws alone.
+	alignas(16) glm::vec4 meshletAhead{0.0f};
 };
-static_assert(sizeof(FrameUBO) == 1856);
+static_assert(sizeof(FrameUBO) == 1872);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorLux) == 144);
@@ -133,6 +137,7 @@ static_assert(offsetof(FrameUBO, wind) == 1744);
 static_assert(offsetof(FrameUBO, lastWind) == 1776);
 static_assert(offsetof(FrameUBO, canopy) == 1808);
 static_assert(offsetof(FrameUBO, canopyBeside) == 1840);
+static_assert(offsetof(FrameUBO, meshletAhead) == 1856);
 
 // exposure.glsl's kMeterBins, and the pixels across and down that one of is metered.
 inline constexpr std::uint32_t kMeterBins = 256;

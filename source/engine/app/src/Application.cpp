@@ -2221,7 +2221,7 @@ void Application::RenderRecorded(std::span<const Render::ScreenSource> screens, 
 	if (resourcesLoading)
 		wants.emplace_back("something still loading");
 	if (m_recorder->Keep(wants, resourcesLoading || m_pRenderer->Streaming()))
-		if (const Render::Screenshot *const pPicture = m_pRenderer->KeepSample())
+		if (Render::Screenshot *const pPicture = m_pRenderer->KeepSample())
 			m_recorder->Write(*pPicture);
 }
 

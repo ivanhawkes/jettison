@@ -464,7 +464,7 @@ class IRenderer
 
 	// The frame just drawn, once SampleWants has waited for it, or null for one not to be read back:
 	// good until the next is kept. Throws std::runtime_error where the swapchain cannot be read back.
-	virtual const Screenshot *KeepSample() = 0;
+	virtual Screenshot *KeepSample() = 0;
 
 	// In place of Render, for a frame of a recording's run that is before its pictures: moves on what
 	// goes by the frames, so the first picture's particles are those the whole run would have shown.

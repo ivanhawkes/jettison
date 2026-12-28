@@ -60,8 +60,10 @@ void Run(Recorder &recorder)
 		if (!recorder.Tick().sample)
 			continue;
 		REQUIRE(recorder.Keep({}, false));
-		if (recorder.Tick().sample->written)
-			recorder.Write(Picture(shade++));
+		if (!recorder.Tick().sample->written)
+			continue;
+		Render::Screenshot picture = Picture(shade++);
+		recorder.Write(picture);
 	}
 }
 } // namespace
@@ -180,8 +182,10 @@ TEST_CASE("the pictures and the sound of a run are as long as each other, at a s
 
 	const std::vector<std::byte> pictures = Core::ReadFile(recording.pictures);
 	CHECK(pictures.size() == 599 * 16);
-	CHECK(std::to_integer<int>(pictures[0]) == 0);
-	CHECK(std::to_integer<int>(pictures[16]) == 1);
+	for (std::size_t picture = 0; picture < 599; ++picture)
+		REQUIRE(
+		    std::to_integer<std::uint8_t>(pictures[picture * 16]) ==
+		    static_cast<std::uint8_t>(picture));
 
 	// 599 pictures of 800.8 frames of sound.
 	const std::vector<std::byte> sound = Core::ReadFile(recording.sound);
@@ -254,8 +258,9 @@ TEST_CASE("samples found wanting are told of as they are kept, and counted at th
 			continue;
 		++samples;
 		drawn = 0;
+		Render::Screenshot picture = Picture(0);
 		if (recorder.Tick().sample->written)
-			recorder.Write(Picture(0));
+			recorder.Write(picture);
 	}
 	recorder.Finish();
 	std::vector<std::string> said;
@@ -314,6 +319,9 @@ TEST_CASE("a recording that cannot be written ends the run, saying so")
 		Render::Screenshot large = Picture(0);
 		large.width = large.height = 256;
 		large.pixels.resize(std::size_t{256} * 256 * 4);
+
+		// The thread that writes it finds out, and the next picture hears.
+		recorder.Write(large);
 		CHECK_THROWS_WITH_AS(
 		    recorder.Write(large), doctest::Contains("Broken pipe"), std::runtime_error);
 	}

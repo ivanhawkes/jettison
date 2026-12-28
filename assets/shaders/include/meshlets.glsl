@@ -84,7 +84,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Tr
 // The model's feedback, which the streaming reads back (docs/rendering.md, "Streaming meshlets"): a
 // word a page, set to the draw's stamp where a meshlet of a group that refines is in the page, so the
 // page is in use; then a word a group, set where a meshlet in the cut wants the group it was simplified
-// from (MeshletWants). Render::WriteMeshletFeedback is the same on the CPU.
+// from (MeshletWants). In a frame that asks ahead (frame.meshletAhead), what the view uses or wants only from where it
+// may soon be has the stamp with kMeshletAhead. Render::WriteMeshletFeedback is the same on the CPU.
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer MeshletFeedback
 {
 	uint words[];

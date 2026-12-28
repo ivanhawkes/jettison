@@ -153,16 +153,23 @@ std::vector<std::uint32_t> CullMeshlets(
     const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
     float slack = 0.0f);
 
+// The bit of a feedback word that says the view would have set it only from ahead
+// (meshlet_cull.glsl's).
+inline constexpr std::uint32_t kMeshletAhead = 0x8000'0000u;
+
 // What the task stage writes to a model's feedback for an instance (meshlets.glsl's MeshletFeedback),
 // on the CPU, from the same source: a word a page, then a word a group. A meshlet whose group refines
 // within the view (meshlet_cull.glsl's MeshletPageUsed) sets its page's word to the stamp, as that
 // group's pages are in use; one that wants the group it was
 // simplified from (meshlet_cull.glsl's MeshletWants) sets that group's word. meshletPages gives each
-// meshlet of the table its page. Throws std::out_of_range for an instance past the table, or words too
-// few for its pages and groups.
+// meshlet of the table its page. Where ahead is above 0, what the view would use or want with each
+// meshlet that share of its distance nearer (meshlet_cull.glsl's MeshletAheadSphere), and does not as
+// it is, has the stamp with kMeshletAhead. Throws std::out_of_range for an instance past the table, or
+// words too few for its pages and groups.
 void WriteMeshletFeedback(
     const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
-    std::span<const std::uint32_t> meshletPages, std::span<std::uint32_t> words, std::uint32_t stamp);
+    std::span<const std::uint32_t> meshletPages, std::span<std::uint32_t> words, std::uint32_t stamp,
+    float ahead = 0.0f);
 
 // The meshlet check's slack (docs/rendering.md, "Drawing meshlets"): what the task stage kept is
 // right when it holds every meshlet the CPU keeps at this slack less and none it leaves out at this

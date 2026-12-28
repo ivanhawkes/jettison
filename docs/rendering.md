@@ -2358,6 +2358,13 @@ frame to the one its distance takes.
   nothing is cleared between frames. Last in
   the frame, the models' feedback is copied to a readback buffer of the frame in flight, read once
   its fence is waited on.
+- **Asking ahead.** A recording draws nothing its view wants more of, so its frames ask before they want: in the same pass
+  each meshlet and its groups are tested again with their spheres grown by a tenth of their distance
+  (`kRecordedPagesAhead`, `MeshletAheadSphere`), which is as near, and as far into the view, as they may soon be, and what
+  only that would use or want has the stamp with a bit of its own (`kMeshletAhead`). A draw by meshlets just outside the view
+  is dispatched too, and draws nothing. These pages are asked for after all that the view wants, take
+  only slots that neither uses, and give way to the view's; nothing waits for one, and the pool is not said to be
+  full for them. The cut drawn is the same. No other frame asks ahead.
 - **Reading.** A wanted group's pages are asked for together with those of every coarser group its
   residency waits on, the coarsest wanted first, and only when the pool has room for all of them:
   free slots and pages the last feedback did not use, less those being read and those of its own

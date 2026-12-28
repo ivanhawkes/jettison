@@ -7,7 +7,7 @@
 
 namespace Jettison::App
 {
-StepThread::StepThread() : m_thread{[this] { Run(); }}
+StepThread::StepThread(const char *pName) : m_pName{pName}, m_thread{[this] { Run(); }}
 {
 }
 
@@ -47,7 +47,7 @@ void StepThread::Wait()
 void StepThread::Run()
 {
 	const Platform::ThreadCrashStack crashStack;
-	Platform::NameThread("sim step");
+	Platform::NameThread(m_pName);
 	std::unique_lock lock{m_mutex};
 	while (true)
 	{

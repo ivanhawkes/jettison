@@ -324,7 +324,7 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
-	const Render::Screenshot *KeepSample() override
+	Render::Screenshot *KeepSample() override
 	{
 		return nullptr;
 	}

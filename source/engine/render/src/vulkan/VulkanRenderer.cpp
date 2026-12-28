@@ -448,7 +448,7 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
-	const Screenshot *KeepSample() override
+	Screenshot *KeepSample() override
 	{
 		return m_pRenderer->KeepSample();
 	}

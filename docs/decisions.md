@@ -1998,6 +1998,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   to change: five seconds drawn and unwritten before a recording's first picture (`kLeadSeconds`), x264 at a quality of
   16. [Recording](recording.md)
 
+- **A recording asks for the pages of meshes ahead of its view, by a tenth of their distance** (2026-12-29, J197). By the camera's own
+  speed was no better and more to keep. A best guess, open to change (`kRecordedPagesAhead`). [Streaming
+  meshlets](rendering.md#streaming-meshlets)
 - **A picture that is the mean of many is a mean of light, before the tonemap, and takes no history from eight samples** (2026-12-27,
   J159). A shutter gathers light, so a lamp's streak is as bright as the lamp was; after the tonemap it is a grey smear. The
   histories are softer than the mean and trail what moves: the measurements are in
