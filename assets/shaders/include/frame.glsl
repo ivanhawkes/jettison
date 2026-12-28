@@ -31,7 +31,7 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	vec4 sunDisc;
 	// x: the environment's roughest specular level, which roughness 1 samples; y: the angle one
 	// pixel covers at the centre of the view, in radians; z: how far a ray towards a light starts off a
-	// surface for each metre of its distance (lighting.glsl's RayStart); w: 1 while hair is drawn
+	// surface for each metre of its distance (light_reach.glsl's RayStart); w: 1 while hair is drawn
 	// at its best, 0 everyday (Render::IRenderer::SetCinematicHair).
 	vec4 environment;
 	Sky sky;
@@ -144,11 +144,11 @@ layout(std430, set = 0, binding = 12) readonly buffer BodyList
 // mesh_vertex.glsl reads, kDeformedVertexFloats a vertex: a position, a normal and a tangent in the
 // model's space (Render::GpuDeformedVertex). Binding 3 is the frame's material blocks, which
 // material_block.glsl declares for the programs that read them, and bindings 4 to 6 are the
-// environment, which lighting.glsl declares. Bindings 7 to 9
+// environment, which lighting.glsl and light_reach.glsl declare. Bindings 7 to 9
 // are the cluster grid, one set shared by the frames in flight as the render targets are: 7 the
 // clusters' bounds, which only the compute programs read, and 8 and 9 each cluster's offset and
 // count into the light index list, and the list, which the assignment program writes and
-// lighting.glsl reads. Binding 10 is the sun's shadow maps, which lighting.glsl declares, shared as
+// lighting.glsl reads. Binding 10 is the sun's shadow maps, which light_reach.glsl declares, shared as
 // the grid is, and 20 the same maps read as depths. Binding 11 is the frame's instances, which mesh_vertex.glsl declares. Binding 15 is the
 // frame's outlines, which the outline passes declare, and 16 the ambient access the ambient occlusion
 // passes leave, which lighting.glsl declares. Binding 23 is the prepass's depth, which

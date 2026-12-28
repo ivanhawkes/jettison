@@ -211,7 +211,7 @@ Three rules (2026-12-27), so that what is planned can be added without taking ap
    [J49c](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)'s glossy reflections do, is added
    before the [fog](kanban/00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md), or it would shine through it. The transparent draws
    and particles come after, each asking for the fog in front of it.
-2. **Indirect light is asked for in one place.** A new program or pass takes it from `lighting.glsl`'s functions and never reads the
+2. **Indirect light is asked for in one place.** A new program or pass takes it from `lighting.glsl`'s and `light_reach.glsl`'s functions and never reads the
    sky's cubes itself, so that [probes](kanban/00-epics/rendering/p4-ep-j135-bounced-light.md) can stand in for the sky. The direct reads there are
    today are gathered by [J135a](kanban/01-to-do/rendering/p4-ft-j135a-rooms-lit-by-probes.md).
 3. **What moves a vertex says where it was.** It gives the vertex's place last frame by the same function as this frame's, and moves it alike in every
@@ -414,7 +414,7 @@ frame; `shadows.glsl`, compiled as C++ the same way, selects and samples them.
 
 One ray towards the sun from each lit fragment, opaque and ended at the first thing it hits, so the
 shadow is hard-edged (J44), unless the player asks for [soft ones](#soft-shadows). Each lit program has a variant of its own, built with `RAY_QUERY` and named after it with
-`_rays` (`kRayVariantSuffix`), whose `SunShadow` in `lighting.glsl` traces (`rays.glsl`'s
+`_rays` (`kRayVariantSuffix`), whose `SunShadow` in `light_reach.glsl` traces (`rays.glsl`'s
 `LightBlocked`) where the plain one samples the maps; it is used for a material whose program has one in
 the same mount as its fragment stage, and a program without, as a mod's may be, is lit unshadowed and
 logged at debug level. A trace is most of such a program, inlined at every place that makes one, and costs time
@@ -2659,7 +2659,7 @@ What is under trees or among them is lit by what their leaves let down, and not 
   texels and one of 16, so 512 m and 4 km across. The renderer draws it on the CPU from the trees each frame has, seen or not, by what `Model` measured of each kind (`MeasureCanopy`). A tree that comes or goes
   changes the light with it, faded as the tree is, and nothing is cooked. It is drawn again only when the trees change or the camera has gone 16 m: 0.9 ms of the CPU for a thousand
   trees, 5 for ten thousand, and 0.02 and 0.1 in a frame that needs none.
-- **One function** (`ShelterAt`, `include/lighting.glsl`) reads it where a place stands and to its four sides, and `SurroundingIrradiance` and `SurroundingRadiance` are the one way to the sky's cubes by what it says.
+- **One function** (`ShelterAt`, `include/light_reach.glsl`) reads it where a place stands and to its four sides, and `SurroundingIrradiance` and `SurroundingRadiance` are the one way to the sky's cubes by what it says.
   Ground, plants, trunks, leaves, vehicles, figures, particles and what a ray hits all ask them. The arithmetic is `include/canopy.glsl`, which the tests compile as C++.
 - **What it works out:** the sky's light from about the zenith and from each side, dimmed by the leaves there by Beer-Lambert's law; the sun's that leaves send on; what comes from the leaves beside and from the ground
   below; and, at an edge, the open ground outside. A leaf takes it on both its sides.
@@ -3124,7 +3124,7 @@ built and measured is in [history](history.md).
   `ModelCache`, `ScreenRenderer`, `Environment`, `GpuProfiler`, `PassBarriers`, `RayScene`,
   `AccelerationStructures`.
 - `assets/shaders`: the programs and their descriptors; `assets/shaders/include` the shared GLSL
-  (`lighting.glsl`, `exposure.glsl`, `brdf.glsl`, `clusters.glsl`, `shadows.glsl`, `sky.glsl`, `tonemap.glsl`).
+  (`lighting.glsl`, `light_reach.glsl`, `exposure.glsl`, `brdf.glsl`, `clusters.glsl`, `shadows.glsl`, `sky.glsl`, `tonemap.glsl`).
 - `source/engine/render/tests`: the `render` suite, device-free but for the tests that run on a device
   (`DeviceFixture.h`: no window or surface, lavapipe by preference, skipped where no Vulkan device can be
   made, and failed instead where the runner sets `JETTISON_REQUIRE_DEVICE`, as the gate's lavapipe run does): the deform pass against a CPU calculation, and a model set whose upload fails freeing what it made.

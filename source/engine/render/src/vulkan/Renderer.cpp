@@ -569,12 +569,12 @@ void Renderer::CreateLayouts()
 		return Owned<VkDescriptorSetLayout>{device, layout};
 	};
 
-	// assets/shaders/include/frame.glsl, the environment's bindings in lighting.glsl, the cluster
-	// grid's, which the cluster programs write and lighting.glsl reads, the sun's shadow map, the
-	// instances mesh_vertex.glsl reads, and the particle pool and the frame's emitters, which
-	// particles.comp steps and the particle program draws; the frame's outlines, which the outline
-	// passes read, and the ambient access, which lighting.glsl reads; the copy of the opaque
-	// surfaces the refractive draws read (mesh.frag); and the sorted emitters' order, which
+	// assets/shaders/include/frame.glsl, the environment's bindings in lighting.glsl and
+	// light_reach.glsl, the cluster grid's, which the cluster programs write and lighting.glsl reads,
+	// the sun's shadow map, the instances mesh_vertex.glsl reads, and the particle pool and the frame's
+	// emitters, which particles.comp steps and the particle program draws; the frame's outlines, which
+	// the outline passes read, and the ambient access, which lighting.glsl reads; the copy of the
+	// opaque surfaces the refractive draws read (mesh.frag); and the sorted emitters' order, which
 	// particles_sort.comp writes, and the copied depth, which particle_soft fades by; and the
 	// prepass's depth, which depth_pyramid.comp and particles.comp read.
 	constexpr VkShaderStageFlags kFragmentCompute =
@@ -647,9 +647,9 @@ void Renderer::CreateLayouts()
 	frameBindings.push_back(
 	    {kPrepassObjectsBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
 	     VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+	// By the vertex stage too, for what is lit from its vertices (light_reach.glsl).
 	frameBindings.push_back(
-	    {kCanopyBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
-	     nullptr});
+	    {kCanopyBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kDrawStages, nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
 	// assets/shaders/include/material.glsl: the texture table, every material texture in one array
@@ -1220,7 +1220,7 @@ void Renderer::CreatePassList()
 	    {m_stencilResource, Usage::StencilAttachment},
 	    {m_depthCopyResource, Usage::SampledFragment},
 	    {m_accessBlurredResource, Usage::SampledFragment},
-	    {m_canopyResource, Usage::SampledFragment},
+	    {m_canopyResource, Usage::SampledGraphics},
 	    {m_shadowMapResource, Usage::SampledFragment},
 	    {m_clusterGridResource, Usage::StorageReadFragment},
 	    {m_lightIndicesResource, Usage::StorageReadFragment},

@@ -97,7 +97,7 @@ float ScreenObscurance(ivec2 pixel, float depth, vec3 n, float radius, float scr
 }
 
 // The leaves over a place, a metre over a metre, from which some of its pixels and at which all of them are under trees:
-// pixel by pixel in between, which the blur evens out. The canopy itself says what stands far off there (lighting.glsl's
+// pixel by pixel in between, which the blur evens out. The canopy itself says what stands far off there (light_reach.glsl's
 // ShelterAt), so they are occluded by the screen's samples, and by what is within so many metres; and a ray among leaves
 // crosses the bounds of hundreds, and costs several times what it does in the open.
 const float kTreesFrom = 0.3;

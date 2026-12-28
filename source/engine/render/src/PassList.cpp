@@ -35,6 +35,7 @@ Layout LayoutOf(Usage usage)
 		case Usage::StencilAttachment: return Layout::Stencil;
 		case Usage::StencilRead: return Layout::StencilRead;
 		case Usage::SampledFragment:
+		case Usage::SampledGraphics:
 		case Usage::SampledCompute: return Layout::ShaderRead;
 		case Usage::StorageReadCompute:
 		case Usage::StorageWriteCompute: return Layout::General;
@@ -63,6 +64,7 @@ bool ValidFor(Usage usage, ResourceKind kind)
 		case Usage::StencilAttachment:
 		case Usage::StencilRead:
 		case Usage::SampledFragment:
+		case Usage::SampledGraphics:
 		case Usage::SampledCompute:
 		case Usage::Present: return kind == ResourceKind::Image;
 		case Usage::StorageReadVertex:
@@ -91,6 +93,7 @@ bool ValidIn(Usage usage, PassKind kind)
 		case Usage::StencilAttachment:
 		case Usage::StencilRead:
 		case Usage::SampledFragment:
+		case Usage::SampledGraphics:
 		case Usage::StorageReadVertex:
 		case Usage::StorageReadTask:
 		case Usage::StorageReadFragment:
@@ -163,6 +166,7 @@ std::string_view ToString(Usage usage)
 		case Usage::StencilAttachment: return "StencilAttachment";
 		case Usage::StencilRead: return "StencilRead";
 		case Usage::SampledFragment: return "SampledFragment";
+		case Usage::SampledGraphics: return "SampledGraphics";
 		case Usage::SampledCompute: return "SampledCompute";
 		case Usage::StorageReadVertex: return "StorageReadVertex";
 		case Usage::StorageReadTask: return "StorageReadTask";

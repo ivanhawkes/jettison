@@ -49,6 +49,7 @@ enum class Usage
 	// depth target's depth and its stencil are resources of their own, so each has its own layout.
 	StencilRead,
 	SampledFragment,        // an image read through a sampler in a fragment shader
+	SampledGraphics,        // ... in a vertex and a fragment shader both
 	SampledCompute,         // ... in a compute shader
 	StorageReadVertex,      // a storage buffer read by a vertex shader
 	StorageReadTask,        // ... by a task shader, on a device whose meshlet path is on

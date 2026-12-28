@@ -76,7 +76,7 @@ bool Fronts()
 #endif
 }
 
-// As the lit programs have it of the same surface (lighting.glsl's LeaveSurface and RayStart).
+// As the lit programs have it of the same surface (lighting.glsl's LeaveSurface, light_reach.glsl's RayStart).
 vec3 ViewPointHere()
 {
 	return ViewPointAtDepth(

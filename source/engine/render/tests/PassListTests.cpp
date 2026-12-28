@@ -240,6 +240,31 @@ TEST_CASE("Pass list: transfer passes fill before compute and copy out after the
 
 
 TEST_CASE(
+    "Pass list: an image read in the vertex stage is waited for there, though a fragment stage has "
+    "read it")
+{
+	PassList list;
+	const PassResource image = list.AddImage("image");
+	list.AddPass("write", PassKind::Transfer, {{image, Usage::TransferWrite}});
+	list.AddPass("fragments", PassKind::Graphics, {{image, Usage::SampledFragment}});
+	list.AddPass("vertices", PassKind::Graphics, {{image, Usage::SampledGraphics}});
+	const PassPlan plan = list.Compile();
+
+	const std::vector<BoundResource> bound{
+	    {Fake<VkImage>(1), VK_IMAGE_ASPECT_COLOR_BIT, VK_NULL_HANDLE}};
+	const VulkanBarriers translated = Translate(plan.passes[2].barriers, bound);
+	REQUIRE(translated.images.size() == 1);
+	const VkImageMemoryBarrier2 &barrier = translated.images[0];
+	CHECK((barrier.srcStageMask & VK_PIPELINE_STAGE_2_TRANSFER_BIT) != 0);
+	CHECK(
+	    barrier.dstStageMask ==
+	    (VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT));
+	CHECK(barrier.oldLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+	CHECK(barrier.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+}
+
+
+TEST_CASE(
     "Pass list: a second read at a stage already waited for needs nothing; a write waits on every read")
 {
 	PassList list;

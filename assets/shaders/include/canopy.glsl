@@ -1,5 +1,5 @@
 // How trees' leaves dim the light of the sky and the sun for what is under and among them, and what they and the ground
-// send back of it (docs/rendering.md, "Light under trees"): the arithmetic, which lighting.glsl reads the frame's
+// send back of it (docs/rendering.md, "Light under trees"): the arithmetic, which light_reach.glsl reads the frame's
 // canopy for. Compiled as C++ too (Render::Canopy's tests).
 
 #ifndef JETTISON_CANOPY_GLSL

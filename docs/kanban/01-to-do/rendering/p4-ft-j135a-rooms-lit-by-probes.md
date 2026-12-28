@@ -18,7 +18,7 @@ A grid of probes in a room, each holding the light that arrives there from every
 
 ## What remains
 
-- **One way in** is there: `SurroundingIrradiance` and `SurroundingRadiance` (`lighting.glsl`), which
+- **One way in** is there: `SurroundingIrradiance` (`light_reach.glsl`) and `SurroundingRadiance` (`lighting.glsl`), which
   [a wood's own light](../../03-done/rendering/p4-ft-j177-a-woods-own-light.md) made. A ray that ends at the sky, and a rough mirror past the glossy reflections' reach, read the cube itself still.
 - **A probe volume** is an entity: a box and a spacing. Outside every volume the sky serves, as now, and one gives way
   to the next over a margin.

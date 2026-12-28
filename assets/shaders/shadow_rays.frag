@@ -115,7 +115,7 @@ void main()
 		return;
 	Light light = lights[strongest.light];
 
-	// As the lit programs' hard ray starts and ends (lighting.glsl's LocalRay).
+	// As the lit programs' hard ray starts and ends (light_reach.glsl's LocalRay).
 	vec3 toLight = light.positionRange.xyz - origin;
 	float lampDistance = length(toLight);
 	if (lampDistance <= kLampRadius)
