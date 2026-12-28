@@ -570,7 +570,8 @@ TEST_CASE("Physics: a mesh kept as Jolt built it is the same to a ray, a triangl
 		REQUIRE(now);
 		CHECK(now->distance == was->distance);
 	}
-	const std::vector<Physics::SurfaceTriangle> was = Physics::SurfaceTriangles("dish", Whole(dish));
+	const ShapeDefinition whole = Whole(dish);
+	const std::vector<Physics::SurfaceTriangle> was = Physics::SurfaceTriangles("dish", whole);
 	const std::vector<Physics::SurfaceTriangle> now = Physics::SurfaceTriangles("dish", read);
 	CHECK(now.size() == 288);
 	CHECK(
