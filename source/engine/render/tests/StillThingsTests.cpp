@@ -243,29 +243,27 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 		std::uint32_t place = kFirstInstance;
 		std::size_t differ = 0;
 		std::array<std::uint32_t, 3> leftOut{};
-		const auto slotOf = [&](std::uint32_t first, const glm::dmat4 &relative)
+		const auto slotOf = [&](std::uint32_t first, const glm::mat4 &stands)
 		{
 			std::uint32_t at = first;
-			while (at < got.size() && got[at].fadeIn != kUnwritten &&
-			       Apart(got[at].model, glm::mat4{relative}) >= 1.0e-5f)
+			while (at < got.size() && got[at].fadeIn != kUnwritten && got[at].model != stands)
 				++at;
 			const bool found = at < got.size() && got[at].fadeIn != kUnwritten;
 			differ += found ? 0 : 1;
 			return found ? at : first;
 		};
-		const auto checkOne = [&](std::uint32_t at, const glm::dmat4 &relative, const glm::dmat4 &last,
+		const auto checkOne = [&](std::uint32_t at, const glm::dmat4 &relative, const glm::mat4 &last,
 		                          glm::vec2 dither, float stray, bool inView)
 		{
 			const GpuInstance &one = got.at(at);
 			const float scale = static_cast<float>(MaxScale(relative));
-			const bool same =
-			    std::abs(one.meshlet.x - scale) < 1.0e-5f * scale &&
-			    one.meshlet.y == (inView ? MeshletCones(relative) : kMeshletsAhead) &&
-			    std::abs(one.meshlet.w - stray) < 1.0e-4f &&
-			    std::abs(one.fadeFrom - dither.x) < 1.0e-3f &&
-			    std::abs(one.fadeIn - dither.y) < 1.0e-3f && one.cutFade == 1.0f &&
-			    moved.at(at).frames == (history ? kWholeHistory : 0.0f) &&
-			    Apart(moved.at(at).lastModel, glm::mat4{history ? last : relative}) < 1.0e-5f;
+			const bool same = std::abs(one.meshlet.x - scale) < 1.0e-5f * scale &&
+			                  one.meshlet.y == (inView ? MeshletCones(relative) : kMeshletsAhead) &&
+			                  std::abs(one.meshlet.w - stray) < 1.0e-4f &&
+			                  std::abs(one.fadeFrom - dither.x) < 1.0e-3f &&
+			                  std::abs(one.fadeIn - dither.y) < 1.0e-3f && one.cutFade == 1.0f &&
+			                  moved.at(at).frames == (history ? kWholeHistory : 0.0f) &&
+			                  moved.at(at).lastModel == (history ? last : one.model);
 			differ += same ? 0 : 1;
 			return one.skin.w;
 		};
@@ -289,8 +287,14 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 					                        glm::dmat4{pose.meshes.front().transform};
 					glm::dmat4 relative = worlds[index / 2] * mesh;
 					relative[3] -= glm::dvec4{from, 0.0};
-					glm::dmat4 last = lastWorlds[index / 2] * mesh;
-					last[3] -= glm::dvec4{before, 0.0};
+
+					// Where the CPU's own draws of it are, to the bit, and near where a double has it.
+					const glm::mat4 &node = pose.meshes.front().transform;
+					const glm::mat4 stands =
+					    StillTransform(RowsFrom(from, worlds[index / 2]), at, node);
+					const glm::mat4 last =
+					    StillTransform(RowsFrom(before, lastWorlds[index / 2]), at, node);
+					differ += Apart(stands, glm::mat4{relative}) < 1.0e-5f ? 0 : 1;
 					if (!(MaxScale(relative) > 0.0))
 						continue;
 					const Math::DSphere bounds = TransformBounds(model.m_bounds, relative);
@@ -325,15 +329,15 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 					if (share > 0.0f)
 					{
 						id = checkOne(
-						    slotOf(firstParts, relative), relative, last,
+						    slotOf(firstParts, stands), relative, last,
 						    glm::vec2{1.0f - share, 1.0f} * reach, grain, inView);
 						++parts;
 					}
 					if (share < 1.0f)
 					{
 						const std::uint32_t own = checkOne(
-						    slotOf(firstWhole, relative), relative, last,
-						    {0.0f, (1.0f - share) * reach}, stray, inView);
+						    slotOf(firstWhole, stands), relative, last, {0.0f, (1.0f - share) * reach},
+						    stray, inView);
 						differ += id == 0 || id == own ? 0 : 1;
 						id = own;
 						++whole;

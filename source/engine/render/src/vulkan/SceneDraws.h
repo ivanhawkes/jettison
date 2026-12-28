@@ -4,6 +4,7 @@
 #include <glm/glm.hpp>
 #include <vulkan/vulkan.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -164,6 +165,22 @@ struct StandIn
 	bool in{true};
 };
 
+// A transform's first three rows.
+std::array<glm::vec4, 3> RowsOf(const glm::dmat4 &transform);
+
+// A holder's rows to render space, and what is left of its place there past a float.
+struct HolderRows
+{
+	std::array<glm::vec4, 3> rows{};
+	glm::vec4 low{0.0f};
+};
+HolderRows RowsFrom(const glm::dvec3 &camera, const glm::dmat4 &world);
+
+// Where a still thing's mesh node, the pose's transform, is drawn, to the bit wherever it is worked
+// out: the pass has the same source (still_place.glsl).
+glm::mat4 StillTransform(
+    const HolderRows &holder, const Scene::StillPlace &thing, const glm::mat4 &node);
+
 // What CollectDraws fills, kept from frame to frame, so ten thousand draws a frame are written into
 // memory already in use rather than lists made again: the draws, and the lists it works in.
 struct DrawCollection
@@ -185,6 +202,9 @@ struct DrawCollection
 		const Animation::SkeletonComponent *skeleton{nullptr};
 		const glm::dmat4 *world{nullptr};
 		Still still;
+
+		// Of still things, to place each as the GPU does (still_place.glsl).
+		HolderRows holder;
 		std::size_t first{0};
 		std::size_t slots{0};
 		bool changesPlaces{false};

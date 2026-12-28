@@ -33,6 +33,9 @@ namespace Glsl
 {
 using namespace glm;
 #include "deform.glsl"
+#define precise
+#include "still_place.glsl"
+#undef precise
 } // namespace Glsl
 
 static_assert(Glsl::kDeformGroupSize == kDeformGroupSize);
@@ -188,6 +191,37 @@ std::optional<SceneDrawCommand> MakeDraw(
 	return draw;
 }
 } // namespace
+
+std::array<glm::vec4, 3> RowsOf(const glm::dmat4 &transform)
+{
+	std::array<glm::vec4, 3> rows;
+	for (glm::length_t row = 0; row < 3; ++row)
+		rows.at(static_cast<std::size_t>(row)) = {
+		    transform[0][row], transform[1][row], transform[2][row], transform[3][row]};
+	return rows;
+}
+
+
+HolderRows RowsFrom(const glm::dvec3 &camera, const glm::dmat4 &world)
+{
+	glm::dmat4 relative = world;
+	relative[3] = glm::dvec4{glm::dvec3{world[3]} - camera, 1.0};
+	const glm::dvec3 place{relative[3]};
+	return {RowsOf(relative), glm::vec4{glm::vec3{place - glm::dvec3{glm::vec3{place}}}, 0.0f}};
+}
+
+
+glm::mat4 StillTransform(
+    const HolderRows &holder, const Scene::StillPlace &thing, const glm::mat4 &node)
+{
+	const auto rowsOf = [](const std::array<glm::vec4, 3> &rows)
+	{ return Glsl::StillRows{rows[0], rows[1], rows[2]}; };
+	const Glsl::StillRows rows = Glsl::StillToRender(
+	    rowsOf(holder.rows), holder.low,
+	    Glsl::StillToHolder({thing[0], thing[1], thing[2]}, rowsOf(RowsOf(glm::dmat4{node}))));
+	return glm::transpose(glm::mat4{rows.x, rows.y, rows.z, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}});
+}
+
 
 glm::vec4 GlowWith(
     const entt::registry &registry, entt::entity entity, const Scene::LightMoment &moment)
@@ -357,7 +391,10 @@ void CollectDraws(
 			    item.skeleton = skeletonOf(index);
 			    item.world = &pWorlds->get(item.entity).matrix;
 			    if (still)
+			    {
 				    item.still = stills[index];
+				    item.holder = RowsFrom(camera, *item.world);
+			    }
 			    item.slots = item.mesh->shape ? 1 : item.skeleton->meshes.size();
 			    if (still)
 				    item.slots *= item.still.model->places->size();
@@ -450,6 +487,7 @@ void CollectDraws(
 				    continue;
 			    }
 			    glm::dmat4 world = *item->world;
+			    const Scene::StillPlace *pStands = nullptr;
 			    auto part = static_cast<std::uint32_t>(node);
 			    if (item->still.model != nullptr)
 			    {
@@ -461,11 +499,14 @@ void CollectDraws(
 				    }
 				    world *= glm::dmat4{glm::transpose(glm::dmat3x4{stands})};
 				    part = StillPart(item->still.firstThing + thing, node);
+				    pStands = &stands;
 			    }
-			    place(
-			        slot, MakeDraw(
-			                  registry, *item, part, *model, &pose, world * glm::dmat4{pose.transform},
-			                  camera, glow));
+			    std::optional<SceneDrawCommand> draw = MakeDraw(
+			        registry, *item, part, *model, &pose, world * glm::dmat4{pose.transform}, camera,
+			        glow);
+			    if (draw && pStands != nullptr)
+				    draw->renderTransform = StillTransform(item->holder, *pStands, pose.transform);
+			    place(slot, draw);
 		    }
 	    });
 	kept = 0;

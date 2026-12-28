@@ -1889,10 +1889,11 @@ TEST_CASE(
 	DrawCollection collection;
 	std::uint64_t frame = 0;
 	const std::vector<SceneDrawCommand> &draws = collection.draws;
+	constexpr glm::dvec3 kCamera{1.0, 2.0, 30.0};
 	const auto collect = [&](const StillChoice &choice = {})
 	{
 		cache.BeginFrame(++frame, 0);
-		CollectDraws(registry, {1.0, 2.0, 30.0}, {}, 0.25f, cache, workers, collection, choice);
+		CollectDraws(registry, kCamera, {}, 0.25f, cache, workers, collection, choice);
 	};
 	const auto settle = [&]
 	{
@@ -1907,6 +1908,18 @@ TEST_CASE(
 			for (int row = 0; row < 4; ++row)
 				most = std::max(most, std::abs(left[column][row] - right[column][row]));
 		return most < 1.0e-4f;
+	};
+
+	// Where the GPU's pass has a still draw.
+	const auto placed = [&](const SceneDrawCommand &draw)
+	{
+		const std::size_t thing = ThingOf(draw.part) % kStillThingPart / Scene::kMostStillNodes;
+		const Scene::StillModel &model =
+		    registry.get<Scene::StillThingsComponent>(holder).models[thing / kThings];
+		return StillTransform(
+		    RowsFrom(kCamera, registry.get<Scene::WorldTransformComponent>(holder).matrix),
+		    (*model.places)[thing % kThings],
+		    model.pose.meshes[draw.part % Scene::kMostStillNodes].transform);
 	};
 
 	// The first half of the draws, the still things', against the second, the entities'.
@@ -1924,6 +1937,7 @@ TEST_CASE(
 			CHECK(still.entity == holder);
 			const bool same =
 			    still.model == alone.model && near(still.renderTransform, alone.renderTransform) &&
+			    still.renderTransform == placed(still) &&
 			    glm::length(still.bounds.centre - alone.bounds.centre) < 1.0e-4 &&
 			    std::abs(still.bounds.radius - alone.bounds.radius) < 1.0e-4 &&
 			    std::abs(still.scale - alone.scale) < 1.0e-6 &&

@@ -11,6 +11,7 @@
 #define STILL_THINGS
 #include "instance.glsl"
 #include "motion.glsl"
+#include "still_place.glsl"
 
 const uint kGroupThings = 64u;
 layout(local_size_x = kGroupThings) in;
@@ -186,29 +187,12 @@ shared float standsAway[kGroupThings];
 
 struct Thing
 {
+	mat4 model;
 	mat3 axes;
-	vec3 at;
 	float scale;
 	vec3 middle;
 	float radius;
 };
-
-// The rows' turn and scale, as columns.
-mat3 AxesOf(vec4 x, vec4 y, vec4 z)
-{
-	return transpose(mat3(x.xyz, y.xyz, z.xyz));
-}
-
-// The sum of a place and one in two parts, rounded once: a thing's place from its holder is large, and what the camera
-// has moved is small. Without it a wood would swim by its rounding.
-vec3 SumOf(vec3 place, vec3 high, vec3 low)
-{
-	precise vec3 sum = place + high;
-	precise vec3 taken = sum - place;
-	precise vec3 lost = (place - (sum - taken)) + (high - taken);
-	precise vec3 whole = sum + (lost + low);
-	return whole;
-}
 
 // Culling.cpp's MaxScale and MiddleScale, and MeshletCull.cpp's MeshletCones.
 float LargestScale(mat3 axes)
@@ -237,27 +221,27 @@ float Cones(mat3 axes)
 	                                                                                                : 1.0;
 }
 
-void Place(StillRun run, uint index, out mat3 axes, out vec3 at)
+StillRows RowsAt(StillRun run, uint index)
 {
-	vec4 x = run.places.rows[3u * index];
-	vec4 y = run.places.rows[3u * index + 1u];
-	vec4 z = run.places.rows[3u * index + 2u];
-	mat3 thing = AxesOf(x, y, z);
-	axes = thing * AxesOf(run.node[0], run.node[1], run.node[2]);
-	at = thing * vec3(run.node[0].w, run.node[1].w, run.node[2].w) + vec3(x.w, y.w, z.w);
+	uint first = 3u * index;
+	return StillToHolder(
+	    StillRows(run.places.rows[first], run.places.rows[first + 1u], run.places.rows[first + 2u]),
+	    StillRows(run.node[0], run.node[1], run.node[2]));
+}
+
+mat4 ModelOf(StillRows rows)
+{
+	return transpose(mat4(rows.x, rows.y, rows.z, vec4(0.0, 0.0, 0.0, 1.0)));
 }
 
 Thing ThingOf(StillRun run, uint index)
 {
-	mat3 axes;
-	vec3 at;
-	Place(run, index, axes, at);
-	mat3 holder = AxesOf(run.holder[0], run.holder[1], run.holder[2]);
 	Thing thing;
-	thing.axes = holder * axes;
-	thing.at = SumOf(holder * at, vec3(run.holder[0].w, run.holder[1].w, run.holder[2].w), run.low.xyz);
+	thing.model =
+	    ModelOf(StillToRender(StillRows(run.holder[0], run.holder[1], run.holder[2]), run.low, RowsAt(run, index)));
+	thing.axes = mat3(thing.model);
 	thing.scale = LargestScale(thing.axes);
-	thing.middle = thing.at + thing.axes * run.bounds.xyz;
+	thing.middle = thing.model[3].xyz + thing.axes * run.bounds.xyz;
 	thing.radius = run.bounds.w * thing.scale;
 	return thing;
 }
@@ -455,8 +439,7 @@ void Write()
 	push.frame.lifts.at[place.z] = share > 0.0 ? max(partsStray, wholeStray) : wholeStray;
 
 	Instance instance;
-	instance.model = mat4(
-	    vec4(thing.axes[0], 0.0), vec4(thing.axes[1], 0.0), vec4(thing.axes[2], 0.0), vec4(thing.at, 1.0));
+	instance.model = thing.model;
 	instance.skin = uvec4(0u, 0u, 0u, object > kMostObjects ? 0u : object);
 	instance.emissiveScale = vec4(1.0);
 	instance.meshlet = vec4(
@@ -473,16 +456,9 @@ void Write()
 	motion.frames = run.fade.w;
 	motion.unused = 0.0;
 	if (run.fade.w > 0.0)
-	{
-		mat3 axes;
-		vec3 at;
-		Place(run, group.first + local, axes, at);
-		mat3 holder = AxesOf(run.last[0], run.last[1], run.last[2]);
-		axes = holder * axes;
-		at = SumOf(holder * at, vec3(run.last[0].w, run.last[1].w, run.last[2].w), run.lastLow.xyz);
-		motion.lastModel =
-		    mat4(vec4(axes[0], 0.0), vec4(axes[1], 0.0), vec4(axes[2], 0.0), vec4(at, 1.0));
-	}
+		motion.lastModel = ModelOf(
+		    StillToRender(
+		        StillRows(run.last[0], run.last[1], run.last[2]), run.lastLow, RowsAt(run, group.first + local)));
 
 	// Its parts draw the dither's values its share leaves, and what it is drawn as whole those below (LevelRange).
 	float level = 1.0 - share;

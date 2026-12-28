@@ -72,28 +72,6 @@ constexpr VkBufferUsageFlags kAddressed =
 constexpr VkDeviceSize kAlignment = 16;
 
 
-// The transform's first three rows.
-std::array<glm::vec4, 3> RowsOf(const glm::dmat4 &transform)
-{
-	std::array<glm::vec4, 3> rows;
-	for (glm::length_t row = 0; row < 3; ++row)
-		rows.at(static_cast<std::size_t>(row)) = {
-		    transform[0][row], transform[1][row], transform[2][row], transform[3][row]};
-	return rows;
-}
-
-
-// A holder's rows from the camera, and what is left of its place past a float.
-glm::vec4 HolderRows(const glm::dmat4 &world, const glm::dvec3 &camera, std::array<glm::vec4, 3> &rows)
-{
-	glm::dmat4 relative = world;
-	relative[3] = glm::dvec4{glm::dvec3{world[3]} - camera, 1.0};
-	rows = RowsOf(relative);
-	const glm::dvec3 place{relative[3]};
-	return glm::vec4{glm::vec3{place - glm::dvec3{glm::vec3{place}}}, 0.0f};
-}
-
-
 glm::dmat4 PlaceOf(const Scene::StillPlace &place)
 {
 	return glm::dmat4{glm::transpose(glm::dmat3x4{place})};
@@ -580,9 +558,15 @@ std::uint32_t StillRenderer::Plan(
 			const auto runIndex = static_cast<std::uint32_t>(m_gpuRuns.size());
 			GpuRun &gpu = m_gpuRuns.emplace_back();
 			gpu.node = RowsOf(glm::dmat4{run.pose->transform});
-			gpu.low = HolderRows(held.world, m_camera, gpu.holder);
+			const HolderRows holder = RowsFrom(m_camera, held.world);
+			gpu.holder = holder.rows;
+			gpu.low = holder.low;
 			if (held.last)
-				gpu.lastLow = HolderRows(*held.last, m_lastCamera, gpu.last);
+			{
+				const HolderRows last = RowsFrom(m_lastCamera, *held.last);
+				gpu.last = last.rows;
+				gpu.lastLow = last.low;
+			}
 			gpu.bounds = glm::vec4{model.m_bounds.center, model.m_bounds.radius};
 			gpu.look = {
 			    model.m_grain, stray, look.fades ? model.m_meshletFade : 1.0f,
