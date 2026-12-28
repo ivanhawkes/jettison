@@ -114,7 +114,7 @@ costs the main thread, part of it within the others, and its hundred or so draws
 
 On the device: the prepass 6.05, 6.05 and 6.15, its late half 1.74, 1.74 and 1.73, and the choosing itself 0.025. The tenth more is accepted for the CPU's 4 ms.
 
-**What is left for steps 4 and 5,** roughly, by the same view with the draws of the GPU's things made and not: **the rays** some 1.5 to 2 ms of the CPU (`render.collect` 0.3, `render.write` 1.2 to 1.8, which is the structures' instances, the draws' keys and levels), and **the cascades**, where
+**What was left for steps 4 and 5,** roughly, by the same view with the draws of the GPU's things made and not: **the rays** some 1.5 to 2 ms of the CPU (`render.collect` 0.3, `render.write` 1.2 to 1.8, which is the structures' instances, the draws' keys and levels), and **the cascades**, where
 rays do not trace the sun, some 4 (`render.instances` 3.4 of them, sorting each cascade's casters).
 
 **A cluster's group is parted in two,** [step 3](#still-things-one-design): [which parts, and what is seen of it](../../../scene.md#groups). What it settled:
@@ -156,13 +156,27 @@ off by 2 levels at most, and 89 by 16 at most where it is named in the last fram
 - **By a test** crates before a wall look the same to the bit whichever way they are chosen, by rays and by the cascades, on lavapipe and on the RTX 5070 Ti. The number of crates is one lavapipe gets right: of 99 instances it missed one, all of them the CPU's, where the card did not. The level of 10,000 at rest is the same to the bit by both ways at 1440p on that card. That of 50,000 is not (4 % of the pixels, all in the ambient
   occlusion of the ground): by the CPU's way it has 66,267 draws, and the ground, which comes after the 65,535 that can have an object ID, starts its rays without its lift. By the GPU's way it is right.
 
-**The bar at rest is not met,** and steps 4 and 5 alone will not meet it. The 50,000 cost the main thread some 18 ms still:
+**Step 4, the cascades:** the pass has a view more for each map a frame draws, all of them step by step together, and nothing is a draw of the CPU's any more. By the test above, which fails without them, and by the level of 10,000 at 1440p on the RTX 5070 Ti, by rays and with `--no-ray-shadows`, the two ways are the same
+to the bit; in the moving wood's 144 pictures they differ in 6,888 pixels, as before the two steps. No drawing shader changed. A masked material has no meshlets, so nothing of these samples a texture for its shadow.
 
-- **The draws made of each for the cascades and the rays** are the larger part, and go with steps 4 and 5. With none made, roughly, `render.write` is 2.6 ms over the empty level's, `render.collect` 1.1 and `render.record` 1.1.
-- **What is left goes by the models and not by the things:** a hundred models under each of four holders, with some 3.4 mesh nodes each, are 1,346 runs, each a run's groups looked through twice (`TexelPixels`, `Plan`) and a batch: `render.stills` is 2.6 ms where the
+**What 4 and 5 took off,** roughly, on that card at 1440p with other work on the machine, one run each, in ms at the median, the empty level's in front, then step 3's and step 4's. To be taken again on a quiet one:
+
+| At rest, by rays | none | 10,000 | 50,000 | 100,000 |
+| --- | --- | --- | --- | --- |
+| `render` | 3.0 | 9.9 to 6.2 | 21.6 to 7.8 | 40.0 to 12.1 |
+| `render.collect` | 0.17 | 1.0 to 0.6 | 3.1 to 0.6 | 6.0 to 1.5 |
+| `render.materials` | 1.3 | 2.3 to 1.9 | 3.0 to 3.0 | 3.6 to 4.3 |
+| `render.write` | 0.6 | 4.0 to 2.0 | 12.1 to 2.1 | 24.7 to 2.7 |
+| `still-things`, on the device | 0.00 | 0.11 to 0.11 | 0.14 to 0.15 | 0.19 to 0.24 |
+
+By the cascades at 50,000 (`--no-ray-shadows`), `render` went from 28.4 to 12.1 by step 4 alone, on a busier machine, and `still-things` from 0.16 to 0.43, for five maps more; the maps themselves take what they took, 2.8 to 3.0.
+
+**The bar at rest is not met:** the 50,000 cost the main thread some 5 ms still.
+
+- **It goes by the models:** a hundred models under each of four holders, with some 3.4 mesh nodes each, are 1,346 runs, each a run's groups looked through twice (`TexelPixels`, `Plan`) and a batch: `render.stills` is some 2.6 ms where the
   wood's few are 0.06. To be brought down by keeping a run's reaches from the one to the other, by giving the runs to the workers, and by one batch for a model across its holders' nodes.
 
-**Steps 4 to 6 of the one design are not built.** They come from reading the code. The trees chosen by the GPU (J136d) take the same store and the same pass.
+**Step 6 of the one design is not built.** The trees chosen by the GPU (J136d) take the same store and the same pass.
 
 **The crossing,** on the 5060 Ti at 1440p, three runs: CPU 2.9 to 3.2 ms at the median, 6.8 to 7.1 at the 99th of a hundred, 10 to 15 at the worst.
 What its long frames are:
@@ -191,7 +205,7 @@ Steps 2 to 4 are [below](#still-things-one-design), one design with the trees'.
 
 ## Still things, one design
 
-For any still thing with a model, the [trees](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md) among them. Settled on 2026-12-28 from the code; **its first three steps are built**, and nothing after them. What building them changed is said where it is.
+For any still thing with a model, the [trees](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md) among them. Settled on 2026-12-28 from the code; **its first five steps are built**, and not the sixth. What building them changed is said where it is.
 
 **What it is for.** 10,163 trees cost the CPU some 13 ms a frame and the GPU 5.5. Afterwards the CPU's cost goes by models and clusters, and not by things.
 
@@ -226,7 +240,7 @@ A pick is a ray of the physics' and asks the renderer nothing.
 1. **The arrays,** drawn by the CPU, with the sample's wood in them. **Built.** Done when every reference view is the same to the byte.
 2. **The view by the GPU.** **Built;** [what it settled](#where-it-stands-2026-12-28). Done when ten thousand trees take under 0.1 ms of the CPU, the GPU is no slower than now, the kept things are the CPU's own by a test that runs the pass, and any reference view that moves does so only where two depths tie.
 3. **A group parted in two** by step 1's reader, and a thing taken out by its name. **Built;** [what it settled](#where-it-stands-2026-12-28).
-4. **The cascades:** the same pass with their planes.
+4. **The cascades:** the same pass with their planes. **Built,** after step 5; [what it settled](#where-it-stands-2026-12-28).
 5. **The rays:** the pass writes the structures' instances, those out of range met by no ray. **Built,** before the cascades, as it takes more off; [what it settled](#where-it-stands-2026-12-28).
 6. **Trees thinned out** where each is a few pixels (J136d).
 

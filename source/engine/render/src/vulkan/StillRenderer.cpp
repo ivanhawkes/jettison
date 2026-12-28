@@ -109,8 +109,10 @@ void Gather(std::span<Scene::StillPlace> places)
 StillRenderer::StillRenderer(
     std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines,
     std::uint32_t framesInFlight)
-    : m_pDeviceContext{std::move(pDeviceContext)}, m_slots(framesInFlight)
+    : m_pDeviceContext{std::move(pDeviceContext)}
 {
+	for (Laid &laid : m_plans)
+		laid.slots.resize(framesInFlight);
 	static_assert(sizeof(GpuRun) == 288);
 	static_assert(offsetof(GpuRun, look) == 192);
 	static_assert(offsetof(GpuRun, places) == 224);
@@ -139,13 +141,29 @@ void StillRenderer::BeginFrame(std::uint64_t frame, std::uint32_t slot)
 	m_frame = frame;
 	m_slot = slot;
 	m_taken = 0;
-	m_leftOut = {};
-	if (std::exchange(m_slots[slot].pending, false))
-		m_pDeviceContext->ReadBuffer(m_slots[slot].leftOut, m_leftOut.data(), sizeof m_leftOut);
+	for (Laid &laid : m_plans)
+	{
+		laid.leftOut = {};
+		laid.drawn = std::exchange(laid.slots[slot].things, 0);
+		if (laid.drawn == 0)
+			continue;
+		m_pDeviceContext->ReadBuffer(
+		    laid.slots[slot].leftOut, laid.leftOut.data(), sizeof laid.leftOut);
+		laid.drawn -= std::accumulate(laid.leftOut.begin(), laid.leftOut.end(), 0u);
+	}
 
 	// No frame in flight reads what none of them had.
 	std::erase_if(
-	    m_arrays, [&](const auto &entry) { return entry.second.frame + m_slots.size() < m_frame; });
+	    m_arrays,
+	    [&](const auto &entry) { return entry.second.frame + m_plans.front().slots.size() < m_frame; });
+}
+
+
+void StillRenderer::Laid::Clear()
+{
+	runs.clear();
+	groups.clear();
+	draws.clear();
 }
 
 
@@ -224,6 +242,10 @@ void StillRenderer::Collect(
 	m_held.clear();
 	m_runs.clear();
 	m_reaches.clear();
+	m_ways.clear();
+	for (Laid &laid : m_plans)
+		laid.Clear();
+	m_traced = false;
 	m_things = 0;
 	std::map<std::pair<entt::entity, std::size_t>, std::size_t> lastBy;
 	const auto lastOf = [&](const Held &held) -> const Held *
@@ -390,7 +412,7 @@ void StillRenderer::Trace(std::span<const PlacedInstances> placed)
 	m_traced = false;
 	if (placed.empty())
 		return;
-	for (GpuRun &gpu : m_gpuRuns)
+	for (GpuRun &gpu : m_plans.front().runs)
 	{
 		const PlacedInstances &like = placed[gpu.run];
 		if (like.count == 0)
@@ -554,14 +576,13 @@ std::vector<Math::DSphere> StillRenderer::Gone() const
 
 
 std::uint32_t StillRenderer::Plan(
-    const View &view, std::uint32_t firstInstance, std::vector<DrawBatch> &batches)
+    const View &view, std::uint32_t firstInstance, std::vector<DrawBatch> &batches, std::uint32_t most)
 {
 	ZoneScopedN("render.stills");
-	m_gpuRuns.clear();
-	m_traced = false;
-	m_groups.clear();
-	m_draws.clear();
-	m_ways.clear();
+	Laid &laid = m_plans.at(view.which);
+	laid.Clear();
+	const std::size_t firstBatch = batches.size();
+	const bool casts = view.which != 0;
 
 	// A batch for each model, whichever holders its things are of: by model, in the order they are met.
 	std::unordered_map<const Model *, std::size_t> met;
@@ -580,15 +601,19 @@ std::uint32_t StillRenderer::Plan(
 		for (; end < runs.size() && runs[end]->model == runs[begin]->model; ++end)
 			things += Standing(m_held[runs[end]->held]);
 		const Model &model = *runs[begin]->model;
-		const Look &look = runs[begin]->look;
+		Look look = runs[begin]->look;
+		if (casts)
+		{
+			look.parts = false;
+			look.pPictures = nullptr;
+		}
 		const float stray = view.strayOf ? view.strayOf(model) : 0.0f;
-		const auto firstGroup = static_cast<std::uint32_t>(m_groups.size());
-		const std::size_t firstRun = m_gpuRuns.size();
+		const auto firstGroup = static_cast<std::uint32_t>(laid.groups.size());
+		const std::size_t firstRun = laid.runs.size();
 
 		const std::uint32_t firstParts = next;
 		next += look.parts ? things : 0;
 		const std::uint32_t firstWhole = next;
-		next += things;
 
 		// The most of either way there may be in the view, and how near.
 		struct Most
@@ -607,8 +632,15 @@ std::uint32_t StillRenderer::Plan(
 		{
 			const Run &run = *runs[index];
 			const Held &held = m_held[run.held];
-			const auto runIndex = static_cast<std::uint32_t>(m_gpuRuns.size());
-			GpuRun &gpu = m_gpuRuns.emplace_back();
+
+			// A stand-in that gives way casts nothing: what it stands for does.
+			const auto reaches = [&](const Reach &reach)
+			{ return !casts || Math::Intersects(view.frustum, reach.sphere); };
+			if (casts &&
+			    (!look.drawable || held.dither.x > 0.0f || std::ranges::none_of(Reaches(run), reaches)))
+				continue;
+			const auto runIndex = static_cast<std::uint32_t>(laid.runs.size());
+			GpuRun &gpu = laid.runs.emplace_back();
 			gpu.node = RowsOf(glm::dmat4{run.pose->transform});
 			const HolderRows holder = RowsFrom(m_camera, held.world);
 			gpu.holder = holder.rows;
@@ -636,8 +668,10 @@ std::uint32_t StillRenderer::Plan(
 			for (const Reach &reach : Reaches(run))
 			{
 				const std::uint32_t here = std::min(kGroupThings, count - first);
-				m_groups.push_back({runIndex, first, here});
-				first += here;
+				const std::uint32_t firstHere = std::exchange(first, first + here);
+				if (!reaches(reach))
+					continue;
+				laid.groups.push_back({runIndex, firstHere, here});
 				const double far = glm::length(reach.sphere.centre);
 
 				// No thing of it is further off than its far side.
@@ -660,9 +694,10 @@ std::uint32_t StillRenderer::Plan(
 					parts.Add(here, away);
 			}
 		}
-		const auto endGroup = static_cast<std::uint32_t>(m_groups.size());
-		for (GpuRun &run : std::span{m_gpuRuns}.subspan(firstRun))
+		const auto endGroup = static_cast<std::uint32_t>(laid.groups.size());
+		for (GpuRun &run : std::span{laid.runs}.subspan(firstRun))
 			run.groups = endGroup - firstGroup;
+		next += casts ? whole.things : things;
 
 		const auto addMeshlets = [&](const Model &drawn, const Most &most, std::uint32_t way)
 		{
@@ -670,15 +705,16 @@ std::uint32_t StillRenderer::Plan(
 				return;
 			const auto places =
 			    std::max(static_cast<std::uint32_t>(drawn.m_places.size()), std::uint32_t{1});
-			Way &added = m_ways.emplace_back(Way{.most = most.things, .firstDraws = {}});
+			Way &added =
+			    m_ways.emplace_back(Way{.plan = view.which, .most = most.things, .firstDraws = {}});
 			const ModelLod &finest = drawn.m_lods.front();
 			for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
 			{
-				added.firstDraws.push_back(static_cast<std::uint32_t>(m_draws.size()));
+				added.firstDraws.push_back(static_cast<std::uint32_t>(laid.draws.size()));
 				for (const MeshletDispatch &dispatch : MeshletDispatches(
 				         drawn.m_meshletRanges.at(finest.firstPrimitive + index).meshletCount,
 				         most.things * places, kMeshletTaskGroup))
-					m_draws.push_back(
+					laid.draws.push_back(
 					    {.firstGroup = firstGroup,
 					     .endGroup = endGroup,
 					     .way = way,
@@ -702,9 +738,11 @@ std::uint32_t StillRenderer::Plan(
 		else if (whole.things != 0)
 		{
 			m_ways.push_back(
-			    {.most = whole.things, .firstDraws = {static_cast<std::uint32_t>(m_draws.size())}});
+			    {.plan = view.which,
+			     .most = whole.things,
+			     .firstDraws = {static_cast<std::uint32_t>(laid.draws.size())}});
 			const ModelPrimitive &square = look.pPictureSquare->m_primitives.front();
-			m_draws.push_back(
+			laid.draws.push_back(
 			    {.firstGroup = firstGroup,
 			     .endGroup = endGroup,
 			     .way = 1,
@@ -719,6 +757,11 @@ std::uint32_t StillRenderer::Plan(
 			     .indirect = static_cast<std::uint32_t>(m_ways.size())});
 		}
 		begin = end;
+	}
+	if (next - firstInstance > most)
+	{
+		laid.Clear();
+		batches.resize(firstBatch);
 	}
 	return next - firstInstance;
 }
@@ -740,27 +783,28 @@ void StillRenderer::Fit(
 void StillRenderer::Write(const View &view, const Target &target)
 {
 	ZoneScopedN("render.stills");
-	if (m_groups.empty())
+	Laid &laid = m_plans.at(view.which);
+	if (laid.groups.empty())
 		return;
-	Slot &slot = m_slots[m_slot];
-	const VkDeviceSize groups = m_groups.size();
+	Slot &slot = laid.slots[m_slot];
+	const VkDeviceSize groups = laid.groups.size();
 
 	// A sum for each of as many shells as a group has things, with one past the last, and one for each
 	// kGroupThings of those and again of these.
 	const VkDeviceSize tops = kGroupThings * kSumBytes;
 	const VkDeviceSize blocks = ((groups / kGroupThings) + 1) * tops;
 	const VkDeviceSize sums = (groups + 1) * tops;
-	const VkDeviceSize runBytes = m_gpuRuns.size() * sizeof(GpuRun);
+	const VkDeviceSize runBytes = laid.runs.size() * sizeof(GpuRun);
 	const VkDeviceSize groupBytes = groups * sizeof(GpuGroup);
-	const VkDeviceSize drawBytes = m_draws.size() * sizeof(GpuDraw);
+	const VkDeviceSize drawBytes = laid.draws.size() * sizeof(GpuDraw);
 	Fit(slot.frame, sizeof(GpuFrame) + runBytes + groupBytes + drawBytes, kAddressed, MemoryUse::Upload,
 	    "still-things");
 	Fit(slot.work, sums + blocks + tops + (groups * kMarkBytes), kAddressed, MemoryUse::Device,
 	    "still-work");
-	Fit(slot.draws, std::max<VkDeviceSize>(m_draws.size(), 1) * kDrawBytes,
+	Fit(slot.draws, std::max<VkDeviceSize>(laid.draws.size(), 1) * kDrawBytes,
 	    kAddressed | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
 	    MemoryUse::Device, "still-draws");
-	Fit(slot.leftOut, sizeof m_leftOut, kAddressed, MemoryUse::Readback, "still-left-out");
+	Fit(slot.leftOut, sizeof laid.leftOut, kAddressed, MemoryUse::Readback, "still-left-out");
 
 	GpuFrame frame;
 	for (std::size_t plane = 0; plane < frame.planes.size(); ++plane)
@@ -789,7 +833,7 @@ void StillRenderer::Write(const View &view, const Target &target)
 	    static_cast<float>(kTreePartsFrom), static_cast<float>(kTreePartsWhole), view.standInStray,
 	    view.strays ? 1.0f : 0.0f};
 	frame.groupCount = static_cast<std::uint32_t>(groups);
-	frame.drawCount = static_cast<std::uint32_t>(m_draws.size());
+	frame.drawCount = static_cast<std::uint32_t>(laid.draws.size());
 	frame.firstObject = target.firstObject;
 	frame.runs = m_pDeviceContext->GetBufferAddress(slot.frame) + sizeof(GpuFrame);
 	frame.groups = frame.runs + runBytes;
@@ -804,23 +848,25 @@ void StillRenderer::Write(const View &view, const Target &target)
 	frame.lifts = target.lifts;
 	frame.leftOut = m_pDeviceContext->GetBufferAddress(slot.leftOut);
 	if (!target.history)
-		for (GpuRun &run : m_gpuRuns)
+		for (GpuRun &run : laid.runs)
 			run.fade.w = 0.0f;
 	m_pDeviceContext->WriteBuffer(slot.frame, &frame, sizeof frame);
-	m_pDeviceContext->WriteBuffer(slot.frame, m_gpuRuns.data(), runBytes, sizeof frame);
-	m_pDeviceContext->WriteBuffer(slot.frame, m_groups.data(), groupBytes, sizeof frame + runBytes);
-	if (!m_draws.empty())
+	m_pDeviceContext->WriteBuffer(slot.frame, laid.runs.data(), runBytes, sizeof frame);
+	m_pDeviceContext->WriteBuffer(slot.frame, laid.groups.data(), groupBytes, sizeof frame + runBytes);
+	if (!laid.draws.empty())
 		m_pDeviceContext->WriteBuffer(
-		    slot.frame, m_draws.data(), drawBytes, sizeof frame + runBytes + groupBytes);
+		    slot.frame, laid.draws.data(), drawBytes, sizeof frame + runBytes + groupBytes);
 	constexpr std::array<std::uint32_t, 3> kNone{};
 	m_pDeviceContext->WriteBuffer(slot.leftOut, kNone.data(), sizeof kNone);
-	slot.pending = true;
+	slot.things = 0;
+	for (const GpuGroup &group : laid.groups)
+		slot.things += group.count;
 }
 
 
 void StillRenderer::Record(VkCommandBuffer commandBuffer) const
 {
-	if (m_groups.empty())
+	if (std::ranges::all_of(m_plans, [](const Laid &laid) { return laid.groups.empty(); }))
 		return;
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
 	VkMemoryBarrier2 written{};
@@ -833,19 +879,28 @@ void StillRenderer::Record(VkCommandBuffer commandBuffer) const
 	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
 	dependency.memoryBarrierCount = 1;
 	dependency.pMemoryBarriers = &written;
-	const auto step = [&](Step which, std::uint32_t groups)
+
+	// Every view's at once, so that the views share the barriers.
+	const auto step = [&](Step which, const auto &workgroups)
 	{
-		const PushConstants push{m_pDeviceContext->GetBufferAddress(m_slots[m_slot].frame), which};
-		vkCmdPushConstants(commandBuffer, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
-		vkCmdDispatch(commandBuffer, groups, 1, 1);
+		for (const Laid &laid : m_plans)
+		{
+			if (laid.groups.empty())
+				continue;
+			const PushConstants push{
+			    m_pDeviceContext->GetBufferAddress(laid.slots[m_slot].frame), which};
+			vkCmdPushConstants(
+			    commandBuffer, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
+			vkCmdDispatch(commandBuffer, workgroups(laid), 1, 1);
+		}
 		if (which != Step::Write)
 			vkCmdPipelineBarrier2(commandBuffer, &dependency);
 	};
-	const auto groups = static_cast<std::uint32_t>(m_groups.size());
+	const auto groups = [](const Laid &laid) { return static_cast<std::uint32_t>(laid.groups.size()); };
 	step(Step::Mark, groups);
-	step(Step::Sum, groups + 1);
-	step(Step::SumBlocks, (groups / kGroupThings) + 1);
-	step(Step::SumTops, 1);
+	step(Step::Sum, [&](const Laid &laid) { return groups(laid) + 1; });
+	step(Step::SumBlocks, [&](const Laid &laid) { return (groups(laid) / kGroupThings) + 1; });
+	step(Step::SumTops, [](const Laid &) { return 1u; });
 	written.dstAccessMask |= VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_HOST_READ_BIT;
 	written.dstStageMask |= VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT |
 	                        VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
@@ -859,7 +914,9 @@ void StillRenderer::Record(VkCommandBuffer commandBuffer) const
 		written.dstAccessMask |= VK_ACCESS_2_SHADER_READ_BIT;
 	}
 	step(Step::Write, groups);
-	step(Step::Draws, Math::DivideUp(static_cast<std::uint32_t>(m_draws.size()), kGroupThings));
+	step(
+	    Step::Draws, [](const Laid &laid)
+	    { return Math::DivideUp(static_cast<std::uint32_t>(laid.draws.size()), kGroupThings); });
 }
 
 
@@ -867,9 +924,9 @@ void StillRenderer::DrawIndirect(
     VkCommandBuffer commandBuffer, const DrawBatch &batch, std::uint32_t primitive,
     std::uint32_t dispatch) const
 {
-	const VkDeviceSize offset =
-	    (m_ways.at(batch.indirect - 1).firstDraws.at(primitive) + dispatch) * kDrawBytes;
-	const VkBuffer draws = m_slots[m_slot].draws.handle;
+	const Way &way = m_ways.at(batch.indirect - 1);
+	const VkDeviceSize offset = (way.firstDraws.at(primitive) + dispatch) * kDrawBytes;
+	const VkBuffer draws = m_plans.at(way.plan).slots[m_slot].draws.handle;
 	if (batch.key.meshlets)
 		m_pDeviceContext->DrawMeshTasksIndirect(commandBuffer, draws, offset);
 	else

@@ -282,7 +282,7 @@ The sample's [wood](sample-game.md#the-wood) is one, and a [cluster's](terrain.m
 
 #### Still things chosen by the GPU
 
-For the view a compute pass chooses them (`StillRenderer`, `still_things.comp`), so that the CPU's cost goes by the holders, the models and groups of 64 things. `gpu_stills off` in the console has the CPU do it, whose
+For the view and for each shadow map a compute pass chooses them (`StillRenderer`, `still_things.comp`), and the CPU makes no draw of any, so that the CPU's cost goes by the holders, the models and groups of 64 things. `gpu_stills off` in the console has the CPU do it, whose
 picture is the same but for a few pixels in a hundred million: both place a thing by one source (`still_place.glsl`), to the bit, and only its size and distance, which its level goes by, are rounded their own way.
 
 - **Which:** a holder's things of one model, all or none. The CPU keeps those with an outline or a mask, one that mirrors, a model of which any mesh has no meshlets, authored levels or a skin, one whose materials are still loading or are drawn some other way than
@@ -299,7 +299,8 @@ picture is the same but for a few pixels in a hundred million: both place a thin
 - **A fade** is one a holder's model and not one a thing, whichever way they are drawn.
 - **The rays** meet all there are, so the pass writes each thing's instance of the [structure](#ray-tracing) as it looks at it, seen or not, in room `RayScene` leaves after the draws' (`PlacedInstances`): one past their range, or of no volume, has a mask that no ray has. A model's things have one record
   between them, and the budget leaves a holder's things of a model out together.
-- **The cascades have the CPU's draws still,** made after the view's (`DrawCollection::viewDraws`) and only in a frame with any.
+- **The cascades,** those that a frame draws, are each a view more to the same pass, after the camera's in the same buffer: a thing is drawn whole, by its meshlets, where it reaches into the map or stands sunwards of it, whatever its size, and has no motion or lift. The CPU lays out only the groups that do, and
+  the views share the steps' barriers. A map with more things than one storage binding has room for on every device has none of them, which is said once.
 - **In the stats** the things left out are those of the slot's last frame, and the triangles of far trees' pictures are not counted.
 - **Checked.** A test runs the pass and holds what it keeps, its place, last place, dither, scale, stray and draws to the CPU's functions.
 
@@ -2784,7 +2785,7 @@ but for the furthest strip, a few hundred metres off, which is 6% too bright. Th
 - **The budget** is 2.5 ms over no trees, for trees that are all past the swap. **They take 3.0.** The edge, 6.7 over, is not within it either, and most of that is trees near enough for their parts.
 - **Where the 3.0 goes:** 1.1 is the prepass, 1.6 the sun's rays, and the rest the light. Each lit pixel traces one ray, at no more cost for the way it starts. Pictures of means took 2.05, being smoother to
   trace from and to read, and looked wrong.
-- **On the CPU** ten thousand trees are under 0.1 ms a frame for the view, [chosen by the GPU](#still-things-chosen-by-the-gpu), and more for the rays or the cascades, for which each is still a draw.
+- **On the CPU** ten thousand trees are under 0.1 ms a frame for the view, [chosen by the GPU](#still-things-chosen-by-the-gpu), and since J192 no draw for the rays or the cascades either.
 
 #### Light under trees
 

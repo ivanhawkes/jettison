@@ -482,7 +482,10 @@ void Write()
 	                   : max(away - thing.radius, 0.0) <= push.frame.view.w ? run.look.y * thing.scale
 	                                                                                     : 0.0;
 	uint object = push.frame.firstObject + place.z + 1u;
-	push.frame.lifts.at[place.z] = share > 0.0 ? max(partsStray, wholeStray) : wholeStray;
+	// A shadow map's have neither a lift nor a motion.
+	bool viewed = uvec2(push.frame.motions) != uvec2(0u);
+	if (viewed)
+		push.frame.lifts.at[place.z] = share > 0.0 ? max(partsStray, wholeStray) : wholeStray;
 
 	Instance instance;
 	instance.model = thing.model;
@@ -514,7 +517,8 @@ void Write()
 		instance.fadeIn = mix(run.fade.x, run.fade.y, run.fade.z);
 		instance.meshlet.w = partsStray * push.frame.trees.w;
 		push.frame.instances.at[run.firstParts + place.x] = instance;
-		push.frame.motions.at[run.firstParts + place.x] = motion;
+		if (viewed)
+			push.frame.motions.at[run.firstParts + place.x] = motion;
 	}
 	if (ways.y != 0u)
 	{
@@ -522,7 +526,8 @@ void Write()
 		instance.fadeIn = mix(run.fade.x, run.fade.y, min(run.fade.z, level));
 		instance.meshlet.w = wholeStray * push.frame.trees.w;
 		push.frame.instances.at[run.firstWhole + place.y] = instance;
-		push.frame.motions.at[run.firstWhole + place.y] = motion;
+		if (viewed)
+			push.frame.motions.at[run.firstWhole + place.y] = motion;
 	}
 }
 

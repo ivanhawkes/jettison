@@ -1208,9 +1208,11 @@ class Renderer : private GradeTables
 	// Which models' still things can be chosen by the GPU, asked once a frame each.
 	std::unordered_map<const ModelSet *, bool> m_stillModels;
 
-	// How the frame's are tested, and the instances they have, after the CPU's.
-	StillRenderer::View m_stillView;
+	// How the frame's are tested, by the camera's view and each shadow map's that may have any; and the
+	// instances they have, the CPU's first, then the camera's, then the maps'.
+	std::vector<StillRenderer::View> m_stillViews;
 	std::uint32_t m_stillInstances{0};
+	std::uint32_t m_stillCasters{0};
 	bool m_stillsByGpu{true};
 
 	// The threads the frame's work a draw at a time is shared out to, and the frame's draws, whose

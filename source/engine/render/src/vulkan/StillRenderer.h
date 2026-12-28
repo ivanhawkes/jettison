@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -17,6 +18,7 @@
 #include <jettison/render/Canopy.h>
 #include <jettison/render/Culling.h>
 #include <jettison/render/DrawBatches.h>
+#include <jettison/render/MeshletCull.h>
 
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Owned.h"
@@ -29,11 +31,11 @@ namespace Jettison::Render
 class Model;
 struct MaterialBinding;
 
-// The still things the GPU chooses for the view (docs/rendering.md, "Still things chosen by the GPU"):
-// a holder's of one model whole, or none of them (Takes). Their arrays are on the device once, and each
-// frame a compute pass tests each thing as Renderer::WriteInstances does a draw, and writes the
-// instances, their motions and the indirect draws of those it keeps, the nearest first. The
-// CPU's cost goes by the holders and models, and by groups of kGroupThings things.
+// The still things the GPU chooses for the view and the shadow maps (docs/rendering.md, "Still things
+// chosen by the GPU"): a holder's of one model whole, or none of them (Takes). Their arrays are on the
+// device once, and each frame a compute pass tests each thing as Renderer::WriteInstances does a draw,
+// and writes the instances, their motions and the indirect draws of those it keeps, the nearest first.
+// The CPU's cost goes by the holders and models, and by groups of kGroupThings things.
 //
 // Destroyed once no frame in flight reads what it holds.
 class StillRenderer
@@ -61,6 +63,9 @@ class StillRenderer
 	// The view the things are tested against, and what their instances say of it.
 	struct View
 	{
+		// The camera's, or one more than the shadow map's into which each casts whole (frame.glsl's
+		// meshletViews): only what reaches it is laid out.
+		std::size_t which{0};
 		Frustum frustum;
 		std::span<const HorizonOccluder> occluders;
 		LodSelection lods;
@@ -81,8 +86,9 @@ class StillRenderer
 		std::function<float(const Model &)> strayOf;
 	};
 
-	// What the pass writes to, by address: the frame's instances, their motions and a lift a thing; the
-	// first of its object IDs, less one; and whether the frame has a history.
+	// What the pass writes to, by address: the frame's instances, their motions and a lift a thing, no
+	// shadow map's things having the last two; the first of its object IDs, less one; and whether the
+	// frame has a history.
 	struct Target
 	{
 		VkDeviceAddress instances{0};
@@ -157,10 +163,13 @@ class StillRenderer
 	std::vector<Math::DSphere> Gone() const;
 
 	// Lays out the frame's instances from the first, and adds a batch for each model and way that may
-	// have any in the view (DrawBatch::indirect). Returns how many instances they take.
-	std::uint32_t Plan(const View &view, std::uint32_t firstInstance, std::vector<DrawBatch> &batches);
+	// have any in the view (DrawBatch::indirect). Returns how many instances they take, and lays
+	// nothing out where that is more than most.
+	std::uint32_t Plan(
+	    const View &view, std::uint32_t firstInstance, std::vector<DrawBatch> &batches,
+	    std::uint32_t most = std::numeric_limits<std::uint32_t>::max());
 
-	// The most instances Plan may take this frame, by what was taken (Takes).
+	// The most instances Plan may take this frame for the camera's view, by what was taken (Takes).
 	std::uint32_t MostInstances() const
 	{
 		return m_taken * 2 * kGroupThings;
@@ -201,14 +210,20 @@ class StillRenderer
 	// horizon, too small.
 	const std::array<std::uint32_t, 3> &LeftOut() const
 	{
-		return m_leftOut;
+		return m_plans.front().leftOut;
+	}
+
+	// How many things the slot's last frame drew into a shadow map, by its view.
+	std::uint32_t Casters(std::size_t which) const
+	{
+		return m_plans.at(which).drawn;
 	}
 
 	// What the pass wrote for the slot, for a test: the draws, kDrawBytes each.
 	static constexpr VkDeviceSize kDrawBytes = 5 * sizeof(std::uint32_t);
 	const Buffer &Draws() const
 	{
-		return m_slots[m_slot].draws;
+		return m_plans.front().slots[m_slot].draws;
 	}
 
   private:
@@ -331,6 +346,7 @@ class StillRenderer
 	// The things of one model drawn one way: a part each of a tree's, its pictures, or its meshlets.
 	struct Way
 	{
+		std::size_t plan{0};
 		std::uint32_t most{0};
 		std::vector<std::uint32_t> firstDraws;
 	};
@@ -341,7 +357,22 @@ class StillRenderer
 		Buffer work;
 		Buffer draws;
 		Buffer leftOut;
-		bool pending{false};
+
+		// How many things the pass is to look at, until what it left out is read.
+		std::uint32_t things{0};
+	};
+
+	// What Plan laid out for a view this frame; and of the slot's last, what it left out and drew.
+	struct Laid
+	{
+		std::vector<GpuRun> runs;
+		std::vector<GpuGroup> groups;
+		std::vector<GpuDraw> draws;
+		std::vector<Slot> slots;
+		std::array<std::uint32_t, 3> leftOut{};
+		std::uint32_t drawn{0};
+
+		void Clear();
 	};
 
 	// A group of a run's as the camera has it: its sphere, and the most a thing of it is scaled by.
@@ -372,7 +403,7 @@ class StillRenderer
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	Owned<VkPipelineLayout> m_layout;
 	PipelineRef m_pipeline;
-	std::vector<Slot> m_slots;
+	std::array<Laid, kMeshletViews> m_plans;
 	std::uint32_t m_slot{0};
 	std::uint64_t m_frame{0};
 	std::unordered_map<const void *, Array> m_arrays;
@@ -389,10 +420,7 @@ class StillRenderer
 	// The groups Takes has given out this frame.
 	std::uint32_t m_taken{0};
 
-	// This frame's, as Plan laid them out.
-	std::vector<GpuRun> m_gpuRuns;
-	std::vector<GpuGroup> m_groups;
-	std::vector<GpuDraw> m_draws;
+	// This frame's, of every view.
 	std::vector<Way> m_ways;
 
 	// What Trees gave last, and what it was of.
@@ -406,6 +434,5 @@ class StillRenderer
 	};
 	std::vector<Stood> m_stood;
 	std::vector<CanopyTree> m_trees;
-	std::array<std::uint32_t, 3> m_leftOut{};
 };
 } // namespace Jettison::Render

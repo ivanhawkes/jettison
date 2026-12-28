@@ -253,7 +253,7 @@ bool StoodInFor(const entt::registry &registry, entt::entity entity)
 void CollectDraws(
     const entt::registry &registry, const glm::dvec3 &camera, const Scene::LightMoment &moment,
     float fadeStep, ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection,
-    const StillChoice &choice)
+    const StillChoice &byGpu)
 {
 	using Scene::MeshComponent;
 	std::vector<SceneDrawCommand> &draws = collection.draws;
@@ -410,11 +410,6 @@ void CollectDraws(
 	    });
 	std::size_t slots = 0;
 	kept = 0;
-	const auto lay = [&](DrawCollection::Drawn &item)
-	{
-		item.first = slots;
-		slots += item.slots;
-	};
 	collection.things.clear();
 	for (DrawCollection::Drawn &item : drawn)
 	{
@@ -422,21 +417,16 @@ void CollectDraws(
 			continue;
 		if (item.still.model != nullptr)
 		{
-			item.byGpu =
-			    choice.byGpu && item.outline == nullptr && item.stencil == 0 && choice.byGpu(item);
+			item.byGpu = byGpu && item.outline == nullptr && item.stencil == 0 && byGpu(item);
 			collection.things.push_back(item);
 			if (item.byGpu)
 				continue;
 		}
-		lay(item);
+		item.first = slots;
+		slots += item.slots;
 		drawn[kept++] = item;
 	}
 	drawn.resize(kept);
-	const std::size_t viewSlots = slots;
-	if (choice.draws)
-		for (const DrawCollection::Drawn &item : collection.things)
-			if (item.byGpu)
-				lay(drawn.emplace_back(item));
 
 	// Each mesh's draws into its own slots, so the list is in the order above on any number of
 	// threads; the slots left empty are closed up after.
@@ -510,36 +500,32 @@ void CollectDraws(
 		    }
 	    });
 	kept = 0;
-	collection.viewDraws = 0;
 	for (std::size_t slot = 0; slot < slots; ++slot)
 		if (collection.made[slot] != 0)
 		{
 			if (kept != slot)
 				draws[kept] = draws[slot];
 			++kept;
-			if (slot < viewSlots)
-				collection.viewDraws = kept;
 		}
 	draws.resize(kept);
 }
 
 
-std::size_t SelectAuthoredLevels(
+void SelectAuthoredLevels(
     std::vector<SceneDrawCommand> &draws, const LodSelection &selection,
-    std::span<const GroupLevel> last, std::vector<GroupLevel> &chosen, std::size_t count)
+    std::span<const GroupLevel> last, std::vector<GroupLevel> &chosen)
 {
-	count = std::min(count, draws.size());
 	constexpr int kEntityShift = 32;
 	const auto member = [](const SceneDrawCommand &draw)
 	{ return draw.model != nullptr && !draw.model->m_groupLods.empty(); };
 	chosen.clear();
 	std::size_t kept = 0;
 	std::vector<std::size_t> picked;
-	for (std::size_t begin = 0; begin < count;)
+	for (std::size_t begin = 0; begin < draws.size();)
 	{
 		// One entity's draws are next to one another, as CollectDraws makes them, and one thing's.
 		std::size_t end = begin + 1;
-		while (end < count && OfOne(draws[end], draws[begin]))
+		while (end < draws.size() && OfOne(draws[end], draws[begin]))
 			++end;
 
 		const std::uint32_t thing = ThingOf(draws[begin].part);
@@ -595,11 +581,8 @@ std::size_t SelectAuthoredLevels(
 		}
 		begin = end;
 	}
-	draws.erase(
-	    draws.begin() + static_cast<std::ptrdiff_t>(kept),
-	    draws.begin() + static_cast<std::ptrdiff_t>(count));
+	draws.resize(kept);
 	std::ranges::sort(chosen, {}, &GroupLevel::key);
-	return kept;
 }
 
 

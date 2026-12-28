@@ -1959,34 +1959,22 @@ TEST_CASE(
 	const std::set<std::uint64_t> keys = compare();
 	const glm::mat4 before = draws.front().renderTransform;
 
-	// Those of one model the GPU chooses have draws after all others, or none, and an outlined holder's
-	// are the CPU's.
-	StillChoice choice;
-	choice.byGpu = [&](const DrawCollection::Drawn &item)
+	// Those of one model the GPU chooses have no draws, and an outlined holder's are the CPU's.
+	const StillChoice choice = [&](const DrawCollection::Drawn &item)
 	{ return item.still.model->model == kModels.front(); };
 	const std::size_t all = draws.size();
 	collect(choice);
-	CHECK(draws.size() == all);
-	CHECK(collection.viewDraws < all);
+	CHECK(draws.size() < all);
 	CHECK(collection.things.size() == kModels.size());
-	std::size_t chosen = 0;
-	for (std::size_t index = 0; index < draws.size(); ++index)
+	const auto chosen = [&](const SceneDrawCommand &draw)
 	{
-		const bool still = draws[index].entity == holder;
-		const bool first =
-		    ThingOf(draws[index].part) % kStillThingPart / Scene::kMostStillNodes < kThings;
-		chosen += (still && first) == (index >= collection.viewDraws) ? 0 : 1;
-	}
-	CHECK(chosen == 0);
-	const std::size_t view = collection.viewDraws;
-	choice.draws = false;
-	collect(choice);
-	CHECK(draws.size() == view);
-	CHECK(collection.viewDraws == view);
-	choice.draws = true;
+		return draw.entity == holder &&
+		       ThingOf(draw.part) % kStillThingPart / Scene::kMostStillNodes < kThings;
+	};
+	CHECK(std::ranges::none_of(draws, chosen));
 	registry.emplace<Scene::OutlineComponent>(holder);
 	collect(choice);
-	CHECK(collection.viewDraws == all);
+	CHECK(draws.size() == all);
 	registry.remove<Scene::OutlineComponent>(holder);
 
 	// Under a holder that moves they go with it, each still known for the one it was.
