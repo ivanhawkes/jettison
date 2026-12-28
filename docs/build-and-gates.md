@@ -1343,7 +1343,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/make-landforms.py` | Rebuilds the ground sample's cave, cliff and boulders and marks the holes in its hills, in Blender, headless |
 | `scripts/make-road-models.py` | Rebuilds the ground sample's roadside post, barrier and kerb in Blender, headless ([bridges, and what stands beside a road](terrain.md#bridges-tunnels-and-what-stands-beside-a-road)) |
 | `scripts/make-principled-balls.py` | Rebuilds the principled BSDF's material balls in Blender, headless, with their library materials and Cycles' render of them; `scripts/compare-principled.py` compares the `principled` reference view with that render, ball by ball ([the comparison with Blender](rendering.md#the-comparison-with-blender)) |
-| `scripts/make-export-fixtures.py` | Rebuilds the cook suite's fixtures of the Blender add-on's export (subsurface, anisotropy, absorption) in Blender, headless ([authoring in Blender](characters.md#authoring-in-blender)) |
+| `scripts/make-export-fixtures.py` | Rebuilds the cook suite's fixtures of Blender's own export (subsurface, anisotropy, absorption, [rooms and doors](rooms-and-doors.md)) in Blender, headless ([authoring in Blender](characters.md#authoring-in-blender)) |
 | `scripts/make-light-budget-scene.py` | Writes the light-budget scene ([benchmark](#benchmark)) |
 | `scripts/make-benchmark-scene.py` | Writes the meshlet benchmark's scene, the station kit in 10,000 rocks ([benchmark](#benchmark)) |
 | `scripts/brdf-reference.py` | Computes the reference values the render suite checks the BRDF against (about a minute) |

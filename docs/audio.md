@@ -69,7 +69,7 @@ once it is quiet, and come back (`attackSeconds`, `holdSeconds`, `releaseSeconds
   level counts for 20 ms after a peak (`kPeakSeconds`), as a wave passes through nothing twice a cycle.
 - **No click.** What a bus is lowered by moves a step each sample, even in decibels, and a rule quicker than 5 ms is refused.
 - **Apart from the player's volumes.** `BusVolume`, and so a setting, is what was set, whatever a rule is doing.
-- **The rings give way too**, tails and all, by `ring` decibels: 0 unless a rule says, and 6 in the test content's, a first guess. A rule may name `ring` alone and lower no bus. What a rule
+- **The rings give way too**, tails and all, by `ring` decibels: 0 unless a rule says, and 6 in the test content's, by ear. A rule may name `ring` alone and lower no bus. What a rule
   lowers both ways is lowered once: an effect 12 dB down rings 12 dB down, not 18.
 - **More than one rule.** A bus is lowered by the deepest of the rules lowering it, not by their sum, and each rule
   hears its bus as it is before any lowers it, so no rule sets off another.

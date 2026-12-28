@@ -15,7 +15,12 @@
 #
 # export-conversion.glb is the quad with an anisotropic, transmitting panel over a Volume Absorption,
 # exported with the add-on, which converts Blender's anisotropy and absorption to what glTF means; the
-# cook suite checks the converted values against the formulas. Nothing is random.
+# cook suite checks the converted values against the formulas.
+#
+# rooms-and-doors.glb is a hull with a cabin of two boxes and a hatch, empties made as
+# docs/rooms-and-doors.md says: moved, turned and scaled, hung on the hull, and the second of a name given
+# its .001 by Blender. The cook suite checks where the rig has them. Nothing is random.
+import math
 import os
 import sys
 import bpy
@@ -81,6 +86,26 @@ def conversion_quad():
 	bpy.context.object.data.materials.append(mat)
 
 
+def rooms_and_doors():
+	bpy.ops.wm.read_factory_settings(use_empty=True)
+	bpy.ops.mesh.primitive_cube_add(size=2.0, location=(0.0, 0.0, 1.0))
+	hull = bpy.context.object
+	hull.name = 'hull'
+	for name, place, turn, scale in (
+	    ('room-ship.cabin', (1.0, 2.0, 1.5), 30.0, (2.0, 3.0, 1.0)),
+	    ('room-ship.cabin', (1.0, 6.0, 1.5), 0.0, (1.0, 1.0, 1.0)),
+	    ('door-hatch', (3.0, 2.0, 1.0), 30.0, (0.125, 0.5, 1.0))):
+		bpy.ops.object.empty_add(type='CUBE', location=place, rotation=(0.0, 0.0, math.radians(turn)))
+		empty = bpy.context.object
+		empty.scale = scale
+		empty.name = name
+		empty.select_set(True)
+		hull.select_set(True)
+		bpy.context.view_layer.objects.active = hull
+		bpy.ops.object.parent_set(type='OBJECT', keep_transform=True)
+		bpy.ops.object.select_all(action='DESELECT')
+
+
 def export(name, **options):
 	bpy.ops.export_scene.gltf(
 	    filepath=os.path.join(OUT, name), export_format='GLB', export_cameras=False,
@@ -102,3 +127,5 @@ for extras in (False, True):
 conversion_quad()
 addon_utils.enable(ADDON, default_set=True)
 export('export-conversion.glb', export_extras=False)
+rooms_and_doors()
+export('rooms-and-doors.glb')

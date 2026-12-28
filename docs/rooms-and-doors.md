@@ -59,7 +59,7 @@ In the running game's console:
 | Clap, in the ground sample | `cue clap` |
 | Turn the ring up, to hear what you are doing | `volume rooms 2`, and `volume rooms 1` to go back |
 
-How a room sounds, how long it rings and how dull, is a [short file](audio.md#rooms) that can be changed as you listen.
+**Each room is tuned by its own file**, `defs/rooms/<name>.yaml`, which can be changed as you listen: `amount` is how loud it rings, `seconds` how long, `bright` and `low` how dull and how deep ([what each takes](audio.md#rooms)).
 
 ## What the game does
 

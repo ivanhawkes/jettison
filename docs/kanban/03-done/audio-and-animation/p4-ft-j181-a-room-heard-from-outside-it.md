@@ -4,7 +4,7 @@ description: 'By its doors and its open mouths'
 date: '2026-12-28'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-28'
     due: null
     dependencies: null
     references:
@@ -25,9 +25,11 @@ A clap in a cave is heard to be in a cave by whoever stands outside it.
 - **[A guide for artists](../../../rooms-and-doors.md)**, the sample's cave and tunnel with their mouths, and `rooms on` drawing doors.
 - **The mix**, 10 ms of 40 sounds, the least: 53 µs with one room, 62 with two, 71 with three (58 and 67 before). With none it is to the bit what it was.
 
-## What remains
+**Heard by the user, 2026-12-28**, a walk into a tunnel, a hangar's door and speech in a hangar: "i think the reverb audio samples seem pretty good now. the doubled ones have a lot of room echo, but that might be
+intentional and I presume we can tune each room independently. The -6db cut on it helped with voice clarity." So the rings stay as loud as they are, and each room is tuned by its own file.
 
-- **The user's ear:** `build/show/doors`, a walk into a tunnel, a hangar's door opened and shut, and speech in a hangar.
+**Walked as an artist does:** a hull from Blender with two `room-ship.cabin` and a `door-hatch`, moved, turned, scaled and hung on it, the second named `.001` by Blender, is read with each box where it was put (the cook
+suite keeps the file); and `rooms on` in the sample draws the tunnel's three boxes on the tunnel.
 
 **Done when** a clap in the tunnel, heard 10 m outside it, rings within 2 dB of the sum by area and distance; shutting the door takes it away with no step; and three rooms take under 150 µs for 10 ms of mix. By ear: the cave is heard to be a cave before one goes in.
 
@@ -35,7 +37,7 @@ A clap in a cave is heard to be in a cave by whoever stands outside it.
 
 ## Decided
 
-- **The ring gives way to speech**, as music does (the user, 2026-12-28): less than physics has it while somebody speaks, so that speech stays clear. If it does not please, it becomes a choice.
+- **The ring gives way to speech**, as music does (the user, 2026-12-28, and kept once heard): less than physics has it while somebody speaks, so that speech stays clear.
 - **Doors are placed by hand**, as empties on the doorways in Blender (the user, 2026-12-28).
 - **A model's empties are read from its rig**, not made into entities, and an artist's mouth is a door nobody shuts, with no property or suffix to get right.
 - **A door onto a vacuum is the game's to keep shut**, and how far one is open is the game's to say again after a load.

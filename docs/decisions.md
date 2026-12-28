@@ -1634,7 +1634,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   make, reload or tidy up. A mouth is a door nobody shuts, and in a scene's file one word on the box. Rejected: links by name, which two ships docking would have to rewrite. [Doors](audio.md#doors)
 - **Three rooms are heard at once, each sound rings in one, and it sends straight to that room's ring** (2026-12-28, J181). A twin of every bus carried the sends before; for three rings that would be twelve, and it cost 5 µs more for one.
   The bus's volume and what a rule lowers it by go into the send instead. [Rooms](audio.md#rooms)
-- **The rings give way to speech by 6 dB**, tails too (the user, 2026-12-28, J181; the number a first guess). If it does not please, it becomes a choice. [Giving way](audio.md#giving-way)
+- **The rings give way to speech by 6 dB**, tails too (the user, 2026-12-28, J181, and kept once they had heard it: it "helped with voice clarity"). The rings stay as loud as their rooms have them; twice that was heard as a lot. [Giving way](audio.md#giving-way)
 - **The mixer's resampler is the engine's, giving miniaudio's samples to the bit** (2026-12-28, J182). miniaudio runs every sound and bus through its linear
   resampler a sample at a time, pitched or not, which was 58 % of the mix. It takes another through its own interface. A
   sound at its own pitch is copied, and 40 of them mix in 52 µs for each 10 ms, not 137; pitched, in 95, not 152. Dividing four at once was tried and was slower.

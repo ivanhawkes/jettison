@@ -1819,6 +1819,38 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Blender's empties for rooms and doors, turned, scaled and hung on a hull, are the cooked model's")
+{
+	// Blender's own export (scripts/make-export-fixtures.py), its Y being the model's -Z.
+	const Fixture fixture{"rooms-and-doors"};
+	fs::copy_file(
+	    fs::path{JETTISON_COOK_TEST_DATA} / "rooms-and-doors.glb",
+	    fixture.source / "models" / "rooms-and-doors.glb");
+	REQUIRE(fixture.Run().refusals.empty());
+	const Animation::Rig rig = Animation::ReadGltfRig(*Geometry::GltfFile::Parse(
+	    Core::ReadFile(fixture.output / "models" / "rooms-and-doors.glb"), "rooms-and-doors.glb"));
+	const auto same =
+	    [](const glm::mat4 &box, const glm::vec3 &place, float degrees, const glm::vec3 &half)
+	{
+		const glm::mat4 made = glm::scale(
+		    glm::rotate(
+		        glm::translate(glm::mat4{1.0f}, place), glm::radians(degrees), {0.0f, 1.0f, 0.0f}),
+		    half);
+		for (int column = 0; column < 4; ++column)
+			CHECK(glm::distance(box[column], made[column]) < 1e-4f);
+	};
+	REQUIRE(rig.rooms.size() == 2);
+	CHECK(rig.rooms[0].name == "ship.cabin");
+	CHECK(rig.rooms[1].name == "ship.cabin");
+	same(rig.rooms[0].transform, {1.0f, 1.5f, -2.0f}, 30.0f, {2.0f, 1.0f, 3.0f});
+	same(rig.rooms[1].transform, {1.0f, 1.5f, -6.0f}, 0.0f, {1.0f, 1.0f, 1.0f});
+	REQUIRE(rig.doors.size() == 1);
+	CHECK(rig.doors[0].name == "hatch");
+	same(rig.doors[0].transform, {3.0f, 1.0f, -2.0f}, 30.0f, {0.125f, 1.0f, 0.5f});
+}
+
+
 TEST_CASE("A glTF material's BLEND alpha mode is read into its library material as alphaBlend")
 {
 	const Fixture fixture{"alpha-blend"};

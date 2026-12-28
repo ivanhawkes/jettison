@@ -37,7 +37,7 @@ What stays true of all of it: sound is heard as it reaches the listener, and spa
 ## Cards
 
 - [x] [The sound of a room](../../03-done/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md)
-- [ ] [A room heard from outside it](../../02-in-progress/audio-and-animation/p4-ft-j181-a-room-heard-from-outside-it.md)
+- [x] [A room heard from outside it](../../03-done/audio-and-animation/p4-ft-j181-a-room-heard-from-outside-it.md)
 - [x] [Sounds nobody hears, rested](../../03-done/audio-and-animation/p4-ft-j182-sounds-nobody-hears-rested.md)
 - [x] [A smoother ring of three bands](../../03-done/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md)
 - [ ] [Air and echoes outdoors](../../01-to-do/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md)
