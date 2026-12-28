@@ -198,7 +198,8 @@ engine is in [game integration](game-integration.md).
 `source/test/consumer` is that build at its smallest: the engine's independent
 [consumer](glossary.md#consumer) of the CPU engine, a race game with nothing of space in it, run
 through `Host::Session` and served over loopback by `Net::Server`, where a bad token, a wrong
-version, another server's key and a flood are refused ([samples](sample-game.md#the-consumer-project)). It is not in the
+version, another server's key and a flood are refused, and a watcher among a thousand lanterns is sent them by
+priority over a line with loss ([samples](sample-game.md#the-consumer-project)). It is not in the
 gate, because it fetches and compiles the dependency set a second time. Run it when the module
 layout, the host or the public interface changes:
 
@@ -1026,6 +1027,13 @@ leaf sizes and a walk over every position. What it showed is in
 
 ```bash
 build/clang-release/source/engine/spatial/jettison_spatial_tests --no-skip -tc='Spatial benchmark*'
+```
+
+So has the network's records: a server's turn for 64 sessions that each know 1,000 things
+([networking](networking.md#records)).
+
+```bash
+build/clang-release/source/engine/net/jettison_net_tests --no-skip -tc='Records benchmark*'
 ```
 
 ## Profiling

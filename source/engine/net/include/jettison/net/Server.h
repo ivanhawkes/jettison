@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <jettison/net/Protocol.h>
+#include <jettison/net/Records.h>
 
 namespace Jettison::Net
 {
@@ -55,6 +56,12 @@ struct ServerConfig
 
 	// The least time between two snapshots to one session.
 	std::chrono::milliseconds snapshotInterval{100};
+
+	// The least time between two updates of records to one session, and the bytes of each before it is
+	// packed and sealed: what every session costs at most. An update this long is one datagram, and
+	// one longer is lost whole with any of its own, so for more shorten the interval first.
+	std::chrono::milliseconds recordInterval{50};
+	std::size_t recordBudget{1200};
 	Limits limits;
 };
 
@@ -81,6 +88,15 @@ using Verifier = std::function<std::optional<Reason>(SessionId, std::span<const 
 // A session's view of the world, encoded: what SendSnapshots sends it. Filtering happens here, on the
 // server. nullopt sends nothing, and the session is asked again at the next SendSnapshots.
 using SnapshotView = std::function<std::optional<std::vector<std::byte>>(SessionId)>;
+
+// Everything a session knows of, added to the empty list given: what is not in it is never sent, and
+// what no longer is, the client is told has left. So a session with nothing new still lists it all, and
+// one that lists nothing is told that all has left.
+using KnownThings = std::function<void(SessionId, std::vector<KnownThing> &)>;
+
+// A thing as the session knows it, encoded now: asked of those about to go alone. A record is short, so
+// it is written as bare bytes: an archive's header may be longer than what it holds.
+using RecordBody = std::function<std::vector<std::byte>(SessionId, RecordId)>;
 
 // The server end, on ENet over UDP, every message sealed to the connection's keys. Single-threaded:
 // every call is from the thread that made it, and nothing happens between calls, so the game polls
@@ -117,6 +133,12 @@ class Server
 	// body for it, on the unreliable channel, with the step it was taken at. Logs and skips a view
 	// over the limit.
 	void SendSnapshots(std::uint64_t step, const SnapshotView &view);
+
+	// Sends each admitted session whose last update is at least recordInterval old the records of the
+	// things it knows that are most due (Records.h), as many as its budget holds, on the unreliable
+	// channel. A record that would fill more than an update by itself is not sent, and is logged once a
+	// session. One lost goes again as it is by then.
+	void SendRecords(std::uint64_t step, const KnownThings &known, const RecordBody &body);
 
 	// Closes an admitted session, telling its client why; no Closed event follows for it.
 	void Disconnect(SessionId session, Reason reason);

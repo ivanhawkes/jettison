@@ -66,12 +66,12 @@ struct HeldMessage
 struct Lines
 {
 	std::array<DelayLine<HeldMessage>, kChannelCount> out;
-	std::array<DelayLine<ClientEvent>, kChannelCount> in;
+	std::array<DelayLine<HeldMessage>, kChannelCount> in;
 };
 
 
-template <typename T>
-DelayLine<T> MakeLine(const SimulatedConditions &conditions, Channel channel, std::uint64_t stream)
+DelayLine<HeldMessage> MakeLine(
+    const SimulatedConditions &conditions, Channel channel, std::uint64_t stream)
 {
 	return {
 	    channel, Math::Random{conditions.seed, stream}, conditions.latency.count(),
@@ -82,10 +82,8 @@ DelayLine<T> MakeLine(const SimulatedConditions &conditions, Channel channel, st
 Lines MakeLines(const SimulatedConditions &conditions)
 {
 	return {
-	    {MakeLine<HeldMessage>(conditions, Channel::Reliable, 0),
-	     MakeLine<HeldMessage>(conditions, Channel::Unreliable, 1)},
-	    {MakeLine<ClientEvent>(conditions, Channel::Reliable, 2),
-	     MakeLine<ClientEvent>(conditions, Channel::Unreliable, 3)}};
+	    {MakeLine(conditions, Channel::Reliable, 0), MakeLine(conditions, Channel::Unreliable, 1)},
+	    {MakeLine(conditions, Channel::Reliable, 2), MakeLine(conditions, Channel::Unreliable, 3)}};
 }
 
 
@@ -128,6 +126,7 @@ struct Client::Impl
 	// The last views received, oldest first, by sequence: what a delta's baseline is found in.
 	std::deque<std::pair<Wire::SnapshotSequence, std::vector<std::byte>>> views;
 	std::optional<Lines> lines;
+	Wire::Receipt receipt;
 
 
 	bool SendNow(Channel channel, MessageKind kind, std::span<const std::byte> body)
@@ -138,8 +137,19 @@ struct Client::Impl
 	}
 
 
-	// What is held to be sent by the time given, sent. Sealed only now: the acknowledgements, which are
-	// not held, go by the same counter, and the server closes a session whose counter goes back.
+	// The engine's answer to what arrived, held with the rest under simulated conditions.
+	void Acknowledge(Wire::EngineKind kind, std::vector<std::byte> body)
+	{
+		if (lines)
+			lines->out.at(static_cast<std::size_t>(Channel::Unreliable))
+			    .Send(NowMilliseconds(), {static_cast<MessageKind>(kind), std::move(body)});
+		else
+			SendNow(Channel::Unreliable, static_cast<MessageKind>(kind), body);
+	}
+
+
+	// What is held to be sent by the time given, sent. Sealed only now: both channels go by one
+	// counter, and the server closes a session whose counter goes back.
 	void SendHeld(std::int64_t by)
 	{
 		for (std::size_t index = 0; index < kChannelCount; ++index)
@@ -149,23 +159,13 @@ struct Client::Impl
 	}
 
 
-	// The game's messages and snapshots among the events held, and what of them has arrived by now
-	// put after the rest, unless the client has closed.
-	void Hold(std::vector<ClientEvent> &events, std::int64_t now)
+	// What the lines held for the client and has arrived by now, read. It is read, and so acknowledged,
+	// only here: a message the line loses must not be one the server is told has come.
+	void ReadHeld(std::int64_t now, std::vector<ClientEvent> &events)
 	{
-		std::vector<ClientEvent> passed;
-		for (ClientEvent &event : events)
-			if (event.type == ClientEvent::Type::Message || event.type == ClientEvent::Type::Snapshot)
-				lines->in.at(static_cast<std::size_t>(event.message.channel))
-				    .Send(now, std::move(event));
-			else
-				passed.push_back(std::move(event));
-		events = std::move(passed);
-		if (state == State::Closed)
-			return;
-		for (DelayLine<ClientEvent> &line : lines->in)
-			for (ClientEvent &event : line.Receive(now))
-				events.push_back(std::move(event));
+		for (std::size_t index = 0; index < kChannelCount; ++index)
+			for (const HeldMessage &message : lines->in.at(index).Receive(now))
+				Read(static_cast<Channel>(index), {message.kind, message.body}, events);
 	}
 
 
@@ -311,15 +311,46 @@ struct Client::Impl
 		views.emplace_back(*sequence, std::vector<std::byte>{view.begin(), view.end()});
 		if (views.size() > Wire::kKeptViews)
 			views.pop_front();
-		SendNow(
-		    Channel::Unreliable, static_cast<MessageKind>(Wire::EngineKind::Acknowledge),
-		    Wire::AcknowledgeBody(*sequence));
+		Acknowledge(Wire::EngineKind::Acknowledge, Wire::AcknowledgeBody(*sequence));
 		events.push_back(
 		    {.type = ClientEvent::Type::Snapshot,
 		     .message =
 		         {Channel::Unreliable, static_cast<MessageKind>(Wire::EngineKind::Snapshot),
 		          views.back().second},
 		     .step = *step});
+	}
+
+
+	// An update of records, answered with a receipt. One that does not read is dropped, unanswered, so
+	// what it held is sent again; one of none only asks for the receipt.
+	void Records(std::span<const std::byte> body, std::vector<ClientEvent> &events)
+	{
+		std::optional<Wire::RecordsUpdate> update = Wire::ReadRecords(body);
+		if (!update || update->sequence <= receipt.newest)
+			return;
+		receipt.Take(update->sequence);
+		Acknowledge(Wire::EngineKind::Receipt, Wire::ReceiptBody(receipt));
+		if (!update->records.empty())
+			events.push_back(
+			    {.type = ClientEvent::Type::Records,
+			     .message = {},
+			     .step = update->step,
+			     .records = std::move(update->records)});
+	}
+
+
+	// An admitted client's message, unpacked.
+	void Read(Channel channel, const Wire::Received &received, std::vector<ClientEvent> &events)
+	{
+		if (received.kind == static_cast<MessageKind>(Wire::EngineKind::Snapshot) ||
+		    received.kind == static_cast<MessageKind>(Wire::EngineKind::Delta))
+			return View(received, events);
+		if (received.kind == static_cast<MessageKind>(Wire::EngineKind::Records))
+			return Records(received.body, events);
+		if (received.kind < kFirstEngineKind)
+			events.push_back(
+			    {.type = ClientEvent::Type::Message,
+			     .message = {channel, received.kind, {received.body.begin(), received.body.end()}}});
 	}
 
 
@@ -357,14 +388,10 @@ struct Client::Impl
 		}
 		if (state != State::Admitted)
 			return;
-		if (received->kind == static_cast<MessageKind>(Wire::EngineKind::Snapshot) ||
-		    received->kind == static_cast<MessageKind>(Wire::EngineKind::Delta))
-			return View(*received, events);
-		if (received->kind < kFirstEngineKind)
-			events.push_back(
-			    {.type = ClientEvent::Type::Message,
-			     .message = {
-			         *channel, received->kind, {received->body.begin(), received->body.end()}}});
+		if (!lines)
+			return Read(*channel, *received, events);
+		lines->in.at(static_cast<std::size_t>(*channel))
+		    .Send(NowMilliseconds(), {received->kind, {received->body.begin(), received->body.end()}});
 	}
 };
 
@@ -459,8 +486,8 @@ std::vector<ClientEvent> Client::Poll(std::chrono::milliseconds wait)
 	}
 	if (result < 0)
 		Core::Log(Core::Severity::Error, kNet, "the client's socket failed");
-	if (m_pImpl->lines)
-		m_pImpl->Hold(events, NowMilliseconds());
+	if (m_pImpl->lines && m_pImpl->state != Impl::State::Closed)
+		m_pImpl->ReadHeld(NowMilliseconds(), events);
 	return events;
 }
 

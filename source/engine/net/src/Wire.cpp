@@ -134,6 +134,96 @@ std::optional<SnapshotSequence> ReadSequence(std::span<const std::byte> &body)
 }
 
 
+bool RecordFits(std::size_t bodyBytes, std::size_t budget)
+{
+	constexpr std::size_t kBefore = kSnapshotHeaderBytes + kRecordHeaderBytes;
+	return bodyBytes < kLeftLength && budget >= kBefore && bodyBytes <= budget - kBefore;
+}
+
+
+bool AppendRecord(
+    std::vector<std::byte> &update, RecordId id, const std::optional<std::vector<std::byte>> &record,
+    std::size_t budget)
+{
+	const std::size_t bytes = record ? record->size() : 0;
+	if (kKindBytes + update.size() + kRecordHeaderBytes + bytes > budget)
+		return false;
+	Core::AppendLittleEndian(update, static_cast<std::uint32_t>(id), kRecordIdBytes);
+	Core::AppendLittleEndian(update, record ? bytes : kLeftLength, kRecordLengthBytes);
+	if (record)
+		update.insert(update.end(), record->begin(), record->end());
+	return true;
+}
+
+
+std::optional<RecordsUpdate> ReadRecords(std::span<const std::byte> body)
+{
+	RecordsUpdate update;
+	const std::optional<std::uint64_t> step = ReadStep(body);
+	const std::optional<SnapshotSequence> sequence = step ? ReadSequence(body) : std::nullopt;
+	if (!sequence)
+		return std::nullopt;
+	update.step = *step;
+	update.sequence = *sequence;
+	while (!body.empty())
+	{
+		if (body.size() < kRecordHeaderBytes)
+			return std::nullopt;
+		Record &record = update.records.emplace_back();
+		record.id = static_cast<RecordId>(Core::LoadLittleEndian(body, kRecordIdBytes));
+		const std::size_t length =
+		    Core::LoadLittleEndian(body.subspan(kRecordIdBytes), kRecordLengthBytes);
+		body = body.subspan(kRecordHeaderBytes);
+		if (length == kLeftLength)
+			continue;
+		if (length > body.size())
+			return std::nullopt;
+		const std::span<const std::byte> bytes = body.first(length);
+		record.body.emplace(bytes.begin(), bytes.end());
+		body = body.subspan(length);
+	}
+	return update;
+}
+
+
+void Receipt::Take(SnapshotSequence sequence)
+{
+	const SnapshotSequence passed = sequence - newest;
+
+	// A shift by the whole width is undefined, so the newest is shifted in apart.
+	before = passed > kReceiptBits ? 0 : (((before << 1) | 1) << (passed - 1));
+	newest = sequence;
+}
+
+
+bool Receipt::Has(SnapshotSequence sequence) const
+{
+	const SnapshotSequence ago = newest - sequence;
+	return ago == 0 || (ago <= kReceiptBits && ((before >> (ago - 1)) & 1) != 0);
+}
+
+
+std::vector<std::byte> ReceiptBody(const Receipt &receipt)
+{
+	std::vector<std::byte> body;
+	Core::AppendLittleEndian(body, receipt.newest, kSequenceBytes);
+	Core::AppendLittleEndian(body, receipt.before, sizeof(receipt.before));
+	return body;
+}
+
+
+std::optional<Receipt> ReadReceipt(std::span<const std::byte> body)
+{
+	const std::optional<SnapshotSequence> newest = ReadSequence(body);
+	Receipt receipt;
+	if (!newest || body.size() != sizeof(receipt.before))
+		return std::nullopt;
+	receipt.newest = *newest;
+	receipt.before = Core::LoadLittleEndian(body, sizeof(receipt.before));
+	return receipt;
+}
+
+
 ENetPacket *MakeOffer(const Seal::Key &key)
 {
 	ENetPacket *pPacket =

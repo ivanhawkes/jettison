@@ -9,15 +9,21 @@ jettison_add_module(net
 		vfs
 	HEADERS
 		include/jettison/net/Client.h
+		include/jettison/net/Course.h
 		include/jettison/net/DelayLine.h
 		include/jettison/net/Key.h
 		include/jettison/net/Protocol.h
+		include/jettison/net/Records.h
 		include/jettison/net/Server.h
 		include/jettison/net/Token.h
 	SOURCES
 		src/Client.cpp
+		src/Course.cpp
 		src/Key.cpp
 		src/NetLog.h
+		src/RecordQueue.cpp
+		src/RecordQueue.h
+		src/Records.cpp
 		src/Seal.cpp
 		src/Seal.h
 		src/Server.cpp
@@ -26,6 +32,11 @@ jettison_add_module(net
 		src/Wire.h
 	TESTS
 		tests/NetTests.cpp
+		tests/RecordTests.cpp
+	TEST_LIBRARIES
+		jettison_test_support
+	PUBLIC_LIBRARIES
+		glm
 	PRIVATE_LIBRARIES
 		enet
 		sodium

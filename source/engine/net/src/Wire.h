@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <jettison/net/Protocol.h>
+#include <jettison/net/Records.h>
 
 #include "Seal.h"
 
@@ -33,7 +34,10 @@ enum class EngineKind : MessageKind
 	Packed,
 	// A snapshot as its difference from one the client acknowledged, and the client's acknowledgement.
 	Delta,
-	Acknowledge
+	Acknowledge,
+	// Records of the things a session knows, and the client's receipt for them.
+	Records,
+	Receipt
 };
 
 inline constexpr std::size_t kKindBytes = 2;
@@ -53,6 +57,16 @@ using SnapshotSequence = std::uint32_t;
 // acknowledged, the client those it received last. A client receives in order and at most this many
 // less one after the baseline the server names, so it always holds it.
 inline constexpr std::size_t kKeptViews = 4;
+
+// An update of records is its step and its sequence, as a snapshot's body begins, then each record: its
+// id, its body's length and its body, or kLeftLength and nothing for a thing that has left.
+inline constexpr std::size_t kRecordIdBytes = 4;
+inline constexpr std::size_t kRecordLengthBytes = 2;
+inline constexpr std::size_t kRecordHeaderBytes = kRecordIdBytes + kRecordLengthBytes;
+inline constexpr std::size_t kLeftLength = 0xFFFF;
+
+// Updates before the newest that a receipt tells of: over 3 s of them at twenty a second.
+inline constexpr std::uint32_t kReceiptBits = 64;
 
 // A message from this many bytes, its kind included, goes packed when that makes it shorter: a
 // request stays as it is, a view goes compressed.
@@ -88,6 +102,45 @@ std::vector<std::byte> AcknowledgeBody(SnapshotSequence sequence);
 
 // Reads a sequence off the front of the body. Nullopt for one too short.
 std::optional<SnapshotSequence> ReadSequence(std::span<const std::byte> &body);
+
+// Whether an update of the budget, its kind counted, can hold a record with a body this long.
+bool RecordFits(std::size_t bodyBytes, std::size_t budget);
+
+// Appends a record, or that the thing has left for none, to an update's body; false, with nothing
+// appended, when the update would pass the budget.
+bool AppendRecord(
+    std::vector<std::byte> &update, RecordId id, const std::optional<std::vector<std::byte>> &record,
+    std::size_t budget);
+
+struct RecordsUpdate
+{
+	std::uint64_t step{};
+	SnapshotSequence sequence{};
+	std::vector<Record> records;
+};
+
+// Nullopt for a body that is not whole.
+std::optional<RecordsUpdate> ReadRecords(std::span<const std::byte> body);
+
+// The updates of records a client has had: the newest, and of the kReceiptBits before it, the one
+// before in the lowest bit. The channel drops one older than one delivered, so what a receipt says has
+// not come never will.
+struct Receipt
+{
+	SnapshotSequence newest{};
+	std::uint64_t before{};
+
+	// A newer update has come.
+	void Take(SnapshotSequence sequence);
+
+	// Of one no newer than the newest.
+	bool Has(SnapshotSequence sequence) const;
+};
+
+std::vector<std::byte> ReceiptBody(const Receipt &receipt);
+
+// Nullopt for a body that is not a receipt.
+std::optional<Receipt> ReadReceipt(std::span<const std::byte> body);
 
 // Reliable and unsealed: the client's ephemeral key. Owned by the caller until sent.
 ENetPacket *MakeOffer(const Seal::Key &key);

@@ -599,6 +599,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   user's). Only the handshake's refusals count, not admissions or a full server, so players
   reconnecting after a restart do not lock themselves out; a barred address is closed at once as
   `TooManyAttempts`, before it holds a waiting place. [Networking](networking.md#bounds)
+- **Records of single things go beside the whole view, not in its place** (2026-12-28, J176). A slow
+  game's view against an acknowledged one is a few dozen bytes, less than records of the same things, so
+  a game keeps it and asks for records where things are many and urgent. The game lists all a session
+  knows each time, so a thing forgotten is one not sent, never one sent by mistake. What is lost is known from
+  the receipt alone, since the channel drops an update older than one delivered: there is no timer, and a lost
+  record goes as it is by then. A rate's interval comes from how long a thing stays within what an eye or a
+  sensor can tell of where the client carries it (`UnseenFor`), in place of measures of distance, size and
+  speed across the view: the client carries the speed, and size does not put a thing out of place. A record
+  longer than the budget is refused, not sent alone, which at every update would starve the rest. Rejected:
+  records as differences, which would have the server keep each body for each session.
+  [Networking](networking.md#records)
 
 ## Rendering
 

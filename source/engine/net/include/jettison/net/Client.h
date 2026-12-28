@@ -10,14 +10,14 @@
 #include <vector>
 
 #include <jettison/net/Protocol.h>
+#include <jettison/net/Records.h>
 
 namespace Jettison::Net
 {
 // A network's conditions played at the client, for a test of a game over one slower than loopback:
-// each message of the game's and each snapshot, either way, is held the latency, give or take up to the
-// jitter, before it is sent or given to the game, and an unreliable one is lost at the rate, as a
-// DelayLine (DelayLine.h) plays it. Nothing on the wire changes, and the handshake and the engine's own
-// messages are not held.
+// each message after the handshake, either way, the engine's acknowledgements too, is held the latency,
+// give or take up to the jitter, before it is sent or read, and an unreliable one is lost at the rate,
+// as a DelayLine (DelayLine.h) plays it. Nothing on the wire changes.
 struct SimulatedConditions
 {
 	std::chrono::milliseconds latency{};
@@ -51,6 +51,10 @@ struct ClientEvent
 		Admitted,
 		Message,
 		Snapshot,
+		// Things the session knows, or no longer does. What it told of before stands, but for a new
+		// client: what an earlier one was told is to be forgotten at Admitted, as nothing says what
+		// left in between.
+		Records,
 		// Refused, or closed after admission: the reason says which. The client is spent.
 		Closed
 	};
@@ -60,8 +64,9 @@ struct ClientEvent
 	// A Message's; a Snapshot's body, with its kind kept by the engine.
 	Message message;
 
-	// The step a Snapshot was taken at.
+	// The step a Snapshot was taken at, or Records.
 	std::uint64_t step{};
+	std::vector<Record> records{};
 	Reason reason{Reason::Closed};
 };
 

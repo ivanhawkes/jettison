@@ -199,6 +199,7 @@ How: [networking](networking.md).
 | Transport, connections, sessions | In | ENet over UDP, so the same stack serves an idle game and real-time combat |
 | Authentication handshake | In | Bearer tokens on libsodium; the server keeps digests only |
 | Snapshot replication | In | The server encodes each session's view through a visibility hook the game supplies |
+| Records by priority | In | Things sent one by one within a budget, by rates the game gives, beside the whole view |
 | Encryption | In | Every message sealed to keys made with the server's pinned key, on libsodium; TLS does not run over UDP |
 | A script's sender under networked play | In | The game names a handler's sender per event, and every controller in its command is stamped ([scripts](scripts.md#who-a-scripts-commands-are-from)) |
 | Local server | Reframed | The in-process split of simulation and presentation, with commands through a queue, serves |

@@ -23,6 +23,7 @@ makes with the server's key, which the client pins, so a game may host on an ope
 | Verifier | The game's function that judges a credential and admits the session or refuses it with a reason. It records whom the session stands for, the game's *actor*. |
 | Channel | `Reliable` (reliable and ordered) or `Unreliable` (unreliable and sequenced: a packet older than one already delivered is dropped). |
 | Message | A `MessageKind` (the game's number for it, two bytes) and a body the game encodes, usually in the [binary archive](persistence.md#archives). |
+| Record | One thing a session knows of, sent by itself (`Net::Record`): its number, and its state as the game encodes it for that session, or that it has left. Records go by priority, where a view goes whole. |
 | Snapshot view | The game's function that encodes what one session may see, which `SendSnapshots` sends. A network snapshot is this encoded view, not a presentation [snapshot](glossary.md#snapshot). |
 | Reason | `Net::Reason`: why a connection ended, reported the same at both ends (`ReasonName` gives its text). |
 | Token | A bearer token: 32 random bytes as 64 lower-case hex characters. The server keeps only its digest. |
@@ -154,7 +155,7 @@ ENet's own headers, its sequence numbers, acknowledgements and closings, are not
 on the path can therefore close a connection, and the reason a closing gives is not proved to be
 the other end's; they cannot read a message or make one that opens. Kinds from
 `kFirstEngineKind` (`0xFF00`) up are the engine's own: the hello, the welcome, the snapshot, the
-offer, the packed message, the delta and the acknowledgement. Neither end sends a game's message
+offer, the packed message, the delta, the acknowledgement, an update of records and its receipt. Neither end sends a game's message
 of one of those kinds (`Send` returns false), and a server closes a session that does
 (`BadMessage`). Changing any of this breaks every client of an earlier build.
 
@@ -189,6 +190,8 @@ and `Limits`, which both ends have:
 | `maxFailedAttempts` | none | The handshake's refusals of one address within `failedAttemptWindow` (1 min). At the bound its new connections are closed as `TooManyAttempts`, and a warning names the address for a firewall to read. `ServerFull` and admissions do not count, so players reconnecting after a restart do not lock themselves out. |
 | `maxInbound` | 256 | Messages a session may have waiting for `Receive`. One more closes it as `InboundOverflow`. |
 | `snapshotInterval` | 100 ms | The least time between two snapshots to one session. |
+| `recordInterval` | 50 ms | The least time between two updates of [records](#records) to one session. |
+| `recordBudget` | 1,200 bytes | An update of records, before it is packed and sealed: with the interval, what records cost a session at most. |
 | `Limits::maxMessageBytes` | 64 KiB | A whole message before it is sealed, kind and snapshot step included, and a packed one as it expands. |
 | `Limits::timeout` | 5 s | How long a reliable message to a peer, a ping every 500 ms when idle, may go unacknowledged before the peer is closed. ENet checks it when the message falls due to be resent, so a silent peer goes some way past it: with 200 ms, after about 0.8 s on loopback (2026-12-10). |
 
@@ -233,6 +236,91 @@ bytes ([L01](../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p8-ft-l01-
 measured 2026-12-06). The views kept cost memory: four a session at the server, at most, and four at
 a client.
 
+### Records
+
+A view goes whole and at one rate. A game with many things about a player, some urgent and most not, sends
+them one by one instead, or as well: `Server::SendRecords(step, known, body)` sends each session, every
+`recordInterval`, the records most due to it, as many as `recordBudget` holds. Views are untouched by it,
+and a game that never calls it sends and keeps nothing more.
+
+The game answers two questions for a session:
+
+- **What it knows now** (`known`): every thing, each as a `KnownThing`, its number, the rate wanted and a
+  revision. What is not listed is never encoded, so a cheat has nothing to read, and what no longer is
+  listed the client is told has left.
+- **What it knows of one** (`body`): asked only of those about to go, so a server encodes tens of things an
+  update and not a thousand.
+
+A rate (`RecordRate`) is a class of thing's, a constant of the game's:
+
+| Field | What it says |
+| --- | --- |
+| `interval` | The time wanted between two sends, to the nearest update. 0 is every update; `kWhenChanged` is only when the revision changes. |
+| `longest` | Unsent for this long it is late, and goes ahead of all that is not. 0 is always late: every update, whatever else waits. |
+| `weight` | Its share where not everything fits. |
+
+What is late goes first, by its weight times one and the seconds it has been late; then what is due, by its
+weight times the share of its interval it has waited; ties go to the lower number. A thing new to the session,
+one whose **revision** has changed, one lost on the way and one that has left are late at once. The first
+that does not fit the budget ends the update, so a long record is not passed over for ever for shorter ones.
+
+The revision is for what a client cannot foresee: a turn, a shot, a thing known better than before. It is not
+for a move the client carries on by itself. Changed at every step for everything, all is late and the rates
+say nothing: once that has been so of most that is sent for five seconds the log says it, at debug, once a
+session.
+
+`UnseenFor(distance, agility, angle)` gives an interval: how long a thing that may begin to accelerate so
+hard stays within an angle of where the client carries it, `sqrt(2 * angle * distance / agility)`. The angle is a
+pixel's for an eye, about 0.0007 rad on a screen 1,440 high that shows 60 degrees, and a sensor's resolution
+for a sensor. At 20 m/s² the eye's is 83 ms at 100 m, 0.26 s at 1 km and 1.9 s at 50 km. Speed does not come
+into it, since the client carries that.
+
+What happens when:
+
+| Case | What is done |
+| --- | --- |
+| An update is lost | The channel gives nothing older than what it has given, so the client's receipt, the newest update it has had and which of the 64 before it, says for certain what was lost. What was in it goes at once, as it is by then, unless it has gone since. |
+| The last update before a quiet is lost | While an update is unanswered and nothing is due, one of no records goes each interval, whose receipt tells. |
+| A thing leaves | The client is told until it has heard. One never sent is not mentioned. |
+| One number is listed twice | It is one thing, at the shorter times, the greater weight and the greater revision: a thing both seen and held by a sensor. |
+| A number is given at once to another thing | The client takes the one for the other, since nothing was said to leave. Give a new thing a new number; an EnTT identifier, which carries its version, is one. |
+| A record alone is longer than an update | It is not sent, a warning says so once a session, and it is tried again at its rate. The budget is a promise, and sent alone at every update it would starve the rest. |
+| The server is held (a debugger, a suspended process) | Time past a second between two updates is not counted, as nothing moved meanwhile, so nothing is late for it. |
+| A client reconnects | It is a new session and is sent everything, the heaviest first. The game's client forgets at `Admitted` what it held, as nothing says what left in between. |
+| A client answers nothing, or falsely | What it is sent never passes the budget. An update 64 behind counts as lost, a receipt for one never sent is ignored, and one that does not read closes the session (`BadMessage`). |
+
+A number goes to the client, so one that names a thing elsewhere gives it away: a contact the player has not
+identified needs a number of its own. How many things a player may have raised, by targeting them say, is the
+game's to bound.
+
+What the default budget holds, 1,200 bytes twenty times a second, 24 KB/s, less 14 bytes an update and 6 a
+record:
+
+| A record of | Bytes | An update | A second |
+| --- | --- | --- | --- |
+| A sensor's contact: a place and a velocity, as floats | 24 | 39 | 780 |
+| A thing carried on: a place, a velocity and an acceleration | 36 | 28 | 560 |
+| The same, facing and turning | 64 | 16 | 320 |
+
+So 1,000 contacts at one a second each are over it, and at one in five to ten seconds take a quarter to an
+eighth of it; ten things at twenty a second with their facing take two thirds. Joining among 1,000 contacts takes 1.3 s, the
+heaviest first. For more, shorten `recordInterval` before raising `recordBudget`: 1,200 bytes are one datagram,
+and an update of several is lost whole with any one of them.
+
+The server keeps when each thing was last sent and in which update, not what: 80 bytes a thing, so 80 KB a
+session that knows 1,000 and about 6 MB for 64 of them, updates in flight included. A turn
+for 64 sessions of 1,000 things, listed, chosen, encoded, packed and sealed, takes 2.1 to 3.3 ms on one core of
+the 3900X, and 5.2 to 7.8 ms when all 64 join on it (Release, 2026-12-28, with other work on the machine: a load
+of 11 to 18, so to be measured again when it is quiet).
+
+**On the client** a `Records` event holds the update's records, each a number and a body, or none for a thing
+that has left; its `step` is the one they were encoded at. The engine keeps none of them: the game holds its things
+by number. `Net::Course` shows one between updates: made of its `Motion` (a place, a velocity, an acceleration,
+an orientation and a spin) it carries it on, and at newer word (`Take`) eases the error out over the time since the
+last, from 0.1 to 3 s, with no jump in its place or its speed. A game's client gives it the server's time as it
+estimates it. Following a lane, and what a sensor's display shows, are the game's. A thing put elsewhere, or
+now in another frame's axes, is a new `Course`.
+
 ### Traffic
 
 Each end counts what it sends and receives, as messages and their sealed bytes, each way by channel:
@@ -245,10 +333,10 @@ not counted: the host's own accounting (systemd's `IPAccounting`, say) has them.
 ### Simulated conditions
 
 A test of a game over a network slower than loopback gives its client `ClientConfig::simulated`: a
-latency each way, a jitter, a loss rate and a seed. The client holds each message of the game's, and
-each snapshot, either way, the latency give or take up to the jitter before it sends it or gives it to
-the game, and loses an unreliable one at the rate; nothing on the wire changes, and the handshake and
-the engine's own messages, acknowledgements among them, are not held. Each channel keeps its promise:
+latency each way, a jitter, a loss rate and a seed. The client holds each message after the handshake,
+either way, the latency give or take up to the jitter before it sends or reads it, and loses an
+unreliable one at the rate; nothing on the wire changes. The engine's acknowledgements are held and lost
+too, and a message that is lost is never acknowledged. Each channel keeps its promise:
 a reliable message is never lost and is held behind the one before it, and an unreliable one older
 than one already given is dropped. `Net::DelayLine` plays it, one a way and a channel, counted in the
 client's milliseconds; a test with no sockets plays its own line on one in steps, as the ground sample's
@@ -369,6 +457,42 @@ server.SendSnapshots(
     });
 ```
 
+A player among many things is sent them by what they can notice. A ship under a pixel across, or behind a
+moon, is not listed as seen, so a far one goes at its sensor's rate alone; one seen and held by a sensor is listed
+for both, and goes at the better:
+
+```cpp
+constexpr Net::RecordRate kMissile{0ms, 0ms, 100.0f};
+constexpr Net::RecordRate kTracked{50ms, 200ms, 20.0f};
+constexpr Net::RecordRate kStation{Net::kWhenChanged, Net::kWhenChanged, 2.0f};
+
+server.SendRecords(
+    world.Clock().Step(),
+    [&](Net::SessionId viewer, std::vector<Net::KnownThing> &known)
+    {
+	    for (const Ship &ship : ShipsAbout(actors.at(viewer)))
+	    {
+		    const Net::RecordId id = NumberFor(viewer, ship);
+		    if (ship.radius / ship.distance > kPixel && !ship.hidden)
+			    known.push_back(
+			        {id,
+			         {std::clamp(Net::UnseenFor(ship.distance, ship.agility, kPixel), 50ms, 10'000ms), 15s, 5.0f},
+			         ship.manoeuvres});
+		    if (ship.sensed)
+			    known.push_back(
+			        {id,
+			         {std::clamp(Net::UnseenFor(ship.distance, ship.agility, kSensor), 1'000ms, 10'000ms), 15s, 1.0f},
+			         ship.manoeuvres});
+	    }
+	    // Missiles at kMissile, what the player tracks at kTracked and stations at kStation likewise.
+    },
+    [&](Net::SessionId viewer, Net::RecordId id) { return Encode(viewer, id); });
+```
+
+`Encode` writes only what the viewer knows, a bearing for a contact and no more, and writes it as bare bytes
+(`Core::AppendLittleEndian`): a binary archive's header and names may be longer than a record. The consumer
+project's `Watch` is a whole one, its client included.
+
 A clean stop delivers its last message before closing, from
 `source/engine/net/tests/NetTests.cpp` (`Until` polls both ends until the condition holds):
 
@@ -397,7 +521,8 @@ network contract](../../manifest/docs/server.md).
 - A view goes whole when nothing is acknowledged, so an unreliable view must pack to under 256 KiB
   (above).
 - A real-time game's inputs at step rate need nothing new until a game measures them.
-- A view goes at one rate, whatever is in it: [J176](kanban/01-to-do/simulation/p3-ft-j176-network-updates-by-priority.md) sends what a player can notice first.
+- A record is sent whole each time, not as its difference from the last; a budget is the same for every
+  session and does not follow a connection's quality; and a client estimates the server's time itself.
 - A peer's oversize packet stalls it to a timeout (above).
 
 ## Decisions
@@ -411,16 +536,21 @@ The settled choices are in [decisions](decisions.md#networking); the scope's ver
   links ENet and libsodium privately.
   - `include/jettison/net/Protocol.h`: `Channel`, `Reason`, `Protocol`, `MessageKind`,
     `Message`, `Limits`.
+  - `include/jettison/net/Records.h`: `KnownThing`, `RecordRate`, `Record`, `UnseenFor`.
+  - `include/jettison/net/Course.h`: `Course`, `Motion`.
   - `include/jettison/net/DelayLine.h`: `DelayLine`, a network's latency, jitter and loss played on
     a channel.
   - `include/jettison/net/Server.h`: `Server`, `ServerConfig`, `ServerEvent`, `Verifier`,
-    `SnapshotView`.
+    `SnapshotView`, `KnownThings`, `RecordBody`.
   - `include/jettison/net/Client.h`: `Client`, `ClientConfig`, `ClientEvent`,
     `SimulatedConditions`.
   - `include/jettison/net/Key.h`: `ServerKey`, `GenerateServerKey`, `PublicKeyOf`.
   - `include/jettison/net/Token.h`: `GenerateToken`, `DigestToken`, `TokenMatches`.
   - `src/Seal.h`: the key exchange and the sealed packet, on libsodium.
+  - `src/RecordQueue.h`: what a session is due, and what was lost of it.
   - `src/Wire.h`: the packet layout, the offers and the hello's encoding.
 - `source/engine/net/tests/NetTests.cpp`: the `net` suite over loopback, including a raw ENet
-  peer that is not the engine's client.
-- `source/test/consumer/main.cpp`: the independent consumer's served race.
+  peer that is not the engine's client. `RecordTests.cpp` beside it has the records' queue over a delay
+  line, with no sockets.
+- `source/test/consumer/main.cpp`: the independent consumer's served race, and its watcher among a
+  thousand lanterns.

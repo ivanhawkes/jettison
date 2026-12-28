@@ -14,6 +14,7 @@
 #include <numeric>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -883,6 +884,168 @@ TEST_CASE("a declined view is asked again at once, and a session a view closes i
 }
 
 
+TEST_CASE("a session is sent the records of what it knows beside its view, and told what has left")
+{
+	ServerConfig config;
+	config.snapshotInterval = 0ms;
+	config.recordInterval = 1ms;
+	Fixture fixture{config};
+	const RecordRate still{kWhenChanged, kWhenChanged, 1.0f};
+	std::map<std::string, std::vector<std::uint32_t>> known{{"good", {1, 2, 3}}, {"other", {3}}};
+	std::uint64_t step = 0;
+	const auto send = [&]
+	{
+		fixture.pServer->SendSnapshots(
+		    ++step, [&](SessionId session) { return std::optional{Bytes(fixture.actors[session])}; });
+		fixture.pServer->SendRecords(
+		    step,
+		    [&](SessionId session, std::vector<KnownThing> &into)
+		    {
+			    for (const std::uint32_t id : known[fixture.actors[session]])
+				    into.push_back({static_cast<RecordId>(id), still, 0});
+		    },
+		    [&](SessionId session, RecordId id)
+		    {
+			    return Bytes(fixture.actors[session] + std::to_string(static_cast<std::uint32_t>(id)));
+		    });
+	};
+
+	// What each client holds, by the records it was given.
+	std::map<Client *, std::map<std::uint32_t, std::string>> held;
+	const auto take = [&]
+	{
+		for (auto &[pClient, events] : fixture.clientEvents)
+		{
+			for (const ClientEvent &event : events)
+				for (const Record &record : event.records)
+				{
+					CHECK(event.type == ClientEvent::Type::Records);
+					CHECK(event.step != 0);
+					if (record.body)
+						held[pClient][static_cast<std::uint32_t>(record.id)] = Text(*record.body);
+					else
+						held[pClient].erase(static_cast<std::uint32_t>(record.id));
+				}
+			std::erase_if(
+			    events,
+			    [](const ClientEvent &event) { return event.type == ClientEvent::Type::Records; });
+		}
+	};
+	const auto until = [&](Client &client, const std::map<std::uint32_t, std::string> &holds,
+	                       const std::vector<Client *> &clients)
+	{
+		fixture.Until(
+		    [&]
+		    {
+			    send();
+			    take();
+			    return held[&client] == holds;
+		    },
+		    clients);
+	};
+	std::optional<Client> client{fixture.Config("good")};
+	Client other{fixture.Config("other")};
+	until(*client, {{1, "good1"}, {2, "good2"}, {3, "good3"}}, {&*client, &other});
+	until(other, {{3, "other3"}}, {&*client, &other});
+	CHECK(fixture.Last(*client, ClientEvent::Type::Snapshot)->message.body == Bytes("good"));
+	known["good"] = {2};
+	until(*client, {{2, "good2"}}, {&*client, &other});
+
+	// Settled, records cost nothing more.
+	const auto unreliable = static_cast<std::size_t>(Channel::Unreliable);
+	const auto records = [&]
+	{
+		fixture.pServer->SendRecords(
+		    step,
+		    [&](SessionId, std::vector<KnownThing> &into) { into.push_back({RecordId{2}, still, 0}); },
+		    [](SessionId, RecordId) { return Bytes("again"); });
+		return fixture.pServer->SessionTraffic(fixture.pServer->Sessions().front())
+		    ->sent[unreliable]
+		    .messages;
+	};
+	std::uint64_t before = 0;
+	fixture.Until([&] { return records() == std::exchange(before, records()); }, {&*client, &other});
+
+	// A new client is told everything again.
+	fixture.clientEvents.erase(&*client);
+	held.erase(&*client);
+	client.emplace(fixture.Config("good"));
+	until(*client, {{2, "good2"}}, {&*client, &other});
+}
+
+
+// The line loses a message before the client reads it, so nothing lost is ever acknowledged.
+TEST_CASE("records and views lost on the way reach the client in the end")
+{
+	ServerConfig config;
+	config.snapshotInterval = 20ms;
+	config.recordInterval = 5ms;
+	config.recordBudget = 100;
+	Fixture fixture{config};
+	ClientConfig lossy = fixture.Config();
+	lossy.simulated = SimulatedConditions{.latency = 5ms, .jitter = 2ms, .loss = 0.4, .seed = 3};
+	Client client{lossy};
+	std::set<std::uint32_t> held;
+	std::uint64_t step = 0;
+	std::uint64_t seen = 0;
+	fixture.Until(
+	    [&]
+	    {
+		    for (const ClientEvent &event : std::exchange(fixture.clientEvents[&client], {}))
+		    {
+			    for (const Record &record : event.records)
+				    held.insert(static_cast<std::uint32_t>(record.id));
+			    if (event.type != ClientEvent::Type::Snapshot)
+				    continue;
+			    CHECK(event.message.body == Bytes(std::format("view {}", event.step)));
+			    ++seen;
+		    }
+		    ++step;
+		    fixture.pServer->SendSnapshots(
+		        step, [&](SessionId) { return std::optional{Bytes(std::format("view {}", step))}; });
+		    fixture.pServer->SendRecords(
+		        step,
+		        [](SessionId, std::vector<KnownThing> &into)
+		        {
+			        for (std::uint32_t id = 0; id < 40; ++id)
+				        into.push_back(
+				            {static_cast<RecordId>(id), {kWhenChanged, kWhenChanged, 1.0f}, 0});
+		        },
+		        [](SessionId, RecordId) { return Bytes("a thing"); });
+		    return held.size() == 40 && seen >= 5;
+	    },
+	    {&client});
+}
+
+
+TEST_CASE("a session closed as its records are asked for or encoded is sent none")
+{
+	Fixture fixture;
+	Client first{fixture.Config("good")};
+	Client second{fixture.Config("other")};
+	fixture.Until([&] { return first.Admitted() && second.Admitted(); }, {&first, &second});
+	const std::vector<SessionId> both = fixture.pServer->Sessions();
+	int encoded = 0;
+	fixture.pServer->SendRecords(
+	    1,
+	    [&](SessionId session, std::vector<KnownThing> &into)
+	    {
+		    if (session == both[0])
+			    fixture.pServer->Disconnect(session, Reason::Shutdown);
+		    into.push_back({RecordId{1}, {}, 0});
+	    },
+	    [&](SessionId session, RecordId)
+	    {
+		    ++encoded;
+		    CHECK(session == both[1]);
+		    fixture.pServer->Disconnect(session, Reason::Shutdown);
+		    return Bytes("last");
+	    });
+	CHECK(encoded == 1);
+	CHECK(fixture.pServer->Sessions().empty());
+}
+
+
 TEST_CASE("an admitted end that stops answering is closed at the other once its timeout passes")
 {
 	constexpr auto kTimeout = 200ms;
@@ -1258,8 +1421,17 @@ TEST_CASE("a hello recorded on one connection does not open on another")
 
 
 // A client's packed message would have the server expand and queue the limit's worth for a few bytes.
-TEST_CASE("a session that sends a packed message is closed, and nothing of it is queued")
+TEST_CASE(
+    "a session that sends a packed message, or a receipt cut short, is closed, and nothing is queued")
 {
+	bool packs = false;
+	SUBCASE("packed")
+	{
+		packs = true;
+	}
+	SUBCASE("a receipt")
+	{
+	}
 	Fixture fixture;
 	REQUIRE(enet_initialize() == 0);
 	ENetHost *pHost = enet_host_create(nullptr, 1, 2, 0, 0);
@@ -1294,9 +1466,13 @@ TEST_CASE("a session that sends a packed message is closed, and nothing of it is
 			return;
 		}
 
-		// Welcomed: a few dozen bytes that would expand to the limit.
-		const Wire::Received packed = *packer.Pack(7, large, Limits{}.maxMessageBytes);
-		REQUIRE(packed.kind == static_cast<MessageKind>(Wire::EngineKind::Packed));
+		// Welcomed: a few dozen bytes that would expand to the limit, or a receipt of three.
+		const Wire::Received packed =
+		    packs ? *packer.Pack(7, large, Limits{}.maxMessageBytes)
+		          : Wire::Received{
+		                static_cast<MessageKind>(Wire::EngineKind::Receipt), std::span{large}.first(3)};
+		if (packs)
+			REQUIRE(packed.kind == static_cast<MessageKind>(Wire::EngineKind::Packed));
 		REQUIRE(packed.body.size() < 100);
 		REQUIRE(
 		    enet_peer_send(

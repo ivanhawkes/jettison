@@ -15,6 +15,7 @@
 #include <jettison/core/Log.h>
 
 #include "NetLog.h"
+#include "RecordQueue.h"
 #include "Wire.h"
 
 namespace Jettison::Net
@@ -49,6 +50,8 @@ struct Server::Impl
 		std::deque<std::pair<Wire::SnapshotSequence, std::vector<std::byte>>> sent;
 		Wire::SnapshotSequence nextSequence = 1;
 		std::optional<Wire::SnapshotSequence> acknowledged;
+		RecordQueue records{SessionId{}};
+		std::optional<Clock::time_point> lastRecords;
 	};
 
 	ServerConfig config;
@@ -291,6 +294,13 @@ struct Server::Impl
 
 		if (received->kind == static_cast<MessageKind>(Wire::EngineKind::Acknowledge))
 			return Acknowledge(session, received->body, events);
+		if (received->kind == static_cast<MessageKind>(Wire::EngineKind::Receipt))
+		{
+			const std::optional<Wire::Receipt> receipt = Wire::ReadReceipt(received->body);
+			if (!receipt)
+				return Close(session, Reason::BadMessage, &events);
+			return session.records.Acknowledge(*receipt);
+		}
 		if (received->kind >= kFirstEngineKind)
 			return Close(session, Reason::BadMessage, &events);
 		if (session.inbound.size() >= config.maxInbound)
@@ -316,6 +326,7 @@ struct Server::Impl
 				const SessionId id{nextId++};
 				Session &session = sessions[id];
 				session.id = id;
+				session.records = RecordQueue{id};
 				session.pPeer = event.peer;
 				session.connectedAt = Clock::now();
 				event.peer->data = &session;
@@ -481,6 +492,49 @@ void Server::SendSnapshots(std::uint64_t step, const SnapshotView &view)
 				pSession->acknowledged.reset();
 			pSession->sent.pop_front();
 		}
+	}
+}
+
+
+void Server::SendRecords(std::uint64_t step, const KnownThings &known, const RecordBody &body)
+{
+	const Clock::time_point now = Clock::now();
+	const ServerConfig &config = m_pImpl->config;
+	const std::size_t limit = config.limits.maxMessageBytes;
+	std::vector<KnownThing> things;
+	for (const SessionId id : Sessions())
+	{
+		Impl::Session *pSession = m_pImpl->Find(id, true);
+		if (pSession == nullptr ||
+		    (pSession->lastRecords && now - *pSession->lastRecords < config.recordInterval))
+			continue;
+		things.clear();
+		known(id, things);
+		pSession = m_pImpl->Find(id, true);
+		if (pSession == nullptr)
+			continue;
+
+		// Held here while the game encodes, which may disconnect the session.
+		RecordQueue records = std::move(pSession->records);
+		const std::optional<std::vector<std::byte>> update = records.Next(
+		    step, now, things, [&](RecordId thing) { return body(id, thing); },
+		    {config.recordInterval, std::min(config.recordBudget, limit)});
+		pSession = m_pImpl->Find(id, true);
+		if (pSession == nullptr)
+			continue;
+		pSession->records = std::move(records);
+		pSession->lastRecords = now;
+		if (!update)
+			continue;
+
+		// One that cannot go is found lost, as one lost on the way is.
+		const std::optional<Wire::Received> packed =
+		    m_pImpl->packer.Pack(static_cast<MessageKind>(Wire::EngineKind::Records), *update, limit);
+		if (ENetPacket *pPacket =
+		        packed ? Wire::MakePacket(
+		                     *pSession->keys, Channel::Unreliable, packed->kind, packed->body, limit)
+		               : nullptr)
+			m_pImpl->Send(*pSession, Channel::Unreliable, pPacket);
 	}
 }
 
