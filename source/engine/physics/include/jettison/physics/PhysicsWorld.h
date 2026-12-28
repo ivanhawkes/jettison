@@ -358,6 +358,20 @@ class PhysicsWorld final : public Sim::WorldService
 	// second time, before AttachPieces, and as SimWorld's registrations do.
 	void AttachKeepers(Sim::SimWorld &world, double readAhead = kReadAheadSeconds);
 
+	// Reads what the keepers will hold at the next step, and waits for it, so that a world just made is
+	// entered with no step that does: as it loads, before it is shown. Changes no state, and does
+	// nothing in a world with no keeper. Throws std::runtime_error naming a piece that cannot be read.
+	void ReadKept(Sim::SimWorld &world);
+
+	// Has the pieces within that distance of a place read beside the steps, for a keeper that is to be
+	// put there at once, and says whether they are in, so no step will wait: asked each frame, between
+	// steps, by whoever holds a fade until then. They stay in memory until a keeper holds them, or
+	// another place is expected. Changes no state, and nobody need ask: the step waits then. One that
+	// cannot be read is not waited for here, and is the step's to refuse. Throws std::invalid_argument
+	// for no place or distance, and std::logic_error before AttachPieces.
+	bool ExpectKeeper(
+	    const Sim::SimWorld &world, std::uint64_t frame, const glm::dvec3 &position, double near);
+
 	PieceReads Reads() const;
 
 	// A shape bodies can name. Built here, so a shape Jolt refuses throws std::invalid_argument

@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -68,6 +69,15 @@ class Pieces
 			return load && load->done.load(std::memory_order_acquire) && !load->error;
 		}
 	};
+
+	// Where a keeper is to come (PhysicsWorld::ExpectKeeper), until one is there.
+	struct Expected
+	{
+		std::uint64_t frame{0};
+		glm::dvec3 position{0.0};
+		double near{0.0};
+	};
+	std::optional<Expected> expected;
 
 	void Define(std::string name, const glm::vec3 &least, const glm::vec3 &greatest);
 

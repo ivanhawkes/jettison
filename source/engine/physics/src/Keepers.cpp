@@ -6,6 +6,7 @@
 #include <glm/vector_relational.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -167,11 +168,10 @@ double Travel(const Velocity &velocity, double fixedStep)
 }
 
 
-// Finds which pieces are held, and has them in memory, before any is marked so: a step stopped by one
-// that cannot be read has changed nothing here.
-void Hold(
-    Sim::SimWorld &world, entt::registry &registry, Places &places, Radii &radii,
-    Detail::Pieces *pPieces, double readAhead)
+// Marks the places that are held from now on, and those read ahead or kept.
+void Seek(
+    const Sim::SimWorld &world, const entt::registry &registry, Places &places, Radii &radii,
+    double readAhead)
 {
 	for (const auto [entity, keeper, transform] :
 	     registry.view<const Keeper, const Sim::Transform>().each())
@@ -198,6 +198,30 @@ void Hold(
 			    place.wanted = place.wanted || away <= keeper.near + reach + ahead ||
 			                   (ahead > 0.0 && place.pPiece && place.pPiece->load);
 		    });
+	}
+}
+
+
+// Finds which pieces are held, and has them in memory, before any is marked so: a step stopped by one
+// that cannot be read has changed nothing here.
+void Hold(
+    Sim::SimWorld &world, entt::registry &registry, Places &places, Radii &radii,
+    Detail::Pieces *pPieces, double readAhead)
+{
+	Seek(world, registry, places, radii, readAhead);
+	if (pPieces->expected)
+	{
+		bool come = true;
+		const Detail::Pieces::Expected &expected = *pPieces->expected;
+		places.Near(
+		    expected.frame, expected.position, expected.near,
+		    [&](Place &place, double /*away*/)
+		    {
+			    place.wanted = true;
+			    come = come && place.held;
+		    });
+		if (come)
+			pPieces->expected.reset();
 	}
 
 	std::vector<const Place *> late;
@@ -359,6 +383,48 @@ void Stop(
 	}
 }
 } // namespace
+
+
+void PhysicsWorld::ReadKept(Sim::SimWorld &world)
+{
+	if (AllPieces() == nullptr || world.Registry().view<const Keeper>().empty())
+		return;
+	Places places{world.Registry(), *this, AllPieces()};
+	Radii radii{*this};
+	Seek(world, world.Registry(), places, radii, 0.0);
+	std::vector<Detail::Pieces::Piece *> kept;
+	for (const Place &place : places.All())
+		if (place.held && place.pPiece)
+		{
+			AllPieces()->Want(*place.pPiece, true);
+			kept.push_back(place.pPiece);
+		}
+	AllPieces()->Need(kept, world.Workers());
+}
+
+
+bool PhysicsWorld::ExpectKeeper(
+    const Sim::SimWorld &world, std::uint64_t frame, const glm::dvec3 &position, double near)
+{
+	if (!Math::IsFinite(position) || !(near >= 0.0) || !std::isfinite(near))
+		throw std::invalid_argument{
+		    std::format("Physics: no keeper can be expected to keep what is {} m from it", near)};
+	if (AllPieces() == nullptr)
+		throw std::logic_error{"Physics: pieces are attached before a keeper is expected"};
+	AllPieces()->expected = Detail::Pieces::Expected{frame, position, near};
+	Places places{world.Registry(), *this, AllPieces()};
+	bool read = true;
+	places.Near(
+	    frame, position, near,
+	    [&](const Place &place, double /*away*/)
+	    {
+		    if (!place.pPiece)
+			    return;
+		    AllPieces()->Want(*place.pPiece, true);
+		    read = read && place.pPiece->load->done.load(std::memory_order_acquire);
+	    });
+	return read;
+}
 
 
 void PhysicsWorld::AttachKeepers(Sim::SimWorld &world, double readAhead)

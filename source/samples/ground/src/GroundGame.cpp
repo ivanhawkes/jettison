@@ -291,6 +291,8 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 void GroundWorld::CreateInitialState(Sim::SimWorld &world)
 {
 	MakeGround(world, *m_pParts, m_hills, *m_pDefinitions, App::kLocalPlayer);
+	dynamic_cast<Physics::PhysicsWorld &>(*world.FindService(Physics::PhysicsWorld::kServiceName))
+	    .ReadKept(world);
 }
 
 

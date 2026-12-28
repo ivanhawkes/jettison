@@ -164,7 +164,13 @@ least, and builds their shapes; what is let go stays in memory as far past `far`
 not yet in memory takes over what the thread has not begun, several side by side over the world's workers, and waits
 for the one it has. Late is slow and never different. Each such wait is logged as a warning, with the piece, the
 milliseconds and the keeper's speed, and counted in `PhysicsWorld::Reads().late`, which a soak can hold to none; the
-pieces first held as a world is entered are not counted. A keeper moved at once to a far place always waits.
+pieces first held as a world is entered are not counted.
+
+**A world is entered, or a far place, with no wait shown.** A game calls `PhysicsWorld::ReadKept` as its
+world is made, which reads what its keepers will hold and changes no state. A save has read what it holds
+by the time `SimWorld::Load` returns. Before a game puts a keeper far off at once, it asks
+`PhysicsWorld::ExpectKeeper` with the place each frame, behind a fade, until that says the ground is in. A
+game that asks for neither has the step wait, and has the same world.
 
 A piece that cannot be read ahead is tried again as it is needed, and if it still cannot be, the step throws naming it.
 The world is then part-way through a step (`SimWorld::PartWay`), from which only a load recovers: the shell ends

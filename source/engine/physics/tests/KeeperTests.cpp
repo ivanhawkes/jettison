@@ -621,6 +621,100 @@ TEST_CASE("Keepers: with slow files, fast ones and none read ahead, every step l
 }
 
 
+TEST_CASE(
+    "Keepers: what is kept as a world begins is read before its first step, which it leaves the same")
+{
+	bool stepping = false;
+	std::atomic<int> late{0};
+	Land land{true, 0.0, [&](const std::string & /*piece*/) { late += stepping ? 1 : 0; }};
+
+	// With no keeper it reads nothing.
+	land.physics->ReadKept(land.world);
+	CHECK(land.physics->Reads().loaded == 0);
+
+	Land other{true, 0.0};
+	for (Land *each : {&land, &other})
+	{
+		each->AddKeeper(8.0);
+		each->Add("crate", {8.0, 0.5, 8.0});
+	}
+	const std::uint64_t before = land.world.StateHash();
+	land.physics->ReadKept(land.world);
+	CHECK(land.world.StateHash() == before);
+	CHECK(land.physics->Reads().loaded > 0);
+	stepping = true;
+	land.Steps(1);
+	other.Steps(1);
+	CHECK(late == 0);
+	CHECK(land.world.StateHash() == other.world.StateHash());
+
+	// A world loaded has read what it holds as it loads.
+	bool loaded = false;
+	std::atomic<int> after{0};
+	Land from{true, 0.0, [&](const std::string & /*piece*/) { after += loaded ? 1 : 0; }};
+	from.world.Load(land.world.Save());
+	loaded = true;
+	from.Steps(1);
+	CHECK(after == 0);
+
+	Land broken{
+	    true, 0.0, [](const std::string &piece) { throw std::runtime_error{"no disk for " + piece}; }};
+	broken.AddKeeper(8.0);
+	CHECK_THROWS_WITH_AS(
+	    broken.physics->ReadKept(broken.world), doctest::Contains("'land-0'"), std::runtime_error);
+}
+
+
+TEST_CASE("Keepers: where one is expected is read beside the steps, and it comes there with no wait")
+{
+	const auto slowly = [](const std::string & /*piece*/)
+	{ std::this_thread::sleep_for(std::chrono::milliseconds{20}); };
+	Land land{true, 0.0, slowly};
+	Land other{true, 0.0};
+	const entt::entity keeper = land.AddKeeper(8.0);
+	const entt::entity unasked = other.AddKeeper(8.0);
+	const glm::dvec3 there{(kPieces - 0.5) * kSide, 0.0, kSide / 2.0};
+	const auto step = [&]
+	{
+		land.Steps(1);
+		other.Steps(1);
+		REQUIRE(land.world.StateHash() == other.world.StateHash());
+	};
+	const auto until = [&](const glm::dvec3 &place)
+	{
+		const auto end = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+		while (!land.physics->ExpectKeeper(land.world, kLand, place, kReach.near) &&
+		       std::chrono::steady_clock::now() < end)
+			step();
+		REQUIRE(land.physics->ExpectKeeper(land.world, kLand, place, kReach.near));
+	};
+	step();
+	CHECK_FALSE(land.physics->ExpectKeeper(land.world, kLand, there, kReach.near));
+	until(there);
+
+	// Another place in its stead lets go of the first, which is then asked for again.
+	const std::size_t two = land.physics->Reads().loaded;
+	until({8.0, 0.0, kSide / 2.0});
+	step();
+	CHECK(land.physics->Reads().loaded < two);
+	until(there);
+
+	land.Move(keeper, there.x);
+	other.Move(unasked, there.x);
+	step();
+	CHECK(land.physics->Reads().late == 0);
+	CHECK(other.physics->Reads().late > 0);
+
+	// Come, it is expected no more: what was read for it goes as it does.
+	land.Move(keeper, 8.0);
+	other.Move(unasked, 8.0);
+	step();
+	step();
+	CHECK(land.physics->Reads().loaded == other.physics->Reads().loaded);
+	CHECK_THROWS_AS(land.physics->ExpectKeeper(land.world, kLand, there, -1.0), std::invalid_argument);
+}
+
+
 TEST_CASE("Keepers: a piece is read before a keeper is near it, and no step waits")
 {
 	Land land;
