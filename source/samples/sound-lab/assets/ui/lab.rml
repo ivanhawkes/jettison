@@ -9,9 +9,16 @@
 		#keys { position: absolute; left: 0; right: 0; bottom: 20dp; text-align: center; font-size: 17dp; }
 		#dot { position: absolute; left: 50%; top: 50%; width: 4dp; height: 4dp; background-color: #cdd6f4aa; }
 		#panel {
-			position: absolute; right: 24dp; top: 24dp; width: 620dp; font-size: 17dp; padding: 16dp 20dp;
-			border-width: 1dp; border-radius: 6dp; max-height: 90%; overflow-y: auto; box-sizing: border-box;
+			position: absolute; right: 24dp; top: 24dp; width: 620dp; height: 860dp; max-height: 90%;
+			font-size: 17dp; padding: 0; border-width: 1dp; border-radius: 6dp; box-sizing: border-box;
 		}
+		/* The help has a place of its own under what scrolls, so that nothing moves as it changes. */
+		#all { position: absolute; left: 0; right: 0; top: 0; bottom: 122dp; padding: 16dp 20dp; overflow-y: auto; }
+		#help {
+			position: absolute; left: 0; right: 0; bottom: 0; height: 122dp; padding: 10dp 20dp; font-size: 16dp;
+			box-sizing: border-box; border-top-width: 1dp; border-color: #45475a; overflow: hidden;
+		}
+		#help .name { color: #89b4fa; }
 		scrollbarvertical { width: 10dp; }
 		scrollbarvertical slidertrack { background-color: #181825; }
 		scrollbarvertical sliderbar { width: 10dp; min-height: 30dp; background-color: #585b70; }
@@ -20,6 +27,8 @@
 		.row .name { flex: 0 0 225dp; }
 		.row .value { flex: 0 0 90dp; white-space: nowrap; text-align: right; margin-right: 8dp; }
 		.row .surface { flex: 0 0 110dp; text-align: center; }
+		.row .start { flex: 0 0 210dp; text-align: center; }
+		.row .changed { color: #f9e2af; }
 		.row button.hand { flex: 0 0 76dp; text-align: center; padding: 3dp 0; }
 		/* The panel's own key is the one that would go from one to the next. */
 		button { margin-left: 0; margin-right: 8dp; tab-index: none; }
@@ -39,8 +48,9 @@
 	<div id="prompt">{{screen.prompt}}</div>
 	<div id="keys" class="muted">WASD walk · Shift run · R clap · T talk · H helmet · V vacuum outside · Tab panel · X swap A and B · 1 to 8 go to a room</div>
 	<div id="panel" class="panel" data-if="screen.panel">
+	<div id="all">
 		<h1>{{screen.title}}</h1>
-		<div class="row">
+		<div class="row" data-event-mouseover="about('compare')">
 			<button id="a" data-class-chosen="!screen.onB" data-event-click="swap()">A</button>
 			<button id="b" data-class-chosen="screen.onB" data-event-click="swap()">B</button>
 			<span class="muted">{{screen.match}}</span>
@@ -49,24 +59,44 @@
 			<button id="helmet" data-class-chosen="screen.helmet" data-event-click="wear()">Helmet on</button>
 			<button id="vacuum" data-class-chosen="screen.vacuum" data-event-click="empty()">Vacuum outside</button>
 		</div>
+		<div class="row" data-if="screen.linings.size > 0" data-event-mouseover="about('start')">
+			<span class="name">Start from</span>
+			<button id="start-back" data-event-click="start(-1)">&lt;</button>
+			<span class="start">{{screen.start}}</span>
+			<button id="start-on" data-event-click="start(1)">&gt;</button>
+		</div>
+		<div class="row" data-event-mouseover="about('listen')">
+			<span class="name">Listen</span>
+			<button id="clap" data-event-click="clap()">Clap</button>
+			<button id="talk" data-event-click="talk()">Voice</button>
+			<button id="claps" data-class-chosen="screen.claps" data-event-click="claps()">Clap as I slide</button>
+		</div>
 		<h2 data-if="screen.linings.size > 0">What it is of</h2>
-		<div class="row" data-for="lining : screen.linings">
+		<div class="row" data-for="lining : screen.linings" data-event-mouseover="about('lining')">
 			<span class="name">{{lining.name}}</span>
 			<button data-attr-id="lining.key + '-back'" data-event-click="line(lining.key, -1)">&lt;</button>
 			<span class="surface">{{lining.surface}}</span>
 			<button data-attr-id="lining.key + '-on'" data-event-click="line(lining.key, 1)">&gt;</button>
 		</div>
-		<h2>How it sounds</h2>
-		<div class="row" data-for="number : screen.numbers">
-			<span class="name">{{number.name}}</span>
+		<h2 data-if="screen.numbers.size > 0">How it rings</h2>
+		<div class="row" data-for="number : screen.numbers" data-event-mouseover="about(number.key)">
+			<span class="name" data-class-changed="number.changed" data-event-click="back(number.key)">{{number.name}}</span>
 			<input type="range" class="range" min="0" max="200" step="1" data-attr-id="number.key"
 			       data-attr-value="number.position" data-event-change="slide(number.key, ev.value)"/>
-			<span class="value">{{number.text}}</span>
+			<span class="value" data-class-changed="number.changed" data-event-click="back(number.key)">{{number.text}}</span>
 			<button class="hand" data-if="number.free" data-class-chosen="number.byHand"
 			        data-event-click="hand(number.key)">by hand</button>
 		</div>
-		<h2 data-if="screen.doors.size > 0">Doors</h2>
-		<div class="row" data-for="door : screen.doors">
+		<div class="row"><button id="more" data-class-chosen="screen.more" data-event-click="more()">More</button></div>
+		<div class="row" data-for="number : screen.others" data-event-mouseover="about(number.key)">
+			<span class="name" data-class-changed="number.changed" data-event-click="back(number.key)">{{number.name}}</span>
+			<input type="range" class="range" min="0" max="200" step="1" data-attr-id="number.key"
+			       data-attr-value="number.position" data-event-change="slide(number.key, ev.value)"/>
+			<span class="value" data-class-changed="number.changed" data-event-click="back(number.key)">{{number.text}}</span>
+			<button class="hand" data-if="number.free" data-class-chosen="number.byHand"
+			        data-event-click="hand(number.key)">by hand</button>
+		</div>
+		<div class="row" data-for="door : screen.doors" data-event-mouseover="about('door')">
 			<span class="name">{{door.name}}</span>
 			<input type="range" class="range" min="0" max="200" step="1"
 			       data-attr-value="door.position" data-event-change="door(door.key, ev.value)"/>
@@ -80,6 +110,8 @@
 			<button id="away" data-event-click="away()">Throw away</button>
 		</div>
 		<div class="file muted">{{screen.said}}</div>
+	</div>
+	<div id="help"><span class="name">{{screen.helpName}}.</span> {{screen.help}}</div>
 	</div>
 </body>
 </rml>

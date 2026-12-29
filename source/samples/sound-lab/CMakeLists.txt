@@ -85,7 +85,9 @@ if(JETTISON_BUILD_TESTS)
 	target_compile_definitions(jettison_sample_sound_lab_tests PRIVATE
 		JETTISON_SOUND_LAB_CONTENT="${CMAKE_CURRENT_SOURCE_DIR}/assets"
 		JETTISON_SOUND_LAB_SURFACES="${ground}/defs/surfaces"
-		JETTISON_SOUND_LAB_COOKED="${lab_cooked}")
+		JETTISON_SOUND_LAB_COOKED="${lab_cooked}"
+		JETTISON_SOUND_LAB_GUIDE="${PROJECT_SOURCE_DIR}/docs/tuning-rooms.md"
+		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets")
 	add_dependencies(jettison_sample_sound_lab_tests jettison_sample_sound_lab_assets)
 	set_property(TARGET jettison_sample_sound_lab_tests PROPERTY FOLDER "Test")
 	add_test(NAME sample-sound-lab COMMAND jettison_sample_sound_lab_tests)

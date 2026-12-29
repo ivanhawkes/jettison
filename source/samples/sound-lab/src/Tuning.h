@@ -1,7 +1,10 @@
 #pragma once
 
+#include <glm/glm.hpp>
+
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -55,6 +58,39 @@ struct Setting
 
 Setting LoadedSetting(const Sim::DefinitionRegistry &definitions);
 
+// A common room to start tuning one from: its size, along, across and up in metres, what it is of, and
+// how it rings.
+struct RoomStart
+{
+	std::string name;
+	glm::vec3 metres{0.0f};
+	std::string walls;
+	std::string floor;
+	std::string ceiling;
+	float seconds{1.0f};
+	float low{1.0f};
+	float bright{1.0f};
+	float amount{0.5f};
+
+	// The room it is, with a side left out that is as the walls are.
+	Audio::RoomDefinition Room() const;
+};
+
+// The definition that has them (defs/room-starts/common.yaml).
+struct RoomStarts
+{
+	std::vector<RoomStart> rooms;
+};
+inline constexpr std::string_view kRoomStartDirectory = "defs/room-starts";
+inline constexpr std::string_view kCommonRooms = "common";
+inline constexpr std::uint32_t kRoomStartVersion = 1;
+
+// Registers those with Reflect. Safe to call again.
+void RegisterRoomStarts();
+
+// A room like another but for its first echo, which is by the size the room is.
+Audio::RoomDefinition Like(const Audio::RoomDefinition &room, const Audio::RoomDefinition &other);
+
 // Where the definitions are written back to: the directories of the source tree they were staged from.
 struct Origins
 {
@@ -100,6 +136,12 @@ class Tuning
 	Setting &Now()
 	{
 		return m_settings[m_now];
+	}
+
+	// As loaded, or last saved.
+	const Setting &Loaded() const
+	{
+		return m_loaded;
 	}
 
 	bool OnB() const

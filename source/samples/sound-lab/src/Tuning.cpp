@@ -10,6 +10,7 @@
 #include <jettison/audio/SurfaceSounds.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Text.h>
+#include <jettison/reflect/Reflect.h>
 #include <jettison/sim/DefinitionRegistry.h>
 
 namespace Jettison::SoundLab
@@ -80,6 +81,51 @@ Audio::HelmetSound Setting::HeardHelmet() const
 	Audio::HelmetSound heard = helmet;
 	heard.modes = Moved(helmet.modes, helmetPitches);
 	return heard;
+}
+
+
+Audio::RoomDefinition RoomStart::Room() const
+{
+	Audio::RoomDefinition room;
+	room.walls = walls;
+	room.floor = floor == walls ? "" : floor;
+	room.ceiling = ceiling == walls ? "" : ceiling;
+	room.seconds = seconds;
+	room.low = low;
+	room.bright = bright;
+	room.amount = amount;
+	return room;
+}
+
+
+void RegisterRoomStarts()
+{
+	static const bool registered = []
+	{
+		using namespace Reflect;
+		RegisterType<RoomStart>("SoundLab.RoomStart")
+		    .Field<&RoomStart::name>("name", Attribute::Saved)
+		    .Field<&RoomStart::metres>("metres", Attribute::Saved)
+		    .Field<&RoomStart::walls>("walls", Attribute::Saved)
+		    .Field<&RoomStart::floor>("floor", Attribute::Saved)
+		    .Field<&RoomStart::ceiling>("ceiling", Attribute::Saved)
+		    .Field<&RoomStart::seconds>("seconds", Attribute::Saved)
+		    .Field<&RoomStart::low>("low", Attribute::Saved)
+		    .Field<&RoomStart::bright>("bright", Attribute::Saved)
+		    .Field<&RoomStart::amount>("amount", Attribute::Saved);
+		RegisterType<RoomStarts>("SoundLab.RoomStarts")
+		    .Field<&RoomStarts::rooms>("rooms", Attribute::Saved);
+		return true;
+	}();
+	(void)registered;
+}
+
+
+Audio::RoomDefinition Like(const Audio::RoomDefinition &room, const Audio::RoomDefinition &other)
+{
+	Audio::RoomDefinition like = other;
+	like.across = room.across;
+	return like;
 }
 
 

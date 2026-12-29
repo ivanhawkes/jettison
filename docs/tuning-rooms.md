@@ -4,9 +4,9 @@ What each control in the [sound lab](sample-game.md#the-sound-lab)'s panel does,
 
 ## In five minutes
 
-1. Open the lab with `scripts/sound-lab.sh`, go to the room most like yours (keys 1 to 8) and press Tab.
-2. **Choose what it is of** first: walls, floor, ceiling. That alone sets how long it rings, how deep and how bright.
-3. **Clap (R)** and set **Rings for**. Then play a voice (F at a loudspeaker) and set **Loudness of the ring**. Those two are most of it.
+1. Open the lab with `scripts/sound-lab.sh`, go to the room nearest yours in size (keys 1 to 8) and press Tab.
+2. **Start from** the [common room](#rooms-to-start-from) most like yours, by its arrows. It sets what the room is of and the four numbers of its ring.
+3. Draw **Rings for** along: it claps as you do. Then press **Voice** and set **Loudness of the ring**. Those two are most of it.
 4. **Change A only and leave B alone.** X then goes between yours and what was there, at equal loudness, so the louder does not win.
 5. **Write these to the files** when B sounds wrong to you. The panel lists what it will write.
 
@@ -14,17 +14,17 @@ What each control in the [sound lab](sample-game.md#the-sound-lab)'s panel does,
 
 ## The controls
 
-A number is worked out from the size and the materials until you move its slider. **By hand** then lights up; press it to have the worked-out one back. Move only what sounds wrong.
+A number is worked out from the size and the materials until you move its slider. **By hand** then lights up; press it to have the worked-out one back. Move only what sounds wrong. A name in yellow is one you have changed: click it to put that number back as it was. What each does is said at the panel's foot as you point at it, and the first four below are always there, the rest and the doors under **More**.
 
 ### The ring
 
 | Control | What it is | Lower | Higher | Mostly |
 | --- | --- | --- | --- | --- |
 | **Rings for** | How long a clap takes to die away | Small, furnished, close | Large, bare, empty | 0.2 to 0.8 s where people live, 1 to 3 where they work, 3 to 8 in halls |
-| **Lows, beside the middle** | How long the rumble lasts, against the rest | Thin walls: wood, panels, sheet metal. Tight | Solid walls: concrete, stone. Heavy, and at last boomy | 0.7 to 1.4 |
-| **Highs, beside the middle** | How long the hiss and sparkle last, against the rest | Soft or very large: cloth, people, a lot of air. Dark | Hard and small: tiles, glass, steel. Bright, and at last harsh | 0.4 to 0.9 |
-| **First echo, as if across** | How far apart the walls seem, by when the first echo comes | A cupboard | A hangar | Leave it, unless the box is not the size of the place |
 | **Loudness of the ring** | How much of the ring there is beside the sound itself | Dry, near, clear | Wet, far off, hard to follow | 0.25 to 0.5 |
+| **Rumble** | How long the low notes last, against the rest | Thin walls: wood, panels, sheet metal. Tight | Solid walls: concrete, stone. Heavy, and at last boomy | 0.7 to 1.4 |
+| **Sparkle** | How long the hiss and sparkle last, against the rest | Soft or very large: cloth, people, a lot of air. Dark | Hard and small: tiles, glass, steel. Bright, and at last harsh | 0.4 to 0.9 |
+| **First echo, as if across** | How far apart the walls seem, by when the first echo comes | A cupboard | A hangar | Leave it, unless the box is not the size of the place |
 | **Sounds with first reflections** | How many sounds the walls give back one by one, before the ring. It tells you how near a wall is and on which side | 0: none | 8: all there are | 8. It is for the whole game and is not saved: set it to 0 to hear what it adds |
 
 **Length and loudness are easily confused.** If a room seems too large, shorten it. If a voice is lost in it, make the ring quieter. The plinth shows both in decibels, a sound **itself** and **its ring**: where the ring is the louder, words begin to blur.
@@ -67,7 +67,7 @@ Pitch sliders, and **The frame is dull over**, are silent while they are dragged
 
 The numbers by hand are best guesses (2026-12-29), not measurements: start there and trust your ears.
 
-| Room | Metres | Walls, floor, ceiling | The game works out | Rings for | Lows | Highs | Loudness |
+| Room | Metres | Walls, floor, ceiling | The game works out | Rings for | Rumble | Sparkle | Loudness |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cockpit | 2.5 × 2 × 1.8 | metal, carpet, glass | 0.4 s | 0.2 s | 1.0 | 0.7 | 0.25 |
 | Bedroom, crew cabin | 4 × 3.5 × 2.4 | plaster, carpet, plaster | 0.6 s | 0.4 s | 1.0 | 0.7 | 0.3 |
@@ -98,22 +98,22 @@ As a file, the stairwell is `defs/rooms/stairwell.yaml`:
 version: 1
 walls: concrete
 seconds: 2.5   # Rings for
-low: 1.3       # Lows, beside the middle
-bright: 0.6    # Highs, beside the middle
+low: 1.3       # Rumble
+bright: 0.6    # Sparkle
 amount: 0.5    # Loudness of the ring
 ```
 
-**To try one in the lab**, stand in the room nearest its size and give it those materials and numbers. The size is the room's box and cannot be changed there: for one of another size, set **First echo, as if across** as well, to about 2 m for a small room, 5 for a workshop, 11 for a warehouse and 20 for a hangar.
+**To try one in the lab**, stand in the room nearest its size and step **Start from** to it; the first of them, *as it was*, is the room as it was loaded. The size is the room's box and cannot be changed there: for one of another size, set **First echo, as if across** as well, to about 2 m for a small room, 5 for a workshop, 11 for a warehouse and 20 for a hangar.
 
 ## What you hear, and what to move
 
 | It sounds | Move |
 | --- | --- |
 | Too large, or empty | **Rings for** down |
-| Boomy, the engine a blur of rumble | **Lows** down, towards 1 |
-| Thin, or like a tin | **Lows** up, then **Highs** down |
-| Hissing, harsh on claps and steps | **Highs** down |
-| Dull, as if under a blanket | **Highs** up, or a harder floor |
+| Boomy, the engine a blur of rumble | **Rumble** down, towards 1 |
+| Thin, or like a tin | **Rumble** up, then **Sparkle** down |
+| Hissing, harsh on claps and steps | **Sparkle** down |
+| Dull, as if under a blanket | **Sparkle** up, or a harder floor |
 | Right, but voices cannot be followed | **Loudness of the ring** down |
 | Dry, as if the sound were not in the room | **Loudness of the ring** up |
 | The right length but the wrong size | **First echo** to the size it should seem |

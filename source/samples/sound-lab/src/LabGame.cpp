@@ -85,6 +85,10 @@ constexpr float kMostTurned = 4.0f;
 
 constexpr double kSmokeWalk = 1.0;
 
+// Seconds between the claps heard as a slider is drawn, and for as long after its last move, so that
+// the number it is left at has one.
+constexpr double kClapsEvery = 2.0;
+
 constexpr glm::vec3 kCabinet{0.07f, 0.07f, 0.08f};
 constexpr glm::vec3 kCone{0.18f, 0.18f, 0.19f};
 constexpr glm::vec3 kMetal{0.55f, 0.55f, 0.56f};
@@ -161,6 +165,7 @@ LabGame::LabGame(Origins origins) : m_origins{std::move(origins)}
 	Audio::RegisterSurfaceSounds();
 	Audio::RegisterRooms();
 	Audio::RegisterStructures();
+	RegisterRoomStarts();
 	RegisterScreens();
 }
 
@@ -214,7 +219,8 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 	    "What the lab's keys and panel do: lab go <room>|to <x> <z>|look <yaw> <pitch>|door <n> <0 to "
 	    "1>|"
 	    "speaker <n> <programme>|speaker <n> off|panel <on|off>|line <walls|floor|ceiling> <surface>|"
-	    "set <number> <value>|free <number>|swap|away|save|say|talk|helmet <on|off>|vacuum <on|off>",
+	    "set <number> <value>|free <number>|back <number>|start <n>|more "
+	    "<on|off>|swap|away|save|say|talk|helmet <on|off>|vacuum <on|off>",
 	    [this, &shell](Console::Console &on, std::span<const std::string> arguments)
 	    { Command(arguments, on, shell); });
 }
@@ -281,6 +287,18 @@ void LabGame::Command(
 		SetNumber(shell, arguments[1], static_cast<float>(number(2)));
 	else if (is("free", 1))
 		ByHand(shell, arguments[1]);
+	else if (is("back", 1))
+		PutBack(shell, arguments[1]);
+	else if (is("start", 1))
+	{
+		// The first is the room as it was loaded.
+		const auto start = Core::ParseNumber<std::size_t>(arguments[1]);
+		if (!start || *start > m_starts.size())
+			throw std::invalid_argument{std::format("takes 0 to {}", m_starts.size())};
+		StartFrom(shell, *start);
+	}
+	else if (is("more", 1) && Core::ParseSwitch(arguments[1]))
+		m_more = *Core::ParseSwitch(arguments[1]);
 	else if (is("swap", 0))
 		Swap(shell);
 	else if (is("away", 0))
@@ -327,6 +345,7 @@ void LabGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 		     Walk(scene, shell, seconds);
 		     OpenDoors(scene, shell);
 		     PlaySpeakers(scene, shell, seconds);
+		     ClapAlong(shell, seconds);
 		     m_sinceShown += seconds;
 	     },
 	     .before = {"scene.update"}});
@@ -346,6 +365,11 @@ void LabGame::SceneLoaded(App::Shell &shell)
 		    Audio::kStructureDirectory, Serialise::FormatVersion{Audio::kStructureVersion});
 		definitions.Load<Audio::HelmetSound>(
 		    Audio::kHelmetDirectory, Serialise::FormatVersion{Audio::kHelmetVersion});
+		definitions.Load<RoomStarts>(kRoomStartDirectory, Serialise::FormatVersion{kRoomStartVersion});
+		const auto *starts = definitions.Find<RoomStarts>(kCommonRooms);
+		if (starts == nullptr)
+			throw std::runtime_error(std::format("{} has no '{}'", kRoomStartDirectory, kCommonRooms));
+		m_starts = starts->rooms;
 		m_tuning.emplace(LoadedSetting(definitions), m_origins);
 
 		// Those a room can be seen to be of: a door's, or another's in a mod, is a surface with no
@@ -631,6 +655,17 @@ void LabGame::Clap(App::Shell &shell) const
 	const glm::dvec3 ahead =
 	    Scene::OrientationFromAngles(m_pitch, 0.0, m_yaw) * glm::dvec3{0.0, -0.3, -0.4};
 	shell.Cues().Send({.name = "clap", .place = m_eye + ahead});
+}
+
+
+void LabGame::ClapAlong(App::Shell &shell, double seconds)
+{
+	m_sinceMoved += seconds;
+	m_sinceClap += seconds;
+	if (!m_claps || m_sinceMoved >= kClapsEvery || m_sinceClap < kClapsEvery)
+		return;
+	m_sinceClap = 0.0;
+	Clap(shell);
 }
 
 

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <format>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -36,7 +37,11 @@
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 #include <jettison/test/Scratch.h>
+#include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
+
+#include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/ElementDocument.h>
 
 #include "LabGame.h"
 #include "LabWorld.h"
@@ -666,6 +671,195 @@ TEST_CASE("The lab: in a vacuum the cabin hears the engine by its frame alone, a
 	lab.Say("lab vacuum off");
 	lab.Frames(30);
 	CHECK(engine());
+}
+
+
+TEST_CASE("Starts: the panel's common rooms and its controls are the guide's")
+{
+	Played lab;
+	const std::string guide = Core::ReadTextFile(JETTISON_SOUND_LAB_GUIDE);
+	const std::vector<RoomStart> &starts = lab.game.Starts();
+	CHECK(starts.size() == 20);
+	for (const RoomStart &start : starts)
+	{
+		CAPTURE(start.name);
+		const std::string sides =
+		    start.walls == start.floor && start.walls == start.ceiling
+		        ? start.walls
+		        : std::format("{}, {}, {}", start.walls, start.floor, start.ceiling);
+		const std::string begins = std::format(
+		    "\n| {} | {} × {} × {} | {} | ", start.name, Written(start.metres.x),
+		    Written(start.metres.y), Written(start.metres.z), sides);
+		const std::string ends = std::format(
+		    " s | {} s | {:.1f} | {} | {} |", Written(start.seconds), start.low, Written(start.bright),
+		    Written(start.amount));
+		const std::size_t at = guide.find(begins);
+		REQUIRE(at != std::string::npos);
+		CHECK(guide.substr(at + 1, guide.find('\n', at + 1) - at - 1).ends_with(ends));
+		for (const std::string &surface : {start.walls, start.floor, start.ceiling})
+			CHECK(lab.game.Tuned().Now().surfaces.contains(surface));
+	}
+
+	lab.Say("lab go cabin");
+	lab.Say("lab helmet on");
+	lab.Say("lab panel on");
+	lab.Say("lab more on");
+	lab.Frames(30);
+	const PanelScreen panel = lab.game.BuildPanel(lab.shell);
+	CHECK(panel.numbers.size() == 4);
+	CHECK(panel.others.size() == 15);
+	for (const std::vector<NumberRow> &rows : {panel.numbers, panel.others})
+		for (const NumberRow &row : rows)
+		{
+			CAPTURE(row.name);
+			CHECK(guide.find(std::format("| **{}** |", row.name)) != std::string::npos);
+		}
+}
+
+
+TEST_CASE("Starts: one is heard at once, on the setting in use, and is all that a save then writes")
+{
+	Played lab;
+	const std::map<std::string, std::string> before = lab.files.Texts();
+	lab.Say("lab go lounge");
+	lab.Say("lab panel on");
+	lab.Frames(30);
+	const auto shown = [&] { return lab.game.BuildPanel(lab.shell); };
+	const Audio::RoomSound was = lab.Rings();
+	CHECK(shown().start == "as it was");
+	lab.Say("lab swap");
+	lab.Say("lab start 10");
+	lab.Frames(2);
+	CHECK(shown().start == "Stairwell");
+	CHECK(shown().help.starts_with("Stairwell, 6 by 3 by 12 m."));
+	CHECK(lab.Rings().seconds == 2.5f);
+	CHECK(lab.Rings().low == 1.3f);
+	CHECK(lab.Rings().bright == 0.6f);
+	CHECK(lab.Rings().amount == 0.5f);
+	CHECK(lab.Rings().across == was.across);
+	CHECK(shown().linings.back().surface == "concrete");
+
+	// The other is as it was, and one number is put back by itself.
+	lab.Say("lab swap");
+	lab.Frames(2);
+	CHECK(lab.Rings() == was);
+	lab.Say("lab swap");
+	lab.Say("lab back seconds");
+	lab.Frames(2);
+	CHECK(
+	    lab.game.Tuned().Now().rooms.at("lounge").seconds ==
+	    lab.game.Tuned().Loaded().rooms.at("lounge").seconds);
+	CHECK(lab.Rings().low == 1.3f);
+	CHECK(shown().start == "your own");
+	CHECK_FALSE(shown().numbers.front().changed);
+	CHECK(shown().numbers.back().changed);
+
+	lab.Say("lab start 10");
+	CHECK(lab.files.Texts() == before);
+	lab.Say("lab save");
+	std::map<std::string, std::string> after = lab.files.Texts();
+	const std::string &lounge = after.at("own/rooms/lounge.yaml");
+	for (const std::string_view line :
+	     {"walls: concrete\n", "seconds: 2.5\n", "low: 1.3\n", "bright: 0.6\n", "amount: 0.5\n"})
+		CHECK(lounge.find(line) != std::string::npos);
+	CHECK(lounge.find("floor:") == std::string::npos);
+	CHECK(lounge.find("across:") == std::string::npos);
+	after.at("own/rooms/lounge.yaml") = before.at("own/rooms/lounge.yaml");
+	CHECK(after == before);
+	CHECK(shown().start == "as it was");
+	lab.Say("lab start 1");
+	lab.Say("lab start 0");
+	CHECK(lab.game.Tuned().Changes().empty());
+}
+
+
+TEST_CASE(
+    "Panel: a slider is drawn with claps, says what it does, and goes back by a click on its name")
+{
+	Played lab;
+	Vfs::FileSystem documents;
+	documents.AddMount({"assets", JETTISON_ASSET_SOURCE_DIR, false});
+	documents.AddMount({"lab", JETTISON_SOUND_LAB_CONTENT, false});
+	Ui::UiSystem ui{documents, 2560, 1440};
+	ui.LoadFont("fonts/Roboto-Medium.ttf");
+	lab.game.OpenUi(ui, lab.shell);
+	lab.Say("lab go lounge");
+	lab.Say("lab panel on");
+	double seconds = 0.0;
+	const auto frames = [&](int count)
+	{
+		for (int frame = 0; frame < count; ++frame)
+		{
+			lab.Frames(1);
+			lab.game.UpdateUi(lab.shell);
+			ui.Update(seconds += kStep);
+		}
+	};
+	frames(30);
+	Rml::Context &context = ui.Context();
+	const auto find = [&](const std::string &id)
+	{
+		Rml::Element *pFound = nullptr;
+		for (int document = 0; document < context.GetNumDocuments() && pFound == nullptr; ++document)
+			pFound = context.GetDocument(document)->GetElementById(id);
+		REQUIRE(pFound != nullptr);
+		return pFound;
+	};
+	const auto point = [&](Rml::Element *pAt, float share)
+	{
+		const Rml::Vector2f at = pAt->GetAbsoluteOffset(Rml::BoxArea::Border);
+		const Rml::Vector2f size = pAt->GetBox().GetSize(Rml::BoxArea::Border);
+		context.ProcessMouseMove(
+		    static_cast<int>(at.x + size.x * share), static_cast<int>(at.y + size.y / 2.0f), 0);
+		frames(2);
+	};
+	const auto click = [&](Rml::Element *pAt)
+	{
+		point(pAt, 0.5f);
+		context.ProcessMouseButtonDown(0, 0);
+		context.ProcessMouseButtonUp(0, 0);
+		frames(2);
+	};
+	const auto shown = [&] { return lab.game.BuildPanel(lab.shell); };
+	const auto number = [&] { return lab.game.Tuned().Now().rooms.at("lounge").seconds; };
+	int claps = 0;
+	lab.shell.cues.Listen("clap", [&](const Cues::Cue &) { ++claps; });
+
+	const float foot = find("help")->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+	CHECK(shown().helpName == "In short");
+	const std::optional<float> was = number();
+	point(find("seconds"), 0.2f);
+	CHECK(shown().helpName == "Rings for");
+	CHECK(claps == 0);
+	context.ProcessMouseButtonDown(0, 0);
+	frames(2);
+	for (int step = 0; step < 20; ++step)
+	{
+		point(find("seconds"), 0.2f + 0.03f * static_cast<float>(step));
+		frames(10);
+	}
+	context.ProcessMouseButtonUp(0, 0);
+	CHECK(number().value() > 2.0f);
+	CHECK(claps == 2);
+	frames(300);
+	CHECK(claps == 3);
+
+	click(find("seconds")->GetParentNode()->GetFirstChild());
+	CHECK(number() == was);
+	click(find("start-on"));
+	CHECK(shown().start == "Cockpit");
+	CHECK(shown().helpName == "Start from");
+	click(find("more"));
+	CHECK(shown().others.size() == 6);
+	find("wall-muffle");
+	CHECK(find("help")->GetAbsoluteOffset(Rml::BoxArea::Border).y == foot);
+	click(find("claps"));
+	const int before = claps;
+	click(find("start-on"));
+	frames(200);
+	CHECK(claps == before);
+	click(find("clap"));
+	CHECK(claps == before + 1);
 }
 
 

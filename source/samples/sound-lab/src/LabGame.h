@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -47,6 +48,9 @@ struct NumberRow
 	bool free{false};
 	bool byHand{false};
 
+	// Whether it is not as loaded, and so can be put back.
+	bool changed{false};
+
 	bool operator==(const NumberRow &) const = default;
 };
 inline constexpr int kSliderSteps = 200;
@@ -56,9 +60,19 @@ struct PanelScreen
 	std::string title{};
 	bool onB{false};
 	std::string match{};
+	std::string start{};
 	std::vector<LiningRow> linings;
+
+	// The few that matter most; the rest and the doors, while more is asked for.
 	std::vector<NumberRow> numbers;
+	bool more{false};
+	std::vector<NumberRow> others;
 	std::vector<NumberRow> doors;
+
+	// Whether claps are heard as a slider is drawn, and what is pointed at does.
+	bool claps{false};
+	std::string helpName{};
+	std::string help{};
 	std::vector<std::string> changes;
 	std::string said{};
 
@@ -148,6 +162,14 @@ class LabGame final : public App::Game
 		return *m_tuning;
 	}
 
+	const std::vector<RoomStart> &Starts() const
+	{
+		return m_starts;
+	}
+
+	// What the panel shows, whether there is an interface to show it or not.
+	PanelScreen BuildPanel(App::Shell &shell);
+
   private:
 	// A loudspeaker as it stands in the scene, what it plays and whether it does, and for one that
 	// plays a cue how long since it did.
@@ -197,6 +219,19 @@ class LabGame final : public App::Game
 	void SetNumber(App::Shell &shell, std::string_view key, float value);
 	void SlideNumber(App::Shell &shell, std::string_view key, int position);
 	void ByHand(App::Shell &shell, std::string_view key);
+
+	// One number as it was loaded.
+	void PutBack(App::Shell &shell, std::string_view key);
+
+	// The room the player is in made like one to start from, by its place among them after the room as
+	// it was loaded, which is the first. StartHere is the one it is like, or none.
+	void StartFrom(App::Shell &shell, std::size_t start);
+	void StepStart(App::Shell &shell, int by);
+	std::optional<std::size_t> StartHere() const;
+	Audio::RoomDefinition StartAt(std::size_t start) const;
+
+	// Claps now and again while a slider is drawn along, and once after.
+	void ClapAlong(App::Shell &shell, double seconds);
 	void Save();
 
 	// The room the player is in, or null for out of doors, and what is tuned of it.
@@ -209,7 +244,7 @@ class LabGame final : public App::Game
 
 	// What the room's numbers would be were none by hand.
 	Audio::RoomSound WorkedOut(App::Shell &shell, std::string_view room);
-	PanelScreen BuildPanel(App::Shell &shell);
+	std::string HelpText() const;
 	PlinthScreen BuildPlinth(App::Shell &shell, std::size_t place);
 	std::string OpenText(const App::Shell &shell, std::size_t door) const;
 
@@ -268,7 +303,17 @@ class LabGame final : public App::Game
 	bool m_left{false};
 
 	bool m_panel{false};
+	bool m_more{false};
 	std::string m_said;
+
+	// What was last pointed at or moved; the start last chosen; and, in seconds, how long since a
+	// slider moved and since it was clapped for.
+	std::string m_help;
+	std::vector<RoomStart> m_starts;
+	std::size_t m_start{0};
+	bool m_claps{true};
+	double m_sinceMoved{std::numeric_limits<double>::infinity()};
+	double m_sinceClap{std::numeric_limits<double>::infinity()};
 
 	// How loud all was as the settings were swapped, for as many frames more; what the master volume is
 	// turned by for the one in use; and what that was set to.

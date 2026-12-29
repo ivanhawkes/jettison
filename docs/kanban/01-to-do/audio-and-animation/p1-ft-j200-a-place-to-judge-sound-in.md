@@ -36,13 +36,17 @@ Settled from the code, 2026-12-29:
 - **A frame's and a helmet's pitches are moved together**, by how high they are and how long they ring: eight pitches of three numbers each are for a file, not for sliders.
 - **The panel changes what is loaded, not the files**: `Audio::Rooms::Define`, `AudioSystem::SetSurface`, and a room's bodies given the shapes of another surface, which are all made at the start.
 
+- **A common room sets what a room is of as well as its ring** (2026-12-29): a stairwell that looked and stepped like a lounge would not be judged as one. It leaves the first echo by the size of the room stood in, and going through them all comes back to the room as it was loaded.
+
 ## What is built
 
 The corridor, hall, lounge, washroom, clothes store, tunnel and yard, their doors, loudspeakers, plinths and the panel, with A and B, the save and a key to each room; and the cabin on a frame of its own in the yard, an engine bolted to it, the vacuum about it, the helmet, and the numbers of both: [the sound lab](../../../sample-game.md#the-sound-lab). The shapes are the engine's own and not Blender's, but for the furniture, which is the two rooms'. In the engine, [tuning by ear](../../../audio.md#tuning-by-ear) and [the mouse held](../../../ui.md#looking-about-by-the-mouse).
 
+The user walked it and liked it, but could not tell what the panel's numbers did (2026-12-29). So there is [a guide for artists](../../../tuning-rooms.md), and the panel has its common rooms to start from, says what is pointed at in its words, shows the four numbers that matter most first, claps as a slider moves and puts one number back.
+
 ## What remains
 
-- **The user's own walk through it**, on a real window and real loudspeakers.
+- **A room tuned by the user on the new panel**, and what they say of the cards below.
 
 A frame took 8.5 ms at 1440p on the 5060 Ti in Release with the machine busy (2026-12-29, before the cabin); on a quiet one it is still to be timed.
 

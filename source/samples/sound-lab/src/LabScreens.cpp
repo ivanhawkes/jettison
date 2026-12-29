@@ -8,6 +8,7 @@
 #include <exception>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -50,6 +51,7 @@ constexpr double kAt = 1.0;
 
 constexpr std::string_view kDoorSurface = "door";
 
+// What each is called and does is in the guide's words (docs/tuning-rooms.md, "The controls").
 struct Knob
 {
 	std::string_view key;
@@ -59,29 +61,133 @@ struct Knob
 	float most;
 
 	// Even by its logarithm: as the ear has a time or a length.
-	bool byRatio{false};
+	bool byRatio;
+	std::string_view help;
 };
 constexpr std::array kKnobs{
-    Knob{"seconds", "Rings for", " s", 0.1f, 12.0f, true},
-    Knob{"low", "Lows, beside the middle", " x", 0.25f, 4.0f, true},
-    Knob{"bright", "Highs, beside the middle", " x", 0.05f, 1.0f},
-    Knob{"across", "First echo, as if across", " m", 0.5f, 100.0f, true},
-    Knob{"amount", "Loudness of the ring", " x", 0.0f, 1.5f},
-    Knob{"reflected", "Sounds with first reflections", "", 0.0f, float{Audio::kMostReflected}},
-    Knob{"wall-decibels", "Its walls take", " dB", 0.0f, 80.0f},
-    Knob{"wall-muffle", "Its walls muffle", "", 0.0f, 1.0f},
-    Knob{"door-decibels", "A shut door takes", " dB", 0.0f, 80.0f},
-    Knob{"door-muffle", "A shut door muffles", "", 0.0f, 1.0f},
-    Knob{"frame-amount", "Loudness by its frame", " x", 0.0f, 3.0f},
-    Knob{"frame-below", "The frame is dull over", " Hz", 40.0f, 4000.0f, true},
-    Knob{"frame-height", "The frame's pitches", " x", 0.5f, 2.0f, true},
-    Knob{"frame-seconds", "And how long they ring", " x", 0.25f, 4.0f, true},
-    Knob{"helmet-decibels", "The helmet takes", " dB", 0.0f, 40.0f},
-    Knob{"helmet-muffle", "The helmet muffles", "", 0.0f, 1.0f},
-    Knob{"helmet-amount", "Your voice in it", " x", 0.0f, 3.0f},
-    Knob{"helmet-height", "The helmet's pitches", " x", 0.5f, 2.0f, true},
-    Knob{"helmet-seconds", "And how long they ring", " x", 0.25f, 4.0f, true},
+    Knob{
+        "seconds", "Rings for", " s", 0.1f, 12.0f, true,
+        "How long a clap takes to die away. Lower: small, furnished, close. Higher: large, bare, "
+        "empty. "
+        "Mostly 0.2 to 0.8 s where people live, 1 to 3 where they work, 3 to 8 in halls."},
+    Knob{
+        "amount", "Loudness of the ring", " x", 0.0f, 1.5f, false,
+        "How much of the ring there is beside the sound itself. Lower: dry, near, clear. Higher: wet, "
+        "far "
+        "off, hard to follow. Mostly 0.25 to 0.5."},
+    Knob{
+        "low", "Rumble", " x", 0.25f, 4.0f, true,
+        "How long the low notes last, against the rest. Lower: thin walls, tight. Higher: solid walls, "
+        "heavy, "
+        "and at last boomy. Mostly 0.7 to 1.4."},
+    Knob{
+        "bright", "Sparkle", " x", 0.05f, 1.0f, false,
+        "How long the hiss and sparkle last, against the rest. Lower: soft or very large, dark. "
+        "Higher: "
+        "hard and small, bright, and at last harsh. Mostly 0.4 to 0.9."},
+    Knob{
+        "across", "First echo, as if across", " m", 0.5f, 100.0f, true,
+        "How far apart the walls seem, by when the first echo comes. Lower: a cupboard. Higher: a "
+        "hangar. "
+        "Leave it, unless the box is not the size of the place."},
+    Knob{
+        "reflected", "Sounds with first reflections", "", 0.0f, float{Audio::kMostReflected}, false,
+        "How many sounds the walls give back one by one, before the ring. It tells you how near a wall "
+        "is. "
+        "Lower: none, at 0. Higher: all there are, at 8. It is for the whole game and is not saved."},
+    Knob{
+        "wall-decibels", "Its walls take", " dB", 0.0f, 80.0f, false,
+        "How much quieter a sound is through the wall. Lower: thin metal or boards, 25 dB. Higher: "
+        "brick or "
+        "concrete 45, rock 60. It changes every wall of this material."},
+    Knob{
+        "wall-muffle", "Its walls muffle", "", 0.0f, 1.0f, false,
+        "How dull a sound is through the wall. Lower: clear, at 0. Higher: only a thump, at 1. It "
+        "changes "
+        "every wall of this material."},
+    Knob{
+        "door-decibels", "A shut door takes", " dB", 0.0f, 80.0f, false,
+        "How much quieter a sound is through a shut door. Lower: a light inside door, 15 to 20 dB. "
+        "Higher: "
+        "a solid one 25 to 30, an airlock 45. It is for all the lab's doors."},
+    Knob{
+        "door-muffle", "A shut door muffles", "", 0.0f, 1.0f, false,
+        "How dull a sound is through a shut door. Lower: a light door, 0.6. Higher: a solid one 0.8, "
+        "an "
+        "airlock 1. It is for all the lab's doors."},
+    Knob{
+        "frame-amount", "Loudness by its frame", " x", 0.0f, 3.0f, false,
+        "How loud the engine comes through the steel. Lower: well mounted, on rubber. Higher: bolted "
+        "straight to it."},
+    Knob{
+        "frame-below", "The frame is dull over", " Hz", 40.0f, 4000.0f, true,
+        "Lower: only a hum comes through. Higher: more of the engine itself can be told. Silent while "
+        "it is "
+        "dragged: let go, then listen."},
+    Knob{
+        "frame-height", "The frame's pitches", " x", 0.5f, 2.0f, true,
+        "Lower: a larger, heavier frame. Higher: a smaller, lighter one. Silent while it is dragged: "
+        "let "
+        "go, then listen."},
+    Knob{
+        "frame-seconds", "And how long they ring", " x", 0.25f, 4.0f, true,
+        "Lower: padded, damped. Higher: bare steel that sings. Silent while it is dragged: let go, "
+        "then "
+        "listen."},
+    Knob{
+        "helmet-decibels", "The helmet takes", " dB", 0.0f, 40.0f, false,
+        "How much quieter all outside it is. Lower: a thin or open helmet. Higher: a sealed one."},
+    Knob{
+        "helmet-muffle", "The helmet muffles", "", 0.0f, 1.0f, false,
+        "How dull all outside it is. Lower: clear. Higher: as if under water."},
+    Knob{
+        "helmet-amount", "Your voice in it", " x", 0.0f, 3.0f, false,
+        "Press Voice to hear it. Lower: hardly an answer from the visor. Higher: boxed in."},
+    Knob{
+        "helmet-height", "The helmet's pitches", " x", 0.5f, 2.0f, true,
+        "Press Voice to hear them. Lower: a large helmet. Higher: a tight one. Silent while it is "
+        "dragged."},
+    Knob{
+        "helmet-seconds", "And how long they ring", " x", 0.25f, 4.0f, true,
+        "Press Voice to hear them. Lower: padded inside. Higher: bare plastic. Silent while it is "
+        "dragged."},
 };
+
+// The first so many are shown always, the rest under "More".
+constexpr std::size_t kFirst = 4;
+
+// What the rest of the panel does, by the keys its document names it by.
+struct Topic
+{
+	std::string_view key;
+	std::string_view name;
+	std::string_view help;
+};
+constexpr std::array kTopics{
+    Topic{
+        "start", "Start from",
+        "A common room to tune from: it sets what this one is of and the four numbers of its ring. The "
+        "first is the room as it was. First echo, under More, stays this room's own."},
+    Topic{
+        "lining", "What it is of",
+        "Choose this first. It alone sets how long the room rings, how deep and how bright, but for "
+        "the "
+        "numbers that are by hand."},
+    Topic{
+        "listen", "Listen",
+        "A clap tells you the length, a voice how clear it is. Both come from where you stand. With "
+        "Clap "
+        "as I slide on, there is one every two seconds while a slider moves."},
+    Topic{"door", "Doors", "How far each stands open, to listen with. It is not saved."},
+    Topic{
+        "compare", "A and B",
+        "Change A only and leave B alone. X goes between the two at equal loudness, so the louder does "
+        "not win."},
+};
+constexpr Topic kFirstTopic{
+    "", "In short",
+    "Start from the room most like yours, clap, then set Rings for and Loudness of the ring: those two "
+    "are most of it. Point at anything to read what it does."};
 
 
 const Knob &KnobOf(std::string_view key)
@@ -205,14 +311,21 @@ void RegisterScreens()
 		    .Field<&NumberRow::text>("text")
 		    .Field<&NumberRow::position>("position")
 		    .Field<&NumberRow::free>("free")
-		    .Field<&NumberRow::byHand>("byHand");
+		    .Field<&NumberRow::byHand>("byHand")
+		    .Field<&NumberRow::changed>("changed");
 		RegisterType<PanelScreen>("SoundLab.PanelScreen")
 		    .Field<&PanelScreen::title>("title")
 		    .Field<&PanelScreen::onB>("onB")
 		    .Field<&PanelScreen::match>("match")
+		    .Field<&PanelScreen::start>("start")
 		    .Field<&PanelScreen::linings>("linings")
 		    .Field<&PanelScreen::numbers>("numbers")
+		    .Field<&PanelScreen::more>("more")
+		    .Field<&PanelScreen::others>("others")
 		    .Field<&PanelScreen::doors>("doors")
+		    .Field<&PanelScreen::claps>("claps")
+		    .Field<&PanelScreen::helpName>("helpName")
+		    .Field<&PanelScreen::help>("help")
 		    .Field<&PanelScreen::changes>("changes")
 		    .Field<&PanelScreen::said>("said")
 		    .Field<&PanelScreen::place>("place")
@@ -285,6 +398,16 @@ void LabGame::OpenUi(Ui::UiSystem &ui, App::Shell &shell)
 	   });
 	on("hand", 1, [this, &shell](const Rml::VariantList &arguments)
 	   { ByHand(shell, arguments[0].Get<Rml::String>()); });
+	on("back", 1, [this, &shell](const Rml::VariantList &arguments)
+	   { PutBack(shell, arguments[0].Get<Rml::String>()); });
+	on("start", 1, [this, &shell](const Rml::VariantList &arguments)
+	   { StepStart(shell, arguments[0].Get<int>()); });
+	on("about", 1,
+	   [this](const Rml::VariantList &arguments) { m_help = arguments[0].Get<Rml::String>(); });
+	on("more", 0, [this](const Rml::VariantList &) { m_more = !m_more; });
+	on("clap", 0, [this, &shell](const Rml::VariantList &) { Clap(shell); });
+	on("talk", 0, [this, &shell](const Rml::VariantList &) { Talk(shell); });
+	on("claps", 0, [this](const Rml::VariantList &) { m_claps = !m_claps; });
 	on("wear", 0, [this, &shell](const Rml::VariantList &) { Wear(shell, !m_helmet); });
 	on("empty", 0, [this, &shell](const Rml::VariantList &) { Empty(shell, !m_vacuum); });
 	on("swap", 0, [this, &shell](const Rml::VariantList &) { Swap(shell); });
@@ -388,18 +511,25 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 	for (const Change &change : m_tuning->Changes())
 	{
 		// Pitches are several lines, which the sliders have said.
-		const std::string value = change.value.value_or("worked out");
+		const std::string value = change.value.value_or(
+		    change.key == "floor" || change.key == "ceiling" ? "as the walls" : "worked out");
 		screen.changes.push_back(
 		    std::format(
 		        "{}: {} {}", change.file.filename().string(), change.key,
 		        value.starts_with('\n') ? "moved" : value));
 	}
 
+	screen.more = m_more;
+	screen.claps = m_claps;
 	Setting setting = m_tuning->Now();
+	Setting loaded = m_tuning->Loaded();
 	const std::string_view here = Room();
 	Audio::RoomDefinition *pRoom = here.empty() ? nullptr : &setting.rooms.find(here)->second;
 	const Audio::RoomSound worked = pRoom != nullptr ? WorkedOut(shell, here) : Audio::RoomSound{};
 	if (pRoom != nullptr)
+	{
+		const std::optional<std::size_t> start = StartHere();
+		screen.start = !start ? "your own" : *start == 0 ? "as it was" : m_starts[*start - 1].name;
 		for (const auto &[key, name] : std::array<std::pair<std::string_view, std::string_view>, 3>{
 		         {{"walls", "Walls"}, {"floor", "Floor"}, {"ceiling", "Ceiling"}}})
 		{
@@ -407,8 +537,10 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 			screen.linings.push_back(
 			    {std::string{key}, std::string{name}, own.empty() ? pRoom->walls : own});
 		}
-	for (const Knob &knob : kKnobs)
+	}
+	for (std::size_t index = 0; index < (m_more ? kKnobs.size() : kFirst); ++index)
 	{
+		const Knob &knob = kKnobs[index];
 		if (knob.key.starts_with("helmet") && !m_helmet)
 			continue;
 		NumberRow row{.key = std::string{knob.key}, .name = std::string{knob.name}};
@@ -419,16 +551,26 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 			row.free = true;
 			row.byHand = pFree->has_value();
 			value = pFree->value_or(NumberOf(worked, knob.key));
+			row.changed = *pFree != *FreeNumber(loaded.rooms.find(here)->second, knob.key);
 		}
 		else if (const float *pValue = FixedNumber(setting, knob.key))
+		{
 			value = *pValue;
+			row.changed = value != *FixedNumber(loaded, knob.key);
+		}
 		else
 			continue;
 		row.text = std::format("{}{}", Written(value), knob.unit);
 		row.position = PositionOf(knob, value);
-		screen.numbers.push_back(std::move(row));
+		(index < kFirst ? screen.numbers : screen.others).push_back(std::move(row));
 	}
-	for (std::size_t door = 0; door < Doors().size(); ++door)
+	const auto knob = std::ranges::find(kKnobs, m_help, &Knob::key);
+	const auto topic = std::ranges::find(kTopics, m_help, &Topic::key);
+	screen.helpName = knob != kKnobs.end()     ? knob->name
+	                  : topic != kTopics.end() ? topic->name
+	                                           : kFirstTopic.name;
+	screen.help = HelpText();
+	for (std::size_t door = 0; m_more && door < Doors().size(); ++door)
 		if (Beyond(Doors()[door], m_place))
 		{
 			const auto *leaf = shell.Snapshot().Get<Leaf>(m_leaves[door]);
@@ -440,6 +582,23 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 			     .position = static_cast<int>(std::lround(open * double{kSliderSteps}))});
 		}
 	return screen;
+}
+
+
+std::string LabGame::HelpText() const
+{
+	const auto knob = std::ranges::find(kKnobs, m_help, &Knob::key);
+	if (knob != kKnobs.end())
+		return std::format("{} Click its name to put it back as it was.", knob->help);
+	const auto topic = std::ranges::find(kTopics, m_help, &Topic::key);
+	const std::string_view help = topic != kTopics.end() ? topic->help : kFirstTopic.help;
+	const std::optional<std::size_t> start = StartHere();
+	if (m_help != "start" || !start || *start == 0)
+		return std::string{help};
+	const RoomStart &room = m_starts[*start - 1];
+	return std::format(
+	    "{}, {} by {} by {} m. {}", room.name, Written(room.metres.x), Written(room.metres.y),
+	    Written(room.metres.z), help);
 }
 
 
@@ -596,16 +755,79 @@ void LabGame::SetNumber(App::Shell &shell, std::string_view key, float value)
 		*pValue = set;
 	else
 		throw std::invalid_argument{std::format("'{}' is not of this place", key)};
+	m_help = key;
 	Apply(shell);
+}
+
+
+void LabGame::PutBack(App::Shell &shell, std::string_view key)
+{
+	Setting &setting = m_tuning->Now();
+	Setting loaded = m_tuning->Loaded();
+	const std::string_view here = Room();
+	if (std::optional<float> *pFree =
+	        here.empty() ? nullptr : FreeNumber(setting.rooms.find(here)->second, key))
+		*pFree = *FreeNumber(loaded.rooms.find(here)->second, key);
+	else if (float *pValue = FixedNumber(setting, KnobOf(key).key))
+		*pValue = *FixedNumber(loaded, key);
+	else
+		throw std::invalid_argument{std::format("'{}' is not of this place", key)};
+	Apply(shell);
+}
+
+
+Audio::RoomDefinition LabGame::StartAt(std::size_t start) const
+{
+	return Like(
+	    m_tuning->Now().rooms.find(Room())->second,
+	    start == 0 ? m_tuning->Loaded().rooms.find(Room())->second : m_starts.at(start - 1).Room());
+}
+
+
+std::optional<std::size_t> LabGame::StartHere() const
+{
+	const std::string_view here = Room();
+	if (here.empty())
+		return std::nullopt;
+	const Audio::RoomDefinition &room = m_tuning->Now().rooms.find(here)->second;
+	for (std::size_t start = 0; start <= m_starts.size(); ++start)
+		if (StartAt(start) == room)
+			return start;
+	return std::nullopt;
+}
+
+
+void LabGame::StartFrom(App::Shell &shell, std::size_t start)
+{
+	const std::string_view here = Room();
+	if (here.empty())
+		throw std::invalid_argument{"what is out of doors is not tuned"};
+	m_tuning->Now().rooms.find(here)->second = StartAt(start);
+	m_start = start;
+	m_help = "start";
+	Apply(shell);
+}
+
+
+void LabGame::StepStart(App::Shell &shell, int by)
+{
+	if (Room().empty())
+		return;
+	const auto count = static_cast<int>(m_starts.size()) + 1;
+	const auto at = static_cast<int>(StartHere().value_or(m_start));
+	m_sinceMoved = 0.0;
+	StartFrom(shell, static_cast<std::size_t>((at + by + count) % count));
 }
 
 
 void LabGame::SlideNumber(App::Shell &shell, std::string_view key, int position)
 {
 	// A slider says so too when it is moved to where the number is.
-	const auto shown = std::ranges::find(m_shown.numbers, key, &NumberRow::key);
-	if (shown == m_shown.numbers.end() || shown->position == position)
-		return;
+	for (const std::vector<NumberRow> &rows : {std::cref(m_shown.numbers), std::cref(m_shown.others)})
+		for (const NumberRow &row : rows)
+			if (row.key == key && row.position == position)
+				return;
+	m_sinceMoved = 0.0;
 	SetNumber(shell, key, ValueAt(KnobOf(key), position));
 }
 
