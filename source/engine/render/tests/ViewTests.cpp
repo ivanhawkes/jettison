@@ -401,6 +401,34 @@ TEST_CASE("Views: the window in halves shows a camera in each, as each alone, an
 				        static_cast<int>(Channel(alone.at(x / width), x % width, y, channel))) > 1;
 	CHECK(differ == std::array{0, 0});
 
+	// The UI is one, over the whole window: a panel across the seam covers its own place and no more.
+	const std::uint32_t seam = halves.width / 2;
+	const auto left = static_cast<float>(seam - 60);
+	const std::array<OverlayVertex, 4> panel{{
+	    {.position = {left, 20.0f}},
+	    {.position = {left + 90.0f, 20.0f}},
+	    {.position = {left + 90.0f, 60.0f}},
+	    {.position = {left, 60.0f}},
+	}};
+	stage.frameUi.Draw(
+	    panel, std::array<std::uint32_t, 6>{0, 1, 2, 0, 2, 3}, {0.0f, 0.0f}, kNoOverlayTexture);
+	stage.Frames(2);
+	const TextureData under = stage.Shot();
+	const auto white = [](const TextureData &shot, std::uint32_t x, std::uint32_t y)
+	{
+		return std::min({Channel(shot, x, y, 0), Channel(shot, x, y, 1), Channel(shot, x, y, 2)}) ==
+		       255;
+	};
+	int misplaced = 0;
+	for (std::uint32_t y = 0; y < under.height; ++y)
+		for (std::uint32_t x = 0; x < under.width; ++x)
+		{
+			const bool within = x >= seam - 60 && x < seam + 30 && y >= 20 && y < 60;
+			misplaced += white(under, x, y) != (within || white(halves, x, y));
+		}
+	CHECK(misplaced == 0);
+	stage.frameUi.Clear();
+
 	registry.destroy(stage.other);
 	stage.Frames(ViewStage::kSettled);
 	CHECK(stage.pRenderer->GetFrameStats().otherViews == 0);

@@ -799,6 +799,11 @@ void OverlayRenderer::Record(
     VkImageView stencil) const
 {
 	const Slot &slot = m_slots.at(slotIndex);
+
+	// Its own and not what the scene's last draw left, which in halves covers one of them.
+	const VkViewport viewport{
+	    0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
+	vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 	if (slot.layered)
 	{
 		LayeredRecording recording{*this, commandBuffer, slot, extent, stencil};
