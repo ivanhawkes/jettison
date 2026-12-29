@@ -44,19 +44,20 @@ A leak is only seen in the sanitised tree: `ci.sh --asan`, or the suite of `clan
 
 ## Drivers and tools, gone round
 
-None of these can be patched here, so the code goes round them. NVIDIA's driver was 620.85.02 on 2026-12-30.
+None of these can be patched here, so the code goes round them. NVIDIA's driver was 620.85.02 on 2026-12-30. Those marked
+**open** have no test that fails without the way round, so nothing would say that one was lost, or that its fault has gone.
 
 | Where, and the version | The fault | The way round | What would show it again |
 | --- | --- | --- | --- |
 | NVIDIA 620.85.02, both cards | `probe_fill` never ended and the device was lost, with a posed mesh and shaped lamps that cast shadows (2026-12-29, J201). Why is not known | One loop with one call for a hit's lamps (`AddHitLights`) | The smoke test: [every kind of hit](build-and-gates.md#every-kind-of-hit) |
-| NVIDIA, an RTX 5070 Ti | A fragment shader that indexed a constant array of 4,096 hung (2026-12-29, J133c) | The table is data in the program (`LightLobes.h`) | None of its own |
-| NVIDIA 615.78.08, the card with the monitor | Frames drawn back to back through a long load kept the compositor out until the context was killed, Xid 109 (2026-12-06, J106) | An offscreen frame pauses while it loads (`kOffscreenLoadingPause`) | None: it was 20 runs of 20 by hand |
-| NVIDIA 615.71 | `vkCreateInstance` fails under AddressSanitizer | Sanitised runs are lavapipe's | None |
+| NVIDIA, an RTX 5070 Ti | A fragment shader that indexed a constant array of 4,096 hung (2026-12-29, J133c) | The table is data in the program (`LightLobes.h`) | **Open** |
+| NVIDIA 615.78.08, the card with the monitor | Frames drawn back to back through a long load kept the compositor out until the context was killed, Xid 109 (2026-12-06, J106) | An offscreen frame pauses while it loads (`kOffscreenLoadingPause`) | **Open**: it was 20 runs of 20 by hand |
+| NVIDIA 615.71 | `vkCreateInstance` fails under AddressSanitizer | Sanitised runs are lavapipe's | **Open** |
 | Lavapipe, Mesa 26.2.5 | Past a loop over a ray's candidates it fetches for lanes that are out of it, and crashed (J59c) | A hit's triangle is held to its geometry's (`HitVertices`) | The reference view `cutouts`, which crashes without it (2026-12-30) |
-| Lavapipe, Mesa 26.2.5 | An instance with no structure, or a mask of 0, among others: a ray reads what was not written, and crashes (J192) | A mask no ray has (`kUnmet`) | Nothing: `render`'s still things and the views `ground` and `ground-wood` pass without it (2026-12-30) |
-| Lavapipe, Mesa 26.2 | A pipeline that keeps one target by its write mask or blend loses its writes to the other (J25) | The outlined parts' IDs are a rendering of their own | The reference view `canopy`, by its making; not tried without |
-| Lavapipe, Mesa 26.2.5 | It crashes in `every-hit.yaml` ([J201](kanban/03-done/rendering/p3-ft-j201-a-ball-light-for-every-day.md)) | That scene is not drawn by it | None |
-| `glslc` 2026.1 | A constant made of specialisation constants is put after what is made of it | `DrawsFringe` is a function | The build, by the comment there; not tried without |
+| Lavapipe, Mesa 26.2.5 | An instance with no structure, or a mask of 0, among others: a ray reads what was not written, and crashes (J192) | A mask no ray has (`kUnmet`) | **Open**: `render`'s still things and the views `ground` and `ground-wood` pass without it (2026-12-30). It stays, since what it guards against was seen |
+| Lavapipe, Mesa 26.2 | A pipeline that keeps one target by its write mask or blend loses its writes to the other (J25) | The outlined parts' IDs are a rendering of their own | **Open**: the reference view `canopy` was made for it, and was not tried without |
+| Lavapipe, Mesa 26.2.5 | It crashes in `every-hit.yaml` ([J201](kanban/03-done/rendering/p3-ft-j201-a-ball-light-for-every-day.md)) | That scene is not drawn by it | **Open** |
+| `glslc` 2026.1 | A constant made of specialisation constants is put after what is made of it | `DrawsFringe` is a function | **Open**: the build is to fail, by the comment there, and was not tried without |
 
 What the sanitisers say of libraries that is no fault of ours is in `cmake/tsan-suppressions.txt`, and the loader's two
 messages that are not are in `scripts/lib/headless.sh`.

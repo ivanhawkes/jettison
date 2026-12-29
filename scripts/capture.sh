@@ -21,8 +21,8 @@
 #
 # With --gpu the views are drawn on that card with no display, to try its driver on every scene and
 # setting they have: what fails a view is its run, the validation layer or VIEW_SECONDS gone by, and
-# nothing is compared, since a card rounds otherwise than lavapipe. One at a time, so that the view that
-# loses the card is the one named, and none after it: a card that hung could take each one's whole time.
+# nothing is compared, since a card rounds otherwise than lavapipe. CARD_VIEWS at once and none after
+# one that failed: a card that hung could take each one's whole time.
 #
 # Options:
 #  --preset NAME   CMake preset to build and run (default: clang-headless)
@@ -33,6 +33,7 @@
 #  --frames N      Frames drawn with nothing loading before the one captured (default: 30)
 #  --icd PATH      Pin an ICD manifest instead of finding lavapipe
 #  --gpu NAME      With --references: part of the name of the card to try the views on
+#  --beside-card   With --references: leave the cores and memory a run with --gpu takes beside this one
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=lib/headless.sh
@@ -45,7 +46,13 @@ frames=30
 icd=""
 gpu=""
 # The longest one view may take on a card before it is stopped as hung: many times what the slowest does.
-VIEW_SECONDS=120
+VIEW_SECONDS=300
+# How many are drawn at once on a card: each is a core's work, reading textures and making programs, and
+# little of the card's.
+CARD_VIEWS=3
+beside_card=0
+# Where a run on a card keeps the pipelines its views have made.
+pipelines=""
 references=0
 update=0
 program="test/render_test"
@@ -58,14 +65,15 @@ while [ "$#" -gt 0 ]; do
 	--frames) frames="$2"; shift 2 ;;
 	--icd) icd="$2"; shift 2 ;;
 	--gpu) gpu="$2"; shift 2 ;;
+	--beside-card) beside_card=1; shift ;;
 	--references) references=1; shift ;;
 	--update) update=1; shift ;;
-	-h | --help) sed -n '2,35p' "$0"; exit 0 ;;
+	-h | --help) sed -n '2,36p' "$0"; exit 0 ;;
 	*) break ;;
 	esac
 done
 if [ "$references" -eq 0 ] && [ "$#" -lt 1 ]; then
-	sed -n '2,35p' "$0" >&2
+	sed -n '2,36p' "$0" >&2
 	exit 2
 fi
 if [ -n "$gpu" ] && { [ "$references" -eq 0 ] || [ "$update" -eq 1 ]; }; then
@@ -103,6 +111,8 @@ capture() {
 	shift 3
 	local user status=0
 	user="$(mktemp -d "${TMPDIR:-/tmp}/jettison-capture-user.XXXXXX")"
+	# On a card each view takes the pipelines the ones before it made: a driver's compiler is most of a view.
+	[ -z "$pipelines" ] || cp -r "$pipelines" "$user/cache"
 	# llvmpipe's vector width pinned to what it picks here, so a runner with wider vectors compiles
 	# the same shaders. Nothing fades in (docs/rendering.md, "Fading in what loads late"), unless a
 	# view's own --run sets a fade after this one.
@@ -112,6 +122,17 @@ capture() {
 	"${device[@]}" --window "$window" --no-sound --user-dir "$user" \
 		--frame-step 0.0166666666666667 --after-frames "$frames" --screenshot "$out" --run "fade_in 0" "$@" \
 		>"$log" 2>&1 || status=$?
+	if [ -n "$pipelines" ] && [ "$status" -eq 0 ]; then
+		local made kept
+		for made in "$user"/cache/pipelines-*.cache; do
+			# The largest is kept, having most, and moved in whole, since other views read it.
+			kept="$pipelines/$(basename "$made")"
+			if [ "$(stat -c %s "$made")" -gt "$(stat -c %s "$kept" 2>/dev/null || echo 0)" ]; then
+				cp "$made" "$pipelines-$BASHPID"
+				mv "$pipelines-$BASHPID" "$kept"
+			fi
+		done
+	fi
 	rm -rf "$user"
 	[ -z "$gpu" ] || [ "$status" -eq 0 ] || touch "$(dirname "$out")/failed"
 	return "$status"
@@ -135,6 +156,12 @@ fi
 frames_dir="source/test/frames"
 out_dir="$build_dir/frames${gpu:+-gpu}"
 mkdir -p "$out_dir"
+if [ -n "$gpu" ]; then
+	# Made anew each run, so that every program is given to the driver once.
+	pipelines="$out_dir/pipelines"
+	rm -rf "$pipelines"
+	mkdir "$pipelines"
+fi
 names=()
 declare -A view_args
 while read -r name rest; do
@@ -153,19 +180,30 @@ done <"$frames_dir/views.txt"
 # free holds, whatever is asked. Locked after the Xvfb started, so one left running does not hold the
 # lock.
 view_kib=$((3 * 1024 * 1024))
+# One drawn on a card holds less, up to 1.4 GB (2026-12-30).
+card_view_kib=$((3 * 1024 * 1024 / 2))
 lock="${XDG_CACHE_HOME:-$HOME/.cache}/jettison/references.lock"
 mkdir -p "$(dirname "$lock")"
 exec 8>>"$lock"
-# One view at a time on a card is no such load, and does not wait with the card held.
+# The few views on a card are no such load, and do not wait with the card held.
 if [ -z "$gpu" ] && ! flock -n 8; then
 	echo "capture: waiting for $lock, held by another run of the reference views" >&2
 	flock 8
 fi
 jobs="${CTEST_PARALLEL_LEVEL:-$(nproc)}"
-room=$(($(awk '/^MemAvailable:/ {print $2}' /proc/meminfo) / view_kib))
-[ "$room" -ge 1 ] || room=1
+free="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
+if [ -n "$gpu" ]; then
+	room=$((free / card_view_kib))
+	[ "$room" -le "$CARD_VIEWS" ] || room="$CARD_VIEWS"
+else
+	if [ "$beside_card" -eq 1 ]; then
+		jobs=$((jobs - CARD_VIEWS))
+		free=$((free - CARD_VIEWS * card_view_kib))
+	fi
+	room=$((free / view_kib))
+fi
 [ "$jobs" -le "$room" ] || jobs="$room"
-[ -z "$gpu" ] || jobs=1
+[ "$jobs" -ge 1 ] || jobs=1
 echo "capture: ${#names[@]} views, $jobs at once"
 rm -f "$out_dir/failed"
 # On lavapipe one job more than the views: the Xvfb.
@@ -237,4 +275,9 @@ for index in "${!pids[@]}"; do
 		echo "capture: $name: differs by $differing, of $allowed allowed"
 	fi
 done
+# Those that failed were beside each other, and one that takes the card may take the other with it.
+if [ "${#pids[@]}" -lt "${#names[@]}" ]; then
+	echo "capture: ${#pids[@]} of ${#names[@]} views drawn, and none after the failure; up to $jobs were drawn at once" >&2
+	status=1
+fi
 exit "$status"

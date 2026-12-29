@@ -298,7 +298,7 @@ flowchart TD
     tidy -.-> dtests["clang-debug: CTest (suites, probe, separation checks)"]
     dtests --> release["clang-release: build; fingerprint and smoke suites (--skip-release)"]
     release --> cpu["clang-cpu: configure, build; smoke suites"]
-    cpu --> smoke["Smoke test, clang-headless, packed; the reference views tried on a card (--skip-smoke)"]
+    cpu --> smoke["Smoke test, clang-headless, packed; the reference views tried on a card beside them (--skip-smoke)"]
     smoke --> frames["Reference frames, lavapipe (--skip-smoke)"]
     frames --> asan["clang-asan: smoke test and sanitised suites (--asan, --weekly)"]
     asan --> tsan["clang-tsan: every suite (--tsan, --weekly)"]
@@ -954,18 +954,26 @@ test content and the settings they are drawn with, are also drawn on the cards t
 ./scripts/capture.sh --no-build --references --gpu 5070 cutouts      # one
 ```
 
-A view fails by its exit, by what the validation layer says, or by taking more than two minutes (`VIEW_SECONDS`), and its
-name and settings are printed. No picture is compared, since a card rounds otherwise than lavapipe. They are drawn one at a
-time and stop at the first that fails, so that the one named is the one that lost the card. The logs are in
-`build/<preset>/frames-gpu`.
+A view fails by its exit, by what the validation layer says, or by taking more than five minutes (`VIEW_SECONDS`), and its
+name and settings are printed. No picture is compared, since a card rounds otherwise than lavapipe. Three are drawn at once
+(`CARD_VIEWS`) and none after one that fails, so the view that lost the card is among the few named: drawn alone, it is known. The
+logs are in `build/<preset>/frames-gpu`.
 
-It takes some 22 minutes a card (148 views on an RTX 5070 Ti, 2026-12-30, other work running), most of it reading textures in a
-Debug build, so the gate does it only where there is cause, on lythir:
+The gate draws them beside the reference frames, which are lavapipe's and so the cores' work: a card's views take three cores
+and 1.5 GB each, which `--beside-card` leaves them. The stage's line in the summary says how each of the two went, and in what
+time; one that fails does not stop the other. All 155 took 19 minutes on an RTX 5070 Ti with the machine busy (2026-12-30), where the
+reference frames take some 20 in a gate, and a seventh of the processor's time those do: two or three minutes more of a gate, by
+that. A view alone is mostly the driver making its pipelines, so each takes those the views before it made, and every program is
+still given to the driver once a run. It does so where there is cause, on lythir:
 
 | Cause | Cards |
 |---|---|
 | The last pass was by other drivers, or there is none; `--weekly` | Every one free, the monitor's last |
 | A shader changed, or the shell's `glslc` (`devenv.lock`) | The first: the driver is one for both |
+
+Where only the monitor's card is free they are not tried, and the gate ends by saying so (`NOT TRIED on a card`). It is kept beside
+the pass (`build/gate-passed/base-*-views`), and the next gate with another card free draws them, with the smoke test, even on the
+same inputs or a change of documents alone.
 
 ## Fuzzing
 

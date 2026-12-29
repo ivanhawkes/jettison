@@ -2340,8 +2340,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   starting point.
   [Coding standards](coding-standards.md#dependencies)
 - **A driver is tried, not trusted** (2026-12-30, J206; the user's, from a hang the gate had passed). The gate remembers the drivers it passed by, and another has everything
-  tried again. The reference views, with every scene of the test content, are then drawn on every card, one at a time and the monitor's card last. After a change of a shader they are
-  drawn on the first card alone (open to change): one driver serves both, and a card takes some 22 minutes. [Tried on the cards](build-and-gates.md#tried-on-the-cards)
+  tried again. The reference views, with every scene of the test content, are then drawn on every card, the monitor's last. After a change of a shader they are
+  drawn on the first card alone: one driver serves both. They are drawn beside lavapipe's reference frames, which use the cores and not the card. A gate that could not draw them leaves
+  them owed to the next, and does not take the driver as tried. [Tried on the cards](build-and-gates.md#tried-on-the-cards)
 - **A fault met in a library, a driver or a tool is listed with the test that fails without its mend** (2026-12-30, J206), so that a patch goes when its fault has.
   [The faults of others](faults-of-others.md)
 

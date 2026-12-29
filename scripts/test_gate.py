@@ -117,7 +117,7 @@ def test_the_card_with_the_monitor_is_tried_last(tmp_path):
 
 
 @pytest.mark.skipif(not os.path.exists("/dev/dri"), reason="without a GPU the gate draws by lavapipe alone")
-def test_the_views_are_tried_on_every_card_by_a_new_driver_and_on_the_first_for_a_new_program(tmp_path):
+def test_the_views_are_tried_on_the_cards_that_have_cause_and_owed_while_only_the_monitors_is_free(tmp_path):
     # ci.sh as it is, in a repository of its own, what it builds and draws with standing in.
     root = tmp_path / "ci"
     scripts = root / "scripts"
@@ -131,12 +131,17 @@ def test_the_views_are_tried_on_every_card_by_a_new_driver_and_on_the_first_for_
     for tests in (scripts / "test_nothing.py", root / "source" / "tools" / "unreal" / "test_jettison_unreal.py"):
         tests.write_text("def test_nothing():\n    pass\n")
     drawn = tmp_path / "drawn"
+    busy = tmp_path / "busy"
+    broken = tmp_path / "broken"
     stands_in = {
         scripts / "format-check.sh": "", scripts / "smoke-test.sh": "", root / "bin" / "ctest": "",
         root / "bin" / "lychee": "", root / "bin" / "cmake": "echo cmake 0",
         root / "bin" / "uname": "echo lythir",
-        scripts / "capture.sh": f'[[ "$*" != *--gpu* ]] || echo "${{*: -1}}" >>{drawn}',
-        root / "bin" / "nvidia-smi": "echo 'RTX 5060 Ti, 16, 16, Enabled'; echo 'RTX 5070 Ti, 16, 16, Disabled'",
+        # Quick to say their versions, which every run asks more than once.
+        **{root / "bin" / tool: "echo version 0" for tool in ("clang", "clang-format", "clang-tidy")},
+        scripts / "capture.sh": f'[[ "$*" != *--gpu* ]] || echo "${{*: -1}}" >>{drawn}\n'
+                                f'! grep -qse "$(printf %s "$*" | grep -oE -- "--gpu|--beside-card")" {broken}',
+        root / "bin" / "nvidia-smi": f"echo 'RTX 5060 Ti, 16, 16, Enabled'; [ -e {busy} ] || echo 'RTX 5070 Ti, 16, 16, Disabled'",
     }
     (root / "bin").mkdir()
     for path, does in stands_in.items():
@@ -151,22 +156,40 @@ def test_the_views_are_tried_on_every_card_by_a_new_driver_and_on_the_first_for_
     git(root, "add", ".")
     manifest = tmp_path / "lvp_icd.json"
 
-    def cards(*changes):
+    def gate(*changes, options=("--full",)):
         for path, text in changes:
             path.write_text(text)
         drawn.write_text("")
         result = subprocess.run(
-            [str(scripts / "ci.sh"), "--full"], cwd=root, capture_output=True, text=True,
+            [str(scripts / "ci.sh"), *options], cwd=root, capture_output=True, text=True,
             env={**os.environ, "JETTISON_HEAVY_HELD": "1", "JETTISON_LAVAPIPE_ICD": str(manifest),
                  "PATH": f"{root / 'bin'}:{os.environ['PATH']}"})
+        return result
+
+    def cards(*changes, options=("--full",)):
+        result = gate(*changes, options=options)
         assert result.returncode == 0, result.stdout + result.stderr
+        assert ("NOT TRIED" in result.stdout) == busy.exists()
         return drawn.read_text().splitlines()
 
     both = ["RTX 5070 Ti", "RTX 5060 Ti"]
     assert cards((manifest, '{"library_path": "/mesa-1/lvp.so"}\n')) == both
     assert cards((root / "b.txt", "a file\n")) == []
     assert cards((shader, "2\n")) == both[:1]
-    assert cards((manifest, '{"library_path": "/mesa-2/lvp.so"}\n')) == both
+
+    busy.write_text("")
+    assert cards((manifest, '{"library_path": "/mesa-2/lvp.so"}\n')) == []
+    assert cards((root / "a.md", "other words\n"), options=()) == []
+    busy.unlink()
+    assert cards(options=()) == both, "the same inputs, with the card free"
+    assert cards(options=()) == [], "nothing owed, and the same inputs"
+
+    for run, passed in (("--gpu", "lavapipe passed"), ("--beside-card", "RTX 5070 Ti passed")):
+        broken.write_text(run)
+        failed = gate((shader, run))
+        assert failed.returncode != 0 and "gate FAILED" in failed.stdout
+        assert passed in failed.stdout and ("lavapipe FAILED" in failed.stdout) == (run == "--beside-card")
+        assert ("RTX 5070 Ti FAILED" in failed.stdout) == (run == "--gpu")
 
 
 def test_an_early_check_that_fails_replaces_the_log_of_a_pass(tmp_path):

@@ -108,6 +108,10 @@ started=$SECONDS
 stage_start=$SECONDS
 stage_line=0
 complete=0
+# The cards whose views are still to be tried (none, first or all), those being tried, and the run that does.
+to_try=none
+trying=()
+views=""
 
 say() {
 	echo "$@"
@@ -121,6 +125,11 @@ stage() {
 	stage_start=$SECONDS
 	[ -n "$log" ] && stage_line=$(wc -l <"$log")
 	say "==> $1"
+}
+
+# What a pass leaves to a later gate.
+say_owed() {
+	say "NOT TRIED on a card: the reference views, by these drivers; the next gate with one free besides the monitor's tries them"
 }
 
 # A stage not run, and why.
@@ -139,6 +148,8 @@ end_stage() {
 
 finish() {
 	local status=$?
+	# The views on a card stop at those being drawn, as after one that failed.
+	[ -z "$views" ] || touch "build/$headless_preset/frames-gpu/failed" || true
 	# A signal ends the run with the status of the last command that finished, which is often 0.
 	[ "$complete" -eq 1 ] || [ "$status" -ne 0 ] || status=143
 	if [ "$status" -eq 0 ]; then
@@ -165,6 +176,13 @@ finish() {
 		if [ "$status" -ne 0 ]; then
 			echo "gate FAILED (exit $status)"
 		else
+			if [ "$to_try" = none ]; then
+				rm -f "$owed_file"
+			else
+				mkdir -p "$(dirname "$owed_file")"
+				echo "$to_try" >"$owed_file"
+				log="" say_owed
+			fi
 			gate_record_passed "$key" "$(options)"
 		fi
 	} | if [ -n "$log" ]; then tee -a "$log" >&3; else cat; fi
@@ -177,10 +195,19 @@ stage "documents: markdown links, kanban cards, the scripts' tests"
 gate_doc_checks source/tools/unreal/test_jettison_unreal.py
 
 end_stage
+# What a gate could not try on a card is left beside its base, "all" or "first" as below, and the next one
+# with a card free besides the monitor's tries it, whatever changed.
+owed_file="$(gate_base_file "$(options)")-views"
+owed="$(cat "$owed_file" 2>/dev/null || true)"
+gpus=()
+[ "$smoke" -eq 0 ] || [ ${#software[@]} -gt 0 ] || mapfile -t gpus < <(usable_gpus)
+paying=0
+[ -z "$owed" ] || [ ${#gpus[@]} -lt 2 ] || paying=1
 head="$(gate_tree)" && key="$(gate_key_of "$head" "$(options)")" ||
 	{ echo "gate FAILED: the inputs have no key" >&2; exit 1; }
-if [ "$force" -eq 0 ] && message="$(gate_passed_before "$key")"; then
+if [ "$force" -eq 0 ] && [ "$paying" -eq 0 ] && message="$(gate_passed_before "$key")"; then
 	say "$message"
+	[ -z "$owed" ] || say_owed
 	trap - EXIT
 	exit 0
 fi
@@ -195,19 +222,18 @@ affected() {
 }
 stage "scope (scripts/affected.py)"
 everything=1
-# The cards the reference views are tried on, beside the smoke test, at some 22 minutes a card: all of
-# them by a driver no gate has passed with, and weekly; the first, whose driver is the others', for a
-# program that changed, or the compiler that makes them (devenv.lock).
-tried=none
+# The cards the reference views are to be tried on: all of them by a driver no gate has passed with, and
+# weekly; the first, whose driver is the others', for a program that changed, or the compiler that makes
+# them (devenv.lock).
 if ! base="$(gate_base "$(options)")"; then
 	reach="everything: $base"
-	tried=all
+	to_try=all
 else
 	found="$(affected --print scope changed)"
 	reach="${found%%$'\n'*}"
 	read -ra changed <<<"${found#*$'\n'}"
-	case " ${changed[*]}" in *" assets/shaders/"* | *" devenv.lock"*) tried=first ;; esac
-	[ "$weekly" -eq 0 ] || tried=all
+	case " ${changed[*]}" in *" assets/shaders/"* | *" devenv.lock"*) to_try=first ;; esac
+	[ "$weekly" -eq 0 ] || to_try=all
 	if [ "$full" -eq 1 ]; then
 		reach="everything: --full"
 	elif [ "$reach" = some ]; then
@@ -215,6 +241,10 @@ else
 		reach="what changed since the gate passed on tree ${base::12} reaches (${#changed[@]} files)"
 	fi
 fi
+if [ "$owed" = all ] || [ "$to_try" = none ]; then to_try="${owed:-$to_try}"; fi
+# Off the workstation no card has a name to try them on.
+[ ${#gpus[@]} -gt 0 ] || to_try=none
+[ "$paying" -eq 0 ] || reach+=", and the reference views an earlier gate could not try on a card"
 current="scope: $reach"
 say "==> $current"
 if [ "$reach" = documents ]; then
@@ -232,7 +262,7 @@ configure() {
 	cmake --preset "$1" ${werror[@]+"${werror[@]}"}
 	targets=()
 	suites=()
-	if [ "$everything" -eq 0 ]; then
+	if [ "$everything" -eq 0 ] && [[ "$reach" != documents* ]]; then
 		found="$(affected --build-dir "$dir" --print targets tests)"
 		{
 			read -ra targets
@@ -319,6 +349,7 @@ build_and_test clang-cpu "$cpu_only" :
 # targets depend on the engine's assets and the test content, the frames' views among them.
 drawn=$everything
 case "$debug_targets" in *" render_test "* | *" ground "* | *" sound-lab "*) drawn=1 ;; esac
+[ "$paying" -eq 0 ] || drawn=1
 
 if [ "$smoke" -eq 1 ] && [ "$drawn" -eq 0 ]; then
 	skip "smoke test and reference frames" "nothing they cover changed"
@@ -331,7 +362,6 @@ elif [ "$smoke" -eq 1 ]; then
 	# On lythir, on each card free to draw (scripts/lib/gpus.sh): the 5070 Ti unless the local AI holds
 	# it, then the 5060 Ti; elsewhere on the one the renderer chooses.
 	if [ ${#software[@]} -eq 0 ]; then
-		gpus=()
 		mapfile -t gpus < <(usable_gpus)
 		[ ${#gpus[@]} -gt 0 ] || gpus=("")
 		build_smoke=--build
@@ -339,19 +369,18 @@ elif [ "$smoke" -eq 1 ]; then
 		every_hit=()
 		if [ ${#gpus[@]} -eq 1 ] && [ -n "${gpus[0]}" ]; then
 			every_hit=(--no-every-hit)
-			skip "every kind of hit by every lamp, and the reference views tried" "only the monitor's card is free"
-			tried=none
+			skip "every kind of hit by every lamp" "only the monitor's card is free"
+			[ "$to_try" = none ] || skip "reference views tried on a card" "only the monitor's card is free"
+		elif [ "$to_try" = all ]; then
+			trying=("${gpus[@]}")
+		elif [ "$to_try" = first ]; then
+			trying=("${gpus[0]}")
 		fi
 		for gpu in "${gpus[@]}"; do
 			stage "smoke test: $headless_preset (offscreen, ${gpu:-GPU}, packed)"
 			./scripts/smoke-test.sh --preset "$headless_preset" "$build_smoke" --offscreen --packed \
 				${gpu:+--gpu "$gpu"} ${every_hit[@]+"${every_hit[@]}"} ${werror[@]+--werror}
 			build_smoke=--no-build
-			if [ -n "$gpu" ] && [ "$tried" != none ]; then
-				stage "reference views tried: $headless_preset (offscreen, $gpu, not compared)"
-				./scripts/capture.sh --preset "$headless_preset" --no-build --references --gpu "$gpu"
-				[ "$tried" = all ] || tried=none
-			fi
 		done
 	else
 		stage "smoke test: $headless_preset (X11 GLFW build, virtual display, packed)"
@@ -359,8 +388,38 @@ elif [ "$smoke" -eq 1 ]; then
 	fi
 	# The frames phase 10 is judged by, against the references kept beside views.txt; always on
 	# lavapipe, which the references were taken on (scripts/capture.sh).
-	stage "reference frames: $headless_preset (lavapipe, virtual display)"
-	./scripts/capture.sh --preset "$headless_preset" --no-build --references
+	if [ ${#trying[@]} -eq 0 ]; then
+		stage "reference frames: $headless_preset (lavapipe, virtual display)"
+		./scripts/capture.sh --preset "$headless_preset" --no-build --references
+	else
+		# Beside them, the same views on the cards, one card after another: lavapipe has the cores, and a card's
+		# views take two. Both are heard out, and the summary has how each went.
+		stage "reference frames: $headless_preset (lavapipe, virtual display), and the views tried on a card"
+		mkdir -p "build/$headless_preset"
+		views_log="build/$headless_preset/views-tried.log"
+		try_views() {
+			local card
+			for card in "${trying[@]}"; do
+				if ! ./scripts/capture.sh --preset "$headless_preset" --no-build --references --gpu "$card"; then
+					echo "tried: $card FAILED in $((SECONDS - stage_start)) s"
+					return 1
+				fi
+				echo "tried: $card passed in $((SECONDS - stage_start)) s"
+			done
+		}
+		try_views >"$views_log" 2>&1 &
+		views=$!
+		went="lavapipe passed"
+		./scripts/capture.sh --preset "$headless_preset" --no-build --references --beside-card || went="lavapipe FAILED"
+		went+=" in $((SECONDS - stage_start)) s"
+		wait "$views" && to_try=none
+		views=""
+		went+="$(sed -n 's/^tried: /, /p' "$views_log" | tr -d '\n')"
+		cat "$views_log"
+		current+=": $went"
+		say "$went"
+		[[ "$went" != *FAILED* ]]
+	fi
 else
 	skip "smoke test and reference frames" "--skip-smoke"
 fi
