@@ -1362,6 +1362,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   where a texel's ray is from one surface in one frame and from the other in the next and its own history is another's: mended alone,
   such texels began afresh each frame and flickered by up to 20 of the display's 255 steps. They take the history of the texels about
   that are of their own surface, as a moving one does: 3 steps. [Glossy reflections](rendering.md#glossy-reflections)
+- **A shaped lamp's fitting is not mirrored beside its highlight** (2026-12-29, J203). The two are one light, and a mirror of either kind showed it twice: 1.97 times
+  what the fitting alone or the highlight alone gives, by the sharp ray and by a lobe's. It was the most of the noise on shiny metal too, for few of a lobe's
+  rays find a lamp and the highlight is worked out whole. What the highlight gives is taken from the glow a ray meets, and not the fitting
+  left out, so that a lamp fading to its range's end does not leave the mirror all at once; and it is shadowed as the highlight is, by a ray to the lamp's middle, or the end of a
+  panel whose middle is hidden went from a window that sees it. [Light shapes](rendering.md#light-shapes)
 - **A glossy program keeps its sharp ray wherever the ray program has one** (2026-12-27, J49c). It was built without for a material
   rougher than the roughness a lobe begins to spread from, by a test the shader's own did not agree with: at that very roughness, 0.15
   by default, neither traced and the mirror showed the cube alone, and an anisotropic lobe, which is never spread, lost its sharp ray

@@ -205,11 +205,44 @@ void AddHitLights(
 		            frame.sunColorLux.rgb * (frame.sunColorLux.a * sunLit);
 }
 
+// How far past a lamp's shape, in metres, what glows is still its fitting.
+const float kFittingReach = 0.02;
+
+// Whether a place is on a lamp's fitting: its lens or its bulb, which glows as brightly as the lamp shines.
+bool OnFitting(Light light, vec3 at)
+{
+	vec3 from = at - light.positionRange.xyz;
+	vec3 along = light.along.xyz;
+	from -= along * clamp(dot(from, along), -light.along.w, light.along.w);
+	return length(from) <= max(light.lamp.x, light.lamp.z) + kFittingReach;
+}
+
+// What of a glow is not a lamp's with a shape, whose highlight on the surface the ray left has it already: what glows and is
+// no lamp stays whole, and a fitting as far as the lamp's light does not reach that surface, by its range or for what hides
+// its middle, by which the highlight is shadowed.
+vec3 GlowPastLamps(vec3 glow, vec3 at, vec3 seenFrom)
+{
+	if ((kFitsLights & kFitsShapes) == 0u || glow == vec3(0.0))
+		return glow;
+	uint end = frame.counts.x + frame.probes.z;
+	uint index = frame.counts.x;
+	while (index < end && (ShapeOf(lights[index]) == kShapeNone || !OnFitting(lights[index], at)))
+		++index;
+	if (index == end)
+		return glow;
+	Light light = lights[index];
+	float nits = light.colorCandelas.a * ShapeBrightness(light, OutlineSeen(light, seenFrom), seenFrom);
+	if (nits > 0.0 && LightCastsShadows(light.directionType.w))
+		nits *= LocalShadow(seenFrom, at - seenFrom, light, 0.0);
+	return max(glow - light.colorCandelas.rgb * nits, vec3(0.0));
+}
+
 // The light the surface a ray hits sends back along it, the pixel's view there so many metres broad. It
 // is lit as mesh.frag's plain surface is, whatever lobes its material has besides, by the sun, shadowed by
-// a ray of its own, the local lights, the environment, whose cube is all it mirrors, and what it glows with.
-vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
+// a ray of its own, the local lights and the environment, whose cube is all it mirrors. What it glows with is apart.
+vec3 HitLit(vec3 origin, vec3 direction, RayHit hit, float breadth, out vec3 glow)
 {
+	glow = vec3(0.0);
 	HitPoint point;
 	point.instance = rayInstances[hit.draw];
 	point.hit = hit;
@@ -244,7 +277,8 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	if (sets.w == kHitGlow)
 	{
 		color *= point.instance.emissiveScale;
-		return HitTexture(point, kHitBaseColor).rgb * color.rgb * color.a;
+		glow = HitTexture(point, kHitBaseColor).rgb * color.rgb * color.a;
+		return vec3(0.0);
 	}
 
 	// Put back for the surface that mirrors this one.
@@ -333,7 +367,7 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 		face = -face;
 		bulge = -bulge;
 	}
-	vec3 glow = emissive.rgb * emissive.a;
+	glow = emissive.rgb * emissive.a;
 	if ((kFitsLights & kFitsDecals) != 0u && sets.w != kHitPlain)
 	{
 		float takes = 1.0;
@@ -362,7 +396,6 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	vec3 reflected = reflect(direction, normal);
 	Surroundings around = SurroundingsAt(at, normal, normal, reflected, false);
 	vec3 radiance =
-	    glow +
 	    EnvironmentBase(
 	        surface, lobes, SurroundingIrradiance(around, normal, 0.0),
 	        SurroundingRadiance(around, reflected, surface.roughness), scaleBias, orm.r,
@@ -380,6 +413,14 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	    frame.sunDirection.w != 0.0 && (dot(normal, toSun) > 0.0 || behind), at + face * lift, radiance);
 	backThrough = drawnThrough;
 	return radiance;
+}
+
+// All of it. The glow is seen to past the rest, with nothing of the hit still held: in among it, the loop cost these rays a thirtieth more.
+vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
+{
+	vec3 glow;
+	vec3 lit = HitLit(origin, direction, hit, breadth, glow);
+	return lit + GlowPastLamps(glow, origin + direction * hit.distance, origin);
 }
 
 // Whether a body, which is not in the structure, stands nearer along a ray than a distance.

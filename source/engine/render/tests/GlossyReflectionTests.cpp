@@ -1035,3 +1035,87 @@ TEST_CASE("Exposure: a change leaves no light in a glossy reflection that the ne
 		CHECK(light(stage.Shot(), shown) < 0.05f);
 	}
 }
+
+
+TEST_CASE(
+    "Glossy reflections of a light: a lamp's fitting is mirrored once, and what is no lamp's still is")
+{
+	MirrorStage stage{MirrorStage::kMiddle};
+	if (!stage.pRenderer)
+		return;
+	constexpr float kGlow = 0.4f;
+	constexpr double kFront = 0.021;
+	entt::registry &registry = stage.scene.Registry();
+	const entt::entity lamp = registry.create();
+	const glm::dvec3 face = MirrorStage::PlatePlace(1) - glm::dvec3{0.0, 0.0, kFront};
+	registry.emplace<Scene::WorldTransformComponent>(lamp);
+	const auto shine = [&](const glm::dvec3 &at)
+	{
+		registry.get<Scene::WorldTransformComponent>(lamp).matrix = glm::translate(glm::dmat4{1.0}, at);
+	};
+
+	// As bright as the plate, whose face towards the mirror it is.
+	Scene::LightComponent light;
+	light.shape = Scene::LightShape::Panel;
+	light.length = static_cast<float>(2.0 * MirrorStage::kPlate.x);
+	light.width = static_cast<float>(2.0 * MirrorStage::kPlate.y);
+	light.range = 1000.0f;
+	light.lumens = std::numbers::pi_v<float> * 1000.0f * kGlow * light.length * light.width;
+
+	// By a sharp ray, and by a lobe's.
+	for (const float roughness : {0.1f, 0.4f})
+	{
+		CAPTURE(roughness);
+		stage.Set(GlossyReflections::High, {.roughness = roughness, .glow = kGlow});
+		registry.destroy(stage.plates[0]);
+		registry.destroy(stage.plates[2]);
+		const auto mirrored = [&]
+		{
+			stage.Frames(Stage::kSettled);
+			const TextureData frame = stage.Shot();
+			const std::uint32_t row = MirrorStage::Row(frame, 0.0);
+			float sum = 0.0f;
+			for (std::uint32_t x = MirrorStage::Column(frame, 2.2); x < MirrorStage::Column(frame, 3.0);
+			     ++x)
+				sum += MirrorStage::LightAt(frame, x, row);
+			return sum;
+		};
+		const float plate = mirrored();
+		CHECK(plate > 1.0f);
+
+		// A lamp elsewhere leaves the plate its reflection, but for what little of its own light is
+		// there.
+		registry.emplace_or_replace<Scene::LightComponent>(lamp, light);
+		shine(face + glm::dvec3{0.0, 60.0, 0.0});
+		CHECK(mirrored() == doctest::Approx(plate).epsilon(0.03));
+		shine(face);
+		const float both = mirrored();
+		registry.remove<Scene::MeshComponent>(stage.plates[1]);
+		const float highlight = mirrored();
+		CHECK(both == doctest::Approx(highlight).epsilon(0.03));
+		CHECK(both == doctest::Approx(plate).epsilon(0.1));
+		registry.remove<Scene::LightComponent>(lamp);
+	}
+
+	// Its middle hidden from the mirror, by which its light is shadowed there, and not its near end:
+	// the end is mirrored as if there were no lamp.
+	stage.Put(
+	    "base/materials/dark.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
+	                                         "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
+	                                         "  - {name: metallicRoughness, value: [1, 1, 0, 0]}\n");
+	stage.PlaceBox(
+	    registry.create(), {3.44, 0.0, 0.6}, {0.25, 0.8, 0.02}, "materials/dark.material.yaml");
+	stage.Set(GlossyReflections::High, {.roughness = 0.1f, .glow = kGlow});
+	const auto end = [&]
+	{
+		stage.Frames(Stage::kSettled);
+		const TextureData frame = stage.Shot();
+		return MirrorStage::LightAt(
+		    frame, MirrorStage::Column(frame, 2.85), MirrorStage::Row(frame, 0.0));
+	};
+	const float alone = end();
+	CHECK(alone > 0.8f * kGlow);
+	light.castsShadows = true;
+	registry.emplace_or_replace<Scene::LightComponent>(lamp, light);
+	CHECK(end() == doctest::Approx(alone).epsilon(0.03));
+}

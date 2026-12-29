@@ -488,8 +488,9 @@ draw their rays to places all over the shape, and their blur goes by a disc near
   the normal. Seen along a floor (75°) a dielectric's is up to a third off, and a panel half under a rough metal's horizon is up to 1.9 times
   as bright as it should be: the fit's own error, not the sum's.
 - A tube's ends send nothing.
-- Where a fitting glows and rays trace reflections, a smooth floor shows both the light's highlight and the mesh mirrored, as with [any
-  lamp](#reflections-by-rays).
+- Where a fitting glows and rays trace reflections, a mirror shows the light's highlight and leaves out as much of the mesh's glow
+  (`GlowPastLamps`), sharp or glossy: the two together would be the lamp twice. What glows and is no light's own shape is mirrored whole, and
+  so is as much of a fitting as its light is short of at that range. A lamp of no shape still shows [both](#reflections-by-rays).
 - A profile is a type C file's, with `TILT=NONE`. A pattern has no colour.
 
 **What it costs.** By light, for a whole view of 2560 x 1440 lit by it, rough figures of the opaque pass taken beside other work (2026-12-29, eight
@@ -885,8 +886,8 @@ reflections](#glossy-reflections), which the player may ask for, blur it by that
   the coat's weight and what each leaves the lobe beneath are as they were. The ray has met what stands in the way,
   so [ambient occlusion](rendering-effects.md#ambient-occlusion) no longer dims what is traced; the material's own
   occlusion map, whose cavities no ray sees, still does. The sun's and the lights' highlights are the lit surface's
-  own, as before, and the cube has no sun in it, so neither counts twice; a lamp's glowing mesh and its light's
-  highlight are both seen, as they are without rays.
+  own, as before, and the cube has no sun in it, so neither counts twice; nor does [a lamp with a shape](#light-shapes). Of one with none the
+  glowing mesh and the light's highlight are both seen, as they are without rays.
 - **Clear coat** traces a ray of its own along its own normal, so a coated surface whose base is smooth too traces
   two. Sheen and hair have no mirror and keep the sky. An eye reflects at its cornea; other skin mirrors the
   cube alone. A planet's surface mirrors the cube alone.

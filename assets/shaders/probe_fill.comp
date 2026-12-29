@@ -52,9 +52,6 @@ shared vec4 brought[kProbeRays];
 // How many times over the rays behind each texel of its light were asked.
 shared float askings[kProbeGroup];
 
-// How far past a lamp's shape, in metres, what glows is still its fitting.
-const float kFittingReach = 0.02;
-
 // How far off what a probe meets is held to be at the most, in steps between probes: past every place that reads it.
 const float kProbeFarthest = 2.0;
 
@@ -64,11 +61,7 @@ bool OnLamp(vec3 at)
 {
 	for (uint index = frame.counts.x; index < frame.counts.x + frame.probes.z; ++index)
 	{
-		Light light = lights[index];
-		vec3 from = at - light.positionRange.xyz;
-		vec3 along = light.along.xyz;
-		from -= along * clamp(dot(from, along), -light.along.w, light.along.w);
-		if (length(from) <= max(light.lamp.x, light.lamp.z) + kFittingReach)
+		if (OnFitting(lights[index], at))
 			return true;
 	}
 	return false;
