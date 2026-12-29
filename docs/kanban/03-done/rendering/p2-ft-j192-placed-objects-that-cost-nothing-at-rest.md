@@ -28,7 +28,7 @@ and uploads, moved or not.
 Closed on 2026-12-29 **with its bar not met**: 50,000 objects at rest take some 2 ms of the main thread, and not 0.1, where they took over 50. What they cost goes by their 100 models and no longer by the things, and [where it ended](#what-goes-by-the-models)
 says why it was left there. No world hash moved. One capture did: [`ground-hill`](../../../../source/test/frames/views.txt)'s reference has its still things where their rows put them.
 
-What is left is on other cards: a cluster's coming, its going and a cut, with the 5 ms of the crossing, on [J199](../../02-in-progress/rendering/p3-ft-j199-clusters-come-and-go-in-short-frames.md), and the sixth step of the design, trees thinned out far off, on
+What is left is on other cards: a cluster's coming, its going and a cut, with the 5 ms of the crossing, on [J199](p3-ft-j199-clusters-come-and-go-in-short-frames.md), and the sixth step of the design, trees thinned out far off, on
 [J136d](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md).
 
 ## Measured by
