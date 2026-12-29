@@ -1937,7 +1937,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Recorded music goes by a clock by being resampled, and is bent to it, not jumped** (2026-12-30, J207; that it goes by one whoever leads is the user's). [Music by a clock](audio.md#music-by-a-clock)
   - **Resampled:** what is struck stays as sharp as it was and is where the clock has it within 0.01 ms, for a sixth of a millisecond of every 100 mixed. Its pitch moves, 17 cents for 1 %, which the few in a hundred that gear drifts by do not show, and a tempo a quarter off does.
   - **Not stretched, by the engine.** Read of and tried on drums over a held chord, at 0.8 to 1.25 of their tempo. Cutting the sound into pieces laid closer or further apart is cheap, but put struck notes up to 15.6 ms off and
-    had a held chord warble, its noise up from -67 dB to between -10 and -46. A phase vocoder holds a chord and dulls what is struck, and costs some fifteen times the resampling. Which of these is wanted is one sort of game's to say.
+    had a held chord warble, its noise up from -67 dB to between -10 and -46. A phase vocoder holds a chord and dulls what is struck, and costs some fifteen times the resampling. Which of these is wanted, and with what library, is one sort of game's to say, so the engine has
+    a place for a game's own and no stretcher (the user's question, 2026-12-30). That place gets frames and gives frames: reading, laps, the clock and the delay stay the engine's, being what is easily got wrong. `StreamFeed` was there already and has none of these.
+    [A game's own stretcher](audio.md#a-games-own-stretcher)
   - **Taken up over half a second and by 1 % at most**, since a jump clicks or repeats, and a bend of 17 cents for so short a time is not heard as one. Rejected: following each time told, which gives jitter as warble.
   - **Decoded whole**, not streamed: a song position may be anywhere, and a page read then is late.
 - **JACK is a small client of our own, one for sound out and in, and is met only when it is asked for by name** (2026-12-30, J207). Read in the sources of miniaudio 0.11.26 and PipeWire 1.6.12, and tried

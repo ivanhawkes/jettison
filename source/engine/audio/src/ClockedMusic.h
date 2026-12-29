@@ -6,8 +6,10 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <span>
+#include <vector>
 
 #include <jettison/audio/AudioSystem.h>
 
@@ -40,7 +42,8 @@ struct MusicCourse
 };
 
 // A piece of music that goes by a clock (docs/audio.md, "Music by a clock"), read from its file, which
-// is decoded whole, wherever the clock has it. It is resampled, so its pitch goes with its speed.
+// is decoded whole, wherever the clock has it. It is resampled, so its pitch goes with its speed, or
+// stretched by the game's own.
 //
 // Go is the main thread's and Read the mix thread's; the rest is told to either.
 class ClockedMusic final : public StreamFeed
@@ -48,7 +51,9 @@ class ClockedMusic final : public StreamFeed
   public:
 	// The file is of one channel or two and at the mixer's rate, may still be being decoded, and
 	// outlives this. Until it is told otherwise the piece plays from its start at its own tempo.
-	ClockedMusic(ma_resource_manager_data_source &file, std::uint32_t channels, bool loops);
+	ClockedMusic(
+	    ma_resource_manager_data_source &file, std::uint32_t channels, bool loops,
+	    std::shared_ptr<MusicStretcher> pStretcher);
 
 	std::uint32_t Channels() const override
 	{
@@ -84,11 +89,19 @@ class ClockedMusic final : public StreamFeed
 	// How many frames it settles where it is at once.
 	static constexpr std::size_t kStep = 64;
 
+	// Where the stretcher was at each of the last steps: as many as it may be behind, and those either
+	// side of a place between.
+	static constexpr std::size_t kPlaces = MusicStretcher::kMostBehind / kStep + 2;
+
 	void Step(std::span<float> out);
 	const MusicLine *LineAt(double frame) const;
 	bool Begin(double at, double speed);
 	void Smooth(double speed);
 	void Resample(double step, std::span<float> out);
+	void StartStretching();
+	void HearStretched(std::span<float> out);
+	void Stretch(std::span<float> out);
+	double StretchedPlace(std::size_t frames) const;
 	void Take(std::int64_t from, std::span<float> into);
 	void ReadFile(std::int64_t from, std::span<float> into);
 
@@ -117,5 +130,20 @@ class ClockedMusic final : public StreamFeed
 	std::uint32_t m_leaps{0};
 	double m_at{0.0};
 	double m_speed{1.0};
+
+	// The game's stretcher, or null, and its delay; whether the piece is far enough off its own tempo
+	// for it, and whether it runs; how much of what is heard is its, and in how many frames it first
+	// has something to be heard; where it is to be next, some way ahead of what is heard; and the frame
+	// of the file it takes next.
+	std::shared_ptr<MusicStretcher> m_pStretcher;
+	MusicStretcher::Delay m_behind;
+	std::vector<float> m_leadIn;
+	bool m_wants{false};
+	bool m_stretches{false};
+	float m_share{0.0f};
+	std::size_t m_warming{0};
+	double m_ahead{0.0};
+	std::int64_t m_taken{0};
+	std::array<double, kPlaces> m_places{};
 };
 } // namespace Jettison::Audio

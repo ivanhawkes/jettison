@@ -10,9 +10,12 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <random>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -208,6 +211,65 @@ Errors Off(
 	errors.rms = std::sqrt(errors.rms / std::max(to - from - errors.missing, 1));
 	return errors;
 }
+
+
+// A stretcher as plain as can be, half as loud so that it is told from the engine's own: what it is
+// given drawn out or pressed together by straight lines, for which it has to be given one frame ahead
+// at the least, as late as it says it is.
+struct PlainStretcher final : Audio::MusicStretcher
+{
+	explicit PlainStretcher(Delay itsDelay) : delay{itsDelay}, late(delay.made + 1)
+	{
+	}
+
+
+	Delay Behind() const override
+	{
+		return delay;
+	}
+
+
+	void Begin(std::span<const float> before, double speed) override
+	{
+		++begun;
+		wrong += before.size() != kLeadIn * 2 ? 1 : 0;
+		speeds = {speed, speed};
+		std::ranges::copy(before, had.begin());
+		std::ranges::fill(late, 0.0f);
+	}
+
+
+	void Make(std::span<const float> given, std::span<float> made) override
+	{
+		wrong += made.size() > 128 || given.size() > 600 ? 1 : 0;
+		std::ranges::copy(given, had.begin() + kLeadIn * 2);
+		const double speed = static_cast<double>(given.size()) / static_cast<double>(made.size());
+		speeds = {std::min(speeds.first, speed), std::max(speeds.second, speed)};
+		for (std::size_t frame = 0; frame < made.size() / 2; ++frame)
+		{
+			// From as far back in what it had as it is given ahead.
+			const double at =
+			    static_cast<double>(kLeadIn - delay.given) + speed * static_cast<double>(frame);
+			const auto whole = static_cast<std::size_t>(at);
+			const float share = static_cast<float>(at - static_cast<double>(whole));
+			late[(next + delay.made) % late.size()] =
+			    0.5f * std::lerp(had[whole * 2], had[whole * 2 + 2], share);
+			made[frame * 2] = made[frame * 2 + 1] = late[next];
+			next = (next + 1) % late.size();
+		}
+		std::shift_left(
+		    had.begin(), had.begin() + static_cast<std::ptrdiff_t>(kLeadIn * 2 + given.size()),
+		    static_cast<std::ptrdiff_t>(given.size()));
+	}
+
+	Delay delay;
+	int begun{0};
+	int wrong{0};
+	std::pair<double, double> speeds;
+	std::vector<float> had = std::vector<float>(kLeadIn * 2 + 1024);
+	std::vector<float> late;
+	std::size_t next{0};
+};
 
 
 // How much of a second of a sound is at a pitch.
@@ -495,6 +557,83 @@ TEST_CASE(
 	    refusal("version: 1\nsound: a.flac\ntempo: 90\n") ==
 	    "defs/music/b: another is of 'a.flac' too");
 	CHECK_FALSE(refusal("version: 1\nsound: b.flac\ntempo: -3\n").empty());
+}
+
+
+TEST_CASE(
+    "Music by a clock: a game's own stretcher is given the piece, and is on the clock however late it "
+    "is")
+{
+	Scratch scratch;
+	const std::vector<float> piece = Ticks();
+	scratch.Put(kPiece, Wav(piece));
+	using Delay = Audio::MusicStretcher::Delay;
+	for (const Delay delay : {Delay{1, 0}, Delay{1, 40}, Delay{2880, 4320}, Delay{8192, 8192}})
+		for (const double speed : {0.8, 0.98, 1.0, 1.25, 2.0})
+		{
+			CAPTURE(delay.made);
+			CAPTURE(speed);
+			MusicClock clock;
+			clock.Set(At(0.4003), 0.0, kTempo * speed);
+			AudioSystem audio{scratch.files, Told()};
+			const auto pStretcher = std::make_shared<PlainStretcher>(delay);
+			audio.PlayMusic(kPiece, true, 0.0f, pStretcher);
+			const std::vector<float> heard = Mix(audio, 0.0, 12.0, [&](double) { return &clock; });
+			const Errors errors =
+			    Off(heard, piece, 3, static_cast<int>(11.5 * 2.0 * speed),
+			        [&](double place) { return 0.4003 + place * 0.5 / speed; });
+			CHECK(errors.missing == 0);
+			CHECK(errors.worst < 0.1);
+			CHECK(std::abs(audio.Counters().musicLate) < 0.0001);
+			CHECK(pStretcher->begun == (speed == 1.0 ? 0 : 1));
+			CHECK(pStretcher->wrong == 0);
+
+			// Half as loud where it is the stretcher's.
+			const float loudest = *std::max_element(heard.begin() + 96000, heard.end());
+			CHECK(loudest == doctest::Approx(speed == 1.0 ? 0.9f : 0.45f).epsilon(0.12));
+		}
+
+	// Through a step and a ramp of tempo, back to its own, where it is the file again, and a jump.
+	const auto pStretcher = std::make_shared<PlainStretcher>(Delay{2880, 4320});
+	AudioSystem audio{scratch.files, Told()};
+	audio.PlayMusic(kPiece, true, 0.0f, pStretcher);
+	MusicClock clock;
+	clock.Set(At(0.0), 0.0, 120.0);
+	const std::vector<float> heard =
+	    Mix(audio, 0.0, 30.0,
+	        [&](double now)
+	        {
+		        if (std::abs(now - 4.0) < 0.001)
+			        clock.SetTempo(At(now), 140.0);
+		        if (now > 8.0 && now < 12.0)
+			        clock.SetTempo(At(now), 140.0 - 5.0 * (now - 8.0));
+		        if (std::abs(now - 12.0) < 0.001)
+			        clock.SetTempo(At(now), 120.0);
+		        if (std::abs(now - 20.0) < 0.001)
+			        clock.Set(At(now), 5.0, 100.0);
+		        return &clock;
+	        });
+	const auto off = [&](int from, int to)
+	{
+		return Off(
+		    heard, piece, from, to,
+		    [&](double place)
+		    {
+			    const auto at = clock.TimeOf(place);
+			    return std::chrono::duration<double>{(at ? *at : At(0.0)).time_since_epoch()}.count();
+		    });
+	};
+	const Errors last = off(7, 20);
+	MESSAGE("stretched, after a jump: ", last.rms, " ms, at worst ", last.worst);
+	CHECK(last.missing == 0);
+	CHECK(last.worst < 0.1);
+	CHECK(pStretcher->begun == 2);
+	CHECK(pStretcher->speeds.first < 0.86);
+	CHECK(*std::max_element(heard.begin() + 16 * 48000, heard.begin() + 19 * 48000) > 0.8f);
+
+	CHECK_THROWS_AS(
+	    audio.PlayMusic(kPiece, true, 0.0f, std::make_shared<PlainStretcher>(Delay{0, 8193})),
+	    std::invalid_argument);
 }
 
 

@@ -294,7 +294,7 @@ How: [audio](audio.md).
 | Ducking | In | Music gives way to speech, by rules a game writes as data ([J147](kanban/03-done/audio-and-animation/p3-ft-j147-music-lowered-under-speech.md)) |
 | Reverb | In | By the [rooms](audio.md#rooms) the listener is in or hears through a [door](audio.md#doors), three at most, boxes in the scene or a model and how each sounds as data ([J148](kanban/03-done/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md), [J181](kanban/03-done/audio-and-animation/p4-ft-j181-a-room-heard-from-outside-it.md)); outdoors, air that dulls what is far and two echoes ([J184](kanban/03-done/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md)); reflections and headphones by [the epic after it](kanban/00-epics/audio-and-animation/p4-ep-j180-environmental-audio-of-our-own.md) |
 | Where the music was as a note was struck | In | [One clock](audio.md#the-time-of-a-note) for both, and a tempo that may change under it ([J207](kanban/02-in-progress/audio-and-animation/p1-ft-j207-instruments-by-jack-and-midi.md)) |
-| Recorded music at another tempo | In | [By a clock](audio.md#music-by-a-clock), the game's or other gear's, its pitch going with its speed (J207) |
+| Recorded music at another tempo | In | [By a clock](audio.md#music-by-a-clock), the game's or other gear's, its pitch going with its speed, or kept by [a game's own stretcher](audio.md#a-games-own-stretcher): the engine has none (J207) |
 | Instruments and microphones, live | In | [By JACK](audio.md#live-input), on Linux: judged as they came, and heard with a game's effects in the block they came in. The effects are the game's (J207) |
 | Sounds for cues | In | A game maps events, clips' events and any cue of its own to sounds as data |
 

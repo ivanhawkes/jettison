@@ -1569,10 +1569,12 @@ class AudioState
 
 	// Not asked its length, which an MP3 with no frame count in its header is read through to find,
 	// every frame, before the sound is made: only a playlist's crossfade needs it.
-	SourceHandle StartMusic(std::string_view virtualPath, bool loop, ma_uint64 fadeFrames)
+	SourceHandle StartMusic(
+	    std::string_view virtualPath, bool loop, ma_uint64 fadeFrames,
+	    std::shared_ptr<MusicStretcher> pStretcher)
 	{
 		if (const auto piece = m_pieces.find(virtualPath); piece != m_pieces.end())
-			return FadeInto(StartClocked(piece->second, loop), fadeFrames);
+			return FadeInto(StartClocked(piece->second, loop, std::move(pStretcher)), fadeFrames);
 		return FadeInto(
 		    Start(
 		        virtualPath, Bus::Music,
@@ -1587,7 +1589,8 @@ class AudioState
 	// it is, once there is a clock.
 	// shortcut: 23 MB of memory a minute, 32-bit; as 16-bit, or a page at a time, once a game's are
 	// long.
-	SourceHandle StartClocked(const MusicPiece &piece, bool loop)
+	SourceHandle StartClocked(
+	    const MusicPiece &piece, bool loop, std::shared_ptr<MusicStretcher> pStretcher)
 	{
 		auto pFile = std::make_unique<ma_resource_manager_data_source>();
 		ma_result result = ma_resource_manager_data_source_init(
@@ -1610,7 +1613,7 @@ class AudioState
 			Refuse(piece.sound, result);
 			return {};
 		}
-		auto pClocked = std::make_shared<ClockedMusic>(*pStream, channels, loop);
+		auto pClocked = std::make_shared<ClockedMusic>(*pStream, channels, loop, std::move(pStretcher));
 		const SourceHandle handle =
 		    StartFeed(pClocked, Bus::Music, MA_SOUND_FLAG_NO_SPATIALIZATION | MA_SOUND_FLAG_NO_PITCH);
 		Source *pSource = Find(handle);
@@ -3439,10 +3442,17 @@ SourceHandle AudioSystem::PlayFlat(std::string_view virtualPath, Bus bus, bool l
 }
 
 
-SourceHandle AudioSystem::PlayMusic(std::string_view virtualPath, bool loop, float fadeSeconds)
+SourceHandle AudioSystem::PlayMusic(
+    std::string_view virtualPath, bool loop, float fadeSeconds,
+    std::shared_ptr<MusicStretcher> pStretcher)
 {
+	if (pStretcher)
+		if (const auto [given, made] = pStretcher->Behind();
+		    std::max(given, made) > MusicStretcher::kMostBehind)
+			throw std::invalid_argument{"music is stretched by what is further behind than is kept"};
 	m_pState->EndPlaylist();
-	return m_pState->StartMusic(virtualPath, loop, m_pState->Frames(fadeSeconds));
+	return m_pState->StartMusic(
+	    virtualPath, loop, m_pState->Frames(fadeSeconds), std::move(pStretcher));
 }
 
 

@@ -50,6 +50,7 @@ Then MIDI sent, for backing parts and to keep other gear in time (the user's, 20
 Then recorded music by whichever clock (the user's, 2026-12-30).
 
 - **[Music by a clock](../../../audio.md#music-by-a-clock)**, `AudioSystem::SetMusicClock`: a piece that says its tempo and first beat, by `defs/music`, is played at the clock's tempo and place, whether the engine leads or a `MidiFollower` does. Resampled, so its pitch goes with it ([why](../../../decisions.md#audio)); small errors taken up slowly, and a jump only where the clock has one.
+- **[A game's own stretcher](../../../audio.md#a-games-own-stretcher)**, `Audio::MusicStretcher`: a game that wants the pitch kept gives `PlayMusic` one, which is handed the piece's frames and says its delay, and the engine keeps it on the clock. The engine has none itself, being one sort of game's want (the user's question, 2026-12-30). A worked example with a library is on the branch `j207-music-stretched`, which is not to be merged.
 - **The sound lab**'s own music goes by its clock, or by one that comes; L plays drums over a chord, and [ and ] turn the tempo.
 
 **Met by test**, by the suites `input`, `audio`, `time`, `platform` and `sample-sound-lab`, an instrument being a port the suite makes:
@@ -63,7 +64,7 @@ Then recorded music by whichever clock (the user's, 2026-12-30).
 - 14,400 ticks given ahead in five minutes went at most 0.24 ms late, and following another's clock that jitters by 1 ms, 0.86 ([the figures](../../../ui.md#midi-output)).
 - Every note of a part went once and was let go, by 30 random runs of stops, jumps, tempos, delays and long frames, and at a port's closing, a crash, an abort, SIGINT, SIGTERM and SIGHUP.
 - An input whose own sound was fed back to it, 11 to 200 ms later and 1.2 to 6 times as loud, by one pitch or all, was cut in each of 18 ways and let nothing out over 3 dB under full scale. It had come to that for 0.4 s or less by then, but for the slowest, 1.2 times as loud each 200 ms: 1.3 s. A held chord and a struck one, a note with a tremolo, drums and a swelling roll, their peaks at full scale, were not cut in 12 s of each.
-- Music by a clock had its beats within 0.01 ms of a steady one's at 0.8 to 1.25 of its tempo, 0.32 of one that jitters by 1 ms, and 2.0 through steps and ramps between 100 and 140 a minute, [and was back on it after](../../../audio.md#music-by-a-clock); by the suite's JACK as each beat left the card, 200 ms of delay counted. With no clock it is its file, to the bit.
+- Music by a clock had its beats within 0.01 ms of a steady one's at 0.8 to 1.25 of its tempo, 0.32 of one that jitters by 1 ms, and 2.0 through steps and ramps between 100 and 140 a minute, [and was back on it after](../../../audio.md#music-by-a-clock); by the suite's JACK as each beat left the card, 200 ms of delay counted. With no clock it is its file, to the bit. A plain stretcher of the suite's was within 0.1 ms, at four delays up to 8192 frames and 0.8 to 2 times the tempo.
 - On the user's machine the ports are listed by their names, and `MidiSport 4x4 MIDI 1` opened and was listened to for three seconds, with nothing played on it.
 
 ## What remains
@@ -138,7 +139,7 @@ Nothing has yet been sent to a real instrument. The lab sends to none until N ch
 ### Music at another tempo, by the user's ear
 
 1. `scripts/sound-lab.sh`, and press L: drums over a held chord, at their own tempo.
-2. Press ] once and again, up to 1.25, and [ down to 0.8. Each press bends it to the new tempo with no click, a beat lost or a beat doubled, and its pitch goes with it. Tell us from which number on the pitch is wrong to you.
+2. Press ] once and again, up to 1.25, and [ down to 0.8. Each press bends it to the new tempo with no click, a beat lost or a beat doubled, and its pitch goes with it. Tell us from which number on the pitch is wrong to you: it is from there that a game would want a stretcher.
 3. With N and C the Triton follows it as it is turned.
 4. With the drum machine leading, as below, and M pressed, the drums of L go by it: on its beat, silent when it stops, and on from where it was at a continue. Tell us whether the two are ever apart to the ear, with `--jack`, since any other output's own delay is not known.
 

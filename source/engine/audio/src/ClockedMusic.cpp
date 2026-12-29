@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace Jettison::Audio
 {
@@ -22,6 +23,17 @@ constexpr double kFastest = 4.0;
 // cents of pitch.
 constexpr double kTakenUp = 0.5;
 constexpr double kMostBent = 0.01;
+
+// The same for what is stretched, whose pitch does not show it.
+constexpr double kTakenUpStretched = 0.15;
+constexpr double kMostHurried = 0.05;
+
+// How far off its own tempo a piece is stretched, and how near it is before it no longer is: under a
+// tenth of a semitone, which resampling it by is not heard; and the frames it goes from the one to the
+// other over.
+constexpr double kStretchedFrom = 0.005;
+constexpr double kStretchedTo = 0.0025;
+constexpr float kCross = 960.0f;
 
 // A clock's tempo is evened out over so many seconds, and the less the further it has gone from that,
 // being then no jitter but another tempo: by twice as much at so far off.
@@ -79,9 +91,16 @@ const MusicLine *MusicCourse::LineAt(double frame) const
 }
 
 
-ClockedMusic::ClockedMusic(ma_resource_manager_data_source &file, std::uint32_t channels, bool loops)
-    : m_pFile{&file}, m_channels{channels}, m_loops{loops}
+ClockedMusic::ClockedMusic(
+    ma_resource_manager_data_source &file, std::uint32_t channels, bool loops,
+    std::shared_ptr<MusicStretcher> pStretcher)
+    : m_pFile{&file}, m_channels{channels}, m_loops{loops}, m_pStretcher{std::move(pStretcher)}
 {
+	if (m_pStretcher)
+	{
+		m_behind = m_pStretcher->Behind();
+		m_leadIn.resize(MusicStretcher::kLeadIn * kMixChannels);
+	}
 	(void)Filter();
 	m_told.lines[0].speed = 1.0;
 	m_told.count = 1;
@@ -139,16 +158,30 @@ void ClockedMusic::Step(std::span<float> out)
 
 	// What is wanted no more, or elsewhere, is let out first.
 	const double off = wanted - m_at;
-	const bool stays = pLine != nullptr && m_leaps == m_course.leaps && std::abs(off) < kLost * kRate;
+	const bool waits = m_wants && m_share < 1.0f;
+	const bool stays =
+	    pLine != nullptr && m_leaps == m_course.leaps && (waits || std::abs(off) < kLost * kRate);
 	if (stays)
 		m_late.store(off / pLine->speed / kRate, std::memory_order_relaxed);
 
-	if (pLine != nullptr)
-		Smooth(pLine->speed);
-	const double bent = stays ? std::clamp(off / (kTakenUp * kRate), -kMostBent, kMostBent) : 0.0;
-	const double step = m_speed * (1.0 + bent);
-	Resample(step, out);
-	m_at += step * frames;
+	if (stays)
+		m_wants = m_pStretcher && std::abs(m_speed - 1.0) > (m_wants ? kStretchedTo : kStretchedFrom);
+	if (m_wants && !m_stretches)
+		StartStretching();
+
+	// The stretcher goes at the tempo there will be when what it is given then is heard.
+	if (const MusicLine *pThen = m_wants ? LineAt(frame + static_cast<double>(m_behind.made)) : pLine)
+		Smooth(pThen->speed);
+	if (m_share < 1.0f)
+	{
+		// At its own pitch until the stretcher has something to be heard.
+		const double bent = stays ? std::clamp(off / (kTakenUp * kRate), -kMostBent, kMostBent) : 0.0;
+		const double step = m_wants ? 1.0 : m_speed * (1.0 + bent);
+		Resample(step, out);
+		m_at += step * frames;
+	}
+	if (m_stretches)
+		HearStretched(out);
 
 	if (stays && m_level == 1.0f)
 		return;
@@ -184,6 +217,9 @@ bool ClockedMusic::Begin(double at, double speed)
 	m_leaps = m_course.leaps;
 	m_at = at;
 	m_speed = speed;
+	m_wants = false;
+	m_stretches = false;
+	m_share = 0.0f;
 	m_level = std::abs(before[0]) + std::abs(before[1]) < kQuiet ? 1.0f : 0.0f;
 	return true;
 }
@@ -232,6 +268,77 @@ void ClockedMusic::Resample(double step, std::span<float> out)
 		out[frame * kMixChannels] = left;
 		out[frame * kMixChannels + 1] = right;
 	}
+}
+
+
+// From where the music will be when the first of what it now makes is heard.
+void ClockedMusic::StartStretching()
+{
+	const double heard = static_cast<double>(m_frame + m_behind.made);
+	const MusicLine *pLine = LineAt(heard);
+	m_stretches = true;
+	m_ahead = pLine != nullptr ? pLine->At(heard) : m_at;
+	m_warming = m_behind.given + m_behind.made;
+	m_taken =
+	    static_cast<std::int64_t>(std::floor(m_ahead)) + static_cast<std::int64_t>(m_behind.given);
+	Take(m_taken - static_cast<std::int64_t>(MusicStretcher::kLeadIn), m_leadIn);
+	m_pStretcher->Begin(m_leadIn, m_speed);
+}
+
+
+// Crosses from what is resampled to what is stretched, once there is something of that, or back.
+void ClockedMusic::HearStretched(std::span<float> out)
+{
+	const std::size_t frames = out.size() / kMixChannels;
+	std::array<float, kStep * kMixChannels> stretched{};
+	Stretch(std::span{stretched}.first(out.size()));
+	if (m_warming > 0)
+		m_warming -= std::min(m_warming, frames);
+	else
+		for (std::size_t at = 0; at < out.size(); ++at)
+		{
+			if (at % kMixChannels == 0)
+				m_share = std::clamp(m_share + (m_wants ? 1.0f : -1.0f) / kCross, 0.0f, 1.0f);
+			out[at] = m_share < 1.0f ? std::lerp(out[at], stretched[at], m_share) : stretched[at];
+		}
+	if (m_share == 1.0f)
+		m_at = StretchedPlace(frames);
+	m_stretches = m_wants || m_share > 0.0f;
+}
+
+
+void ClockedMusic::Stretch(std::span<float> out)
+{
+	const auto frames = static_cast<double>(out.size() / kMixChannels);
+	const double heard = static_cast<double>(m_frame + m_behind.made);
+	const MusicLine *pLine = LineAt(heard);
+	const double off = pLine != nullptr ? pLine->At(heard) - m_ahead : 0.0;
+	const double hurried = std::clamp(off / (kTakenUpStretched * kRate), -kMostHurried, kMostHurried);
+	if (m_frame % kStep == 0)
+		m_places[m_frame / kStep % kPlaces] = m_ahead;
+	m_ahead += m_speed * (1.0 + hurried) * frames;
+
+	constexpr auto kMostGiven = static_cast<std::size_t>(kStep * kFastest * (1.0 + kMostHurried)) + 2;
+	std::array<float, kMostGiven * kMixChannels> given;
+	const std::int64_t to =
+	    static_cast<std::int64_t>(std::floor(m_ahead)) + static_cast<std::int64_t>(m_behind.given);
+	const auto next = std::span{given}.first(static_cast<std::size_t>(to - m_taken) * kMixChannels);
+	Take(m_taken, next);
+	m_taken = to;
+	m_pStretcher->Make(next, out);
+}
+
+
+// Where in the file what is heard after these frames is, by what the stretcher was given then.
+double ClockedMusic::StretchedPlace(std::size_t frames) const
+{
+	if (m_behind.made < kStep)
+		return m_ahead - m_speed * static_cast<double>(m_behind.made);
+	const std::uint64_t frame = m_frame + frames - m_behind.made;
+	const std::uint64_t step = frame / kStep;
+	return std::lerp(
+	    m_places[step % kPlaces], m_places[(step + 1) % kPlaces],
+	    static_cast<double>(frame % kStep) / kStep);
 }
 
 

@@ -680,7 +680,7 @@ audio.SetMusicClock(&clock);   // once a frame: a MusicClock of the game's, or f
 
 - **The clock's crotchet 0 is the piece's first beat.** Music that loops goes round as often as it takes. Before the clock has a place, where it stands, and slower than a quarter or faster than four times the piece's own tempo, it is silent.
 - **It is heard when the clock has it**, `OutputDelay` counted, so with [JACK](#by-jack) a beat leaves the card on the beat. What another output's device adds is not known, and it is that much late.
-- **It is resampled, so its pitch goes with its speed**: 17 cents for 1 %, a semitone for 6. At its own tempo it is its file, to the bit. [Why so](decisions.md#audio)
+- **It is resampled, so its pitch goes with its speed**: 17 cents for 1 %, a semitone for 6. At its own tempo it is its file, to the bit. [Why so](decisions.md#audio). A game that wants its pitch kept [brings its own way](#a-games-own-stretcher).
 - **Small errors are taken up slowly**, over half a second, by going at most 1 % faster or slower for it. It jumps only as the clock does, by a start, a stop, a continue or a song position, or where it is more than a tenth of a second off. What it leaves is faded out and what it comes to in, in 2.7 ms each.
 - **With no clock it goes on from where it is at its own tempo**, and music that says no tempo is played as ever, to the bit, clock or none. So are the pieces of a playlist, which fade by their own lengths.
 - **`SetPitch` does nothing to it**, and `PlayPositionAt` says how long it has played, not where in the file it is: the clock says that. So a clock is never set from the place of a piece that goes by it.
@@ -699,6 +699,27 @@ How far its beats are from the clock's, in milliseconds, by the suite: a tick ea
 | To 100 over 16 s | 1.06 | 1.56 | 0.02 |
 
 What a followed clock is itself out by [comes on top](ui.md#following-anothers-clock). `AudioCounters::musicLate` says how late the music is by its clock now.
+
+#### A game's own stretcher
+
+Music at another tempo and its own pitch is the game's to make, by a `MusicStretcher` it gives `PlayMusic`:
+
+```cpp
+struct Stretcher final : Audio::MusicStretcher
+{
+	Delay Behind() const override;                                         // how far ahead it is given the piece, and how late it is
+	void Begin(std::span<const float> before, double speed) override;      // anew, after these frames of the piece
+	void Make(std::span<const float> given, std::span<float> made) override; // so many frames out of so many
+};
+audio.PlayMusic("audio/music/march.flac", true, 0.0f, std::make_shared<Stretcher>());
+```
+
+- **It has only to turn frames into frames.** The engine reads the piece and its laps, keeps to the clock, evens out its jitter, and gives it as many frames as the clock wants to go by; the delay it says it has is counted, so that what it makes is on the beat.
+- **It is used from half of 1 % off the piece's own tempo**, till it is within a quarter. Nearer than that the engine resamples, which is not heard, and at its own tempo the piece is its file.
+- **As it begins, its delay is played over** at the piece's own pitch and tempo, then crossed into it in 20 ms. So a piece that starts at another tempo is for that long off the clock, a tenth of a second at 25 % off being 25 ms. A jump begins it anew.
+- **It runs on the mixing thread**, by [the rules of `LiveListener`](#live-input), 64 frames at a time at most: work that comes in lumps is its own to spread.
+
+#### What it costs
 
 A piece resampled costs the mixer 17 µs for each 10 ms, and 2 at its own tempo; 40 sounds beside it cost 55 (roughly, on a busy machine, 2026-12-30; [the benchmark](build-and-gates.md#benchmark)).
 
@@ -1195,7 +1216,7 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/include/jettison/audio/LiveInput.h`: what a game listens to and treats of [live input](#live-input); `src/LiveInputNode.h`, that in the mix; `src/JackClient.h`, the machine's JACK.
   `tests/FakeJack.cpp` is the suite's own JACK.
 - `source/engine/audio/src/MixClock.h`: the frame the mixer is at by the steady clock; `source/engine/time/include/jettison/time/MusicClock.h`, tempo and place in the music.
-- `source/engine/audio/include/jettison/audio/MusicPieces.h`: the pieces' definitions; `src/ClockedMusic.h`, a piece as it goes by the clock; `tests/MusicTests.cpp`, how far it is off.
+- `source/engine/audio/include/jettison/audio/MusicPieces.h`: the pieces' definitions; `src/ClockedMusic.h`, a piece as it goes by the clock, resampled or by a game's `MusicStretcher` (`AudioSystem.h`); `tests/MusicTests.cpp`, how far it is off.
 - `source/engine/audio/src/PitchResampler.h`: what the mixer pitches a sound with, miniaudio's own sums in less time.
 - `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions, their doors, and what is heard of them where the listener is;
   `src/RoomNode.h`, the three heard in the mix.

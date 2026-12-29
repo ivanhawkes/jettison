@@ -485,6 +485,38 @@ class StreamFeed
 	virtual void Read(std::span<float> interleaved) = 0;
 };
 
+// A game's own way of having music at another tempo, in place of the engine's, which moves its pitch
+// (AudioSystem::PlayMusic). It is used where the clock's tempo is more than half a hundredth off the
+// piece's own; nearer than that the engine's is not heard. Samples are interleaved, of kMixChannels at
+// kMixRate. All but Behind is called on the thread that mixes, in real time, as LiveListener is: it may
+// not allocate, lock, wait for anything or throw.
+class MusicStretcher
+{
+  public:
+	virtual ~MusicStretcher() = default;
+
+	// Its delay, in frames, kMostBehind of each at most: how much further on in the piece it is given
+	// than what it makes of that then, and how much later than that what it makes comes out. The engine
+	// is as much ahead, so that nothing is heard late. Asked once, as the piece begins.
+	struct Delay
+	{
+		std::size_t given{0};
+		std::size_t made{0};
+	};
+	static constexpr std::size_t kMostBehind = 8192;
+	virtual Delay Behind() const = 0;
+
+	// It begins anew, with nothing of what it had. Before are the kLeadIn frames of the piece that come
+	// before the first it is given next, and speed how many of those it is about to be given for each
+	// it makes. What it makes first, as long as its delay, is not heard.
+	static constexpr std::size_t kLeadIn = 8192;
+	virtual void Begin(std::span<const float> before, double speed) = 0;
+
+	// Fills made, 64 frames at most, with what the piece's next frames, given, come to in that time:
+	// how many those are is the speed that is wanted, and changes from one call to the next.
+	virtual void Make(std::span<const float> given, std::span<float> made) = 0;
+};
+
 // An input that is listened to (AudioSystem::Live).
 struct LiveInputState
 {
@@ -570,7 +602,11 @@ class AudioSystem
 	// released; 0 cuts, and so does a negative or NaN duration. A fade is at most 2^32 - 1 frames,
 	// about 25 hours at 48 kHz. Ends a playlist. A piece that cannot be played leaves the music playing
 	// as it was.
-	SourceHandle PlayMusic(std::string_view virtualPath, bool loop = true, float fadeSeconds = 0.0f);
+	// The stretcher, kept as long as the piece plays, is for one that goes by a clock (SetMusicClock),
+	// and unused by any other; throws std::invalid_argument for one more than kMostBehind behind.
+	SourceHandle PlayMusic(
+	    std::string_view virtualPath, bool loop = true, float fadeSeconds = 0.0f,
+	    std::shared_ptr<MusicStretcher> pStretcher = nullptr);
 
 	// The pieces one after another, in turn, the last followed by the first; each fades into the next
 	// over crossfadeSeconds as it nears its end. The first fades in at once, as the music playing, if
@@ -591,7 +627,7 @@ class AudioSystem
 	// The clock that music goes by from now on, whoever leads it: said once a frame, as what the clock
 	// says of the time to come may change. A piece PlayMusic was given that says its tempo
 	// (AudioOptions::pieces) is heard at the clock's place, OutputDelay counted, at the clock's tempo,
-	// its pitch going with its speed as a tape's does.
+	// its pitch going with its speed as a tape's does, or as the game's own MusicStretcher has it.
 	// It jumps, and falls silent, only as the clock does; what little it is off by it takes up. It is
 	// silent while the clock has no place or stands, and at less than a quarter of its own tempo or
 	// more than four times it. With null, as the system starts, it goes on from where it is at its own
