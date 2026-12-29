@@ -1,7 +1,6 @@
 # Two rooms to light and dress (docs/rendering.md, "Two rooms"): a corridor of six bays, lined within the station kit's
 # hull, and past a door a lounge with a window on space, by the lamps in them alone and the sun through that window. Each
-# lamp shines as its fitting is sold to; there are no others to fill what is dark, which is what the light that bounces
-# is to be judged by. Its models and textures are scripts/make-room-models.py's.
+# lamp shines as its fitting is sold to; there are no others to fill what is dark, which is lit by what bounces. Its models and textures are scripts/make-room-models.py's.
 version: 3
 entities:
   - id: exposure
@@ -115,13 +114,16 @@ entities:
       mieHeight: 1200
       mieAnisotropy: 0.8
     mesh: {shape: sphere, color: [0.2, 0.24, 0.23], material: materials/planets/habitable-earthlike-a.material.yaml, emissiveScale: [1, 1, 1, 0]}
-  # What each rings as (docs/audio.md, "Rooms"): boxes from wall to wall, and the door between them.
+  # What each rings as (docs/audio.md, "Rooms"), and the probes its light comes round by (docs/rendering.md, "Rooms lit
+  # by probes"): boxes from wall to wall, and the door between them.
   - id: corridor-room
     transform: {translation: [0, 1.15, 6.36], scale: [1.4, 1.2, 6]}
     room: {sound: corridor}
+    probes: {spacing: 0.8}
   - id: lounge-room
     transform: {translation: [-1.5, 1.6, -4], scale: [4.5, 1.6, 4]}
     room: {sound: lounge}
+    probes: {spacing: 0.8}
   - id: door
     transform: {translation: [0, 1.05, 0.18], scale: [0.55, 1.05, 0.28]}
     door: {open: 1}

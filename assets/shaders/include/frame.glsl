@@ -83,6 +83,9 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// The meshlets' pages asked for ahead of the view, x: by what share of its distance nearer a mesh is taken to be
 	// (meshlet_cull.glsl's MeshletAheadSphere), 0 in a frame that asks for what it draws alone.
 	vec4 meshletAhead;
+	// The probe volumes (probes.glsl), x: how many are read, 0 in a frame with none; y: the atlases' layer they are read
+	// from; z: the lights that follow the view's in the light list, for what rays meet.
+	uvec4 probes;
 } frame;
 
 // The exposure, which exposure.comp makes before anything is lit, and meter.comp counts the finished frame's light

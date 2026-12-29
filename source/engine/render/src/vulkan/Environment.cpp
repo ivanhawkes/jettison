@@ -23,9 +23,11 @@ namespace Jettison::Render
 {
 namespace
 {
-// The stages the environment lights in: a puff's vertices too (puff_light.glsl).
-constexpr VkPipelineStageFlags2 kSampledBy =
-    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+// The stages the environment lights in: a puff's vertices too (puff_light.glsl), and what the probes'
+// rays meet (probe_fill.comp).
+constexpr VkPipelineStageFlags2 kSampledBy = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+                                             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 
 // sky.frag built as sky_capture.
 struct CapturePushConstants

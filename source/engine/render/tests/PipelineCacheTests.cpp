@@ -474,7 +474,7 @@ TEST_CASE("Pipeline cache: a reload waits for nothing, and replaces all of a pro
 	REQUIRE(Within(
 	    [&]
 	    {
-		    cache.FitLights();
+		    cache.FitLights(kFitsShapes);
 		    return VkPipeline{first} != firstReloaded;
 	    }));
 	CHECK(cache.ReloadChanged() == line);

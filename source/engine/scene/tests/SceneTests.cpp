@@ -663,6 +663,31 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Scene: a volume of probes is a box and the spacing between them, and is saved as it was read")
+{
+	Scene scene;
+	scene.LoadText(
+	    "version: 3\nentities:\n  - id: hall\n    transform:\n      scale: [20, 5, 10]\n"
+	    "    probes: {spacing: 0.75, margin: 0}\n  - id: cabin\n    probes: {}\n");
+	const std::string saved = scene.SaveText();
+	scene.LoadText(saved);
+	const auto probes = [&](const char *id)
+	{ return scene.Registry().get<ProbeVolumeComponent>(FindById(scene.Registry(), id)); };
+	CHECK(probes("hall").spacing == 0.75f);
+	CHECK(probes("hall").margin == 0.0f);
+	CHECK(probes("cabin").spacing == ProbeVolumeComponent{}.spacing);
+	CHECK(scene.SaveText() == saved);
+
+	const auto refuses = [&](const std::string &entity, const char *reason)
+	{ CheckRefused(scene, "  - id: r\n" + entity, reason); };
+	refuses("    probes: {spacing: 0}\n", "not a number of metres above 0");
+	refuses("    probes: {spacing: .nan}\n", "not a number of metres above 0");
+	refuses("    probes: {margin: -0.1}\n", "not a number of metres from 0");
+	refuses("    transform: {scale: [1, 0, 1]}\n    probes: {}\n", "have no size");
+}
+
+
 TEST_CASE("Scene: it has one air at most, saved as it was read, and none is a vacuum's")
 {
 	Scene scene;

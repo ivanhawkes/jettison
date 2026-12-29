@@ -80,7 +80,7 @@ the same terms. The backend records the plan with dynamic rendering and synchron
 
 Every pass is in every frame's plan, except `screenshot`, which is there only when the swapchain can
 be read back; `depth-pyramid` and `depth-prepass-late`, only where the meshlet path is on;
-`acceleration-structures`, `ray-check` and `rays-view`, only in a frame that something
+`acceleration-structures`, `probes`, `ray-check` and `rays-view`, only in a frame that something
 [traces rays](#ray-tracing) in, its plans compiled beside the others;
 `opaque-copy` and `transparent`, which only a frame with a refractive draw runs, a second plan the list
 compiles ([refraction](rendering-effects.md#refraction)); and
@@ -129,7 +129,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    the frame's deformed vertices, which every pass after it draws ([the deform pass](#the-deform-pass)).
    In a frame that traces rays, as every frame with a sun does where [its shadows are
    traced](#sun-shadows-by-rays), **`acceleration-structures`** (compute) then builds what they are traced against
-   ([ray tracing](#ray-tracing)).
+   ([ray tracing](#ray-tracing)). **`probes`** (compute, `probe_fill`), in a frame that fills the rooms' probes, gives them a share of their rays ([rooms lit by probes](#rooms-lit-by-probes)).
 3. **`sun-shadows`** (graphics). Each cascade renders its casters, depth only, into one layer of the
    shadow map ([sun shadows](#sun-shadows)). A scene with no sun only clears them, and a frame that
    traces the sun's shadows draws and clears nothing.
@@ -215,8 +215,7 @@ Three rules (2026-12-27), so that what is planned can be added without taking ap
    before the [fog](kanban/00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md), or it would shine through it. The transparent draws
    and particles come after, each asking for the fog in front of it.
 2. **Indirect light is asked for in one place.** A new program or pass takes it from `lighting.glsl`'s and `light_reach.glsl`'s functions and never reads the
-   sky's cubes itself, so that [probes](kanban/00-epics/rendering/p4-ep-j135-bounced-light.md) can stand in for the sky. The direct reads there are
-   today are gathered by [J135a](kanban/01-to-do/rendering/p4-ft-j135a-rooms-lit-by-probes.md).
+   sky's cubes itself, so that [probes](#rooms-lit-by-probes) can stand in for the sky. Only a ray that meets nothing reads them directly.
 3. **What moves a vertex says where it was.** It gives the vertex's place last frame by the same function as this frame's, and moves it alike in every
    pass that draws it, so that the depth, the shadows and the [motion](rendering-effects.md#temporal-anti-aliasing) agree. The
    [deform pass](#the-deform-pass) does, and so does [the wind](#plants).
@@ -457,6 +456,70 @@ for the rest of the run.
 The `light-shapes` reference view has all of it, over a floor polished on one side and rough on the other
 (`source/test/content/scene/light-shapes.yaml`).
 
+### Rooms lit by probes
+
+What a lamp lights lights what is about it. In a room that is most of what reaches a ceiling, or a wall turned from the lamps. A **probe volume** is a box of points,
+the probes, that each hold the light arriving there from every side; a surface in the box is lit by those about it in place of [the sky](#the-environment).
+The method is Majercik et al.'s, from "[Dynamic Diffuse Global Illumination with Ray-Traced Irradiance Fields](https://jcgt.org/published/0008/02/01/)" (JCGT 2019) and
+"[Scaling Probe-Based Real-Time Dynamic Global Illumination for Production](https://jcgt.org/published/0010/02/01/)" (JCGT 2021).
+
+```yaml
+  - id: lounge-room
+    transform: {translation: [-1.5, 1.6, -4], scale: [4.5, 1.6, 4]}   # half its sides, from wall to wall
+    probes: {spacing: 0.8, margin: 0.3}                               # metres; 1 and 0.3 when left out
+```
+
+- **The grid** (`Render::PlaceProbes`) has whole cells as near the spacing as fit, with a probe in the middle of each, so none starts in the wall its box ends at. A volume moves and turns
+  with its entity, light and all, for its light is kept by its own axes. 0.5 to 1 m suits a furnished room.
+- **A probe** (`probe.glsl`) is two square tiles in two atlases of half floats, each the sphere folded flat: the light over pi on a surface facing each way, 6 x 6 texels, and the mean and mean square of how far off
+  what it meets is, 14 x 14, each with an edge of a texel for filtered reads. There are three layers, one read and two worked in: 7.5 KiB a probe.
+- **A surface** (`probes.glsl`) reads the eight probes about it from a quarter of a step off itself, each by how near it is, whether it is before the surface, and how much of the place it sees by its distances. That last is what stops a lit
+  room's probes from lighting the dark one next door.
+- **One way in.** `SurroundingIrradiance` and `SurroundingRadiance` give the probes' light where a place has some, so everything lit takes it: surfaces and their coats, hair, skin, glass, particles and smoke, a mirror too rough to be traced, and what a
+  reflection's ray hits. The probes know nothing sharper than what falls on a surface, so any lobe of a surface has the light on one that faces where its base mirrors.
+- **Between two volumes** the one a place is deeper in has it, and both share it where they are as deep to within the margin. Past a box's edge its light gives way to the sky's over the margin.
+  A margin wider than the wall between two rooms has the floor and ceiling by that wall lit a little by both, so give thin walls a small one.
+- **Ambient occlusion** counts for less there. The probes know what is about a place down to their spacing, and what is nearer sends on part of the light it hides, by the surface's
+  own colour (`ProbeAccess`; Jimenez et al., "Practical Real-Time Strategies for Accurate Indirect Occlusion", 2016).
+
+**They are filled by rays** (`Render::ProbeField`, `probe_fill.comp`), 128 a probe in each of 48 steps. A ray is lit where it ends as a [reflection's](#reflections-by-rays) hit is: by the lamps with their shapes, the sun, what glows, and the last
+step's probes, which is a bounce more. The first twelve steps each replace the last, and the rest are averaged. What glows within 2 cm of a lamp's shape is its own fitting, and brings nothing, or
+it would count twice. A probe that meets the backs of things with more than a quarter of its rays stands in a wall and is not read.
+
+They are filled as a scene loads, once its models are in and behind the fade that waits for them; when a volume comes within 2 km of the camera or changes size; and by the console's `fill_probes`. What was shown stays till
+the new is whole. Nothing else moves them yet: a lamp put out leaves its light on the walls ([J135b](kanban/01-to-do/rendering/p4-ft-j135b-probes-kept-up-by-rays.md)).
+
+A device with no ray queries has the sky, as if there were no volumes. The code that reads probes is compiled in only once a scene has a volume, as for [light shapes](#light-shapes).
+
+**Against a path tracer.** `scene/red-wall.yaml` is a white room with one red wall and one lamp. `scripts/red-wall-reference.py` builds the same room from that file in Blender, renders it with Cycles, and compares the engine's frame
+with it by parts:
+
+| Part, mean of the three colours | Of Cycles' light | Without ambient occlusion |
+| --- | --- | --- |
+| The red wall, the right wall, the middle of the far one | 1.01 | 1.01 to 1.02 |
+| The ceiling | 1.03 | 1.07 to 1.08 |
+| The far wall by the red one, and by the white one | 0.95, 0.97 | 1.05, 1.04 |
+| The front of the low box | 0.88 | 0.99 |
+| The floor in the tall box's shadow | 0.90 | 1.08 |
+| The far corner | 0.86 | 1.07 |
+
+A pixel is off by 6.5% in the mean, 4.2% without occlusion. The largest difference to the eye is the lamp's shadow, which a panel throws soft in Cycles and which here has a hard edge unless
+[soft shadows](#soft-shadows-by-a-lamp) are on.
+
+**What it costs**, at 2560 x 1440 in the [two rooms](#two-rooms), rough figures taken beside other work (2026-12-29):
+
+| | 5060 Ti | 5070 Ti |
+| --- | --- | --- |
+| Reading them, the corridor | 0.44 ms | 0.24 ms |
+| The door between | 0.50 ms | 0.26 ms |
+| The lounge, whose floor and panes mirror | 1.04 ms | 0.56 ms |
+| Its window | 1.08 ms | 0.56 ms |
+
+Reading is over the 0.3 ms asked for. One probe a place in place of eight still costs half as much in the corridor, so much of it is there being such code in the middle of a lit program at all, as
+[glossy reflections](#glossy-reflections) found; four save under a tenth of a millisecond. A third of the lounge's is in what its mirrors show. A scene with no volume costs what it did.
+
+Filling gives up to 2,048 probes their rays in a frame, so a room of up to that many takes 48 frames, 0.8 s at 60 a second. The two rooms' 575 took 0.21 ms of each on the 5060 Ti and 0.10 ms on the 5070 Ti, which by proportion is 0.75 ms for 2,048 on the first. They take 4.2 MiB.
+
 ### Two rooms
 
 `source/test/content/scene/two-rooms.yaml` is where the work on interiors is judged (J133): a corridor of six bays, lined within the station kit's hull, and past a door a
@@ -464,11 +527,11 @@ lounge of 9 by 8 m with a window on space. `scripts/make-room-models.py` makes i
 
 - **Its lamps are what such fittings are sold as**, by [shape](#light-shapes): panels of 3,600 and 3,400 lumens, tubes of 1,500 behind a valance, a globe of 2,000. The sun is as it is
   at Saturn, 1,500 lux, for the glass lets all of it in.
-- **No lamp stands for the light that bounces**, so a ceiling, and a wall turned from the lamps, are near black. That is what is still wrong with a room, and what the cards after it mend.
+- **No lamp stands for the light that bounces**: a [probe volume](#rooms-lit-by-probes) in each room holds it.
 - **The console's `sequence two-rooms`** walks from the far end of the corridor to the window in 21 s, with a clap in each room to hear [its ring](audio.md#rooms).
 
 Four moments of that walk are reference views (`two-rooms-corridor`, `-door`, `-lounge` and `-window`), and what each costs at 2560 x 1440 is below, by the
-[benchmark](build-and-gates.md#benchmark). Rough figures, taken beside other work (2026-12-29). *Everyday* is what a card with ray queries has by default, all shadows, reflections and occlusion by rays; the other is `--best`.
+[benchmark](build-and-gates.md#benchmark) and without their probes, whose cost is [above](#rooms-lit-by-probes). Rough figures, taken beside other work (2026-12-29). *Everyday* is what a card with ray queries has by default, all shadows, reflections and occlusion by rays; the other is `--best`.
 
 | | 5060 Ti, everyday | its opaque pass | `--best` | 5070 Ti, everyday | its opaque pass | `--best` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -3271,6 +3334,8 @@ committed images.
 - The sun's and the local lights' shadows are the only effects that trace rays; the rest are planned in [dense geometry and ray
   tracing](dense-geometry-and-ray-tracing.md). The frame a model is first traced in waits for its
   structure's build.
+- [Probes](#rooms-lit-by-probes) stay where the grid puts them: one that is a hair's breadth from a surface can leave a faint edge in the light there. Moving such a one, as the second paper does, waits for a
+  room that needs it. At most 32 volumes and 16,384 probes are read; what is over is left out with a warning.
 - A reflection's hit walks every light within 2 km of the camera, which a scene of many hundreds would want a grid
   over the world for ([J128](kanban/03-done/geometry-and-ray-tracing/p6-ft-j128-lamps-in-what-is-reflected.md)).
 - Occlusion culling tests each meshlet by itself, in both phases of the prepass and in the opaque pass:

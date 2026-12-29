@@ -4,7 +4,7 @@
 // cascades (shadows.glsl), or, in the programs' RAY_QUERY variants (Render::DevicePaths::rayShadows), by
 // a ray (rays.glsl), as the local lights that cast are, which nothing shadows otherwise.
 //
-// Fragment stages only, since it finds the cluster from gl_FragCoord. Needs frame.glsl.
+// Fragment stages only, since it finds the cluster from gl_FragCoord, but for what rays meet (NO_PIXEL). Needs frame.glsl.
 
 #ifndef JETTISON_LIGHTING_GLSL
 #define JETTISON_LIGHTING_GLSL
@@ -15,6 +15,16 @@
 #include "light_reach.glsl"
 #include "post.glsl"
 #include "soft_shadows.glsl"
+
+// The pixel shaded. A program of none (probe_fill.comp), which lights what its rays meet, defines NO_PIXEL and calls nothing
+// that asks for it.
+#ifdef NO_PIXEL
+const vec4 kPixelAt = vec4(0.0);
+#define dFdx(value) (value)
+#define dFdy(value) (value)
+#else
+#define kPixelAt gl_FragCoord
+#endif
 
 // The star system's environment (Render::Environment): the sky's radiance prefiltered for GGX at
 // one roughness per level, and the lookup table by n.v and roughness: the split sum's scale and bias, and
@@ -40,7 +50,7 @@ float SurfaceAmbientAccess()
 {
 	if (frame.effects.x == 0u)
 		return 1.0;
-	return texelFetch(ambientAccessMap, ivec2(gl_FragCoord.xy), 0).r;
+	return texelFetch(ambientAccessMap, ivec2(kPixelAt.xy), 0).r;
 }
 
 // The radiance prefiltered for a lobe of a roughness, along a direction, in nits, which the cubes hold as whites
@@ -51,11 +61,18 @@ vec3 PrefilteredRadiance(vec3 direction, float roughness)
 }
 
 // The other way in, beside light_reach.glsl's SurroundingIrradiance: as a lobe of a roughness mirrors it along a way.
-vec3 SurroundingRadiance(Shelter shelter, vec3 direction, float roughness)
+// Probes know nothing sharper than what falls on a surface, so any lobe of a surface is that on one that faces where its base
+// mirrors.
+vec3 SurroundingRadiance(Surroundings around, vec3 direction, float roughness)
 {
+	Shelter shelter = around.shelter;
+	if (around.probes.share >= 1.0)
+		return around.probes.mirrored * kNitsPerWhite;
 	vec3 light = textureLod(environmentSpecular, direction, roughness * frame.environment.x).rgb;
 	if (shelter.cover > 0.0)
 		light = ShelteredLight(shelter, direction, light);
+	if (around.probes.share > 0.0)
+		light = mix(light, around.probes.mirrored, around.probes.share);
 	return light * kNitsPerWhite;
 }
 
@@ -82,7 +99,7 @@ const float kHairSkyRoughness = 0.6;
 // fibre, towards the viewer, through the fibre's own scattering of a light from there (HairScattering),
 // its lobes widened to the sky's and nothing through from behind, taken over the half of the directions
 // that side (2 pi) and at most all of it.
-vec3 HairEnvironment(Surface surface, Lobes lobes, Shelter shelter, vec3 toViewer, float access)
+vec3 HairEnvironment(Surface surface, Lobes lobes, vec3 renderPosition, vec3 toViewer, float access)
 {
 	vec3 t = lobes.hairTangent;
 	vec3 across = toViewer - t * dot(t, toViewer);
@@ -92,7 +109,8 @@ vec3 HairEnvironment(Surface surface, Lobes lobes, Shelter shelter, vec3 toViewe
 	Lobes front = lobes;
 	front.hairBacklit = 0.0;
 	vec3 response = min(HairScattering(sky, front, toViewer, facing) * (2.0 * kPi), vec3(1.0));
-	return SurroundingIrradiance(shelter, facing, 0.0) * response * access;
+	Surroundings around = SurroundingsAt(renderPosition, facing, facing, facing, true);
+	return SurroundingIrradiance(around, facing, 0.0) * response * access;
 }
 
 #ifdef RAY_QUERY
@@ -146,9 +164,8 @@ void MirrorScene(
 vec3 EnvironmentLighting(
     Surface surface, Lobes lobes, vec3 normal, vec3 renderPosition, vec3 toViewer, float access)
 {
-	Shelter shelter = ShelterAt(renderPosition, true);
 	if ((lobes.mask & kLobeHair) != 0u)
-		return HairEnvironment(surface, lobes, shelter, toViewer, access);
+		return HairEnvironment(surface, lobes, renderPosition, toViewer, access);
 	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
 	vec3 reflected = reflect(-toViewer, normal);
 	if ((lobes.mask & kLobeAnisotropy) != 0u)
@@ -156,8 +173,15 @@ vec3 EnvironmentLighting(
 		    -toViewer, AnisotropicBentNormal(
 		                   normal, toViewer, cross(normal, lobes.anisotropyDirection),
 		                   lobes.anisotropy, surface.roughness));
+	Surroundings around = SurroundingsAt(renderPosition, normal, normal, reflected, true);
+	Shelter shelter = around.shelter;
+	if (around.probes.share > 0.0)
+	{
+		float colour = dot(surface.baseColor, vec3(1.0 / 3.0)) * (1.0 - surface.metallic);
+		access = mix(access, ProbeAccess(access, colour), around.probes.share);
+	}
 	vec2 scaleBias = textureLod(brdfLut, vec2(nDotV, surface.roughness), 0.0).rg;
-	vec3 mirrored = SurroundingRadiance(shelter, reflected, surface.roughness);
+	vec3 mirrored = SurroundingRadiance(around, reflected, surface.roughness);
 	float mirroredAccess = SpecularAccess(nDotV, access, surface.roughness);
 #ifdef REFLECTIONS
 	// An anisotropic lobe is as rough as it is where it is roughest, so a brushed surface keeps the cube.
@@ -189,13 +213,13 @@ vec3 EnvironmentLighting(
 	if (leafOfTree && shelter.cover > 0.0)
 		access = AccessAmongLeaves(shelter, access);
 	vec3 radiance = EnvironmentBase(
-	    surface, lobes, SurroundingIrradiance(shelter, normal, leafThrough), mirrored, scaleBias, access,
+	    surface, lobes, SurroundingIrradiance(around, normal, leafThrough), mirrored, scaleBias, access,
 	    mirroredAccess);
 	if ((lobes.mask & kLobeSheen) != 0u)
 	{
 		float albedo = textureLod(brdfLut, vec2(nDotV, lobes.sheenRoughness), 0.0).b;
 		radiance = radiance * lobes.sheenScaling +
-		           SurroundingRadiance(shelter, reflect(-toViewer, normal), lobes.sheenRoughness) *
+		           SurroundingRadiance(around, reflect(-toViewer, normal), lobes.sheenRoughness) *
 		               lobes.sheenColor * (albedo * access);
 #ifdef GLOSSY
 		glossyWeight *= lobes.sheenScaling;
@@ -209,7 +233,7 @@ vec3 EnvironmentLighting(
 		    lobes.clearcoat * (kDielectricF0 + (1.0 - kDielectricF0) * FresnelWeight(coatDotV));
 		vec2 coatScaleBias = textureLod(brdfLut, vec2(coatDotV, lobes.clearcoatRoughness), 0.0).rg;
 		vec3 coatReflected = reflect(-toViewer, coatNormal);
-		vec3 coatMirrored = SurroundingRadiance(shelter, coatReflected, lobes.clearcoatRoughness);
+		vec3 coatMirrored = SurroundingRadiance(around, coatReflected, lobes.clearcoatRoughness);
 		float coatAccess = SpecularAccess(coatDotV, access, lobes.clearcoatRoughness);
 #ifdef REFLECTIONS
 		if (coatWeight > 0.0)
@@ -254,7 +278,7 @@ layout(set = 0, binding = 20) uniform sampler2DArray sunShadowDepths;
 uint FragmentCluster(float depth)
 {
 	return ClusterAt(
-	    gl_FragCoord.xy, depth, frame.clusterTile.xy, frame.clusterDepth.x, frame.clusterDepth.y);
+	    kPixelAt.xy, depth, frame.clusterTile.xy, frame.clusterDepth.x, frame.clusterDepth.y);
 }
 
 // How much of a light reaches a surface: as its shadow has it; by colour, as skin has it; and how far it
@@ -653,7 +677,7 @@ float SoftShare(Lobes lobes, vec3 normal, Light light, vec3 toLight)
 	if (!readsShadowMasks || frame.clusterDepth.z == 0.0 || light.lamp.x <= 0.0 ||
 	    (lobes.mask & (kLobesLitThrough & ~kLobeSkin)) != 0u)
 		return 0.0;
-	vec4 lamp = texelFetch(shadowLamps, ivec2(gl_FragCoord.xy), 0);
+	vec4 lamp = texelFetch(shadowLamps, ivec2(kPixelAt.xy), 0);
 	if (LampNumber(lamp) != uint(light.lamp.y))
 		return 0.0;
 	bool skin = (lobes.mask & kLobeSkin) != 0u;
@@ -732,7 +756,7 @@ TracedLights TraceLights(
 			float soft = SoftShare(lobes, normal, lights[shadowed.light[turn - kSunTurns]], toLight);
 			if (soft > 0.0)
 			{
-				float lit = texelFetch(lampShadowMask, ivec2(gl_FragCoord.xy), 0).r;
+				float lit = texelFetch(lampShadowMask, ivec2(kPixelAt.xy), 0).r;
 				reach.colours = mix(reach.colours, max(vec3(lit), reach.colours - reach.lit), soft);
 				reach.lit = mix(reach.lit, lit, soft);
 			}
@@ -862,7 +886,7 @@ vec3 ShadeSurfaceSunlit(
 	    sunShines && close < 1.0 && !masked, crossed, shadowed);
 	if (masked)
 	{
-		traced.sun.lit = texelFetch(sunShadowMask, ivec2(gl_FragCoord.xy), 0).r;
+		traced.sun.lit = texelFetch(sunShadowMask, ivec2(kPixelAt.xy), 0).r;
 		traced.sun.colours = vec3(traced.sun.lit);
 	}
 	local += traced.local;
@@ -1018,7 +1042,8 @@ vec3 ShadeVolume(vec3 renderPosition)
 		}
 #endif
 	}
-	return Exposed(radiance + SurroundingIrradiance(ShelterAt(renderPosition, true), toViewer, 0.0));
+	Surroundings around = SurroundingsAt(renderPosition, vec3(0.0), toViewer, toViewer, true);
+	return Exposed(radiance + SurroundingIrradiance(around, toViewer, 0.0));
 }
 
 #endif

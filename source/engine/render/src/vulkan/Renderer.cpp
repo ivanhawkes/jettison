@@ -43,6 +43,7 @@
 #include "vulkan/ModelCache.h"
 #include "vulkan/OverlayRenderer.h"
 #include "vulkan/PipelineCache.h"
+#include "vulkan/ProbeField.h"
 #include "vulkan/ScreenRenderer.h"
 #include "vulkan/TextureUpload.h"
 
@@ -192,6 +193,9 @@ constexpr std::uint32_t kCanopyBinding = 35;
 constexpr std::uint32_t kStillLiftsBinding = 36;
 constexpr std::uint32_t kLightLobesBinding = 37;
 constexpr std::uint32_t kFieldsBinding = 38;
+constexpr std::uint32_t kProbeLightBinding = 39;
+constexpr std::uint32_t kProbeDistancesBinding = 40;
+constexpr std::uint32_t kProbeVolumesBinding = 41;
 
 // The instances and their motions, which the still things' pass writes by address (StillRenderer).
 constexpr VkBufferUsageFlags kInstanceUsage =
@@ -460,7 +464,8 @@ void Renderer::Init()
 	CreateShadowMap();
 	CreateCanopy();
 
-	// Before the frames: their sets name its cubes and lookup table.
+	// Before the frames: their sets name its atlases, and the environment's cubes and lookup table.
+	m_pProbes = std::make_unique<ProbeField>(m_pDeviceContext, kFramesInFlight);
 	m_pEnvironment = std::make_unique<Environment>(m_pDeviceContext, *m_pPipelines);
 	m_pEnvironment->Init();
 	CreateFrames();
@@ -477,6 +482,8 @@ void Renderer::Init()
 		m_pRays = std::make_unique<RayScene>(
 		    m_pDeviceContext, *m_pPipelines, *m_pMaterials, *m_pModels, m_frameSetLayout,
 		    m_textureSetLayout, kFramesInFlight, m_workers);
+	if (m_pRays)
+		m_pProbes->AskFill(*m_pPipelines, m_frameSetLayout, m_textureSetLayout, m_pRays->SetLayout());
 	CreatePipelines();
 	m_pOverlay = std::make_unique<OverlayRenderer>(
 	    m_pDeviceContext,
@@ -620,9 +627,9 @@ void Renderer::CreateLayouts()
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr},
 	    {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
-	    {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-	    {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kDrawStages, nullptr},
-	    {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kFragmentCompute, nullptr},
+	    {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kLit, nullptr},
+	    {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kFragmentCompute, nullptr},
 	    {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr},
 	    {9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr},
@@ -636,7 +643,7 @@ void Renderer::CreateLayouts()
 	    {16, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
 	    {18, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-	    {19, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {19, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kFragmentCompute, nullptr},
 	    {20, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
 	    {22, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
@@ -671,13 +678,16 @@ void Renderer::CreateLayouts()
 	     VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
 	// By the vertex stage too, for what is lit from its vertices (light_reach.glsl).
 	frameBindings.push_back(
-	    {kCanopyBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kDrawStages, nullptr});
+	    {kCanopyBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kLit, nullptr});
 	frameBindings.push_back(
 	    {kStillLiftsBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
 	     nullptr});
 	frameBindings.push_back(
-	    {kLightLobesBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
-	     nullptr});
+	    {kLightLobesBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kFragmentCompute, nullptr});
+	for (const std::uint32_t binding : {kProbeLightBinding, kProbeDistancesBinding})
+		frameBindings.push_back({binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kLit, nullptr});
+	frameBindings.push_back(
+	    {kProbeVolumesBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr});
 	frameBindings.push_back(
 	    {kFieldsBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
@@ -974,6 +984,15 @@ void Renderer::CreatePassList()
 		    "acceleration-structures", PassKind::Compute,
 		    {{m_deformedResource, Usage::StorageReadBuild},
 		     {m_structuresResource, Usage::StructuresWrite}});
+
+	// A part of filling the probes (docs/rendering.md, "Rooms lit by probes"), in a frame that has one,
+	// before what is lit by them. Their atlases are ordered by the pass itself (ProbeField).
+	if (rays)
+		m_probesPass = m_passes.AddPass(
+		    "probes", PassKind::Compute,
+		    {{m_deformedResource, Usage::StorageReadCompute},
+		     {m_canopyResource, Usage::SampledCompute},
+		     {m_structuresResource, Usage::StructuresReadCompute}});
 
 	// Every cascade, one rendering each into its own layer, cleared and then drawn into. A scene
 	// without a sun only clears them, so the plan and its barriers are the same either way.
@@ -1438,7 +1457,7 @@ void Renderer::CreatePassList()
 	// each has the pass that builds them, which records nothing in a frame that nothing traces in.
 	m_plans = m_rayShadows || m_rayOcclusion
 	              ? m_rayPlans
-	              : compile(std::array{m_structuresPass, m_rayCheckPass, m_raysViewPass});
+	              : compile(std::array{m_structuresPass, m_probesPass, m_rayCheckPass, m_raysViewPass});
 }
 
 
@@ -1989,6 +2008,8 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	add(kStillLiftsBinding, stillLifts);
 	const VkDescriptorBufferInfo fields{frame.fields.handle, 0, frame.fields.size};
 	add(kFieldsBinding, fields);
+	const VkDescriptorBufferInfo probeVolumes = m_pProbes->Volumes(slot);
+	add(kProbeVolumesBinding, probeVolumes);
 	VkWriteDescriptorSet image = writes[23];
 	image.dstBinding = 27;
 	image.pImageInfo = &motion;
@@ -2013,6 +2034,14 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	    sampler, m_pEnvironment->GetLightLobesView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	image.dstBinding = kLightLobesBinding;
 	image.pImageInfo = &lightLobes;
+	writes.push_back(image);
+	const VkDescriptorImageInfo probeLight = m_pProbes->Light();
+	image.dstBinding = kProbeLightBinding;
+	image.pImageInfo = &probeLight;
+	writes.push_back(image);
+	const VkDescriptorImageInfo probeDistances = m_pProbes->Distances();
+	image.dstBinding = kProbeDistancesBinding;
+	image.pImageInfo = &probeDistances;
 	writes.push_back(image);
 	if (m_rayShadows)
 	{
@@ -2830,7 +2859,15 @@ void Renderer::WriteFrame(
 		ZoneScopedN("render.canopy");
 		WriteCanopy(frame, constants, draws, camera);
 	}
+	if (m_pProbes->Place(sceneRegistry, camera.position, m_sceneGeneration.value_or(0)))
+		for (FrameData &each : m_frames)
+			WriteFrameSet(each);
+	m_frameFillsProbes =
+	    m_pRays && m_paths.rayTracing.enabled && m_pProbes->Wanting() && ModelsIn(sceneRegistry);
 	WriteLights(frame, sceneRegistry, camera);
+	constants.probes = {
+	    m_pProbes->Write(m_currentFrame, camera.position, m_frameFillsProbes), m_mirroredLights.size(),
+	    0u};
 	constants.counts.x = static_cast<uint32_t>(m_lightScratch.size());
 	constants.counts.y = static_cast<uint32_t>(m_debugView);
 	WriteBodies(frame, draws);
@@ -2854,7 +2891,7 @@ void Renderer::WriteFrame(
 	ChooseRays(draws, camera);
 	constants.sunDisc.w = m_frameSoftShadows ? 1.0f : 0.0f;
 	constants.clusterDepth.z = m_frameSoftLamps ? 1.0f : 0.0f;
-	if (m_frameRayShadows)
+	if (m_frameRayShadows || m_frameFillsProbes)
 		constants.environment.z =
 		    pixelAngle * (m_meshlets ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels);
 	if (m_frameShadows)
@@ -3326,7 +3363,7 @@ void Renderer::WriteRays(
 	m_pRays->SetObjects(m_outputSampler, m_targets.objectIds.view);
 	m_pRays->Write(
 	    m_currentFrame, draws, m_drawLods, whole, lifts, stillLift, m_deformRanges, frame.deformed,
-	    m_frameTowardsSun, m_frameLightsCast || m_frameRayReflections, m_rayRoom);
+	    m_frameTowardsSun, m_frameLightsCast || m_frameRayReflections || m_frameFillsProbes, m_rayRoom);
 	m_pRays->Report(m_frameStats);
 	m_pStills->Trace(m_pRays->Stills());
 }
@@ -4509,7 +4546,8 @@ void Renderer::WriteLights(
 		                        std::ranges::none_of(
 		                            m_occluders, [&](const HorizonOccluder &occluder)
 		                            { return Occludes(occluder, reach); });
-		const bool lightsMirrored = m_paths.rayReflections.enabled && reachesTraced;
+		const bool lightsMirrored =
+		    (m_paths.rayReflections.enabled || m_frameFillsProbes) && reachesTraced;
 		if (!lightsView && !lightsMirrored)
 			continue;
 		m_frameLightJumped |= std::abs(gives - gave) > kLightJump * std::max(gives, gave);
@@ -4836,13 +4874,13 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	const bool reflections = m_paths.rayReflections.enabled;
 	const bool shadows = m_paths.rayShadows.enabled && (sun || m_frameLightsCast || reflections);
 	const bool occlusion = m_paths.rayOcclusion.enabled && m_ambientOcclusion;
-	if (m_pRays && (viewed || shadows || occlusion))
+	if (m_pRays && (viewed || shadows || occlusion || m_frameFillsProbes))
 		m_pRays->Gather(draws, m_drawMaterials, m_pStills->Traced());
 
 	m_frameRayShadows = shadows && m_debugView != DebugView::ShadowCascades;
 	m_frameRayReflections = m_frameRayShadows && reflections;
 	m_frameRayOcclusion = occlusion;
-	m_frameRays = m_pRays && (viewed || m_frameRayShadows || m_frameRayOcclusion);
+	m_frameRays = m_pRays && (viewed || m_frameRayShadows || m_frameRayOcclusion || m_frameFillsProbes);
 	m_frameFirstMap = m_frameRayShadows ? kCloseShadowMap : 0;
 	if (m_frameRayShadows)
 		m_frameShadows = sun && CloseMapReaches(draws, camera);
@@ -5047,7 +5085,8 @@ void Renderer::WriteMaterials(
 
 bool Renderer::Streaming() const
 {
-	return m_pModels->Streaming() || m_pMaterials->Streaming() || m_pPipelines->Making();
+	return m_pModels->Streaming() || m_pMaterials->Streaming() || m_pPipelines->Making() ||
+	       m_frameFillsProbes;
 }
 
 
@@ -5116,11 +5155,24 @@ void Renderer::SetFadeInSeconds(float seconds)
 
 bool Renderer::PrefetchScene(const Scene::Scene &scene)
 {
+	// And its probes filled, which begins once its models are in.
+	return ModelsIn(scene.Registry()) && (!m_pRays || !m_paths.rayTracing.enabled ||
+	                                      m_pProbes->Settled(scene.Registry(), scene.Generation()));
+}
+
+
+void Renderer::FillProbes()
+{
+	m_pProbes->Ask();
+}
+
+
+bool Renderer::ModelsIn(const entt::registry &registry)
+{
 	// Settled once every mesh shown would be drawn: its model in, and a model file's mesh posed by its
 	// rig, which CollectDraws waits for, so the frame the shell lifts its fade on draws the scene whole
 	// rather than fading in what is posed after it. A rig that failed poses nothing, and is not waited
 	// for.
-	const entt::registry &registry = scene.Registry();
 	bool settled = true;
 	for (const auto [entity, mesh] : registry.view<const Scene::MeshComponent>().each())
 	{
@@ -5168,12 +5220,17 @@ bool Renderer::Render(
 	    m_retired,
 	    [&](const Retired &retired) { return retired.frame + kFramesInFlight <= m_frameNumber; });
 	m_pPipelines->Take();
+	std::uint32_t fits = 0;
 	for (const auto [entity, light] : scene.Registry().view<const Scene::LightComponent>().each())
 		if (light.shape || !light.profile.empty() || !light.pattern.empty())
 		{
-			m_pPipelines->FitLights();
+			fits |= kFitsShapes;
 			break;
 		}
+	if (m_pRays && !scene.Registry().view<const Scene::ProbeVolumeComponent>().empty())
+		fits |= kFitsProbes;
+	if (fits != 0)
+		m_pPipelines->FitLights(fits);
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
 	if (m_pRays)
@@ -5474,6 +5531,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	m_pProfiler->BeginFrame(commandBuffer, m_currentFrame);
 	m_pModels->RecordUploads(commandBuffer);
 	m_pMaterials->RecordUploads(commandBuffer);
+	m_pProbes->RecordNew(commandBuffer);
 	for (StagedGrade &staged : m_stagedGrades)
 	{
 		RecordGradeCopy(commandBuffer, staged.staging, staged.image, staged.size);
@@ -5600,6 +5658,13 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		{
 			if (m_frameRays)
 				m_pRays->RecordStructures(commandBuffer);
+		}
+		else if (planned.pass == m_probesPass)
+		{
+			if (m_frameFillsProbes)
+				m_pProbes->Record(
+				    commandBuffer, frame.frameSet, m_pMaterials->GetTextureSet(),
+				    m_pRays->Set(m_currentFrame));
 		}
 		else if (planned.pass == m_rayCheckPass)
 		{

@@ -35,14 +35,17 @@ uint ClusterLight(uvec2 entry, uint index)
 	return entry.y == kClusterAllLights ? index : lightIndices[entry.x + index];
 }
 
-// Whether the pipeline knows of lights with a shape or a picture: 0 until a scene has one (PipelineCache::FitLights).
-// The code for them takes registers from every pixel, and would have one a plain lamp lights cost a third more.
-layout(constant_id = 5) const uint kFitsLights = 1u;
+// The kinds of light the pipeline knows of, none until a scene has one (PipelineCache::FitLights): lights with a shape or a
+// picture, and probes. The code for them takes registers from every pixel, and would have one a plain lamp lights cost a third
+// more.
+const uint kFitsShapes = 1u << 0u;
+const uint kFitsProbes = 1u << 1u;
+layout(constant_id = 5) const uint kFitsLights = kFitsShapes | kFitsProbes;
 
 // A light's shape, kShapeNone for all while none is known of.
 uint ShapeOf(Light light)
 {
-	return kFitsLights == 0u ? kShapeNone : LightShape(light.directionType.w);
+	return (kFitsLights & kFitsShapes) == 0u ? kShapeNone : LightShape(light.directionType.w);
 }
 
 // The least a way strays from a profile's axis, as a sine, to have an angle round it.
@@ -57,7 +60,7 @@ const float kProfileSide = 128.0;
 float LightPicture(Light light, vec3 way, vec3 renderPosition)
 {
 	uint picture = uint(light.lamp.w);
-	if (kFitsLights == 0u || picture == 0u)
+	if ((kFitsLights & kFitsShapes) == 0u || picture == 0u)
 		return 1.0;
 	vec3 axis = light.directionType.xyz;
 	vec3 at = vec3(dot(way, light.along.xyz), dot(way, cross(light.along.xyz, axis)), dot(way, axis));

@@ -1,0 +1,47 @@
+# Two rooms that share a wall 0.1 m thick, open to the camera and otherwise shut, a lamp in the left one alone
+# (docs/rendering.md, "Rooms lit by probes"): with no light to come round, all there is of the right one is black.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 6}
+  - id: floor
+    transform: {translation: [0, -0.05, 0], scale: [4.15, 0.05, 2.1]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: ceiling
+    transform: {translation: [0, 3.05, 0], scale: [4.15, 0.05, 2.1]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: wall-left
+    transform: {translation: [-4.1, 1.5, 0], scale: [0.05, 1.5, 2.1]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: wall-between
+    transform: {translation: [0, 1.5, 0], scale: [0.05, 1.5, 2.1]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: wall-right
+    transform: {translation: [4.1, 1.5, 0], scale: [0.05, 1.5, 2.1]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: wall-far
+    transform: {translation: [0, 1.5, -2.05], scale: [4.15, 1.5, 0.05]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: crate-lit
+    transform: {translation: [-1.2, 0.4, -0.8], rotation: [0, 0.4, 0], scale: [0.4, 0.4, 0.4]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: crate-dark
+    transform: {translation: [1.2, 0.4, -0.8], rotation: [0, -0.4, 0], scale: [0.4, 0.4, 0.4]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: lamp
+    transform: {translation: [-2.05, 2.96, 0], rotation: [-1.5707963, 0, 0]}
+    light: {shape: panel, length: 0.8, width: 0.8, color: [1, 1, 1], lumens: 2000, range: 12, castsShadows: true}
+  - id: lit-room
+    transform: {translation: [-2.05, 1.5, 0], scale: [2, 1.5, 2]}
+    probes: {spacing: 1, margin: 0.1}
+  - id: dark-room
+    transform: {translation: [2.05, 1.5, 0], scale: [2, 1.5, 2]}
+    probes: {spacing: 1, margin: 0.1}
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.05
+      active: true
+      orbit: {target: focus, distance: 7.2, yaw: 0, pitch: 0.05, minDistance: 0.5}
+  - id: focus
+    transform: {translation: [0, 1.5, 0]}

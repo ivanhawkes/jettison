@@ -56,9 +56,12 @@ inline constexpr std::uint32_t kAlphaTestVariantConstant = 2;
 // scene from (Geometry::MayMirror): constant_id 3, a bool (lighting.glsl's kMirrors).
 inline constexpr std::uint32_t kMirrorsConstant = 3;
 
-// The specialisation constant a stage that lights reads whether there are lights with a shape or a
-// picture from (PipelineCache::FitLights): constant_id 5, a uint (light_list.glsl's kFitsLights).
+// The specialisation constant a stage that lights reads the kinds of light there are from
+// (PipelineCache::FitLights): constant_id 5, a uint (light_list.glsl's kFitsLights), with a bit for
+// lights with a shape or a picture, and one for probes.
 inline constexpr std::uint32_t kFitsLightsConstant = 5;
+inline constexpr std::uint32_t kFitsShapes = 1u << 0u;
+inline constexpr std::uint32_t kFitsProbes = 1u << 1u;
 
 // The specialisation constant a fragment stage reads what it may take of its vertices from:
 // constant_id 4, a uint (vertex_reads.glsl's kVertexReads).
@@ -299,11 +302,11 @@ class PipelineCache
 		return m_files.Has(program, ShaderStage::Mesh);
 	}
 
-	// Has every program that lights know of lights with a shape or a picture (kFitsLightsConstant),
-	// from the first call on: called each frame for a scene that has one. Those there are already are
-	// built again on the workers and replaced as ReloadChanged's are, and light such a light as a plain
-	// one until then. Between frames only.
-	void FitLights();
+	// Has every program that lights know of those kinds of light (kFitsLightsConstant), from the first
+	// call on: called each frame for a scene that has any. Those there are already are built again on
+	// the workers and replaced as ReloadChanged's are, and until then light a light with a shape as a
+	// plain one, and nothing by probes. Between frames only.
+	void FitLights(std::uint32_t kinds);
 
 	// Has every pipeline of each program whose SPIR-V changed on the disk built again, on the workers,
 	// and returns the programs whose are by now, which a later call may say of this one's (this one,
@@ -371,7 +374,7 @@ class PipelineCache
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	ProgramFiles m_files;
 	const bool m_settled;
-	bool m_fitsLights{false};
+	std::uint32_t m_fitsLights{0};
 
 	// A map's elements stay where they are as others are added, so a PipelineRef can hold one.
 	std::map<PipelineKey, PipelineSlot> m_pipelines;

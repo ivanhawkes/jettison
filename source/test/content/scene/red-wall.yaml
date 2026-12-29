@@ -1,0 +1,47 @@
+# A white room with one red wall, lit by one panel and what bounces of its light (docs/rendering.md, "Rooms lit by
+# probes"). scripts/red-wall-reference.py builds the same room of this file and draws it by paths, to compare.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 6}
+  - id: floor
+    transform: {translation: [0, -0.05, 0], scale: [2.1, 0.05, 2.6]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: ceiling
+    transform: {translation: [0, 3.05, 0], scale: [2.1, 0.05, 2.6]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: wall-red
+    transform: {translation: [-2.05, 1.5, 0], scale: [0.05, 1.5, 2.6]}
+    mesh: {shape: box, color: [0.6, 0.06, 0.05]}
+  - id: wall-right
+    transform: {translation: [2.05, 1.5, 0], scale: [0.05, 1.5, 2.6]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: wall-far
+    transform: {translation: [0, 1.5, -2.55], scale: [2, 1.5, 0.05]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: wall-near
+    transform: {translation: [0, 1.5, 2.55], scale: [2, 1.5, 0.05]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: tall
+    transform: {translation: [-0.75, 0.8, -1.2], rotation: [0, 0.35, 0], scale: [0.4, 0.8, 0.4]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: low
+    transform: {translation: [0.8, 0.35, -0.3], rotation: [0, -0.3, 0], scale: [0.4, 0.35, 0.4]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.75]}
+  - id: lamp
+    transform: {translation: [0, 2.96, -0.4], rotation: [-1.5707963, 0, 0]}
+    light: {shape: panel, length: 0.8, width: 0.8, color: [1, 1, 1], lumens: 2000, range: 12, castsShadows: true}
+  - id: lens
+    transform: {translation: [0, 2.967, -0.4], scale: [0.4, 0.005, 0.4]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/effects/fitting.material.yaml, emissiveScale: [1, 1, 1, 995]}
+  - id: probes
+    transform: {translation: [0, 1.5, 0], scale: [2, 1.5, 2.5]}
+    probes: {spacing: 0.7}
+  - id: camera
+    camera:
+      fov: 62
+      near: 0.05
+      active: true
+      orbit: {target: focus, distance: 3.2, yaw: 0, pitch: 0, minDistance: 0.5}
+  - id: focus
+    transform: {translation: [0, 1.4, -0.75]}

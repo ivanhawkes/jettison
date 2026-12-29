@@ -73,6 +73,10 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void FillProbes() override
+	{
+	}
+
 	bool PrefetchScene(const Scene::Scene & /*scene*/) override
 	{
 		return settled;

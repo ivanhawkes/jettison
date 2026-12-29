@@ -56,6 +56,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/plant.vert
 	shaders/plant.frag
 	shaders/plant_place.comp
+	shaders/probe_fill.comp
 	shaders/ray_check.comp
 	shaders/rays_view.frag
 	shaders/screen_picture.frag

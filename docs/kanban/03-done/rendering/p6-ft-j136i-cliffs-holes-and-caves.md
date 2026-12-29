@@ -45,7 +45,7 @@ Jolt reckons, are elsewhere, and the tunnel's road cuts the heights of two clust
 
 **Left out:**
 
-- **Light by place,** for a rover in a cave: [J135a](../../01-to-do/rendering/p4-ft-j135a-rooms-lit-by-probes.md).
+- **Light by place,** for a rover in a cave: [J135a](p4-ft-j135a-rooms-lit-by-probes.md).
 - **A lamp's fitting in a tunnel:** a kind of tunnel names no model, and rows beside a road stop at one, so the sample's lamps are lights alone.
 - **Moving a landform in Blender:** its place is in its file.
 

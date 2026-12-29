@@ -76,6 +76,7 @@ struct MaterialBinding;
 class ModelCache;
 class Overlay;
 class OverlayRenderer;
+class ProbeField;
 class ScreenRenderer;
 struct ScreenSource;
 struct ShownScreen;
@@ -229,6 +230,9 @@ class Renderer : private GradeTables
 	// Asks for every model file the scene's meshes name, and the library materials they bind; true once
 	// each has loaded or failed (IRenderer::PrefetchScene).
 	bool PrefetchScene(const Scene::Scene &scene);
+
+	// IRenderer::FillProbes.
+	void FillProbes();
 
 	// IRenderer::Streaming.
 	bool Streaming() const;
@@ -1157,6 +1161,10 @@ class Renderer : private GradeTables
 	void RecordFullscreen(
 	    const FrameData &frame, VkCommandBuffer commandBuffer, const FullscreenPass &pass) const;
 
+	// Whether each mesh, still thing and particles' material of a scene has loaded or failed, asked for
+	// where it had not been (PrefetchScene).
+	bool ModelsIn(const entt::registry &registry);
+
 	// The frame's trees as they dim the light (Render::Canopy).
 	void WriteCanopy(
 	    FrameData &frame, FrameUBO &constants, const std::vector<SceneDrawCommand> &draws,
@@ -1206,6 +1214,10 @@ class Renderer : private GradeTables
 
 	// Null where the ray-tracing path is off.
 	std::unique_ptr<RayScene> m_pRays;
+
+	// The rooms' probes, and whether this frame does a part of filling them.
+	std::unique_ptr<ProbeField> m_pProbes;
+	bool m_frameFillsProbes{false};
 	std::unique_ptr<PlantRenderer> m_pPlants;
 	std::unique_ptr<StillRenderer> m_pStills;
 
@@ -1876,6 +1888,7 @@ class Renderer : private GradeTables
 	uint32_t m_temporalClearPass{kNoPass};
 	uint32_t m_temporalDepthsPass{kNoPass};
 	uint32_t m_canopyPass{kNoPass};
+	uint32_t m_probesPass{kNoPass};
 	uint32_t m_exposurePass{kNoPass};
 	uint32_t m_exposureReadbackPass{kNoPass};
 	uint32_t m_meterPass{kNoPass};

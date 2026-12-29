@@ -1,0 +1,157 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_ray_query : require
+#define HITS_ALONE
+#define RAY_QUERY
+#define REFLECTIONS
+#define NO_PIXEL
+
+#include "frame.glsl"
+#include "material.glsl"
+#include "normal_map.glsl"
+#include "vertex_streams.glsl"
+#include "rays.glsl"
+#include "lighting.glsl"
+
+// A step of filling the frame's probes (Render::ProbeField; docs/rendering.md, "Rooms lit by probes"), a workgroup a
+// probe: rays from it every way, each lit where it meets the scene as a reflection's hit is, and by what the last step
+// left in the probes, which is a bounce more; then the texels of its two tiles, each by the rays about its way, mixed into
+// the last step's.
+layout(local_size_x = 64) in;
+
+layout(set = 3, binding = 0, rgba16f) uniform writeonly image2DArray lightOut;
+layout(set = 3, binding = 1, rgba16f) uniform writeonly image2DArray distancesOut;
+
+// Render::ProbeFillPush.
+layout(push_constant) uniform Fill
+{
+	// The step's turn of the rays, a unit quaternion.
+	vec4 turn;
+	// The volumes being filled in the list, the first and how many, and the first of the step's probes among theirs.
+	uint firstVolume;
+	uint volumes;
+	uint firstProbe;
+	// The layers read and written, and the share of what is written that is this step's.
+	uint source;
+	uint target;
+	float share;
+} fill;
+
+// The light each ray brings, in whites, and how far off what it met is: under 0 for the back of something.
+shared vec4 brought[kProbeRays];
+
+// How far past a lamp's shape, in metres, what glows is still its fitting.
+const float kFittingReach = 0.02;
+
+// How far off what a probe meets is held to be at the most, in steps between probes: past every place that reads it.
+const float kProbeFarthest = 2.0;
+
+// Whether a place is on a lamp: its lens or its bulb glows as brightly as the lamp shines, which lights what is about it
+// already, and would light it twice.
+bool OnLamp(vec3 at)
+{
+	for (uint index = frame.counts.x; index < frame.counts.x + frame.probes.z; ++index)
+	{
+		Light light = lights[index];
+		vec3 from = at - light.positionRange.xyz;
+		vec3 along = light.along.xyz;
+		from -= along * clamp(dot(from, along), -light.along.w, light.along.w);
+		if (length(from) <= max(light.lamp.x, light.lamp.z) + kFittingReach)
+			return true;
+	}
+	return false;
+}
+
+// What a ray from a probe brings, and how far it went.
+vec4 Bring(vec3 at, vec3 way, float farthest)
+{
+	// How broad a ray is that stands for its share of the sphere, by the tangent of half its angle.
+	float breadth = 2.0 / sqrt(float(kProbeRays));
+	RayHit hit;
+	if (!TraceNearest(at, way, 0.0, kFarthestRay, gl_RayFlagsNoneEXT, hit) || BodyBefore(at, way, hit.distance))
+		return vec4(PrefilteredRadiance(way, sqrt(breadth)) / kNitsPerWhite, farthest);
+	RayHit faces = hit;
+
+	// The back of something is what a probe in a wall sees, but for a leaf's or a curtain's, which is drawn.
+	if (!hit.front &&
+	    (!TraceNearest(at, way, 0.0, hit.distance * 1.001, gl_RayFlagsCullBackFacingTrianglesEXT, faces) || faces.front))
+		return vec4(vec3(0.0), -hit.distance);
+	float away = min(hit.distance, farthest);
+	if (OnLamp(at + way * hit.distance))
+		return vec4(vec3(0.0), away);
+	vec3 light = HitRadiance(at, way, hit, breadth * hit.distance) / kNitsPerWhite;
+	return vec4(min(light, vec3(kMostRadiance)), away);
+}
+
+void main()
+{
+	// The group's volume, and its probe there.
+	uint probe = fill.firstProbe + gl_WorkGroupID.x;
+	uint index = fill.firstVolume;
+	uvec3 grid = probeVolumes[index].grid.xyz;
+	while (probe >= grid.x * grid.y * grid.z && index + 1u < fill.firstVolume + fill.volumes)
+	{
+		probe -= grid.x * grid.y * grid.z;
+		grid = probeVolumes[++index].grid.xyz;
+	}
+	ProbeVolume volume = probeVolumes[index];
+	uvec3 cell = uvec3(probe % grid.x, probe / grid.x % grid.y, probe / (grid.x * grid.y));
+	mat3 toRender = mat3(volume.toBox[0].xyz, volume.toBox[1].xyz, volume.toBox[2].xyz);
+	vec3 at = toRender * ((vec3(cell) + 0.5) * volume.steps.xyz - volume.halfSides.xyz -
+	                      vec3(volume.toBox[0].w, volume.toBox[1].w, volume.toBox[2].w));
+	float farthest = kProbeFarthest * length(volume.steps.xyz);
+	probesRead = uvec3(fill.firstVolume, fill.volumes, fill.source);
+
+	int own = int(gl_LocalInvocationIndex);
+	for (int each = 0; each < kProbeRaysEach; ++each)
+	{
+		int ray = own * kProbeRaysEach + each;
+		brought[ray] = Bring(at, toRender * ProbeTurned(fill.turn, ProbeRayWay(ray, kProbeRays)), farthest);
+	}
+	barrier();
+
+	uint stored = volume.grid.w + probe;
+	int lightSide = kProbeLightSide + 2 * kProbeEdge;
+	ivec2 texel = ivec2(own % lightSide, own / lightSide);
+	vec3 way = ProbeTexelWay(texel, kProbeLightSide);
+	vec3 light = vec3(0.0);
+	float whole = 0.0;
+	int backs = 0;
+	for (int ray = 0; ray < kProbeRays; ++ray)
+	{
+		float counts = max(dot(way, ProbeTurned(fill.turn, ProbeRayWay(ray, kProbeRays))), 0.0);
+		light += brought[ray].rgb * counts;
+		whole += counts;
+		backs += brought[ray].a < 0.0 ? 1 : 0;
+	}
+	texel += ProbeTile(stored, kProbeLightSide);
+	vec3 last = texelFetch(probeLight, ivec3(texel, fill.source), 0).rgb;
+	imageStore(
+	    lightOut, ivec3(texel, fill.target), vec4(mix(last, light / max(whole, 1.0e-6), fill.share), 1.0));
+
+	bool inWall = float(backs) > kProbeInWall * float(kProbeRays);
+	int side = kProbeDistanceSide + 2 * kProbeEdge;
+	for (int each = own; each < side * side; each += kProbeGroup)
+	{
+		texel = ivec2(each % side, each / side);
+		way = ProbeTexelWay(texel, kProbeDistanceSide);
+		vec2 moments = vec2(0.0);
+		whole = 0.0;
+		for (int ray = 0; ray < kProbeRays; ++ray)
+		{
+			float near = max(dot(way, ProbeTurned(fill.turn, ProbeRayWay(ray, kProbeRays))), 0.0);
+			float counts = pow(near, kProbeDistanceSharpness);
+			float away = brought[ray].a < 0.0 ? -brought[ray].a * kProbeBackNearer : brought[ray].a;
+			away = min(away, farthest);
+			moments += vec2(away, away * away) * counts;
+			whole += counts;
+		}
+		texel += ProbeTile(stored, kProbeDistanceSide);
+		vec2 before = texelFetch(probeDistances, ivec3(texel, fill.source), 0).rg;
+		moments = inWall ? vec2(0.0) : mix(before, moments / max(whole, 1.0e-6), fill.share);
+		imageStore(distancesOut, ivec3(texel, fill.target), vec4(moments, 0.0, 0.0));
+	}
+}

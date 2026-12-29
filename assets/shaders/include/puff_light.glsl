@@ -62,12 +62,15 @@ void AddLocalLight(inout PuffLight puff, Light light, vec3 at, float radius, flo
 PuffLight PuffLightAt(vec3 at, float radius, uint cluster, uint points)
 {
 	PuffLight puff = PuffLight(vec3(0.0), mat3(0.0));
-	Shelter shelter = ShelterAt(at, true);
+	Surroundings around;
+	around.shelter = ShelterAt(at, true);
 	for (uint axis = 0u; axis < 3u; ++axis)
 	{
 		vec3 way = vec3(axis == 0u, axis == 1u, axis == 2u);
-		vec3 towards = SurroundingIrradiance(shelter, way, 0.0);
-		vec3 from = SurroundingIrradiance(shelter, -way, 0.0);
+		around.probes = ProbesAt(at, vec3(0.0), way, -way);
+		vec3 towards = SurroundingIrradiance(around, way, 0.0);
+		around.probes.facing = around.probes.mirrored;
+		vec3 from = SurroundingIrradiance(around, -way, 0.0);
 		puff.even += (towards + from) / 6.0;
 		puff.lean[axis] = 0.25 * (towards - from);
 	}

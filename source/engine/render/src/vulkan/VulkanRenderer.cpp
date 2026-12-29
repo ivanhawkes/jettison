@@ -147,6 +147,12 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void FillProbes() override
+	{
+		m_pRenderer->FillProbes();
+	}
+
+
 	bool Streaming() const override
 	{
 		return m_pRenderer->Streaming();

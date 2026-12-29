@@ -25,7 +25,7 @@ it is little better than [J177](../../03-done/rendering/p4-ft-j177-a-woods-own-l
 - **Cells** of 2 m near and coarser further off, each with its leaf area and whether anything passes, filled from the clusters' trees and landforms as those come.
 - **The light:** the sun dimmed through the cells, the sky by some ways a cell, and two or three bounces, a share of the cells a frame. By compute alone, so it needs no ray tracing.
 - **Read by** surfaces, through J177's one function; by [fog](p4-ft-j134b-light-shafts-in-fog.md), for its light in the air; and in [caves](../../../sample-game.md#the-hills). Not in rooms, whose walls are thinner than a cell: those are
-  [J135a](p4-ft-j135a-rooms-lit-by-probes.md)'s.
+  [J135a](../../03-done/rendering/p4-ft-j135a-rooms-lit-by-probes.md)'s.
 - **Trunks** came out too light, being dark things in a light cell: ambient occlusion by rays goes with it.
 
 **Done when** the wood, a cave's mouth and fog among trees are lit from one volume, near a path-traced reference; it follows the sun with no steps to see; and its upkeep is measured, with a target of 1 ms at 2560x1440 on the RTX 5060 Ti.

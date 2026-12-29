@@ -145,7 +145,7 @@ void AddHitLights(
 	vec3 local = vec3(0.0);
 	ShadowedLights shadowed = NoShadowedLights();
 	vec3 horizon = SurfaceHorizon(lobes, normal);
-	uint end = frame.counts.x + max(frame.effects.w, 1u) - 1u;
+	uint end = frame.counts.x + frame.probes.z;
 	for (uint index = frame.counts.x; index < end; ++index)
 	{
 		vec4 reach = lights[index].positionRange;
@@ -310,12 +310,13 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	Lobes lobes = NoLobes();
 	lobes.energyCompensation =
 	    EnergyCompensation(SpecularF0(surface, lobes), scaleBias.x + scaleBias.y);
-	Shelter shelter = ShelterAt(at, false);
+	vec3 reflected = reflect(direction, normal);
+	Surroundings around = SurroundingsAt(at, normal, normal, reflected, false);
 	vec3 radiance =
 	    emissive.rgb * emissive.a +
 	    EnvironmentBase(
-	        surface, lobes, SurroundingIrradiance(shelter, normal, 0.0),
-	        SurroundingRadiance(shelter, reflect(direction, normal), surface.roughness), scaleBias, orm.r,
+	        surface, lobes, SurroundingIrradiance(around, normal, 0.0),
+	        SurroundingRadiance(around, reflected, surface.roughness), scaleBias, orm.r,
 	        SpecularAccess(nDotV, orm.r, surface.roughness));
 
 	// The triangle the lights' rays leave is the very one hit, so nothing strays from it. The sun's

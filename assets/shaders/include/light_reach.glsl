@@ -7,6 +7,7 @@
 
 #include "canopy_map.glsl"
 #include "light_list.glsl"
+#include "probes.glsl"
 #include "ray_start.glsl"
 #include "shadows.glsl"
 #ifdef RAY_QUERY
@@ -47,12 +48,30 @@ Shelter ShelterAt(vec3 renderPosition, bool seen)
 	return shelter;
 }
 
+// All that says what surrounds a place: the trees, and the probes of the rooms it is in (probes.glsl).
+struct Surroundings
+{
+	Shelter shelter;
+	ProbesAbout probes;
+};
+
+// Of a surface with a normal, or of a place alone, whose normal is 0, for the light on what faces a way, and along another
+// where a lobe mirrors: the probes are read for the two at once.
+Surroundings SurroundingsAt(vec3 renderPosition, vec3 normal, vec3 facing, vec3 mirrored, bool seen)
+{
+	return Surroundings(ShelterAt(renderPosition, seen), ProbesAt(renderPosition, normal, facing, mirrored));
+}
+
 // The one way in for light that comes straight from no lamp and not from the sun, in nits: over pi on a surface that
 // faces a way at a place, with a share under trees of what falls on its back; and as a lobe of a roughness mirrors it
 // along a direction. The cubes and the shelter are in whites (sky.frag's CAPTURE), and are made nits after they meet: a
 // compiler that rounds the two another way would have the open's light differ by a step for there being a wood elsewhere.
-vec3 SurroundingIrradiance(Shelter shelter, vec3 normal, float through)
+// The probes' is of the ways that the surroundings were asked for.
+vec3 SurroundingIrradiance(Surroundings around, vec3 normal, float through)
 {
+	Shelter shelter = around.shelter;
+	if (around.probes.share >= 1.0)
+		return around.probes.facing * kNitsPerWhite;
 	vec3 light = textureLod(environmentIrradiance, normal, 0.0).rgb;
 	if (shelter.cover > 0.0)
 	{
@@ -61,6 +80,8 @@ vec3 SurroundingIrradiance(Shelter shelter, vec3 normal, float through)
 			light += ShelteredLight(shelter, -normal, textureLod(environmentIrradiance, -normal, 0.0).rgb) *
 			         (through * shelter.cover);
 	}
+	if (around.probes.share > 0.0)
+		light = mix(light, around.probes.facing, around.probes.share);
 	return light * kNitsPerWhite;
 }
 

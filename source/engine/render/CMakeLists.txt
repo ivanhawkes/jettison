@@ -39,6 +39,7 @@ jettison_add_module(render
 		include/jettison/render/PassList.h
 		include/jettison/render/Plants.h
 		include/jettison/render/PostProcess.h
+		include/jettison/render/Probes.h
 		include/jettison/render/Procedural.h
 		include/jettison/render/RayTracing.h
 		include/jettison/render/SceneView.h
@@ -71,6 +72,7 @@ jettison_add_module(render
 		src/PassList.cpp
 		src/Plants.cpp
 		src/PostProcess.cpp
+		src/Probes.cpp
 		src/Procedural.cpp
 		src/RayTracing.cpp
 		src/RenderLog.h
@@ -140,6 +142,8 @@ jettison_add_module(render
 		src/vulkan/VulkanRenderer.cpp
 		src/vulkan/Window.cpp
 		src/vulkan/Window.h
+		src/vulkan/ProbeField.cpp
+		src/vulkan/ProbeField.h
 		src/vulkan/imgui/FontFaces.cpp
 		src/vulkan/imgui/FontFaces.h
 		src/vulkan/imgui/ImGuiRenderer.cpp
@@ -186,6 +190,7 @@ jettison_add_module(render
 		tests/PassListTests.cpp
 		tests/PlantsTests.cpp
 		tests/PostProcessTests.cpp
+		tests/ProbeTests.cpp
 		tests/ProceduralTests.cpp
 		tests/ProgramFilesTests.cpp
 		tests/RayQueryTests.cpp

@@ -20,8 +20,10 @@ The probes' light worked out again a little each frame, so it follows the lamps,
 
 - **A budget of rays a frame**, spent on the probes near the view first, their light averaged over frames and faster
   where it changed much.
-- **Glowing surfaces count**, so a sign or a screen lights the wall beside it, which an artist now does with a lamp.
-- **More than one bounce** for nothing more, as a hit reads the probes itself.
+- **It goes on from the filling** ([rooms lit by probes](../../../rendering.md#rooms-lit-by-probes)), whose steps count what glows and bounce the light once more each: 575 probes of 128 rays take 0.21 ms on the 5060 Ti.
+- **Reading them in less:** 0.4 to 1.1 ms of the lit pass at 1440p on that card, where 0.3 was asked for. To try: a pass of its own, as the glossy reflections have.
+- **A probe a hair's breadth from a surface** leaves a faint edge in the light there; the 2021 paper moves such a one.
+- **What a ray that meets nothing reads** is the sky, also in a sharp mirror's miss.
 - **Moving things** are seen by the rays; a probe a door or a crate swallows is left out.
 - **Two levels**, by the rays a frame, with a target set before building; a best guess is 1 ms at 1440p on the 5060 Ti
   for the everyday one. In a wood a ray whose hit is lit takes some 2.4 ns on that card, so a million are 2.4 ms

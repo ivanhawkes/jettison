@@ -284,15 +284,21 @@ class IRenderer
 	    std::span<const ScreenSource> screens, double presentationTime) = 0;
 
 	// Asks for every model file the scene's meshes name, and the library materials those bind with
-	// their textures, so each loads before the scene draws it; true once each has loaded or failed. The
+	// their textures, so each loads before the scene draws it; true once each has loaded or failed, and
+	// the scene's probes are filled. The
 	// shell calls it each frame after a scene loads, and holds the scene behind a full fade until it is
 	// true (App::Shell::SceneReady).
 	virtual bool PrefetchScene(const Scene::Scene &scene) = 0;
 
+	// Has the scene's probes filled again over the next frames, by its lamps and doors as they are then
+	// (docs/rendering.md, "Rooms lit by probes"): nothing without any, or without rays.
+	virtual void FillProbes() = 0;
+
 	// Whether meshlet pages or a texture's finer levels the view wants are being read, or wait to be
 	// asked for (docs/rendering.md, "Streaming meshlets", "Streaming textures"), or, where
-	// drawEveryFrame is off, a material's pipelines are being made: the shell counts them as loading,
-	// so a fixed-step run's clocks hold and a screenshot or a benchmark waits for them.
+	// drawEveryFrame is off, a material's pipelines are being made; or the scene's probes are being
+	// filled: the shell counts them as loading, so a fixed-step run's clocks hold and a screenshot or a
+	// benchmark waits for them.
 	virtual bool Streaming() const = 0;
 
 	// The finest of the entity's authored levels of detail (docs/rendering.md, "Models and textures")

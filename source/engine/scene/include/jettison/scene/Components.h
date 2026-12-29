@@ -318,6 +318,17 @@ struct RoomComponent
 	std::vector<std::string> mouths;
 };
 
+// A volume of probes, for the light that comes to a room from all it holds (docs/rendering.md, "Rooms
+// lit by probes"): the box a shape of box is, by the entity's transform, from wall to wall.
+struct ProbeVolumeComponent
+{
+	// The metres between its probes, as near as whole ones fit its box.
+	float spacing{1.0f};
+
+	// How far outside the box, in metres, the last of its light is.
+	float margin{0.3f};
+};
+
 // A door or any other opening, for what is heard through it: the box a shape of box is, by the entity's
 // transform, right through the wall, whose shortest side is the way through. It leads between the two
 // rooms its box meets, or from one to the open.

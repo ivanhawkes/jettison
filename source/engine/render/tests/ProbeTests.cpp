@@ -1,0 +1,338 @@
+// Rooms lit by probes (docs/rendering.md): a probe's arithmetic (probe.glsl, compiled here as C++),
+// where a scene's probes stand and how they are filled, and rooms drawn by them.
+
+#include <doctest/doctest.h>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <cmath>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "Stage.h"
+#include <jettison/render/Probes.h>
+
+using doctest::Approx;
+using namespace Jettison;
+
+namespace Jettison::Render::Tests::Glsl
+{
+using namespace glm;
+#include "probe.glsl"
+} // namespace Jettison::Render::Tests::Glsl
+
+namespace
+{
+namespace Glsl = Render::Tests::Glsl;
+
+// A room of white boxes about the stage's middle, 4 m wide, 3 high and 4 deep, with a lamp under its
+// ceiling and no other way in for light, seen from within it.
+class Room : public Render::Stage
+{
+  public:
+	Room() : Stage{Options(), 0}
+	{
+		if (!pRenderer)
+			return;
+		entt::registry &registry = scene.Registry();
+		registry.destroy(box);
+		Wall({0.0, -1.55, 0.0}, {2.1, 0.05, 2.1});
+		Wall({0.0, 1.55, 0.0}, {2.1, 0.05, 2.1});
+		left = Wall({-2.05, 0.0, 0.0}, {0.05, 1.5, 2.1});
+		Wall({2.05, 0.0, 0.0}, {0.05, 1.5, 2.1});
+		Wall({0.0, 0.0, -2.05}, {2.0, 1.5, 0.05});
+		Wall({0.0, 0.0, 2.05}, {2.0, 1.5, 0.05});
+		lamp = registry.create();
+		registry.emplace<Scene::WorldTransformComponent>(lamp).matrix =
+		    glm::translate(glm::dmat4{1.0}, {0.0, 1.4, 0.0});
+		auto &light = registry.emplace<Scene::LightComponent>(lamp);
+		light.lumens = 20000.0f;
+		light.range = 12.0f;
+		light.castsShadows = true;
+		light.type = Scene::LightType::Spot;
+		light.innerConeAngle = 0.6f;
+		light.outerConeAngle = 0.7f;
+		registry.get<Scene::WorldTransformComponent>(lamp).matrix = glm::rotate(
+		    registry.get<Scene::WorldTransformComponent>(lamp).matrix, -1.5707963, {1.0, 0.0, 0.0});
+		registry.get<Scene::CameraComponent>(camera).position = {0.0, 0.0, 1.9};
+	}
+
+
+	entt::entity Wall(const glm::dvec3 &middle, const glm::dvec3 &half)
+	{
+		entt::registry &registry = scene.Registry();
+		const entt::entity wall = registry.create();
+		auto &mesh = registry.emplace<Scene::MeshComponent>(wall);
+		mesh.shape = Scene::Shape::Box;
+		mesh.color = glm::vec3{0.7f};
+		registry.emplace<Scene::WorldTransformComponent>(wall).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, middle), half);
+		return wall;
+	}
+
+
+	entt::entity Volume(const glm::dvec3 &middle, const glm::dvec3 &half)
+	{
+		entt::registry &registry = scene.Registry();
+		const entt::entity volume = registry.create();
+		registry.emplace<Scene::ProbeVolumeComponent>(volume, 2.0f);
+		registry.emplace<Scene::WorldTransformComponent>(volume).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, middle), half);
+		return volume;
+	}
+
+
+	// Until its probes are filled, as the shell waits for them.
+	void Fill()
+	{
+		int frames = 0;
+		while (!pRenderer->PrefetchScene(scene) && frames++ < 200)
+			Frames(1);
+		REQUIRE(frames < 200);
+	}
+
+	entt::entity left{entt::null};
+	entt::entity lamp{entt::null};
+
+  private:
+	static Render::RendererOptions Options()
+	{
+		Render::RendererOptions options = Render::StageOptions();
+		options.windowWidth = 320;
+		options.windowHeight = 180;
+		options.paths.rayShadows = true;
+		return options;
+	}
+};
+} // namespace
+
+
+TEST_CASE("Probes: a tile holds every way once, and its edge what is over the fold")
+{
+	for (int way = 0; way < 500; ++way)
+	{
+		const glm::vec3 towards = Glsl::ProbeRayWay(way, 500);
+		CHECK(glm::length(towards) == Approx(1.0f));
+		CHECK(glm::distance(Glsl::ProbeUnfold(Glsl::ProbeFold(towards)), towards) < 1.0e-5f);
+	}
+
+	// Each texel of the edge looks where one of the rest does, two texels or a corner's three from it
+	// on the sphere.
+	const int side = Glsl::kProbeLightSide;
+	for (int y = 0; y < side + 2; ++y)
+		for (int x = 0; x < side + 2; ++x)
+		{
+			const glm::vec3 way = Glsl::ProbeTexelWay({x, y}, side);
+			CHECK(glm::length(way) == Approx(1.0f));
+			float nearest = -1.0f;
+			for (int row = 1; row <= side; ++row)
+				for (int column = 1; column <= side; ++column)
+					nearest =
+					    std::max(nearest, glm::dot(way, Glsl::ProbeTexelWay({column, row}, side)));
+			CHECK(nearest == Approx(1.0f).epsilon(1.0e-4));
+
+			// And is as near the next along the row as any two neighbours are, so what is read between
+			// them is between them.
+			if (x > 0)
+				CHECK(glm::dot(way, Glsl::ProbeTexelWay({x - 1, y}, side)) > 0.5f);
+		}
+}
+
+
+TEST_CASE("Probes: a probe sees what is before the wall it met, and little of what is behind it")
+{
+	// A wall at 2 m, met at from 1.9 to 2.1.
+	const glm::vec2 wall{2.0f, 4.0f + 0.01f};
+	CHECK(Glsl::ProbeSees(wall, 1.0f) == 1.0f);
+	CHECK(Glsl::ProbeSees(wall, 2.0f) == 1.0f);
+	CHECK(Glsl::ProbeSees(wall, 2.5f) < 1.0e-4f);
+
+	// One in a wall has met nothing, and one behind a surface counts less than one before it.
+	CHECK(Glsl::ProbeCounts(1.0f, Glsl::ProbeSees({0.0f, 0.0f}, 0.5f)) < 1.0e-10f);
+	CHECK(Glsl::ProbeCounts(1.0f, 1.0f) == Approx(1.2f));
+	CHECK(Glsl::ProbeCounts(-1.0f, 1.0f) == Approx(0.2f));
+}
+
+
+TEST_CASE("Probes: a place has the box it is deeper in, and no step from one to the next")
+{
+	CHECK(Glsl::ProbeInward({0.0f, 0.0f, 0.9f}, {1.0f, 2.0f, 1.0f}) == Approx(0.1f));
+	CHECK(Glsl::ProbeInward({0.0f, 2.5f, 0.0f}, {1.0f, 2.0f, 1.0f}) == Approx(-0.5f));
+	CHECK(Glsl::ProbeFirstShare(0.4f, -0.4f, 0.3f) == 1.0f);
+	CHECK(Glsl::ProbeFirstShare(-0.1f, -0.1f, 0.3f) == Approx(0.5f));
+	CHECK(Glsl::ProbeFirstShare(0.0f, -0.15f, 0.3f) == Approx(0.75f));
+}
+
+
+TEST_CASE("Probes: a volume has whole cells as near its spacing as fit, and goes where its entity does")
+{
+	entt::registry registry;
+	registry.storage<Scene::HiddenComponent>();
+	const auto add = [&](const glm::dmat4 &world, float spacing)
+	{
+		const entt::entity entity = registry.create();
+		registry.emplace<Scene::ProbeVolumeComponent>(entity, spacing, 0.2f);
+		registry.emplace<Scene::WorldTransformComponent>(entity).matrix = world;
+		return entity;
+	};
+	const glm::dvec3 far{1.0e9, -2.0e8, 3.0e8};
+	const glm::dmat4 turned =
+	    glm::rotate(glm::translate(glm::dmat4{1.0}, far), 0.5, glm::dvec3{0.0, 1.0, 0.0});
+	add(glm::scale(turned, {4.5, 1.6, 4.0}), 1.0f);
+	add(glm::scale(glm::dmat4{1.0}, {0.1, 1.0, 1.0}), 0.6f);
+	add(glm::scale(glm::dmat4{1.0}, {100.0, 100.0, 100.0}), 1.0f);
+
+	std::uint32_t leftOut = 0;
+	const std::vector<Render::ProbeVolume> volumes = Render::PlaceProbes(registry, leftOut);
+	CHECK(leftOut == 1);
+	REQUIRE(volumes.size() == 2);
+	CHECK(volumes[0].grid == glm::uvec3{9, 3, 8});
+	CHECK(volumes[1].grid == glm::uvec3{1, 3, 3});
+	CHECK(volumes[1].first == 9 * 3 * 8);
+
+	// A metre along its own X from its middle, by a camera a few metres off.
+	const Render::GpuProbeVolume gpu = Render::PackProbes(volumes[0], far + glm::dvec3{3.0, 1.0, 0.0});
+	const glm::vec4 place{
+	    static_cast<float>(std::cos(0.5) - 3.0), -1.0f, static_cast<float>(-std::sin(0.5)), 1.0f};
+	CHECK(glm::dot(gpu.toBox[0], place) == Approx(1.0f).epsilon(1.0e-5));
+	CHECK(std::abs(glm::dot(gpu.toBox[1], place)) < 1.0e-5f);
+	CHECK(std::abs(glm::dot(gpu.toBox[2], place)) < 1.0e-5f);
+	CHECK(gpu.steps.w == Approx(1.0f));
+	CHECK(gpu.halfSides.w == 0.2f);
+}
+
+
+TEST_CASE(
+    "Probes: filling goes over every probe a step, and what is shown is not written till it is whole")
+{
+	Render::ProbeFill fill;
+	const std::uint32_t probes = Render::ProbeFill::kProbesAFrame + 100;
+	for (int again = 0; again < 2; ++again)
+	{
+		const std::uint32_t shown = fill.Shown();
+		fill.Begin();
+
+		// What each step's rays are of what is written at the end.
+		std::map<std::uint32_t, std::vector<double>> held;
+		std::uint32_t written = 0;
+		int frames = 0;
+		int step = 0;
+		while (fill.Filling())
+		{
+			const Render::ProbeFill::Part part = fill.Next(probes);
+			++frames;
+			CHECK(part.first == (frames == 1));
+			CHECK(part.push.firstProbe == written);
+			CHECK(part.push.target != shown);
+			CHECK(part.push.source != shown);
+			CHECK(part.push.target != part.push.source);
+			CHECK(glm::length(part.push.turn) == Approx(1.0f));
+			written += part.probes;
+			if (written < probes)
+				continue;
+			written = 0;
+			std::vector<double> now = held[part.push.source];
+			for (double &share : now)
+				share *= 1.0 - double{part.push.share};
+			now.resize(static_cast<std::size_t>(step), 0.0);
+			now.push_back(part.push.share);
+			held[part.push.target] = now;
+			++step;
+			CHECK(part.last == !fill.Filling());
+		}
+		CHECK(step == static_cast<int>(Render::ProbeFill::kSteps));
+		CHECK(frames == 2 * step);
+		CHECK(fill.Shown() != shown);
+
+		// The mean of the last whole step and all after it.
+		const std::vector<double> &shares = held[fill.Shown()];
+		for (std::size_t at = 0; at < shares.size(); ++at)
+			CHECK(
+			    shares[at] == Approx(
+			                      at + 1 < Render::ProbeFill::kBounceSteps
+			                          ? 0.0
+			                          : 1.0 / (Render::ProbeFill::kMeanSteps + 1))
+			                      .epsilon(1.0e-5));
+	}
+}
+
+
+TEST_CASE(
+    "Probes: a room's ceiling is lit by its floor, by the colour of the wall beside it, and again as "
+    "asked")
+{
+	Room room;
+	if (!room.pRenderer)
+		return;
+	room.scene.Registry().get<Scene::MeshComponent>(room.left).color = glm::vec3{0.7f, 0.02f, 0.02f};
+	room.Frames(Room::kLoaded);
+	const Render::TextureData without = room.Shot();
+	const auto ceiling = [](const Render::TextureData &frame, std::uint32_t x, std::size_t channel)
+	{ return Render::Channel(frame, x, 25, channel); };
+	CHECK(ceiling(without, 160, 1) < 5);
+
+	const entt::entity volume = room.Volume({0.0, 0.0, 0.0}, {2.0, 1.5, 2.0});
+	room.Frames(1);
+	CHECK_FALSE(room.pRenderer->PrefetchScene(room.scene));
+	room.Fill();
+	const Render::TextureData lit = room.Shot();
+	CHECK(ceiling(lit, 160, 1) > 40);
+	const auto redness = [&](std::uint32_t x)
+	{ return static_cast<double>(ceiling(lit, x, 0)) / ceiling(lit, x, 1); };
+	CHECK(redness(100) > 1.03 * redness(220));
+
+	// The lamp put out leaves the room as it was, until it is asked for again.
+	room.scene.Registry().remove<Scene::LightComponent>(room.lamp);
+	room.Frames(2);
+	CHECK(ceiling(room.Shot(), 160, 1) > 30);
+	room.pRenderer->FillProbes();
+	room.Frames(1);
+	CHECK(room.pRenderer->Streaming());
+	room.Fill();
+	CHECK(ceiling(room.Shot(), 160, 1) == 0);
+
+	// And a room whose volume goes is as it was before it had one.
+	room.scene.Registry().destroy(volume);
+	room.Frames(2);
+	CHECK(ceiling(room.Shot(), 160, 1) == 0);
+}
+
+
+TEST_CASE("Probes: no light comes through a wall between two rooms, of two volumes or of one")
+{
+	// The camera's room is dark, and the lamp is in the next past its left wall.
+	for (const bool one : {false, true})
+	{
+		Room room;
+		if (!room.pRenderer)
+			return;
+		entt::registry &registry = room.scene.Registry();
+		room.Wall({-4.1, -1.55, 0.0}, {2.1, 0.05, 2.1});
+		room.Wall({-4.1, 1.55, 0.0}, {2.1, 0.05, 2.1});
+		room.Wall({-6.15, 0.0, 0.0}, {0.05, 1.5, 2.1});
+		room.Wall({-4.1, 0.0, -2.05}, {2.0, 1.5, 0.05});
+		room.Wall({-4.1, 0.0, 2.05}, {2.0, 1.5, 0.05});
+		auto &lamp = registry.get<Scene::WorldTransformComponent>(room.lamp).matrix;
+		lamp[3].x = -4.1;
+		if (one)
+			room.Volume({-2.05, 0.0, 0.0}, {4.05, 1.5, 2.0});
+		else
+		{
+			room.Volume({0.0, 0.0, 0.0}, {2.0, 1.5, 2.0});
+			room.Volume({-4.1, 0.0, 0.0}, {2.0, 1.5, 2.0});
+		}
+		CHECK_FALSE(room.pRenderer->PrefetchScene(room.scene));
+		room.Fill();
+		const Render::TextureData dark = room.Shot();
+		int most = 0;
+		for (std::size_t at = 0; at < dark.bytes.size(); at += 4)
+			most = std::max(most, std::to_integer<int>(dark.bytes[at + 1]));
+		CHECK(most <= 3);
+
+		// The other is lit.
+		registry.get<Scene::CameraComponent>(room.camera).position.x = -4.1;
+		CHECK(Render::Channel(room.Shot(), 160, 25, 1) > 40);
+	}
+}

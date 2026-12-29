@@ -15,7 +15,7 @@ Two rooms in the test content, a corridor and a lounge, plainly lit, for the car
 
 <!--more-->
 
-They are where the rest of [J133](../../00-epics/rendering/p4-ep-j133-decorated-station-interiors.md) and the [rooms lit by probes](../../01-to-do/rendering/p4-ft-j135a-rooms-lit-by-probes.md)
+They are where the rest of [J133](../../00-epics/rendering/p4-ep-j133-decorated-station-interiors.md) and the [rooms lit by probes](p4-ft-j135a-rooms-lit-by-probes.md)
 are judged. What they are, how they are lit and what each view costs is in [two rooms](../../../rendering.md#two-rooms).
 
 ## What was built

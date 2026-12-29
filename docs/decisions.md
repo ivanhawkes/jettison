@@ -1247,7 +1247,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   within a frame. What a cheaper level would do is light by a representative point, which gets wrong what the shape is there for. [Light shapes](rendering.md#light-shapes)
 - **A light whose picture is loading is dark, and one whose picture failed shines without it** (2026-12-29, J133c). A blind that shone through whole for its first
   frames would flash; a lamp that never came on for a file's sake would be a dark room. [Light shapes](rendering.md#light-shapes)
-- **The two rooms have no lamp that stands for bounced light** (2026-12-29, J133a), however dark that leaves them, since they are there to show what is missing.
+- **A room's probes are filled by rays as its scene loads, not by the cook** (2026-12-29, J135a). The rays light what they meet by the code reflections have, so lamps with shapes, glowing panels and the sun through a window
+  came with it, and [J135b](kanban/01-to-do/rendering/p4-ft-j135b-probes-kept-up-by-rays.md) goes on from the same step. The cook would serve a device with no ray queries too, which keeps the sky's light. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
+- **A probe volume's grid stands in the middles of its cells, and no probe is moved** (2026-12-29, J135a; open to change). A box goes from wall to wall as a room's does, so a probe on its edge would be in the wall. One in a table or a
+  wall is found by its rays and not read. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
+- **Occlusion counts by the surface's own colour where probes light it** (2026-12-29, J135a). Whole, it darkened a white room's corners a second time, to two thirds of a path tracer's; left out, small things lose the
+  shade the probes are too far apart to hold. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
+- **Reading probes is compiled in only once a scene has a volume, and has one level** (2026-12-29, J135a). Behind a branch it cost a room without any 0.3 ms at 1440p on an RTX 5060 Ti; so it is a bit of the constant that light shapes have.
+  The two levels are to be J135b's, by its rays a frame. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
+- **The two rooms have no lamp that stands for bounced light** (2026-12-29, J133a), however dark that left them until their probes (J135a).
   Their lamps have the lumens of fittings that are sold. [Two rooms](rendering.md#two-rooms)
 - **A bevel in their models shares no corner with the flat it rounds** (2026-12-29, J133a): its faces are mapped one repeat along. Where they shared one, a coarser
   level of detail moved the flat's corner to the bevel's and shaded a whole wall panel by a normal that was the bevel's, seen from 5 m. [Two rooms](rendering.md#two-rooms)

@@ -398,8 +398,8 @@ So that rock runs on from the hill into the cliff, a landform may be laid of the
 - It has its tile's paint only. Past the tile's edge it has the edge's.
 - It has no far image: from afar it is drawn as it is near.
 - A mirror shows it by its strongest paint, without the rules by slope.
-- What goes into a cave or a tunnel, a rover, is still lit by the whole sky there, and so is the ground under an overhang. That needs light worked out by place
-  ([J135a](kanban/01-to-do/rendering/p4-ft-j135a-rooms-lit-by-probes.md)).
+- What goes into a cave or a tunnel, a rover, is still lit by the whole sky there, and so is the ground under an overhang. That needs a volume of
+  [probes](rendering.md#rooms-lit-by-probes) there, which has not been tried.
 - The light sent on takes no colour from what sends it, and none of the sun's.
 
 ### Ground made in Blender

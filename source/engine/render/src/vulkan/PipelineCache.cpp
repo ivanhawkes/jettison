@@ -69,7 +69,7 @@ struct PipelineBuild
 	PipelineKey key;
 
 	// Specialisation constant kFitsLightsConstant.
-	bool fitsLights{false};
+	std::uint32_t fitsLights{0};
 	std::vector<Stage> stages;
 
 	// The worker's until done, which is under the cache's mutex.
@@ -286,12 +286,12 @@ void PipelineCache::Require()
 }
 
 
-void PipelineCache::FitLights()
+void PipelineCache::FitLights(std::uint32_t kinds)
 {
-	if (!m_fitsLights)
+	if ((kinds & ~m_fitsLights) != 0)
 	{
-		m_fitsLights = true;
-		Reload reload{kLitPrograms, {"a light with a shape"}, {}};
+		m_fitsLights |= kinds;
+		Reload reload{kLitPrograms, {"a new kind of light"}, {}};
 		for (auto &[key, slot] : m_pipelines)
 		{
 			std::shared_ptr<PipelineBuild> pBuild = Start(key, true);
@@ -594,7 +594,7 @@ std::pair<Owned<VkPipeline>, bool> PipelineCache::Create(const PipelineBuild &bu
 	// A stage that declares no such constant ignores it.
 	const std::array<std::uint32_t, 5> constants{
 	    key.variants, key.depthLaid ? VK_TRUE : VK_FALSE, key.mirrors ? VK_TRUE : VK_FALSE, state.reads,
-	    build.fitsLights ? 1u : 0u};
+	    build.fitsLights};
 	const std::array<VkSpecializationMapEntry, 5> entries{{
 	    {kVariantsConstant, 0, sizeof(std::uint32_t)},
 	    {kDepthLaidConstant, sizeof(std::uint32_t), sizeof(VkBool32)},

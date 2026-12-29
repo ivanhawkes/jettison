@@ -734,6 +734,10 @@ Application::Application(
 		    console.Print(m_pRenderer->GetStillsByGpu() ? "on" : "off");
 	    });
 	m_console.RegisterCommand(
+	    "fill_probes",
+	    "Works out the light of the scene's probe volumes again, by its lamps as they are",
+	    [this](Console::Console &, std::span<const std::string>) { m_pRenderer->FillProbes(); });
+	m_console.RegisterCommand(
 	    "cinematic_hair",
 	    "Draws hair at its best, for a close-up, or everyday, or says which: cinematic_hair [on|off]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)

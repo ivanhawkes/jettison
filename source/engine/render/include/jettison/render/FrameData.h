@@ -111,8 +111,12 @@ struct FrameUBO
 	// x: the share of its distance nearer that a mesh's pages are asked for by, 0 in a frame that asks
 	// for those it draws alone.
 	alignas(16) glm::vec4 meshletAhead{0.0f};
+
+	// x: the probe volumes read, y: their atlases' layer (Render::ProbeField), z: the lights that
+	// follow the view's in the light list.
+	alignas(16) glm::uvec4 probes{0u};
 };
-static_assert(sizeof(FrameUBO) == 1872);
+static_assert(sizeof(FrameUBO) == 1888);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorLux) == 144);
@@ -138,6 +142,7 @@ static_assert(offsetof(FrameUBO, lastWind) == 1776);
 static_assert(offsetof(FrameUBO, canopy) == 1808);
 static_assert(offsetof(FrameUBO, canopyBeside) == 1840);
 static_assert(offsetof(FrameUBO, meshletAhead) == 1856);
+static_assert(offsetof(FrameUBO, probes) == 1872);
 
 // exposure.glsl's kMeterBins, and the pixels across and down that one of is metered.
 inline constexpr std::uint32_t kMeterBins = 256;
