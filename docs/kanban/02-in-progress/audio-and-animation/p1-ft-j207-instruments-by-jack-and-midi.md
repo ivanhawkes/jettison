@@ -30,17 +30,29 @@ MIDI's part, first, since Oddkind starts with a piano.
 - **[Following another's clock](../../../ui.md#following-anothers-clock)**, `Input::MidiFollower`: one port's MIDI clock, with start, stop, continue and song position, into a `MusicClock`; on or stopped as the clock falls silent, by the game's choice.
 - **The sound lab** shows notes and pedals as they come, by M, and each clock that comes, with its tempo, whether it is locked, and its beat.
 
+Then sound, by JACK.
+
+- **[JACK as the output](../../../audio.md#by-jack)**, `Output::Jack`, asked for by `--jack` or `audio.output: jack` and by nothing else. A client of our own, out and in by one callback, and neither miniaudio's nor two devices ([why](../../../decisions.md#audio)).
+- **[Live input](../../../audio.md#live-input)**, `AudioSystem::OpenLive`: inputs chosen by their ports' names, waited for and taken up again as their card comes back. A listener on the mixing thread has the clean samples, then treats what the player hears, in the block they came in, on a bus of its own that starts silent.
+- **When it was played**: a block has the time it was caught at, by the clock of a note's, with the input's delay as JACK reports it taken off, and `OutputDelay` says the output's. `AudioCounters::dropped` counts the blocks JACK ran without us.
+- **Input that is fed**, by `FeedLive`, and a JACK of the suite's own that covers the client with no server.
+- **The sound lab** listens to an input by I, hears it by O, has a gain in the effects' place, says JACK's delays, and measures them by a cable by K.
+
 **Met by test**, by the suites `input`, `audio`, `time` and `sample-sound-lab`, an instrument being a port the suite makes:
 
 - 5000 messages far faster than a cable brings them, with nobody taking them, came whole and in order, stamped 0.6 µs after they were sent or less (median) and 64 at worst, in nine runs.
 - A port was waited for, and pulled out and put back three times.
+- What JACK is given is what is mixed with no device, to the bit, by cycles of 1 to 3000 frames, and what comes in is heard in the same cycle, a frame late by master's resampler. With no input open, or one that is open and unheard, the mix is the same to the bit.
+- By PipeWire's own JACK, against a server of ours with a card that is not real, the lab's click came back after 1025 frames at blocks of 1024: the server's one block and the mixer's one frame. No block was dropped in the seven minutes, on a busy machine.
+- With no JACK to reach the lab starts as it does without, and says so in a warning only if JACK was asked for.
+- An input was opened and closed 200 times as another thread ran JACK's cycles, and none was heard from after it was closed.
 - On the user's machine the ports are listed by their names, and `MidiSport 4x4 MIDI 1` opened and was listened to for three seconds, with nothing played on it.
 
 ## What remains
 
 ### The user's instruments
 
-Nothing has yet been played on a real instrument. The Roland FP-30X by its USB cable, and the Korg Triton's MIDI out into any input of the MidiSport, then, with each:
+Nothing has yet been played on a real instrument. They are a Roland FP-30X, whose one USB port carries MIDI and sound ([Roland](https://www.roland.com/global/products/fp-30x/specifications/)), and a Korg Triton. The Roland by its USB, and the Triton's MIDI out into any input of the MidiSport, then:
 
 1. `scripts/sound-lab.sh`, and press M. The line at the top left names the ports. *Midi Through* is the kernel's own, and stays silent.
 2. Play a note, let it go, press the pedal and let it go. Each is a line: its time in seconds, how hard, and *Shown after*, how old it was when the frame took it, which should be
@@ -51,26 +63,30 @@ Nothing has yet been played on a real instrument. The Roland FP-30X by its USB c
    that could not be measured here.
 6. Press M again: it is off. With both out, M says there is no port, or names *Midi Through* alone.
 
-### JACK, for playing and for listening
+### The user's guitar, microphone and a cable
 
-JACK asked for by name as the output, where today miniaudio picks; the interface's inputs opened by channel; and their samples given in blocks to a listener on the audio thread, which neither
-allocates nor waits. What comes in is also played out through the mixer in the block it came in, on a bus of its own, with a place on the way for a game's effects. What is listened
-to is taken before them, so a game judges the clean signal and the player hears the treated one (the user's, 2026-12-30). Samples are fed as messages are. A piano may send MIDI and sound at once, so the two are set
-against each other too.
+Nothing has yet come in by a real card. The Scarlett first: its *direct monitor* off, or all is heard twice.
 
-Learnt for it on 2026-12-30, in the sources of miniaudio 0.11.26 (the pinned copy), PipeWire 1.6.12 and Linux 6.18:
+**The delay**, by a cable from one line output at the back to input 1 at the front, that input set to *LINE*, and the monitors off or unplugged:
 
-- **miniaudio's JACK has one device**, the default, and refuses any other. It makes a port for each physical one there is as it opens, and joins them in order as it starts, so no interface or channel can be chosen.
-  It counts the ports once to make its own and walks them again to join them: an interface plugged in between is past the end of its list.
-- **Its duplex is late by two blocks.** What is captured goes through a buffer begun two periods ahead (`ma_duplex_rb_init`), though JACK gives input and output in one call. So hearing an input as it is
-  played wants a JACK client of ours, loaded with `dlopen`, which calls `ma_engine_read_pcm_frames` in its own callback. That is what the mixer's device callback does now (`AudioState::OnDevice`), its clock with it.
-- **The time of a block** is `jack_get_cycle_times`, in microseconds of the steady clock (`jack_get_time` is `CLOCK_MONOTONIC`), which is a note's clock too. What a sample was caught at is that less the port's
-  capture latency (`jack_port_get_latency_range`), and what is heard is later by the playback's: that would tell a game what it now has to have the player tap for.
-- **The block is PipeWire's to choose**: 1024 frames here, 21.3 ms, from 32 to 2048 as programs ask. `PIPEWIRE_LATENCY` in the environment or `jack_set_buffer_size` asks for fewer.
-- **The user's Scarlett** is two ports each way, `capture_FL` and `capture_FR`, `playback_FL` and `playback_FR`, all at 48 kHz.
-- **The user's instruments** are a Roland FP-30X, whose one USB port carries MIDI and sound
-  ([Roland](https://www.roland.com/global/products/fp-30x/specifications/)), and a Korg Triton, which goes through the MidiSport. The Roland's sound over USB is untried on Linux.
-- **PipeWire's JACK library leaks at exit**, 34 allocations a client, which is why `devenv.nix` keeps miniaudio from falling through to it. A sanitised run that opens JACK needs an answer; the suites, which are fed, do not.
+1. `scripts/sound-lab.sh --jack`. The terminal says *Playing through JACK at 48000 Hz*. If it says *No JACK* instead, tell us the words after it.
+2. Press I until the line at the foot of the screen names the input the cable is in, `Scarlett 2i2 USB:capture_FL` for the first.
+3. Turn the Scarlett's volume and that input's gain half way up, and press K. A click goes out, and half a second later the last line says how long it was coming back, and what JACK says it should be. Press K three times: it should be the same each time to a frame or two.
+   If it says the click did not come back, turn both up.
+4. Quit, and do it again as `PIPEWIRE_LATENCY=128/48000 scripts/sound-lab.sh --jack`, which asks PipeWire for shorter blocks for as long as the lab runs.
+5. Tell us both lines of each. JACK says 53.33 ms for the first and 16.00 for the second, if nothing else asks for another block.
+
+**Ten minutes without a drop.** With the input still open, read the number of *blocks dropped*, which may have gone up by one or two as the input was opened. Leave the lab for ten minutes, walking about in it for some of them, and read it again: it is the same. Once with the 128 frames too.
+
+**Hearing yourself, with headphones on and the monitors off**, since a microphone heard by speakers howls:
+
+1. The guitar in input 1, set to *INST*, or a microphone in it. Press I until that input is named, and play: the meter moves, and the loudest does not reach its end.
+2. Press O. You hear yourself through the mix. Press = and - for the gain: the meter stays as it was, since it is of what came in and the gain is where a game's effects would be.
+3. With 1024 frames it is heard late, some 53 ms, and with the 128 it should feel at once, or nearly. Tell us whether it does.
+4. Pull the Scarlett's USB out and put it back: *(unplugged)* comes and goes, and you hear yourself again. Tell us if the sound itself does not come back.
+5. Press I until nothing is named. Each input starts unheard, whatever the last was.
+
+**The Roland by USB**, whose one cable carries its sound too: if Linux has it as a card, its two channels are among the inputs that I goes through. That is untried.
 
 ### MIDI output
 

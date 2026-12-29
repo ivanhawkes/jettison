@@ -1004,3 +1004,95 @@ TEST_CASE(
 	CHECK(shown()[0].said == "fed: 125.0 a minute, locked, beat 6");
 	CHECK(shown()[0].onBeat);
 }
+
+
+TEST_CASE("The lab: an input is shown and listened to, unheard until it is asked for, and by its gain")
+{
+	Played lab;
+	Audio::AudioSystem &audio = *lab.shell.audio;
+	const auto shown = [&] { return lab.game.BuildPanel(lab.shell); };
+	const auto press = [&](char key)
+	{
+		lab.shell.input.SetButton(Input::Keys::Character(key), true);
+		lab.Frames(1);
+		lab.shell.input.SetButton(Input::Keys::Character(key), false);
+		lab.Frames(1);
+	};
+	CHECK(shown().live.empty());
+	press('i');
+	REQUIRE(shown().live.size() == 1);
+	CHECK(shown().live[0].starts_with("There is no input"));
+	press('i');
+	CHECK(shown().live.empty());
+
+	// As if it were a port of JACK's: with no device it is fed.
+	lab.game.Live().Open(audio, "guitar");
+	audio.FeedLive(std::vector<float>(48000, 0.1f));
+	lab.Frames(10);
+	std::vector<std::string> live = shown().live;
+	REQUIRE(live.size() == 3);
+	CHECK(live[0] == "guitar: -20 dB");
+	CHECK(live[1] == "Not heard, with a gain of +0 dB");
+	CHECK(live[2].ends_with("0 blocks dropped since it was opened"));
+	CHECK(shown().meter == doctest::Approx(2.0 / 3.0));
+	CHECK(audio.LiveVolume() == 0.0f);
+	press('o');
+	press('=');
+	press('=');
+	press('-');
+	CHECK(shown().live[1] == "Heard, with a gain of +3 dB");
+	CHECK(audio.LiveVolume() == 1.0f);
+
+	// The next, or none, is not heard whatever the last was.
+	lab.Say("live open microphone of a card's");
+	CHECK(shown().live[0] == "microphone of a card's: -60 dB");
+	CHECK(shown().live[1] == "Not heard, with a gain of +3 dB");
+	CHECK(audio.LiveVolume() == 0.0f);
+	press('i');
+	CHECK(shown().live.empty());
+	press('o');
+	CHECK(audio.LiveVolume() == 0.0f);
+}
+
+
+TEST_CASE("The lab: the delay by a cable is what it is, to the frame, and none is said for no cable")
+{
+	Vfs::FileSystem files;
+	Audio::AudioSystem audio{files, {.output = Audio::Output::None}};
+	LabLive live;
+	live.Open(audio, "cable");
+	for (const std::size_t delay : {std::size_t{2000}, std::size_t{0}})
+	{
+		CAPTURE(delay);
+
+		// What goes out comes back so many frames after: none for a cable that is not there.
+		std::vector<float> back(delay, 0.0f);
+		live.Measure(audio);
+		std::size_t wild = 0;
+		for (int block = 0; block < 150; ++block)
+		{
+			std::vector<float> out(std::size_t{2} * 256);
+			if (delay > 0)
+			{
+				audio.FeedLive(std::span{back}.first(256));
+				back.erase(back.begin(), back.begin() + 256);
+			}
+			audio.Mix(out);
+			for (std::size_t frame = 0; frame < 256; ++frame)
+			{
+				back.push_back(out[frame * 2] * 0.3f);
+				wild += std::abs(out[frame * 2]) > 0.51f ? 1 : 0;
+			}
+			live.Update(audio);
+		}
+		CHECK(wild == 0);
+		REQUIRE(live.Said(audio).size() == 4);
+
+		// A frame of it is the mixer's own, master's resampler.
+		if (delay > 0)
+			CHECK(live.Said(audio)[3].find("(2001 frames)") != std::string::npos);
+		else
+			CHECK(live.Said(audio)[3].starts_with("The click did not come back"));
+		CHECK(audio.LiveVolume() == 0.0f);
+	}
+}

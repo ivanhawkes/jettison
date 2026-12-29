@@ -17,6 +17,7 @@
 #include <jettison/input/Actions.h>
 #include <jettison/scene/Components.h>
 
+#include "LabLive.h"
 #include "LabMidi.h"
 #include "Plan.h"
 #include "Tuning.h"
@@ -85,6 +86,10 @@ struct PanelScreen
 	std::string midi{};
 	std::vector<MidiRow> notes;
 	std::vector<ClockRow> clocks;
+
+	// What is said of the input that is listened to by JACK, a line each, and its meter, from 0 to 1.
+	std::vector<std::string> live;
+	float meter{0.0f};
 	bool panel{false};
 	bool helmet{false};
 	bool vacuum{false};
@@ -183,6 +188,12 @@ class LabGame final : public App::Game
 		return m_midi;
 	}
 
+
+	LabLive &Live()
+	{
+		return m_live;
+	}
+
   private:
 	// A loudspeaker as it stands in the scene, what it plays and whether it does, and for one that
 	// plays a cue how long since it did.
@@ -216,6 +227,7 @@ class LabGame final : public App::Game
 	// Says the voice there is from the player's own mouth, or stops it.
 	void Talk(App::Shell &shell) const;
 	void Wear(App::Shell &shell, bool helmet);
+	void PollLive(const Input::InputSystem &input, Audio::AudioSystem &audio);
 
 	static void SwitchHeadphones(App::Shell &shell);
 
@@ -284,6 +296,11 @@ class LabGame final : public App::Game
 		Input::ActionId vacuum;
 		Input::ActionId headphones;
 		Input::ActionId listen;
+		Input::ActionId input;
+		Input::ActionId hear;
+		Input::ActionId cable;
+		Input::ActionId louder;
+		Input::ActionId quieter;
 		std::vector<Input::ActionId> places;
 	};
 	Actions m_actions;
@@ -320,6 +337,7 @@ class LabGame final : public App::Game
 	bool m_left{false};
 
 	LabMidi m_midi;
+	LabLive m_live;
 
 	bool m_panel{false};
 	bool m_more{false};

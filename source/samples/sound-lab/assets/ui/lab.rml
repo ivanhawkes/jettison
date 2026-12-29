@@ -47,18 +47,25 @@
 		#midi .clock { display: flex; align-items: center; margin-top: 3dp; }
 		#midi .lamp { flex: 0 0 14dp; height: 14dp; margin-right: 10dp; background-color: #45475a; }
 		#midi .lamp.lit { background-color: #a6e3a1; }
+		#live { position: absolute; left: 24dp; bottom: 60dp; width: 900dp; font-size: 17dp; font-effect: glow(2dp #11111b); }
+		#live .meter { width: 400dp; height: 10dp; margin-bottom: 6dp; background-color: #45475a; }
+		#live .lit { height: 10dp; background-color: #a6e3a1; }
 	</style>
 </head>
 <!-- What the player reads as they walk through the sound lab, and the panel its rooms are tuned on: the "lab" data
      model (src/LabGame.h, PanelScreen). -->
 <body data-model="lab">
 	<div id="place">{{screen.place}}<span class="ab muted" data-if="screen.onB">B</span><span class="ab muted" data-if="!screen.onB">A</span><span class="ab muted" data-if="screen.helmet">helmet on</span><span class="ab muted" data-if="screen.vacuum">vacuum outside</span><span class="ab muted" data-if="screen.headphones">headphones</span></div>
-	<div id="listen" class="muted">M  hears instruments by MIDI, again with music, again off</div>
+	<div id="listen" class="muted">M  hears instruments by MIDI, again with music, again off · I  the next live input · O  hear it, with headphones on · - and =  its gain · K  its delay by a cable</div>
 	<div id="midi" data-if="screen.midi != ''">
 		<div>{{screen.midi}}</div>
 		<div class="clock" data-for="clock : screen.clocks"><div class="lamp" data-class-lit="clock.onBeat"></div><div>{{clock.said}}</div></div>
 		<div class="note muted"><span>Seconds</span><span class="what">What</span><span>After last, ms</span><span>In the music, s</span><span>Shown after, ms</span><span class="from">From</span></div>
 		<div class="note" data-for="note : screen.notes"><span>{{note.time}}</span><span class="what">{{note.what}}</span><span>{{note.since}}</span><span>{{note.music}}</span><span>{{note.shown}}</span><span class="from">{{note.from}}</span></div>
+	</div>
+	<div id="live" data-if="screen.live.size > 0">
+		<div class="meter"><div class="lit" data-style-width="screen.meter * 100 + '%'"></div></div>
+		<div data-for="line : screen.live">{{line}}</div>
 	</div>
 	<div id="dot" data-if="!screen.panel"></div>
 	<div id="prompt">{{screen.prompt}}</div>

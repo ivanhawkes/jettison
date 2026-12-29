@@ -74,6 +74,9 @@ constexpr Audio::Falloff kSpeakerFalloff{.minDistance = 1.5f, .maxDistance = 200
 // Where whoever runs the lab puts sounds of their own (scripts/sound-lab.sh), each then a programme.
 constexpr std::string_view kClips = "audio/clips";
 constexpr std::string_view kVoiceClip = "voice";
+
+// How far a key turns the live input's gain, in decibels.
+constexpr float kGainStep = 3.0f;
 constexpr std::string_view kOwnVoice = "audio/voice/hail.wav";
 
 // The frames after a swap in which its loudness is matched, the first of which still hear what was: the
@@ -208,6 +211,11 @@ void LabGame::Register(App::Shell &shell)
 	m_actions.vacuum = button("lab_vacuum", Character('v'));
 	m_actions.headphones = button("lab_headphones", Character('p'));
 	m_actions.listen = button("lab_listen", Character('m'));
+	m_actions.input = button("lab_input", Character('i'));
+	m_actions.hear = button("lab_hear", Character('o'));
+	m_actions.cable = button("lab_cable", Character('k'));
+	m_actions.louder = button("lab_louder", Character('='));
+	m_actions.quieter = button("lab_quieter", Character('-'));
 	for (std::size_t place = 0; place < Places().size(); ++place)
 		m_actions.places.push_back(
 		    button(std::format("lab_place_{}", place + 1), Character(static_cast<char>('1' + place))));
@@ -238,6 +246,39 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 		        : what == "on" ? Listening::On
 		                       : Listening::Along,
 		        shell.Audio());
+	    });
+	console.RegisterCommand(
+	    "live",
+	    "Listens to an instrument by JACK: live next|open <port>|off|cable|hear <on|off>|gain "
+	    "<decibels>; open takes a port's whole name, hear is for headphones, and cable measures the "
+	    "delay by one from the output to the input",
+	    [this, &shell](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    Audio::AudioSystem *audio = shell.Audio();
+		    if (audio == nullptr)
+			    return;
+		    const auto is = [&](std::string_view verb, std::size_t count)
+		    { return arguments.size() == count + 1 && arguments[0] == verb; };
+		    if (is("next", 0))
+			    m_live.Next(*audio);
+		    else if (arguments.size() > 1 && arguments[0] == "open")
+		    {
+			    std::string port = arguments[1];
+			    for (const std::string &word : arguments.subspan(2))
+				    port += " " + word;
+			    m_live.Open(*audio, port);
+		    }
+		    else if (is("off", 0))
+			    m_live.Open(*audio, {});
+		    else if (is("cable", 0))
+			    m_live.Measure(*audio);
+		    else if (is("hear", 1) && Core::ParseSwitch(arguments[1]))
+			    m_live.Hear(*audio, *Core::ParseSwitch(arguments[1]));
+		    else if (is("gain", 1) && Core::ParseNumber<float>(arguments[1]))
+			    m_live.SetGain(*Core::ParseNumber<float>(arguments[1]));
+		    else
+			    throw std::invalid_argument{"takes next, off, cable, open and a port, hear and on or "
+			                                "off, or gain and decibels"};
 	    });
 }
 
@@ -625,6 +666,8 @@ void LabGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 		    : m_midi.IsListening() == Listening::On ? Listening::Along
 		                                            : Listening::Off,
 		    shell.Audio());
+	if (Audio::AudioSystem *audio = shell.Audio())
+		PollLive(input, *audio);
 	if (input.WasPressedThisFrame(m_actions.panel))
 		m_panel = !m_panel;
 	shell.HoldMouse(!m_panel || input.IsPressed(m_actions.drag));
@@ -674,6 +717,22 @@ void LabGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 		Empty(shell, !m_vacuum);
 	if (input.WasPressedThisFrame(m_actions.headphones))
 		SwitchHeadphones(shell);
+}
+
+
+void LabGame::PollLive(const Input::InputSystem &input, Audio::AudioSystem &audio)
+{
+	m_live.Update(audio);
+	if (input.WasPressedThisFrame(m_actions.input))
+		m_live.Next(audio);
+	if (input.WasPressedThisFrame(m_actions.hear))
+		m_live.Hear(audio, !m_live.Heard());
+	if (input.WasPressedThisFrame(m_actions.cable))
+		m_live.Measure(audio);
+	if (input.WasPressedThisFrame(m_actions.louder))
+		m_live.SetGain(m_live.Gain() + kGainStep);
+	if (input.WasPressedThisFrame(m_actions.quieter))
+		m_live.SetGain(m_live.Gain() - kGainStep);
 }
 
 
