@@ -1124,7 +1124,7 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - WAV, FLAC and MP3 only.
 - By JACK the mixer runs in real time, where miniaudio's own locks, held for some instructions as a sound starts or stops, could have it wait for the game's thread. Not met yet.
-- Live input is JACK's alone, at 48 kHz, and nothing keeps a microphone from howling but that it starts unheard.
+- Live input is JACK's alone, at 48 kHz, and nothing keeps a microphone from howling but that it starts unheard. The [sound lab](sample-game.md#the-sound-lab) cuts a howl by its level and its pitch, which a game may copy.
 - A loop held by several entities is one sound an entity, with no bound but the mixer's.
 - A light's sound is as loud as the share of its light, not as its lumens: how loud a lamp is, is its definition's.
 

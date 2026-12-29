@@ -423,11 +423,16 @@ loudspeaker or two and a **plinth**, whose screen says how large the room is, wh
 | C | Sends it a MIDI clock at 120 a minute, by that music, or stops. While a clock that comes is running, with M, that leads both instead |
 | , and . | Has it all go 5 ms earlier or later. In the console these are `send next\|open <port>\|off\|pattern <on\|off>\|clock <on\|off>\|delay <milliseconds>` |
 | I | Listens to the next [live input](audio.md#live-input), an instrument's or a microphone's, or to none after the last: how loud it comes, the delays JACK says it has, and the blocks dropped since. It wants `--jack` |
-| O | Hears it through the mix, or stops. **With headphones on**: by speakers a microphone howls, so each input starts unheard |
+| O | Hears it through the mix, or stops. **It can howl**: a microphone near the speakers does, and a mixing desk that sends the computer's own sound back to the input. So the first O for each input only says so, and what to do; the second plays it, from 20 dB down up to all of it in a second. If it howls it is cut, and O hears it again |
 | - and = | Turns the gain in the effects' place down and up, 3 dB at a time; the meter is of what came, before it |
-| K | Measures the delay by a cable from the output to that input: a click goes out, and it says how long after it came back. In the console these are `live next\|open <port>\|off\|cable\|hear <on\|off>\|gain <decibels>` |
+| K | Tells, by a quiet click and before anything is heard, whether the output comes back to that input: at how many decibels, from what gain on it would so howl, and how long after, which by a cable is the delay. Nothing else should be playing. In the console these are `live next\|open <port>\|off\|cable\|hear <on\|off>\|gain <decibels>` |
 | Tab | The panel, and the mouse with it; hold the right button to look about meanwhile |
 | X | Goes between A and B |
+
+**A howl is cut.** What is heard of an input is never let out over 3 dB under full scale, and louder playing is cut off there. It is cut within a quarter of a second of staying at that, which a howl that grows slowly takes up to a second more to do; or before it is loud, if it is one pitch that grows for a third of a second. The meter and
+what a game would be given are of what came in, and go on.
+
+A note, a chord or drums, however loud, are not a howl by this. A single pitch that swells to twice as loud without a break is, a synthesiser's or a whistle; and so is a sound with no peaks, a fuzz box's, that is nearly at full scale: turn its gain down with -.
 
 **The panel** begins with a common room to **start from**, stepped through by its arrows: it sets what the room one stands in is of and the four numbers of its ring, from `assets/defs/room-starts/common.yaml`, which is the guide's table. Then come a clap and a voice to judge by, with a clap every two seconds while a slider moves, and the numbers that matter most; the rest are under *More*. What is pointed at is explained at its foot, and a click on a changed number's name puts it back. It changes what the room's walls, floor and ceiling are of, seen and stepped on as they are heard; its ring's numbers, each worked out until it is moved and again when *by hand* is let go; how loud the ring is; how many sounds have [first reflections](audio.md#first-reflections); what its walls and a shut door let by; and how far each door is open. What its walls let by is their surface's, and so every room's of that surface. In the cabin it has its frame's numbers too, and with the helmet on, the helmet's: the pitches each rings at are moved all together, higher or lower and to ring longer or shorter.
 

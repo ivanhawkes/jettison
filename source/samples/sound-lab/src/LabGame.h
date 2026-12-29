@@ -94,6 +94,9 @@ struct PanelScreen
 	// What is said of the input that is listened to by JACK, a line each, and its meter, from 0 to 1.
 	std::vector<std::string> live;
 	float meter{0.0f};
+
+	// What is to be done before that is heard, or since it howled; empty for nothing.
+	std::string warning{};
 	bool panel{false};
 	bool helmet{false};
 	bool vacuum{false};

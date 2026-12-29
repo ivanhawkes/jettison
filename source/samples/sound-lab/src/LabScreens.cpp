@@ -334,6 +334,7 @@ void RegisterScreens()
 		    .Field<&PanelScreen::send>("send")
 		    .Field<&PanelScreen::live>("live")
 		    .Field<&PanelScreen::meter>("meter")
+		    .Field<&PanelScreen::warning>("warning")
 		    .Field<&PanelScreen::title>("title")
 		    .Field<&PanelScreen::onB>("onB")
 		    .Field<&PanelScreen::match>("match")
@@ -519,6 +520,7 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 	if (const Audio::AudioSystem *audio = shell.Audio())
 		screen.live = m_live.Said(*audio);
 	screen.meter = m_live.Meter();
+	screen.warning = m_live.Warning();
 	if (const std::optional<Aim> aim = Aimed())
 	{
 		if (aim->door)

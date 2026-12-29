@@ -37,6 +37,7 @@ Then sound, by JACK.
 - **When it was played**: a block has the time it was caught at, by the clock of a note's, with the input's delay as JACK reports it taken off, and `OutputDelay` says the output's. `AudioCounters::dropped` counts the blocks JACK ran without us.
 - **Input that is fed**, by `FeedLive`, and a JACK of the suite's own that covers the client with no server.
 - **The sound lab** listens to an input by I, hears it by O, has a gain in the effects' place, says JACK's delays, and measures them by a cable by K.
+- **Hearing an input is made safe to try** (the user's, 2026-12-30): the first O warns of a howl and plays nothing, the second comes up from 20 dB down in a second, [a howl is cut](../../../sample-game.md#the-sound-lab), and K tells by a quiet click whether the output comes back to the input, how loud, and from what gain on it would howl.
 
 Then MIDI sent, for backing parts and to keep other gear in time (the user's, 2026-12-30).
 
@@ -55,6 +56,7 @@ Then MIDI sent, for backing parts and to keep other gear in time (the user's, 20
 - An input was opened and closed 200 times as another thread ran JACK's cycles, and none was heard from after it was closed.
 - 14,400 ticks given ahead in five minutes went at most 0.24 ms late, and following another's clock that jitters by 1 ms, 0.86 ([the figures](../../../ui.md#midi-output)).
 - Every note of a part went once and was let go, by 30 random runs of stops, jumps, tempos, delays and long frames, and at a port's closing, a crash, an abort, SIGINT, SIGTERM and SIGHUP.
+- An input whose own sound was fed back to it, 11 to 200 ms later and 1.2 to 6 times as loud, by one pitch or all, was cut in each of 18 ways and let nothing out over 3 dB under full scale. It had come to that for 0.4 s or less by then, but for the slowest, 1.2 times as loud each 200 ms: 1.3 s. A held chord and a struck one, a note with a tremolo, drums and a swelling roll, their peaks at full scale, were not cut in 12 s of each.
 - On the user's machine the ports are listed by their names, and `MidiSport 4x4 MIDI 1` opened and was listened to for three seconds, with nothing played on it.
 
 ## What remains
@@ -87,10 +89,17 @@ Nothing has yet come in by a real card. The Scarlett first: its *direct monitor*
 
 **Ten minutes without a drop.** With the input still open, read the number of *blocks dropped*, which may have gone up by one or two as the input was opened. Leave the lab for ten minutes, walking about in it for some of them, and read it again: it is the same. Once with the 128 frames too.
 
+**Whether the desk would howl**, before anything is heard. A desk that sends the computer's sound back to the input goes round and round, louder each time. All as you mean to use it, monitors turned low, and nothing playing:
+
+1. Press I until the input is named that the desk's send comes in by, and press K. A quiet click goes out.
+2. *The click did not come back* is what is wanted: nothing sends the output to this input. If it says *What goes out comes back to this input at -6 dB*, it will howl from a gain of about +6 dB on. On the Mackie turn down the AUX send of the channel that the computer comes in by, and press K again, until it does not come back.
+   With *Too much else comes in to tell*, stop what plays.
+3. Do it with the microphone's own input too, the speakers as loud as you mean to have them. Tell us the lines.
+
 **Hearing yourself, with headphones on and the monitors off**, since a microphone heard by speakers howls:
 
 1. The guitar in input 1, set to *INST*, or a microphone in it. Press I until that input is named, and play: the meter moves, and the loudest does not reach its end.
-2. Press O. You hear yourself through the mix. Press = and - for the gain: the meter stays as it was, since it is of what came in and the gain is where a game's effects would be.
+2. Press O, and read what it warns of. Nothing plays yet. Press O again: you hear yourself through the mix, quiet at first and whole after a second. If it says *Howling: cut*, do as it says; if you were only playing loud, tell us what. Press = and - for the gain: the meter stays as it was, since it is of what came in and the gain is where a game's effects would be.
 3. With 1024 frames it is heard late, some 53 ms, and with the 128 it should feel at once, or nearly. Tell us whether it does.
 4. Pull the Scarlett's USB out and put it back: *(unplugged)* comes and goes, and you hear yourself again. Tell us if the sound itself does not come back.
 5. Press I until nothing is named. Each input starts unheard, whatever the last was.

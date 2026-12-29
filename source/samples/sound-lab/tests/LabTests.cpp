@@ -1,16 +1,21 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <map>
 #include <memory>
+#include <numbers>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/animation/Rig.h>
@@ -1138,7 +1143,14 @@ TEST_CASE("The lab: an input is shown and listened to, unheard until it is asked
 	CHECK(live[2].ends_with("0 blocks dropped since it was opened"));
 	CHECK(shown().meter == doctest::Approx(2.0 / 3.0));
 	CHECK(audio.LiveVolume() == 0.0f);
+
+	// What howls is said the first time, and only then is it heard.
+	CHECK(shown().warning.empty());
 	press('o');
+	CHECK(shown().warning.starts_with("Not heard yet: this can howl"));
+	CHECK(audio.LiveVolume() == 0.0f);
+	press('o');
+	CHECK(shown().warning.empty());
 	press('=');
 	press('=');
 	press('-');
@@ -1150,10 +1162,19 @@ TEST_CASE("The lab: an input is shown and listened to, unheard until it is asked
 	CHECK(shown().live[0] == "microphone of a card's: -60 dB");
 	CHECK(shown().live[1] == "Not heard, with a gain of +3 dB");
 	CHECK(audio.LiveVolume() == 0.0f);
+	press('o');
+	CHECK_FALSE(shown().warning.empty());
+	CHECK(audio.LiveVolume() == 0.0f);
 	press('i');
 	CHECK(shown().live.empty());
+	CHECK(shown().warning.empty());
 	press('o');
 	CHECK(audio.LiveVolume() == 0.0f);
+
+	// One that it was said of is heard at once.
+	lab.game.Live().Open(audio, "guitar");
+	press('o');
+	CHECK(audio.LiveVolume() == 1.0f);
 }
 
 
@@ -1183,7 +1204,7 @@ TEST_CASE("The lab: the delay by a cable is what it is, to the frame, and none i
 			for (std::size_t frame = 0; frame < 256; ++frame)
 			{
 				back.push_back(out[frame * 2] * 0.3f);
-				wild += std::abs(out[frame * 2]) > 0.51f ? 1 : 0;
+				wild += std::abs(out[frame * 2]) > 0.11f ? 1 : 0;
 			}
 			live.Update(audio);
 		}
@@ -1192,9 +1213,172 @@ TEST_CASE("The lab: the delay by a cable is what it is, to the frame, and none i
 
 		// A frame of it is the mixer's own, master's resampler.
 		if (delay > 0)
+		{
 			CHECK(live.Said(audio)[3].find("(2001 frames)") != std::string::npos);
+			CHECK(live.Said(audio)[3].starts_with("What goes out comes back to this input at -10 dB"));
+			CHECK(live.Said(audio)[3].ends_with("it howls from a gain of about +10 dB on"));
+		}
 		else
 			CHECK(live.Said(audio)[3].starts_with("The click did not come back"));
 		CHECK(audio.LiveVolume() == 0.0f);
+	}
+}
+
+
+// How it goes as what is heard comes back in so many frames after, so many times as loud, by a filter
+// or none, with a hiss as any microphone has.
+struct Loop
+{
+	double seconds{-1.0};
+
+	// How long of that it had come to the ceiling now and then.
+	double loud{0.0};
+	float loudest{0.0f};
+	std::string warning;
+};
+
+
+Loop Howl(std::size_t delay, float gain, bool pitched, float hiss)
+{
+	Vfs::FileSystem files;
+	Audio::AudioSystem audio{files, {.output = Audio::Output::None}};
+	LabLive live;
+	live.Open(audio, "microphone");
+	live.Hear(audio, true);
+	live.Hear(audio, true);
+	constexpr std::size_t kBlock = 128;
+	std::vector<float> back(delay, 0.0f);
+	std::minstd_rand random{7};
+	std::uniform_real_distribution<float> any{-hiss, hiss};
+
+	// A room lets one pitch by more than others: 1 kHz here, by a filter of the second order.
+	const float turn = std::numbers::pi_v<float> * 2.0f * 1000.0f / 48000.0f;
+	constexpr float kSharp = 0.995f;
+	float one = 0.0f;
+	float two = 0.0f;
+	Loop loop;
+	double reached = -1.0;
+	for (std::size_t block = 0; block < 48000 * 20 / kBlock; ++block)
+	{
+		std::vector<float> in(back.begin(), back.begin() + kBlock);
+		back.erase(back.begin(), back.begin() + kBlock);
+		for (float &sample : in)
+			sample = std::clamp(sample + any(random), -1.0f, 1.0f);
+		audio.FeedLive(in);
+		std::vector<float> out(std::size_t{2} * kBlock);
+		audio.Mix(out);
+		for (std::size_t frame = 0; frame < kBlock; ++frame)
+		{
+			loop.loudest = std::max(loop.loudest, std::abs(out[frame * 2]));
+			if (reached < 0.0 && loop.loudest > HowlGuard::kCeiling * 0.99f)
+				reached = static_cast<double>(block * kBlock) / 48000.0;
+			float sample = out[frame * 2] * gain;
+			if (pitched)
+			{
+				sample = (1.0f - kSharp) * sample * 2.0f * std::sin(turn) +
+				         2.0f * kSharp * std::cos(turn) * one - kSharp * kSharp * two;
+				two = one;
+				one = sample;
+			}
+			back.push_back(sample);
+		}
+		live.Update(audio);
+		if (!live.Heard())
+		{
+			loop.seconds = static_cast<double>((block + 1) * kBlock) / 48000.0;
+			loop.loud = reached < 0.0 ? 0.0 : loop.seconds - reached;
+			loop.warning = live.Warning();
+			CHECK(audio.LiveVolume() == 0.0f);
+			break;
+		}
+	}
+	return loop;
+}
+
+
+TEST_CASE("The lab: an input that howls is cut, and is never let out over the ceiling")
+{
+	for (const bool pitched : {false, true})
+		for (const std::size_t delay : {std::size_t{512}, std::size_t{2560}, std::size_t{9600}})
+			for (const float gain : {1.2f, 2.0f, 6.0f})
+			{
+				const Loop loop = Howl(delay, gain, pitched, 0.003f);
+				MESSAGE(
+				    (pitched ? "one pitch" : "all pitches")
+				    << ", " << delay << " frames, by " << gain << ": cut after " << loop.seconds
+				    << " s, " << loop.loud << " of them loud, the loudest " << loop.loudest);
+				CHECK(loop.seconds > 0.0);
+				CHECK(loop.loudest <= HowlGuard::kCeiling * 1.001f);
+				CHECK(loop.warning.starts_with("Howling: cut"));
+			}
+
+	// And one that dies away by itself is left.
+	CHECK(Howl(2560, 0.8f, false, 0.003f).seconds < 0.0);
+}
+
+
+TEST_CASE("The lab: loud playing is not taken for a howl")
+{
+	constexpr double kRate = 48000.0;
+	const auto wave = [](double hertz, double time)
+	{ return std::sin(2.0 * std::numbers::pi * hertz * time); };
+
+	// A string or a pipe: some harmonics, each weaker.
+	const auto voice = [&](double hertz, double time)
+	{
+		double sum = 0.0;
+		for (int harmonic = 1; harmonic <= 6; ++harmonic)
+			sum += wave(hertz * harmonic, time) / harmonic;
+		return sum;
+	};
+	std::minstd_rand random{3};
+	std::uniform_real_distribution<double> any{-1.0, 1.0};
+	const std::array<std::pair<std::string, std::function<double(double)>>, 6> playings{{
+	    {"a chord held", [&](double time)
+	     { return 0.19 * (voice(110.0, time) + voice(138.6, time) + voice(164.8, time)); }},
+	    {"a chord struck each second",
+	     [&](double time)
+	     {
+		     return 0.19 * std::exp(-3.0 * std::fmod(time, 1.0)) *
+		            (voice(110.0, time) + voice(138.6, time) + voice(164.8, time));
+	     }},
+	    {"one note held as it is first heard", [&](double time) { return 0.25 * wave(440.0, time); }},
+	    {"one note with a slow tremolo",
+	     [&](double time) { return 0.4 * wave(440.0, time) * (0.8 + 0.2 * wave(2.0, time)); }},
+	    {"drums",
+	     [&](double time)
+	     {
+		     const double beat = std::fmod(time, 0.107);
+		     return any(random) * std::exp(-40.0 * beat) +
+		            wave(60.0, time) * std::exp(-12.0 * std::fmod(time, 0.428));
+	     }},
+	    {"a roll that swells",
+	     [&](double time)
+	     {
+		     const double swell = std::min(1.0, 0.02 * std::pow(10.0, std::fmod(time, 3.0) * 0.8));
+		     return any(random) * swell * std::exp(-20.0 * std::fmod(time, 0.06));
+	     }},
+	}};
+	for (const auto &[what, playing] : playings)
+	{
+		CAPTURE(what);
+		Vfs::FileSystem files;
+		Audio::AudioSystem audio{files, {.output = Audio::Output::None}};
+		LabLive live;
+		live.Open(audio, "guitar");
+		live.Hear(audio, true);
+		live.Hear(audio, true);
+		std::vector<float> in(480);
+		std::vector<float> out(std::size_t{2} * 480);
+		for (std::size_t frame = 0; frame < 48000 * 12;)
+		{
+			for (float &sample : in)
+				sample = static_cast<float>(
+				    std::clamp(playing(static_cast<double>(frame++) / kRate), -1.0, 1.0));
+			audio.FeedLive(in);
+			audio.Mix(out);
+			live.Update(audio);
+			REQUIRE(live.Heard());
+		}
 	}
 }

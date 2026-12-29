@@ -50,6 +50,10 @@
 		#live { position: absolute; left: 24dp; bottom: 60dp; width: 900dp; font-size: 17dp; font-effect: glow(2dp #11111b); }
 		#live .meter { width: 400dp; height: 10dp; margin-bottom: 6dp; background-color: #45475a; }
 		#live .lit { height: 10dp; background-color: #a6e3a1; }
+		#live .warning {
+			width: 760dp; margin-bottom: 10dp; padding: 10dp 14dp; font-size: 20dp; color: #f9e2af; background-color: #11111bdd;
+			border-width: 2dp; border-color: #fab387; border-radius: 6dp;
+		}
 	</style>
 </head>
 <!-- What the player reads as they walk through the sound lab, and the panel its rooms are tuned on: the "lab" data
@@ -68,6 +72,7 @@
 		<div class="note" data-for="note : screen.notes"><span>{{note.time}}</span><span class="what">{{note.what}}</span><span>{{note.since}}</span><span>{{note.music}}</span><span>{{note.shown}}</span><span class="from">{{note.from}}</span></div>
 	</div>
 	<div id="live" data-if="screen.live.size > 0">
+		<div class="warning" data-if="screen.warning != ''">{{screen.warning}}</div>
 		<div class="meter"><div class="lit" data-style-width="screen.meter * 100 + '%'"></div></div>
 		<div data-for="line : screen.live">{{line}}</div>
 	</div>
