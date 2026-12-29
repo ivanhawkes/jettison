@@ -831,7 +831,7 @@ before the focus and a wall behind it, mixed by depth, would come out sharp.
 | A flame with a picture | The picture's plane, by its light and its cover |
 | A flame with depth | The mean depth of the light along the pixel's ray |
 | A ribbon | The strip's, by its light and its cover |
-| Haze and light shafts | The surface's behind them. Their light is spread over all the way there and has no edge of its own: the edges seen in it are the surface's, and by a depth half way a hill in focus would be blurred by the air before it |
+| Haze, light shafts and fog placed by hand | The surface's behind them. Their light is spread over all the way there and has no edge of its own: the edges seen in it are the surface's, and by a depth half way a hill in focus would be blurred by the air before it |
 | A game's own program | Its own if it has a `_lens` variant beside it; without one, the surface's behind it, and a debug line says so |
 
 A pixel has one colour and is blurred by one circle, so where a transparent draw counts for the most, what is seen through it is blurred
