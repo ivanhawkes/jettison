@@ -182,6 +182,36 @@ TEST_CASE("Probes: a place has the box it is deeper in, and no step from one to 
 }
 
 
+TEST_CASE("Probes: light laid by four ways is found again on them and between, in its colour")
+{
+	const glm::vec3 normal = glm::normalize(glm::vec3{0.3f, 0.8f, -0.4f});
+	const glm::vec3 along = glm::normalize(glm::cross(normal, {0.0f, 1.0f, 0.0f}));
+	const glm::vec3 across = glm::cross(normal, along);
+	const glm::vec3 colour{1.4f, 0.9f, 0.6f};
+	const glm::vec3 slope{0.2f, 0.5f, -0.3f};
+	const auto falls = [&](const glm::vec3 &way) { return colour * (1.0f + glm::dot(slope, way)); };
+	const float grey = glm::dot(colour, Glsl::kProbeLuminance);
+	for (const float leans : {Glsl::kProbeWayLeans, 0.2f, 0.0f})
+	{
+		glm::vec4 luminance{0.0f};
+		for (int way = 0; way < 4; ++way)
+		{
+			const glm::vec3 towards = Glsl::ProbeWay(way, normal, along, across, leans);
+			CHECK(glm::length(towards) == Approx(1.0f));
+			luminance[way] = glm::dot(falls(towards), Glsl::kProbeLuminance);
+		}
+		const glm::vec4 light = Glsl::ProbeLightOf(luminance, normal, along, across, leans);
+		for (int way = 0; way < 20; ++way)
+		{
+			const glm::vec3 towards = Glsl::ProbeRayWay(way, 20);
+			const glm::vec3 laid =
+			    Glsl::ProbeLightAlong(light, glm::vec2{colour.r, colour.b} / grey, towards);
+			CHECK(glm::distance(laid, falls(towards)) < 1.0e-4f);
+		}
+	}
+}
+
+
 TEST_CASE("Probes: a volume has whole cells as near its spacing as fit, and goes where its entity does")
 {
 	entt::registry registry;

@@ -312,6 +312,12 @@ class PipelineCache
 	// one, and nothing by probes, lay no decal and show no haze. Between frames only.
 	void FitLights(std::uint32_t kinds);
 
+	// The kinds they know of, or are being built for.
+	std::uint32_t FittedLights() const
+	{
+		return m_fitsLights;
+	}
+
 	// Has every pipeline of each program whose SPIR-V changed on the disk built again, on the workers,
 	// and returns the programs whose are by now, which a later call may say of this one's (this one,
 	// where settled), a program with no pipeline built yet among them. A program's pipelines are

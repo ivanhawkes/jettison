@@ -1290,6 +1290,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   wall is found by its rays and not read. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
 - **Occlusion counts by the surface's own colour where probes light it** (2026-12-29, J135a). Whole, it darkened a white room's corners a second time, to two thirds of a path tracer's; left out, small things lose the
   shade the probes are too far apart to hold. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
+- **Opaque surfaces take the probes' light, and the sky's with it, from a pass at half size** (2026-12-29, J135b). Light by probes varies over metres, and it is the reading that cost: 0.4 to 1.1 ms in the lit programs at 1440p on an RTX 5060 Ti, and under
+  nothing so, for the sky's irradiance goes from them too. Which of the two a program reads is fixed when it is built, since a branch between them cost as much as both: so the pass goes on for a scene with no volume that is loaded after one that had some. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
 - **Reading probes is compiled in only once a scene has a volume, and has one level** (2026-12-29, J135a). Behind a branch it cost a room without any 0.3 ms at 1440p on an RTX 5060 Ti; so it is a bit of the constant that light shapes have.
   The two levels are to be J135b's, by its rays a frame. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
 - **The two rooms have no lamp that stands for bounced light** (2026-12-29, J133a), however dark that left them until their probes (J135a).

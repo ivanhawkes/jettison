@@ -12,6 +12,7 @@
 #include "brdf.glsl"
 #include "clusters.glsl"
 #include "debug_view.glsl"
+#include "depth_laid.glsl"
 #include "light_reach.glsl"
 #include "post.glsl"
 #include "soft_shadows.glsl"
@@ -76,6 +77,55 @@ vec3 SurroundingRadiance(Surroundings around, vec3 direction, float roughness)
 	return light * kNitsPerWhite;
 }
 
+#ifndef NO_PIXEL
+// The light by probes of the opaque surfaces, at half size, as its pass left it (probe_light.frag).
+layout(set = 0, binding = 46) uniform sampler2D laidProbeLight;
+layout(set = 0, binding = 47) uniform sampler2D laidProbePlaces;
+
+ProbesAbout LaidProbes(vec3 renderPosition, vec3 normal, vec3 facing, vec3 mirrored)
+{
+	vec2 size = vec2(textureSize(laidProbePlaces, 0));
+	vec2 at = kPixelAt.xy * 0.5;
+	float depth = ViewDepth(renderPosition);
+	vec4 off = abs(textureGather(laidProbePlaces, at / size, 3) - depth);
+	float leaning = max(abs(dot(normal, normalize(renderPosition))), kLeastProbeLeaning);
+	if (any(greaterThan(off, vec4(depth * frame.environment.y * kProbeLightReach / leaning))))
+	{
+		// Of another surface, one of the four or more: the one nearest in depth alone.
+		vec2 upper = off.w < off.z ? vec2(0.0, off.w) : vec2(1.0, off.z);
+		vec2 lower = off.x < off.y ? vec2(0.0, off.x) : vec2(1.0, off.y);
+		vec2 nearest = upper.y < lower.y ? vec2(upper.x, 0.0) : vec2(lower.x, 1.0);
+		at = floor(at - 0.5) + 0.5 + nearest;
+	}
+	vec4 light = textureLod(laidProbeLight, at / size, 0.0);
+	vec4 place = textureLod(laidProbePlaces, at / size, 0.0);
+	return ProbesAbout(
+	    place.z, ProbeLightAlong(light, place.xy, facing), ProbeLightAlong(light, place.xy, mirrored));
+}
+#endif
+
+// Whether the surface reads that laid light. A thin one's back is not in it, so its program says not, before it is lit.
+bool readsLaidProbes = true;
+
+// What surrounds the surface in this pixel, as the camera sees it.
+Surroundings SeenSurroundings(vec3 renderPosition, vec3 normal, vec3 facing, vec3 mirrored)
+{
+#ifndef NO_PIXEL
+	if (kDepthLaid && readsLaidProbes)
+	{
+		Surroundings around = Surroundings(
+		    ShelterAt(renderPosition, true), ProbesAbout(0.0, vec3(0.0), vec3(0.0)), false);
+		if ((kFitsLights & kFitsProbes) != 0u)
+		{
+			around.laid = true;
+			around.probes = LaidProbes(renderPosition, normal, facing, mirrored);
+		}
+		return around;
+	}
+#endif
+	return SurroundingsAt(renderPosition, normal, facing, mirrored, true);
+}
+
 // The share of the light that falls on the back of the surface that comes through it, for a leaf's under trees: set
 // before it is lit. In the open a leaf is lit by what falls on its front alone, as it was before there were trees.
 float leafThrough = 0.0;
@@ -114,7 +164,7 @@ vec3 HairEnvironment(Surface surface, Lobes lobes, vec3 renderPosition, vec3 toV
 	Lobes front = lobes;
 	front.hairBacklit = 0.0;
 	vec3 response = min(HairScattering(sky, front, toViewer, facing) * (2.0 * kPi), vec3(1.0));
-	Surroundings around = SurroundingsAt(renderPosition, facing, facing, facing, true);
+	Surroundings around = SeenSurroundings(renderPosition, facing, facing, facing);
 	return SurroundingIrradiance(around, facing, 0.0) * response * access;
 }
 
@@ -179,7 +229,7 @@ vec3 EnvironmentLighting(
 		                   normal, toViewer, cross(normal, lobes.anisotropyDirection),
 		                   lobes.anisotropy, surface.roughness));
 	vec3 facing = backThrough != vec3(0.0) ? thinNormal : normal;
-	Surroundings around = SurroundingsAt(renderPosition, facing, facing, reflected, true);
+	Surroundings around = SeenSurroundings(renderPosition, facing, facing, reflected);
 	Shelter shelter = around.shelter;
 	if (around.probes.share > 0.0)
 	{

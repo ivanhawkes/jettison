@@ -147,8 +147,6 @@ const uint kVariantThrough = 1u << 12u;
 const uint kVariantsNotLobes = kVariantWrinkles | kVariantEye | kVariantAlphaBlend | kVariantAlphaTest |
                                kVariantDoubleSided | kVariantThrough;
 #endif
-// Its depth is the prepass's (PipelineCache.h's kDepthLaidConstant), which faded it out already.
-layout(constant_id = 1) const bool kDepthLaid = false;
 #if defined(TRIPLANAR) && !defined(GROUND)
 // x: texture repeats per metre, y: how sharply the three projections blend.
 const uint kTriplanar = 3u;
@@ -700,6 +698,7 @@ void main()
 		float share = MaterialParameter(kThrough).x;
 		vec3 colour = MaterialParameter(kThroughColour).rgb;
 		backThrough = share * colour;
+		readsLaidProbes = false;
 		thinNormal = normal;
 		thinLobes = lobes;
 		float front;

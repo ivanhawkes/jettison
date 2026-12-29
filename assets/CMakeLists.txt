@@ -59,6 +59,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/plant.frag
 	shaders/plant_place.comp
 	shaders/probe_fill.comp
+	shaders/probe_light.frag
 	shaders/ray_check.comp
 	shaders/rays_view.frag
 	shaders/screen_picture.frag
@@ -253,7 +254,7 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/output.frag OUTPUT shaders/output_mean.frag DEFINES SHOWS_MEAN)
 # Every full-screen program's vertex stage is the one triangle.
 foreach(program IN ITEMS output output_mean frame_mean sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
-		prefilter_irradiance ssao ssao_rays ssao_blur bloom_down bloom_up outline_seed outline_flood outlines
+		prefilter_irradiance ssao ssao_rays ssao_blur probe_light bloom_down bloom_up outline_seed outline_flood outlines
 		depth_of_field overlay_filter rays_view screen_picture outlines_motion temporal shadow_rays shadow_change
 		shadow_history shadow_blur shadow_rays_lamp shadow_history_lamp shadow_blur_lamp glossy_change
 		glossy_history glossy_blur glossy_blur_between glossy_rays haze)

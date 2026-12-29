@@ -53,6 +53,8 @@ struct Surroundings
 {
 	Shelter shelter;
 	ProbesAbout probes;
+	// Whether the probes' light is laid already with the rest that falls on the surface (lighting.glsl's LaidProbes).
+	bool laid;
 };
 
 // The share of the light on its back that comes through a thin surface, by colour, 0 for any other: set before one is lit,
@@ -62,14 +64,16 @@ vec3 backThrough = vec3(0.0);
 // Of a surface with a normal, or of a place alone, whose normal is 0, for the light on what faces a way, and along another
 // where a lobe mirrors: the probes are read for the two at once. For a thin surface they are read for its back in place of
 // what it mirrors, which is as what falls on its front.
+#if PROBE_WAYS == 2
 Surroundings SurroundingsAt(vec3 renderPosition, vec3 normal, vec3 facing, vec3 mirrored, bool seen)
 {
 	bool thin = backThrough != vec3(0.0);
 	ProbesAbout probes = ProbesAt(renderPosition, normal, facing, thin ? -facing : mirrored);
 	if (thin)
 		probes = ProbesAbout(probes.share, probes.facing + probes.mirrored * backThrough, probes.facing);
-	return Surroundings(ShelterAt(renderPosition, seen), probes);
+	return Surroundings(ShelterAt(renderPosition, seen), probes, false);
 }
+#endif
 
 // The one way in for light that comes straight from no lamp and not from the sun, in nits: over pi on a surface that
 // faces a way at a place, with a share under trees of what falls on its back; and as a lobe of a roughness mirrors it
@@ -79,6 +83,14 @@ Surroundings SurroundingsAt(vec3 renderPosition, vec3 normal, vec3 facing, vec3 
 vec3 SurroundingIrradiance(Surroundings around, vec3 normal, float through)
 {
 	Shelter shelter = around.shelter;
+	if (around.laid)
+	{
+		vec3 whole = around.probes.facing;
+		if (through > 0.0 && shelter.cover > 0.0)
+			whole += ShelteredLight(shelter, -normal, textureLod(environmentIrradiance, -normal, 0.0).rgb) *
+			         (through * shelter.cover * (1.0 - around.probes.share));
+		return whole * kNitsPerWhite;
+	}
 	if (around.probes.share >= 1.0)
 		return around.probes.facing * kNitsPerWhite;
 	vec3 light = textureLod(environmentIrradiance, normal, 0.0).rgb;

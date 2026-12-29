@@ -208,6 +208,9 @@ constexpr std::uint32_t kDecalSlabsBinding = 45;
 // surface of its cluster (decals.glsl). A best guess, a decal on every surface twice over.
 constexpr VkDeviceSize kDecalIndicesPerCluster = 4;
 
+// What the probe-light pass leaves the lit programs (lighting.glsl), two images.
+constexpr std::uint32_t kLaidProbesBinding = 46;
+
 // The instances and their motions, which the still things' pass writes by address (StillRenderer).
 constexpr VkBufferUsageFlags kInstanceUsage =
     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
@@ -710,6 +713,10 @@ void Renderer::CreateLayouts()
 	for (const std::uint32_t binding : {kDecalsBinding, kDecalClustersBinding, kDecalSlabsBinding})
 		frameBindings.push_back(
 		    {binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr});
+	for (const std::uint32_t binding : {kLaidProbesBinding, kLaidProbesBinding + 1})
+		frameBindings.push_back(
+		    {binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
+		     nullptr});
 	frameBindings.push_back(
 	    {kFieldsBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
@@ -1135,6 +1142,16 @@ void Renderer::CreatePassList()
 	     {m_accessResource, Usage::SampledFragment},
 	     {m_accessBlurredResource, Usage::ColorAttachment}});
 
+	// The light by probes on what the opaque pass shades, at half size, into two images that the frame
+	// has no use for until the opaque pass is done.
+	if (rays)
+		m_probeLightPass = m_passes.AddPass(
+		    "probe-light", PassKind::Graphics,
+		    {{m_depthResource, Usage::SampledFragment},
+		     {m_normalsResource, Usage::SampledFragment},
+		     {m_bloomResources[0], Usage::ColorAttachment},
+		     {m_depthOfFieldResource, Usage::ColorAttachment}});
+
 	// Soft shadows (docs/rendering.md, "Soft shadows"): the frame's rays, what has changed of them, the
 	// history and its blur, the mask the opaque pass reads: the sun's, and then a lamp's, whose first
 	// pass says which lamp too. The last frame's history is the other slot's, as the last frame's image
@@ -1233,6 +1250,11 @@ void Renderer::CreatePassList()
 	{
 		opaqueUses.push_back({m_glossyPixelsResource, Usage::ColorAttachment});
 		opaqueUses.push_back({m_glossyWeightsResource, Usage::ColorAttachment});
+	}
+	if (rays)
+	{
+		opaqueUses.push_back({m_bloomResources[0], Usage::SampledFragment});
+		opaqueUses.push_back({m_depthOfFieldResource, Usage::SampledFragment});
 	}
 	m_opaquePass = m_passes.AddPass("opaque", PassKind::Graphics, std::move(opaqueUses));
 
@@ -2159,6 +2181,23 @@ void Renderer::WriteFrameSet(ViewFrame &frame)
 	image.dstBinding = kProbeDistancesBinding;
 	image.pImageInfo = &probeDistances;
 	writes.push_back(image);
+
+	// Without rays there are no probes, and any image does.
+	const auto laid = [&](const Target &target)
+	{
+		return VkDescriptorImageInfo{
+		    m_linearSampler,
+		    m_probeLightPass != kNoPass ? target.view : m_pView->targets.accessBlurred.view,
+		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	};
+	const std::array<VkDescriptorImageInfo, 2> laidProbes{
+	    laid(m_pView->targets.bloom[0]), laid(m_pView->targets.depthOfField)};
+	for (std::uint32_t index = 0; index < laidProbes.size(); ++index)
+	{
+		image.dstBinding = kLaidProbesBinding + index;
+		image.pImageInfo = &laidProbes[index];
+		writes.push_back(image);
+	}
 	if (m_rayShadows)
 	{
 		for (std::uint32_t index = 0; index < softShadows.size(); ++index)
@@ -2564,6 +2603,13 @@ void Renderer::CreatePipelines()
 	post.colorFormat = kAccessFormat;
 	m_ssaoPipeline = m_pPipelines->Ask({"ssao", post, m_postLayout});
 	m_ssaoBlurPipeline = m_pPipelines->Ask({"ssao_blur", post, m_postLayout});
+	if (m_pRays)
+	{
+		RenderState probeLight = post;
+		probeLight.colorFormat = kHdrFormat;
+		probeLight.secondColorFormat = kHdrFormat;
+		m_probeLightPipeline = m_pPipelines->Ask({"probe_light", probeLight, m_postLayout});
+	}
 	if (m_rayOcclusion)
 		m_raySsaoPipeline =
 		    m_pPipelines->Ask({std::string{"ssao"} + kRayVariantSuffix, post, m_rayPostLayout});
@@ -6335,6 +6381,8 @@ void Renderer::RecordPasses(
 			RecordAmbientOcclusion(viewFrame, commandBuffer, false);
 		else if (planned.pass == m_ssaoBlurPass)
 			RecordAmbientOcclusion(viewFrame, commandBuffer, true);
+		else if (planned.pass == m_probeLightPass)
+			RecordProbeLight(viewFrame, commandBuffer);
 		else if (planned.pass == m_opaquePass)
 			RecordOpaque(viewFrame, commandBuffer);
 		else if (planned.pass == m_depthCopyPass)
@@ -7732,6 +7780,23 @@ void Renderer::RecordAmbientOcclusion(
 	pass.pipeline = blur ? m_ssaoBlurPipeline : pass.rays ? m_raySsaoPipeline : m_ssaoPipeline;
 	pass.set = blur ? kPostSsaoBlur : kPostSsao;
 	pass.first = {kAoRadius, kAoIntensity, kAoDistance, 0.0f};
+	pass.second = {kPixelCentre - m_pView->jitter, 0.0f, 0.0f};
+	RecordFullscreen(frame, commandBuffer, pass);
+}
+
+
+void Renderer::RecordProbeLight(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
+{
+	if ((m_pPipelines->FittedLights() & kFitsProbes) == 0)
+		return;
+	FullscreenPass pass;
+	pass.target = m_pView->targets.bloom[0].view;
+	pass.secondTarget = m_pView->targets.depthOfField.view;
+	pass.extent = m_pView->targets.depthOfFieldExtent;
+	pass.pipeline = m_probeLightPipeline;
+
+	// Its images are the ambient occlusion's.
+	pass.set = kPostSsao;
 	pass.second = {kPixelCentre - m_pView->jitter, 0.0f, 0.0f};
 	RecordFullscreen(frame, commandBuffer, pass);
 }

@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_nonuniform_qualifier : require
 
+#include "depth_laid.glsl"
 #include "draw.glsl"
 #include "fade_in.glsl"
 #include "frame.glsl"
@@ -22,9 +23,6 @@ layout(location = 9) flat in vec4 fragEmissiveScale;
 layout(location = 14) flat in vec2 fragFade;
 
 layout(location = 0) out vec4 outColor;
-
-// Its depth is the prepass's (PipelineCache.h's kDepthLaidConstant), which faded it out already.
-layout(constant_id = 1) const bool kDepthLaid = false;
 
 void main()
 {

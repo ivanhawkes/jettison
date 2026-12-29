@@ -59,15 +59,22 @@ vec2 ProbeInTile(vec3 way, int side)
 	return float(kProbeEdge) + (ProbeFold(way) * 0.5 + 0.5) * float(side);
 }
 
-// Of a surface at a place in render space with a normal, or of a place alone, whose normal is 0, on what faces two ways. The
+// The ways ProbesAlong is asked for at once.
+#ifndef PROBE_WAYS
+#define PROBE_WAYS 2
+#endif
+
+// Of a surface at a place in render space with a normal, or of a place alone, whose normal is 0: the share of its light that
+// is by probes, and that over pi on what faces each of the ways. The
 // two volumes it is deepest in are read, which are one but near where they meet, each by what each of the eight probes about
 // the place counts there.
 // shortcut: every place asks every volume listed, 32 at the most, to be put in the cluster grid when a frame has many.
-ProbesAbout ProbesAt(vec3 at, vec3 normal, vec3 facing, vec3 mirrored)
+float ProbesAlong(vec3 at, vec3 normal, vec3 ways[PROBE_WAYS], out vec3 light[PROBE_WAYS])
 {
-	ProbesAbout about = ProbesAbout(0.0, vec3(0.0), vec3(0.0));
+	for (int way = 0; way < PROBE_WAYS; ++way)
+		light[way] = vec3(0.0);
 	if ((kFitsLights & kFitsProbes) == 0u)
-		return about;
+		return 0.0;
 	at += frame.toShared.xyz;
 	uvec2 found = uvec2(0u);
 	vec2 inward = vec2(-1.0e9);
@@ -82,9 +89,9 @@ ProbesAbout ProbesAt(vec3 at, vec3 normal, vec3 facing, vec3 mirrored)
 		inward = deepest ? vec2(into, inward.x) : vec2(inward.x, into);
 	}
 	if (inward.x <= -1.0e9)
-		return about;
+		return 0.0;
 	float margin = probeVolumes[found.x].halfSides.w;
-	about.share = clamp(1.0 + inward.x / max(margin, 1.0e-4), 0.0, 1.0);
+	float covered = clamp(1.0 + inward.x / max(margin, 1.0e-4), 0.0, 1.0);
 	float share = ProbeFirstShare(inward.x, inward.y, margin);
 	vec2 distancesOver = 1.0 / vec2(textureSize(probeDistances, 0).xy);
 	vec2 lightOver = 1.0 / vec2(textureSize(probeLight, 0).xy);
@@ -99,8 +106,9 @@ ProbesAbout ProbesAt(vec3 at, vec3 normal, vec3 facing, vec3 mirrored)
 		    (place + volume.halfSides.xyz) / volume.steps.xyz - 0.5, vec3(0.0), vec3(volume.grid.xyz - 1u));
 		uvec3 low = uvec3(along);
 		vec3 past = along - vec3(low);
-		vec2 facingAt = ProbeInTile(ToProbeBox(volume, facing), kProbeLightSide);
-		vec2 mirroredAt = ProbeInTile(ToProbeBox(volume, mirrored), kProbeLightSide);
+		vec2 wayAt[PROBE_WAYS];
+		for (int way = 0; way < PROBE_WAYS; ++way)
+			wayAt[way] = ProbeInTile(ToProbeBox(volume, ways[way]), kProbeLightSide);
 		for (uint corner = 0u; corner < 8u; ++corner)
 		{
 			uvec3 high = uvec3(corner & 1u, (corner >> 1u) & 1u, corner >> 2u);
@@ -117,14 +125,23 @@ ProbesAbout ProbesAt(vec3 at, vec3 normal, vec3 facing, vec3 mirrored)
 			vec2 moments = textureLod(probeDistances, vec3(texel * distancesOver, layer), 0.0).rg;
 			counts *= ProbeCounts(-dot(from, outward), ProbeSees(moments, away));
 			vec2 tile = vec2(ProbeTile(probe, kProbeLightSide));
-			about.facing += textureLod(probeLight, vec3((tile + facingAt) * lightOver, layer), 0.0).rgb * counts;
-			about.mirrored += textureLod(probeLight, vec3((tile + mirroredAt) * lightOver, layer), 0.0).rgb * counts;
+			for (int way = 0; way < PROBE_WAYS; ++way)
+				light[way] += textureLod(probeLight, vec3((tile + wayAt[way]) * lightOver, layer), 0.0).rgb * counts;
 			whole += counts;
 		}
 	}
-	about.facing /= max(whole, 1.0e-20);
-	about.mirrored /= max(whole, 1.0e-20);
-	return about;
+	for (int way = 0; way < PROBE_WAYS; ++way)
+		light[way] /= max(whole, 1.0e-20);
+	return covered;
 }
+
+#if PROBE_WAYS == 2
+ProbesAbout ProbesAt(vec3 at, vec3 normal, vec3 facing, vec3 mirrored)
+{
+	vec3 light[2];
+	float share = ProbesAlong(at, normal, vec3[2](facing, mirrored), light);
+	return ProbesAbout(share, light[0], light[1]);
+}
+#endif
 
 #endif

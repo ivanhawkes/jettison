@@ -1105,6 +1105,8 @@ class Renderer : private GradeTables
 
 	void RecordAmbientOcclusion(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool blur) const;
 
+	void RecordProbeLight(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
+
 	// One of the soft shadows' five passes for the sun, or for a lamp, in a frame that has them.
 	void RecordSoftShadows(
 	    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex, bool lamp) const;
@@ -1297,6 +1299,7 @@ class Renderer : private GradeTables
 	RenderState m_plantState;
 	PipelineRef m_ssaoPipeline;
 	PipelineRef m_ssaoBlurPipeline;
+	PipelineRef m_probeLightPipeline;
 
 	// Where ambient occlusion may be traced.
 	PipelineRef m_raySsaoPipeline;
@@ -1622,6 +1625,7 @@ class Renderer : private GradeTables
 	uint32_t m_temporalDepthsPass{kNoPass};
 	uint32_t m_canopyPass{kNoPass};
 	uint32_t m_probesPass{kNoPass};
+	uint32_t m_probeLightPass{kNoPass};
 	uint32_t m_exposurePass{kNoPass};
 	uint32_t m_exposureReadbackPass{kNoPass};
 	uint32_t m_meterPass{kNoPass};

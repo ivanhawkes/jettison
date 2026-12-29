@@ -156,6 +156,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    each pixel, from the prepass's depth and normals, [by rays](rendering-effects.md#ambient-occlusion-by-rays)
    where the frame traces them. Where [soft shadows](#soft-shadows) are on, **`shadow-rays`** to **`shadow-blur`**
    (graphics) then leave the sun's, and **`lamp-shadow-rays`** to **`lamp-shadow-blur`** [a lamp's](#soft-shadows-by-a-lamp).
+   **`probe-light`** (graphics, `probe_light`), once a scene has had a volume, leaves [the light by probes](#rooms-lit-by-probes) at half size.
 10. **`opaque`** (graphics). Into an RGBA16F HDR target: the surfaces front to back, then the sky, then
     the bodies' air and rings, then the transparent draws back to front. **`depth-copy`** (transfer)
     then copies the depth and stencil, for the passes that read them with the targets themselves
@@ -531,6 +532,10 @@ The method is Majercik et al.'s, from "[Dynamic Diffuse Global Illumination with
   what it meets is, 14 x 14, each with an edge of a texel for filtered reads. There are three layers, one read and two worked in: 7.5 KiB a probe.
 - **A surface** (`probes.glsl`) reads the eight probes about it from a quarter of a step off itself, each by how near it is, whether it is before the surface, and how much of the place it sees by its distances. That last is what stops a lit
   room's probes from lighting the dark one next door.
+- **What the opaque pass shades is read for in a pass of its own**, `probe-light` (`probe_light.frag`): at half size, of one pixel in each two by two, the nearest and the furthest by turns, from the prepass's depth and normals. It leaves the light as a
+  luminance that goes straight with the way a surface faces, true for the normal and where it mirrors, and one colour (`ProbeLightOf`), with the sky's light mixed in where the probes' is not all. A lit program takes two reads of it for its own normal
+  and mirror, from the four about it, or where one of those is another surface, from the nearest in depth. The two images are bloom's and depth of field's, which have no use until later. What is drawn see-through, and what a ray hits, reads the probes
+  itself. The pass runs from the first scene that has a volume.
 - **One way in.** `SurroundingIrradiance` and `SurroundingRadiance` give the probes' light where a place has some, so everything lit takes it: surfaces and their coats, hair, skin, glass, particles and smoke, a mirror too rough to be traced, and what a
   reflection's ray hits. The probes know nothing sharper than what falls on a surface, so any lobe of a surface has the light on one that faces where its base mirrors.
 - **Between two volumes** the one a place is deeper in has it, and both share it where they are as deep to within the margin. Past a box's edge its light gives way to the sky's over the margin.
@@ -566,13 +571,14 @@ A pixel is off by 6.5% in the mean, 4.2% without occlusion. The largest differen
 
 | | 5060 Ti | 5070 Ti |
 | --- | --- | --- |
-| Reading them, the corridor | 0.44 ms | 0.24 ms |
-| The door between | 0.50 ms | 0.26 ms |
-| The lounge, whose floor and panes mirror | 1.04 ms | 0.56 ms |
-| Its window | 1.08 ms | 0.56 ms |
+| Reading them, the corridor | -0.07 ms | -0.01 ms |
+| The door between | -0.25 ms | -0.12 ms |
+| The lounge, whose floor and panes mirror | -0.07 ms | -0.02 ms |
+| Its window | 0.48 ms | 0.27 ms |
 
-Reading is over the 0.3 ms asked for. One probe a place in place of eight still costs half as much in the corridor, so much of it is there being such code in the middle of a lit program at all, as
-[glossy reflections](#glossy-reflections) found; four save under a tenth of a millisecond. A third of the lounge's is in what its mirrors show. A scene with no volume costs what it did.
+That is the `probe-light` pass, 0.14 ms on the first card, and the opaque pass over what it takes in the same rooms with no volume. It comes to less than nothing because the lit programs no longer read the sky's irradiance and the trees
+over a place, whose code took 0.5 to 0.7 ms of them, run or not. With the eight probes read in the lit programs themselves it was 0.44 to 1.08 ms. What is left at the window is the eight that each ray's hit reads: one in
+their place would save 0.33 ms, and show in the panes as steps from probe to probe. Leaving out the second volume, one of the two ways or the distances saves nothing. A scene with no volume costs what it did.
 
 Filling gives up to 2,048 probes their rays in a frame, so a room of up to that many takes 48 frames, 0.8 s at 60 a second. The two rooms' 575 took 0.21 ms of each on the 5060 Ti and 0.10 ms on the 5070 Ti, which by proportion is 0.75 ms for 2,048 on the first. They take 4.2 MiB.
 

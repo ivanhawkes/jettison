@@ -64,6 +64,7 @@ PuffLight PuffLightAt(vec3 at, float radius, uint cluster, uint points)
 	PuffLight puff = PuffLight(vec3(0.0), mat3(0.0));
 	Surroundings around;
 	around.shelter = ShelterAt(at, true);
+	around.laid = false;
 	for (uint axis = 0u; axis < 3u; ++axis)
 	{
 		vec3 way = vec3(axis == 0u, axis == 1u, axis == 2u);

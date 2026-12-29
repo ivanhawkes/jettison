@@ -131,6 +131,51 @@ float ProbeCounts(float facing, float sees)
 	return counts;
 }
 
+// The light over pi by probes on what faces each way about a surface's normal, as a colour of one luminance that goes straight
+// with the way (probe_light.frag): the luminance on what faces no way, its slope along each axis, and red and blue over it.
+// Fitted to that on four ways: the normal itself, and three leaning from it a third of a turn apart, by this cosine, but the
+// first by one of its own, no more than this.
+const float kProbeWayLeans = 0.5f;
+const float kProbeWaySideways = 0.8660254f;
+
+// The four, of a normal and the two ways square to it.
+vec3 ProbeWay(int index, vec3 normal, vec3 along, vec3 across, float firstLeans)
+{
+	if (index == 0)
+		return normal;
+	if (index == 1)
+		return normal * firstLeans + along * sqrt(1.0f - firstLeans * firstLeans);
+	float aside = index == 2 ? kProbeWaySideways : -kProbeWaySideways;
+	return normal * kProbeWayLeans + (across * aside - along * kProbeWayLeans) * kProbeWaySideways;
+}
+
+// The luminance as it goes, by what it is on the four.
+vec4 ProbeLightOf(vec4 luminance, vec3 normal, vec3 along, vec3 across, float firstLeans)
+{
+	float past = 2.0f * luminance.x - luminance.z - luminance.w;
+	float turned = 1.0f - firstLeans;
+	float ahead = (past * turned - luminance.x + luminance.y) /
+	              (kProbeWaySideways * turned + sqrt(1.0f - firstLeans * firstLeans));
+	float up = past - kProbeWaySideways * ahead;
+	float aside = (luminance.z - luminance.w) / (2.0f * kProbeWaySideways * kProbeWaySideways);
+	vec3 slope = normal * up + along * ahead + across * aside;
+	return vec4(luminance.x - up, slope.x, slope.y, slope.z);
+}
+
+const vec3 kProbeLuminance = vec3(0.2126f, 0.7152f, 0.0722f);
+
+vec3 ProbeLightAlong(vec4 light, vec2 colour, vec3 way)
+{
+	float luminance = max(light.x + dot(vec3(light.y, light.z, light.w), way), 0.0f);
+	float green = (1.0f - kProbeLuminance.x * colour.x - kProbeLuminance.z * colour.y) / kProbeLuminance.y;
+	return luminance * vec3(colour.x, green, colour.y);
+}
+
+// How far apart in depth a pixel and what the half-size light by probes is of may be to be one surface, in pixels' breadths
+// of one that is seen face on; and the least cosine it is seen at.
+const float kProbeLightReach = 4.0f;
+const float kLeastProbeLeaning = 0.05f;
+
 // How far a place is into a box about the middle, in metres, by its nearest side: under 0 outside.
 float ProbeInward(vec3 place, vec3 halfSides)
 {
