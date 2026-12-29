@@ -33,6 +33,7 @@
 #include <jettison/host/Session.h>
 #include <jettison/input/Actions.h>
 #include <jettison/input/Midi.h>
+#include <jettison/input/MidiFollower.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/physics/Character.h>
 #include <jettison/resource/ResourceManager.h>
@@ -1078,6 +1079,45 @@ TEST_CASE("The lab: a pattern and a clock go to a port once each is asked for, i
 	CHECK(send.Said() == "Sending to no port, to be seen here: pattern off, clock off, 20 ms early");
 	send.Open({});
 	CHECK(send.Said().empty());
+}
+
+
+TEST_CASE("The lab: its clock that comes back is not followed, and none is sent where one is")
+{
+	Played lab;
+	LabMidi &midi = lab.game.Midi();
+	const auto tick = [&]
+	{
+		midi.Port().Feed({.at = std::chrono::steady_clock::now(), .port = 0, .bytes = {0xFA}});
+		midi.Update(nullptr);
+	};
+	midi.SetLed("fed");
+	tick();
+	CHECK(midi.Followed() == nullptr);
+
+	// Nor what comes just after it was turned off, but all else is seen.
+	midi.SetLed({});
+	tick();
+	CHECK(midi.Followed() == nullptr);
+	CHECK(midi.Keys().Shown("", false, {}).last == "Start");
+	midi.SetLed("another");
+	tick();
+	CHECK(midi.Followed() != nullptr);
+
+	LabSend &send = lab.game.Send();
+	send.OpenTo();
+	Input::MidiInput input;
+	{
+		const Input::MidiFollower follower{input, send.Port()};
+		send.SetClock(true);
+		CHECK_FALSE(send.Clocks());
+		CHECK(send.Said().find("since its own is followed") != std::string::npos);
+		send.SetPattern(true);
+		CHECK(send.Pattern());
+	}
+	send.SetClock(true);
+	CHECK(send.Clocks());
+	CHECK(send.Said().ends_with("late"));
 }
 
 

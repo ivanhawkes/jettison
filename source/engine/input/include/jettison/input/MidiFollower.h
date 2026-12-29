@@ -2,12 +2,16 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
+#include <string_view>
 #include <vector>
 
 #include <jettison/time/MusicClock.h>
 
 namespace Jettison::Input
 {
+class MidiClaim;
+class MidiInput;
 struct MidiMessage;
 
 // What the music does when the clock it follows is heard no more, though nobody stopped it.
@@ -22,13 +26,19 @@ enum class WhenLost : std::uint8_t
 
 // Follows another's MIDI clock, from one port, into a tempo and a place in the music (docs/ui.md,
 // "Following another's clock"). Give it every message as it is taken; what is no clock's, and what is
-// from another port, it passes over. A port that is followed is never one the engine's own clock is
-// sent to, or it would follow itself.
+// from another port, it passes over.
 class MidiFollower
 {
   public:
 	using Clock = std::chrono::steady_clock;
 
+	// Opens the port of that name and follows its clock. Throws std::invalid_argument for one that is
+	// sent a clock (MidiOutput::SendClock), anywhere in the program: it may send that back, and the
+	// music would follow itself.
+	MidiFollower(MidiInput &midi, std::string_view port, WhenLost whenLost = WhenLost::GoOn);
+
+	// Follows what is fed, by the number it is fed with. For a port of the machine's this keeps nobody
+	// from sending it a clock.
 	explicit MidiFollower(std::uint32_t port, WhenLost whenLost = WhenLost::GoOn);
 
 	// In the order they came.
@@ -69,6 +79,8 @@ class MidiFollower
 	void Stand(Clock::time_point at);
 	double Noise() const;
 
+	// None for what is fed.
+	std::shared_ptr<const MidiClaim> m_pClaim;
 	std::uint32_t m_port;
 	WhenLost m_whenLost;
 	Time::MusicClock m_music;

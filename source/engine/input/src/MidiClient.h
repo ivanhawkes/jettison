@@ -13,10 +13,14 @@
 
 #include <jettison/core/Descriptor.h>
 
-#include "MidiClaim.h"
-
 namespace Jettison::Input
 {
+enum class MidiWay : std::uint8_t
+{
+	Listen,
+	Send
+};
+
 // This program on the machine's MIDI, the kernel's own sequencer (/dev/snd/seq, its interface
 // sound/asequencer.h), with a port of its own to listen by or to send by, and a clock of its own. Every
 // instrument plugged in and every program that plays MIDI has its ports there. Why that and not JACK or

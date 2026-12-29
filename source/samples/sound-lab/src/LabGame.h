@@ -246,7 +246,6 @@ class LabGame final : public App::Game
 	void Wear(App::Shell &shell, bool helmet);
 	void PollLive(const Input::InputSystem &input, Audio::AudioSystem &audio);
 	void PollSend(const Input::InputSystem &input, Audio::AudioSystem *pAudio);
-	void SendTo(std::string_view port);
 
 	static void SwitchHeadphones(App::Shell &shell);
 

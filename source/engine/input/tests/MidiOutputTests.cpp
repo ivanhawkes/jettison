@@ -440,29 +440,36 @@ TEST_CASE("MIDI output: a message of its own time goes then, whatever the music 
 }
 
 
-TEST_CASE("MIDI output: one port is never both sent to and listened to, and says why")
+TEST_CASE("MIDI output: a port whose clock is followed is not led, nor one that is led followed")
 {
 	const std::string name = "a port that is not there";
 	Played played;
 	MidiInput input;
-	CHECK_THROWS_WITH_AS(
-	    input.Open("piano"),
-	    "MIDI port 'piano' is sent to, so it is not listened to, and one port is never both: what is "
-	    "sent to an "
-	    "instrument may come back from it as if it were played",
-	    std::invalid_argument);
+	const std::uint32_t port = played.output->Open(name);
 	{
-		MidiInput listens;
-		listens.Open(name);
+		const MidiFollower follower{input, name};
+		const MidiFollower second = follower;
 		CHECK_THROWS_WITH_AS(
-		    played.output->Open(name),
-		    "MIDI port 'a port that is not there' is listened to, so it is not sent to, and one port "
-		    "is never "
-		    "both: what is sent to an instrument may come back from it as if it were played",
+		    played.output->SendClock(port, true),
+		    "MIDI port 'a port that is not there' is sent no clock, since its own is followed: gear "
+		    "may "
+		    "send back the clock it is sent, and the music would follow itself",
 		    std::invalid_argument);
+
+		// All else goes both ways, and the clock of any other port.
+		played.output->SetPart(port, {{0.0, {0x90, 60, 90}}});
+		played.output->SendClock(0, true);
 	}
-	CHECK(played.output->Open(name) == 1);
-	CHECK(played.output->Open(name) == 1);
+	played.output->SendClock(port, true);
+	played.output->SendClock(port, true);
+	CHECK_THROWS_WITH_AS(
+	    (MidiFollower{input, name}),
+	    "MIDI port 'a port that is not there' has no clock to follow, since it is sent ours: gear may "
+	    "send back the clock it is sent, and the music would follow itself",
+	    std::invalid_argument);
+	CHECK(input.Open(name) == 0);
+	played.output->SendClock(port, false);
+	const MidiFollower follower{input, name};
 }
 
 

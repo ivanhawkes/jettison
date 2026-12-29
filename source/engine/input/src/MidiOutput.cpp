@@ -175,13 +175,13 @@ Clock::time_point Began(const Time::MusicClock &music, Clock::time_point time)
 
 struct MidiOutput::Port
 {
-	MidiClaim name;
+	std::string name;
 	std::uint64_t joined{0};
 
 	Clock::duration delay{0};
 	std::uint64_t partNumber{0};
 	std::vector<MidiPartMessage> part{};
-	bool clock{false};
+	std::optional<MidiClaim> clock{};
 
 	// The delay the music was last given with, and up to when it was.
 	Clock::duration givenDelay{0};
@@ -249,13 +249,13 @@ std::vector<std::string> MidiOutput::Ports()
 
 std::uint32_t MidiOutput::Open(std::string_view name)
 {
-	const auto known =
-	    std::ranges::find(m_ports, name, [](const auto &pPort) { return pPort->name.Name(); });
+	const auto known = std::ranges::find(
+	    m_ports, name, [](const auto &pPort) -> const std::string & { return pPort->name; });
 	const auto number = static_cast<std::uint32_t>(known - m_ports.begin());
 	if (known != m_ports.end())
 		return number;
 	MidiSender *pSender = Sender();
-	m_ports.push_back(std::make_unique<Port>(Port{.name = {name, MidiWay::Send}}));
+	m_ports.emplace_back(std::make_unique<Port>())->name = name;
 	if (pSender != nullptr)
 	{
 		pSender->Open(std::string{name}, number);
@@ -302,8 +302,14 @@ void MidiOutput::SetPart(std::uint32_t port, std::vector<MidiPartMessage> part)
 
 void MidiOutput::SendClock(std::uint32_t port, bool on)
 {
-	m_changed = m_changed || At(port).clock != on;
-	At(port).clock = on;
+	Port &led = At(port);
+	if (led.clock.has_value() == on)
+		return;
+	if (on)
+		led.clock.emplace(led.name, MidiClock::Led);
+	else
+		led.clock.reset();
+	m_changed = true;
 }
 
 

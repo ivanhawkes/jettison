@@ -42,7 +42,7 @@ Then sound, by JACK.
 Then MIDI sent, for backing parts and to keep other gear in time (the user's, 2026-12-30).
 
 - **[MIDI output](../../../ui.md#midi-output)**, `Input::MidiOutput`: parts by their places in the music, on any channel, and a clock with start, stop, continue and song position, by a `MusicClock` the engine leads or one that is followed; taken back and given again as that stops, jumps or changes tempo ([why so](../../../decisions.md#ui-input-and-localisation)).
-- **A delay for each port**, early or late. **One way a port**: one that is listened to is not sent to, nor the other way about, and the reason is said.
+- **A delay for each port**, early or late. **Both ways on one port**, a piano heard and played on at once; but its clock is either followed or led, and the reason is said.
 - **No note left sounding** as a port or the game ends or it crashes, by `Platform::AtSuddenEnd`. `kill -9` leaves what was struck sounding.
 - **The sound lab** sends to a port chosen by N: a pattern by B, a clock by C, earlier and later by the comma and the full stop.
 - **MIDI seen at a glance** (the user's, 2026-12-30): in [the sound lab](../../../sample-game.md#the-sound-lab) the keys held, channels, pedals, bend and modulation, and the last other message in words, what is received apart from what is sent.
@@ -112,9 +112,9 @@ Nothing has yet come in by a real card. The Scarlett first: its *direct monitor*
 
 Nothing has yet been sent to a real instrument. The lab sends to none until N chooses it, and then nothing until B or C. Turn each instrument's volume down first.
 
-**The Triton following the clock.** A MIDI out of the MidiSport into the Triton's MIDI in, and the Triton's MIDI out unplugged, so that its own clock cannot come back. In its global MIDI settings its clock is set to external MIDI.
+**The Triton following the clock.** A MIDI out of the MidiSport into the Triton's MIDI in, and the Triton's MIDI out into the MidiSport's input of the same number, or unplugged: by another number its clock could come back and be followed. In its global MIDI settings its clock is set to external MIDI.
 
-1. `scripts/sound-lab.sh`, and press N until the line at the top left names that port of the MidiSport. The line says pattern off, clock off.
+1. `scripts/sound-lab.sh`, and press N until the line at the top left names that port of the MidiSport. The line says pattern off, clock off. If C is refused later, since the Triton's own clock is followed, set that to external and press M until it is off.
 2. Choose a pattern, a song or an arpeggio on the Triton, and press C. The lab's music begins. The Triton shows 120, or nearly, and starts by itself; an arpeggio wants keys held.
 3. Listen for a minute to the two together. If the Triton is behind, press the comma until it is not, and if it is ahead, the full stop. Tell us the number.
 4. Press C: the Triton stops. Press it again: the music begins again, and the Triton with it.
@@ -126,7 +126,8 @@ Nothing has yet been sent to a real instrument. The lab sends to none until N ch
 2. Turn the delay as above, and tell us its number.
 3. Press B as a note sounds: it stops at once. Again, and close the lab as one sounds: that stops too.
 4. Again, and pull the USB out, and put it back: within a second or two it plays on, in time.
-5. With M on, the Roland is no longer among the ports that are listened to while N has it, and is again once N has gone on.
+5. Heard and played on at once: press M, and play along with the pattern. What you play is on the left at the foot of the screen and what is sent on the right, and none of yours is missing. Take your hands off: if the left lights by itself, the piano sends back what it is sent. Tell us whether it does.
+6. With both on, press the key that the pattern holds, and tell us whether its release cuts your note short.
 
 ### Following another's clock: what goes by it
 

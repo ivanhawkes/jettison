@@ -58,8 +58,7 @@ class MidiOutput
 
 	// Sends to the port of that name from now on, as MidiInput::Open listens to one: again each time it
 	// is plugged back in, and to both of two of one name. Returns the number to call it by. Throws
-	// std::invalid_argument for a port that is listened to: one is never both. Throws std::logic_error
-	// where another MidiOutput has the machine's.
+	// std::logic_error where another MidiOutput has the machine's.
 	std::uint32_t Open(std::string_view name);
 
 	bool Connected(std::uint32_t port) const;
@@ -77,7 +76,8 @@ class MidiOutput
 
 	// Whether the port has the music's clock: 24 ticks a crotchet, a start at its beginning, a stop as
 	// it stands, and where it jumps a stop, its place and a continue. That place is a semiquaver, as
-	// MIDI has it, so gear goes on from the next one.
+	// MIDI has it, so gear goes on from the next one. Throws std::invalid_argument for a port whose own
+	// clock is followed (MidiFollower), anywhere in the program.
 	void SendClock(std::uint32_t port, bool on);
 
 	// One message at a time of its own, or at once for one gone by: not the music's, so it is never

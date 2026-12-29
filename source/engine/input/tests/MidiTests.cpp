@@ -227,7 +227,7 @@ TEST_CASE("MIDI: a clock that comes by a port is followed")
 	const std::string name = NameOf("drums");
 	const Instrument drums{name};
 	MidiInput midi;
-	MidiFollower follower{midi.Open(name + " MIDI 1")};
+	MidiFollower follower{midi, name + " MIDI 1"};
 	constexpr int kTicks = 96;
 	drums.Control(SNDRV_SEQ_EVENT_START, 0, 0);
 	const Clock::time_point start = Clock::now() + 1ms;

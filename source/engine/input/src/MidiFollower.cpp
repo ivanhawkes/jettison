@@ -8,6 +8,8 @@
 #include <jettison/core/Log.h>
 #include <jettison/input/Midi.h>
 
+#include "MidiClaim.h"
+
 namespace Jettison::Input
 {
 namespace
@@ -80,6 +82,13 @@ double Square(double value)
 	return value * value;
 }
 } // namespace
+
+
+MidiFollower::MidiFollower(MidiInput &midi, std::string_view port, WhenLost whenLost)
+    : m_pClaim{std::make_shared<const MidiClaim>(port, MidiClock::Followed)}, m_port{midi.Open(port)},
+      m_whenLost{whenLost}
+{
+}
 
 
 MidiFollower::MidiFollower(std::uint32_t port, WhenLost whenLost) : m_port{port}, m_whenLost{whenLost}

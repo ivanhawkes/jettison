@@ -446,6 +446,66 @@ TEST_CASE("MIDI sent: no note is left by a program that a signal ends, but for S
 }
 
 
+TEST_CASE("MIDI sent: a piano is heard and played to at once by its one port")
+{
+	if (!HasSequencer())
+	{
+		MESSAGE("not checked: the machine has no MIDI sequencer");
+		return;
+	}
+	const std::string name = NameOf("both");
+	const Instrument piano{name};
+	MidiInput input;
+	const std::uint32_t from = input.Open(name + " MIDI 1");
+	MidiOutput output;
+	const std::uint32_t to = output.Open(name + " MIDI 1");
+	std::vector<MidiPartMessage> part;
+	for (std::uint8_t note = 0; note < 8; ++note)
+	{
+		part.push_back({note * 0.25, {0x90, static_cast<std::uint8_t>(note + 30), 70}});
+		part.push_back({note * 0.25 + 0.2, {0x80, static_cast<std::uint8_t>(note + 30), 64}});
+	}
+	part.push_back({0.1, {0xB0, 64, 127}});
+	part.push_back({1.9, {0xB0, 64, 0}});
+	output.SetPart(to, part);
+	Time::MusicClock music;
+	music.Set(Clock::now(), 0.0, 120.0);
+	std::vector<MidiMessage> heard;
+	for (int key = 60; key < 70; ++key)
+	{
+		piano.Note(true, key, 90);
+		Frames(output, music, 60ms);
+		piano.Note(false, key, 64);
+		Frames(output, music, 60ms);
+		Append(heard, piano.Heard());
+	}
+
+	// Each has the other's and not its own.
+	CHECK(heard.size() == part.size());
+	CHECK(
+	    std::ranges::all_of(
+	        heard, [](const MidiMessage &message)
+	        { return message.bytes[0] == 0xB0 || message.bytes[1] < 40; }));
+	const std::vector<MidiMessage> played = input.Take();
+	CHECK(played.size() == 20);
+	CHECK(
+	    std::ranges::all_of(
+	        played, [&](const MidiMessage &message)
+	        { return message.port == from && message.bytes[1] >= 60; }));
+
+	// One that sends back what it is sent is heard as if that were played: there is no telling.
+	piano.Note(true, 30, 70);
+	std::vector<MidiMessage> back;
+	CHECK(Within(
+	    [&]
+	    {
+		    Append(back, input.Take());
+		    return !back.empty();
+	    }));
+	CHECK(back.front().bytes == heard.front().bytes);
+}
+
+
 TEST_CASE("MIDI sent: there is one output at a time for the machine's ports")
 {
 	if (!HasSequencer())

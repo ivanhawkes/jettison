@@ -295,16 +295,13 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    const auto is = [&](std::string_view verb, std::size_t count)
 		    { return arguments.size() == count + 1 && arguments[0] == verb; };
 		    if (is("next", 0))
-			    SendTo(m_send.NextPort());
+			    m_send.Open(m_send.NextPort());
 		    else if (arguments.size() > 1 && arguments[0] == "open")
-			    SendTo(Joined(arguments.subspan(1)));
+			    m_send.Open(Joined(arguments.subspan(1)));
 		    else if (is("off", 0))
-			    SendTo({});
+			    m_send.Open({});
 		    else if (is("test", 0))
-		    {
-			    SendTo({});
 			    m_send.OpenTo();
-		    }
 		    else if (is("pattern", 1) && Core::ParseSwitch(arguments[1]))
 			    m_send.SetPattern(*Core::ParseSwitch(arguments[1]));
 		    else if (is("clock", 1) && Core::ParseSwitch(arguments[1]))
@@ -801,20 +798,10 @@ void LabGame::PollLive(const Input::InputSystem &input, Audio::AudioSystem &audi
 }
 
 
-void LabGame::SendTo(std::string_view port)
-{
-	// What was sent to is listened to again, once it is no longer.
-	m_send.Open({});
-	m_midi.Leave(port);
-	if (!port.empty())
-		m_send.Open(port);
-}
-
-
 void LabGame::PollSend(const Input::InputSystem &input, Audio::AudioSystem *pAudio)
 {
 	if (input.WasPressedThisFrame(m_actions.port))
-		SendTo(m_send.NextPort());
+		m_send.Open(m_send.NextPort());
 	if (input.WasPressedThisFrame(m_actions.pattern))
 		m_send.SetPattern(!m_send.Pattern());
 	if (input.WasPressedThisFrame(m_actions.clock))
@@ -828,6 +815,7 @@ void LabGame::PollSend(const Input::InputSystem &input, Audio::AudioSystem *pAud
 	const Time::MusicClock *pFollowed = m_midi.Followed();
 	m_midi.SetSending(m_send.Sends() && pFollowed == nullptr, pAudio);
 	m_send.Update(pAudio, m_midi.Music(), pFollowed);
+	m_midi.SetLed(m_send.Clocks() ? std::string_view{m_send.Port()} : std::string_view{});
 }
 
 

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -70,6 +71,7 @@ void LabSend::Choose(std::string port)
 	m_pattern = false;
 	m_clock = false;
 	m_follows = false;
+	m_trouble.clear();
 	m_keys = {};
 	if (!m_output)
 		return;
@@ -115,8 +117,16 @@ void LabSend::SetClock(bool on)
 {
 	if (!m_output)
 		return;
-	m_clock = on;
-	m_output->SendClock(0, on);
+	m_trouble.clear();
+	try
+	{
+		m_output->SendClock(0, on);
+		m_clock = on;
+	}
+	catch (const std::invalid_argument &error)
+	{
+		m_trouble = std::format(". {}. M, until it is off, lets it go", error.what());
+	}
 }
 
 
@@ -164,9 +174,9 @@ std::string LabSend::Said() const
 		return m_none ? "There is no MIDI port to send to: plug an instrument in" : "";
 	const auto turned = [](bool on) { return on ? "on" : "off"; };
 	return std::format(
-	    "Sending to {}{}: pattern {}, clock {}, {} ms {}{}", m_port,
+	    "Sending to {}{}: pattern {}, clock {}, {} ms {}{}{}", m_port,
 	    m_output->Connected(0) ? "" : " (unplugged)", turned(m_pattern), turned(m_clock),
 	    std::chrono::abs(m_delay).count(), m_delay.count() < 0 ? "early" : "late",
-	    m_follows ? ". By the clock that is followed" : "");
+	    m_follows ? ". By the clock that is followed" : "", m_trouble);
 }
 } // namespace Jettison::SoundLab

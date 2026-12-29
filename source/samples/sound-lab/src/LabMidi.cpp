@@ -18,6 +18,9 @@ constexpr std::chrono::seconds kLook{1};
 // How much of a crotchet the lamp is lit for.
 constexpr double kLit = 0.25;
 
+// How long after the last of the lab's clock some of it may still come back.
+constexpr std::chrono::seconds kComesBack{1};
+
 constexpr std::string_view kMusic = "audio/lab/drift-mono.flac";
 
 
@@ -80,15 +83,37 @@ void LabMidi::Close()
 }
 
 
-void LabMidi::Leave(std::string_view port)
+void LabMidi::SetLed(std::string_view port)
 {
-	m_left = port;
+	if (port.empty())
+		return;
+	m_led = port;
+	m_ledUntil = Clock::now() + kComesBack;
+}
 
-	// There is no leaving one port alone, so all are and the others are taken up again.
-	if (std::ranges::find(m_ports, port) != m_ports.end())
-		Close();
-	if (m_listening != Listening::Off)
-		OpenAll();
+
+// A port is followed from the first that is a clock's, so that the others are free to be sent one.
+void LabMidi::Follow(const Input::MidiMessage &message)
+{
+	constexpr std::uint8_t kSongPosition = 0xF2;
+	constexpr std::uint8_t kTick = 0xF8;
+	constexpr std::uint8_t kStop = 0xFC;
+	auto clock = m_clocks.find(message.port);
+	if (clock == m_clocks.end())
+	{
+		const std::uint8_t status = message.bytes.empty() ? std::uint8_t{0} : message.bytes.front();
+		if (status != kSongPosition && (status < kTick || status > kStop))
+			return;
+		if (PortName(message.port) == m_led && Clock::now() < m_ledUntil)
+			return;
+		clock = m_clocks
+		            .emplace(
+		                message.port, message.port < m_ports.size()
+		                                  ? Input::MidiFollower{*m_midi, m_ports[message.port]}
+		                                  : Input::MidiFollower{message.port})
+		            .first;
+	}
+	clock->second.Hear(message);
 }
 
 
@@ -123,7 +148,7 @@ void LabMidi::OpenAll()
 {
 	m_looked = Clock::now();
 	for (const std::string &name : m_midi->Ports())
-		if (name != m_left && std::ranges::find(m_ports, name) == m_ports.end())
+		if (std::ranges::find(m_ports, name) == m_ports.end())
 		{
 			m_midi->Open(name);
 			m_ports.push_back(name);
@@ -146,7 +171,7 @@ void LabMidi::Update(const Audio::AudioSystem *pAudio)
 	for (const Input::MidiMessage &message : m_midi->Take())
 	{
 		m_keys.Hear(message, now);
-		m_clocks.try_emplace(message.port, message.port).first->second.Hear(message);
+		Follow(message);
 		MidiRow row;
 		if (const std::optional<Input::MidiNote> note = Input::NoteOf(message))
 		{

@@ -38,6 +38,8 @@ class LabSend
 
 
 	void SetPattern(bool on);
+
+	// Not where the port's own clock is followed, and then Said says so.
 	void SetClock(bool on);
 	void TurnDelay(std::chrono::milliseconds by);
 
@@ -87,6 +89,7 @@ class LabSend
 	bool m_pattern{false};
 	bool m_clock{false};
 	bool m_follows{false};
+	std::string m_trouble;
 	std::chrono::milliseconds m_delay{0};
 
 	// The lab's music, and the sound it is of.

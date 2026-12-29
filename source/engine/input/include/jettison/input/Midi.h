@@ -11,7 +11,6 @@
 
 namespace Jettison::Input
 {
-class MidiClaim;
 class MidiSequencer;
 
 // One message of MIDI 1.0, whole: its status byte first, a system exclusive one from its 0xF0 to its
@@ -85,8 +84,8 @@ class MidiInput
 	// Listens to the port of that name from now on, and again each time it is plugged back in; one not
 	// there yet is taken up when it is, with a warning in the log until then. Two instruments of one
 	// model have the same names, and a name is both of them. Returns the number its messages carry, the
-	// same for a name opened before. Throws std::invalid_argument for a port that is sent to
-	// (MidiOutput): one is never both.
+	// same for a name opened before. A port that is sent to (MidiOutput) may be listened to as well: an
+	// instrument that sends back what it is sent is then heard as if that were played on it.
 	std::uint32_t Open(std::string_view name);
 
 	// Whether the port of that number is plugged in and listened to now. What was held on one that has
@@ -107,7 +106,7 @@ class MidiInput
 
 	std::mutex m_mutex;
 	std::vector<MidiMessage> m_messages;
-	std::vector<MidiClaim> m_names;
+	std::vector<std::string> m_names;
 
 	// Last, since its thread adds to the messages until it is gone.
 	std::unique_ptr<MidiSequencer> m_pSequencer;

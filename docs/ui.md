@@ -306,7 +306,9 @@ output.Update(music);         // once a frame, a Time::MusicClock, or follower.M
 - **The clock** is 24 ticks a crotchet, with a start at the music's beginning and a stop as it stands. From any other place it is a song position and a continue. That counts in semiquavers, so gear goes on from the next one, and is at
   most 4096 crotchets.
 - **`Send`** gives one message at a time of its own, which is never taken back. No system exclusive message is sent.
-- **One port is never both listened to and sent to**: whichever is asked for second throws and says why, since what an instrument is sent may come back from it as if it were played. The name is what counts, so a piano whose one USB port goes both ways is one or the other.
+- **One port goes both ways**: a piano is listened to and played on at once by its one USB port. Of the clock alone it is one way: `SendClock` throws, and says why, for a port whose clock is followed, and `MidiFollower` for one that is sent ours, since gear may send it back and the music would follow itself. Only the port's name counts: a loop by way of another port is the player's to undo.
+- **What an instrument sends back cannot be told from what is played on it.** MIDI has no word for where a message is from. Few pianos do it, but gear set to echo, or to MIDI thru, does, and so do two ports joined by a cable: a game then sees each note it sent as a message like any other, a few milliseconds later, with the same bytes.
+  A game that judges what is played can pass over what `Tell` told it of just before, and so loses a player's own note that is the same key at the same moment. And a key that the player and the part both hold is let go by either's release.
 - **A port is kept by its name**, as an input's is: one plugged back in starts anew where the music is.
 - **No note is left sounding**, and gear that follows is told to stop, as a part or the output ends, or as the program does: by a crash, an abort, or SIGINT, SIGTERM or SIGHUP ([how](runtime.md#crash-reports)). `kill -9`, or the power going, leaves what was
   struck sounding, and its pedal down, until the instrument is told otherwise or turned off.
@@ -329,7 +331,7 @@ A drum machine or a sequencer leads by a MIDI clock: 24 ticks a crotchet, with s
 makes of one port's a tempo and a place in the music, a [`Time::MusicClock`](audio.md#the-time-of-a-note), by which a note is judged or a sound given its time as by the game's own:
 
 ```cpp
-Input::MidiFollower follower{midi.Open("MidiSport 4x4 MIDI 2"), Input::WhenLost::Stop};
+Input::MidiFollower follower{midi, "MidiSport 4x4 MIDI 2", Input::WhenLost::Stop};
 const auto now = std::chrono::steady_clock::now(); // before the Take
 for (const Input::MidiMessage &message : midi.Take())
 	follower.Hear(message);
@@ -344,7 +346,7 @@ follower.Music().TimeOf(16.0); // when the 17th crotchet will be, once it was st
   a continue the tick after the last before the stop, and after a song position that place, as MIDI 1.0 has them. `PlaceAt` is nothing until then; the tempo is known before, from gear that ticks as it stands.
 - **No tick for half a second**, by its fault or the cable's, is warned of once. `WhenLost::GoOn` keeps the last tempo, and as ticks come again counts those there would have been, so that it is on the beat
   still if the gear kept its tempo; `WhenLost::Stop` stands until a start or a continue. Gear that was stopped first may be silent.
-- **A port that is followed is not led**: [sending](#midi-output) refuses it, whose clock would come back to it. Other gear is kept in time with it by a port of its own.
+- **A port that is followed is not led**: [sending](#midi-output) its clock back to it is refused, while notes may be. Other gear is kept in time with it by a port of its own.
 
 How far the music is from the gear's own, by the suite, in milliseconds, over eight runs of 2000 ticks at 120 a minute (2026-12-30):
 

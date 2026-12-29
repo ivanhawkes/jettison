@@ -4,7 +4,6 @@
 #include <map>
 #include <mutex>
 #include <stdexcept>
-#include <utility>
 
 namespace Jettison::Input
 {
@@ -12,7 +11,7 @@ namespace
 {
 struct Held
 {
-	MidiWay way{MidiWay::Listen};
+	MidiClock clock{MidiClock::Followed};
 	int times{0};
 };
 
@@ -22,34 +21,26 @@ std::map<std::string, Held, std::less<>> g_held;
 } // namespace
 
 
-MidiClaim::MidiClaim(std::string_view name, MidiWay way) : m_name{name}, m_way{way}
+MidiClaim::MidiClaim(std::string_view name, MidiClock clock) : m_name{name}
 {
 	const std::scoped_lock lock{g_mutex};
-	Held &held = g_held.try_emplace(m_name, Held{.way = way}).first->second;
-	if (held.way != way)
+	Held &held = g_held.try_emplace(m_name, Held{.clock = clock}).first->second;
+	if (held.clock != clock)
 		throw std::invalid_argument{std::format(
-		    "MIDI port '{}' is {}, and one port is never both: what is sent to an instrument may come "
-		    "back from it as if it were played",
+		    "MIDI port '{}' {}: gear may send back the clock it is sent, and the music would follow "
+		    "itself",
 		    name,
-		    way == MidiWay::Send ? "listened to, so it is not sent to"
-		                         : "sent to, so it is not listened to")};
+		    clock == MidiClock::Led ? "is sent no clock, since its own is followed"
+		                            : "has no clock to follow, since it is sent ours")};
 	++held.times;
 }
 
 
 MidiClaim::~MidiClaim()
 {
-	if (m_name.empty())
-		return;
 	const std::scoped_lock lock{g_mutex};
 	const auto held = g_held.find(m_name);
-	if (held != g_held.end() && --held->second.times == 0)
+	if (--held->second.times == 0)
 		g_held.erase(held);
-}
-
-
-MidiClaim::MidiClaim(MidiClaim &&other) noexcept
-    : m_name{std::exchange(other.m_name, {})}, m_way{other.m_way}
-{
 }
 } // namespace Jettison::Input
