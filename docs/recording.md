@@ -125,8 +125,9 @@ no whole number of pictures, the picture is of the view cut to alone.
   for all of them, as a camera has one for a picture, so one that moves on within the shutter weighs no sample more; the grade, the
   letterbox, a fade and the UI are laid over the mean once. It stays on the graphics card, in two images of 32-bit floats (253 MiB
   at 3840 x 2160), and only the picture written is read back.
-- **From eight samples, no frame is smoothed by those before it.** Temporal anti-aliasing, and the histories of soft shadows and
-  glossy reflections, are for one frame a picture. In a mean they are softer than it and trail what moves. Measured on a truss turning
+- **From eight samples, no frame is smoothed by those before it,** but for glossy reflections. Temporal anti-aliasing and the history of soft shadows
+  are for one frame a picture. In a mean they are softer than it and trail what moves. A glossy reflection is of one ray a pixel, so eight samples
+  alone are eight rays where a frame in play has thirty-two frames' of them; its history finds for itself what has moved, and is kept. Measured on a truss turning
   once a second over a deck, 960 x 540, against 1,024 samples with no history at all, in 8-bit levels (the root of the mean square):
 
   | Samples | With the histories | Without |

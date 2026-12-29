@@ -1079,9 +1079,10 @@ class Renderer : private GradeTables
 		return m_sample ? kRecordedPagesAhead : 0.0f;
 	}
 
-	// Whether so many are summed that each is drawn by itself: temporal anti-aliasing and the histories
-	// of soft shadows and glossy reflections smooth a frame by those before it, which is softer than
-	// the mean, and slower to follow what moves (docs/recording.md, "Many drawn for each written").
+	// Whether so many are summed that each is drawn by itself: temporal anti-aliasing and the history
+	// of soft shadows smooth a frame by those before it, which is softer than the mean, and slower to
+	// follow what moves (docs/recording.md, "Many drawn for each written"). That of glossy reflections
+	// is kept.
 	bool MeansWithoutHistory() const
 	{
 		return m_sample && m_sample->count >= kSamplesWithoutHistory;

@@ -7869,7 +7869,7 @@ void Renderer::RecordGlossy(
 	if (!m_pView->frameGlossy)
 		return;
 	const glm::vec2 sample = kPixelCentre - m_pView->jitter;
-	const float history = m_pView->lastGlossy && !MeansWithoutHistory() ? 1.0f : 0.0f;
+	const float history = m_pView->lastGlossy ? 1.0f : 0.0f;
 	FullscreenPass pass;
 	pass.extent = m_pView->targets.extent;
 

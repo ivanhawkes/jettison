@@ -5,12 +5,15 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/color_space.hpp>
+
+#include <jettison/render/Screenshot.h>
 
 #include "Stage.h"
 
@@ -1118,4 +1121,66 @@ TEST_CASE(
 	light.castsShadows = true;
 	registry.emplace_or_replace<Scene::LightComponent>(lamp, light);
 	CHECK(end() == doctest::Approx(alone).epsilon(0.03));
+}
+
+
+TEST_CASE("Glossy reflections over time: a picture of eight samples is as still as a frame of its own")
+{
+	// A thing that few of a lobe's rays meet, and a picture of so many samples, each a step on.
+	constexpr std::uint32_t kSamples = 8;
+	MirrorStage stage{MirrorStage::kMiddle};
+	if (!stage.pRenderer)
+		return;
+	for (const GlossyReflections level : kLevels)
+	{
+		CAPTURE(level == GlossyReflections::On);
+		stage.Set(level, {.glow = 4.0f});
+		stage.scene.Registry().destroy(stage.plates[0]);
+		stage.scene.Registry().destroy(stage.plates[2]);
+		stage.PlaceBox(
+		    stage.plates[1], MirrorStage::PlatePlace(1), {1.0, 0.1, 0.02},
+		    stage.scene.Registry().get<Scene::MeshComponent>(stage.plates[1]).material);
+		std::uint32_t turn = 0;
+		const auto picture = [&]
+		{
+			for (std::uint32_t index = 0; index < kSamples; ++index)
+			{
+				stage.pRenderer->SetSample(
+				    {.written = index + 1 == kSamples,
+				     .index = index,
+				     .count = kSamples,
+				     .turn = turn++});
+				stage.Frames(1, 1.0 / 60.0 / (2.0 * kSamples));
+				REQUIRE(stage.pRenderer->SampleWants(true).empty());
+				stage.pRenderer->KeepSample();
+				if (index + 1 < kSamples)
+					stage.pRenderer->TakeSample(true);
+			}
+			const std::optional<TakenSample> taken = stage.pRenderer->TakeSample(true);
+			REQUIRE(taken);
+			REQUIRE(taken->pPicture != nullptr);
+			return *taken->pPicture;
+		};
+		for (std::uint32_t frames = 0; frames < Stage::kSettled; frames += kSamples)
+			picture();
+		const Screenshot one = picture();
+		const Screenshot next = picture();
+
+		// Where the mirror shows it, short of where it is seen itself.
+		double off = 0.0;
+		double light = 0.0;
+		TextureData shape;
+		shape.width = one.width;
+		shape.height = one.height;
+		for (std::uint32_t y = MirrorStage::Row(shape, 0.4); y < MirrorStage::Row(shape, -0.4); ++y)
+			for (std::uint32_t x = MirrorStage::Column(shape, 2.4); x < MirrorStage::Column(shape, 3.0);
+			     ++x)
+			{
+				const std::size_t at = (std::size_t{y} * one.width + x) * 4;
+				off += std::abs(int{one.pixels[at]} - int{next.pixels[at]});
+				light += one.pixels[at];
+			}
+		CHECK(light > 0.0);
+		CHECK(off / light < (level == GlossyReflections::On ? 0.02 : 0.004));
+	}
 }
