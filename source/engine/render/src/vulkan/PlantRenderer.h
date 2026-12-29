@@ -63,6 +63,9 @@ class PlantRenderer
 	// The states are the depth prepass's and the opaque pass's for a surface whose depth is laid.
 	void Init(const Layouts &layouts, const RenderState &prepass, const RenderState &opaque);
 
+	// As that of another view, whose pipelines it has, and its layout while that lives.
+	void Init(const PlantRenderer &first);
+
 	// The frame's plants, for its slot, whose last frame is done: once the frame's draws have placed
 	// their materials, and before the parameters are uploaded, which the plants' own are added to.
 	void Collect(
@@ -154,7 +157,8 @@ class PlantRenderer
 	ModelCache &m_models;
 	MaterialCache &m_materials;
 	Layouts m_layouts;
-	Owned<VkPipelineLayout> m_placeLayout;
+	Owned<VkPipelineLayout> m_ownPlaceLayout;
+	VkPipelineLayout m_placeLayout{VK_NULL_HANDLE};
 	PipelineRef m_placePipeline;
 	PipelineRef m_prepassPipeline;
 	PipelineRef m_opaquePipeline;

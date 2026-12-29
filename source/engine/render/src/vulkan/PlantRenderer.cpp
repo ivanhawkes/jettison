@@ -114,7 +114,8 @@ void PlantRenderer::Init(const Layouts &layouts, const RenderState &prepass, con
 	if (vkCreatePipelineLayout(device, &info, nullptr, &layout) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the plant placement's pipeline layout");
 	m_pDeviceContext->SetDebugName(layout, "plant-placement-layout");
-	m_placeLayout = Owned<VkPipelineLayout>{device, layout};
+	m_ownPlaceLayout = Owned<VkPipelineLayout>{device, layout};
+	m_placeLayout = m_ownPlaceLayout;
 	m_placePipeline = m_pipelines.AskCompute("plant_place", m_placeLayout);
 
 	const auto of = [&](const char *program, RenderState state, VkPipelineLayout used)
@@ -127,6 +128,17 @@ void PlantRenderer::Init(const Layouts &layouts, const RenderState &prepass, con
 	m_opaquePipeline = of("plant", opaque, layouts.mesh);
 	if (layouts.rayMesh != VK_NULL_HANDLE)
 		m_rayPipeline = of("plant_rays", opaque, layouts.rayMesh);
+}
+
+
+void PlantRenderer::Init(const PlantRenderer &first)
+{
+	m_layouts = first.m_layouts;
+	m_placeLayout = first.m_placeLayout;
+	m_placePipeline = first.m_placePipeline;
+	m_prepassPipeline = first.m_prepassPipeline;
+	m_opaquePipeline = first.m_opaquePipeline;
+	m_rayPipeline = first.m_rayPipeline;
 }
 
 

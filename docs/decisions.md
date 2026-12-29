@@ -661,6 +661,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   same frame are a hitch; and only while its screen is seen. It is recorded inside the window's frame between full barriers. Rejected: one plan
   of all views' passes, which would change the window's barriers whenever a view came or went; structures of its own, a build a view for what
   is nearly always the same rooms. [Rendering](rendering.md#views)
+- **Two halves of a window are two views, each with its own exposure, heard from the first's camera** (2026-12-29, J146). A player's eyes get
+  used to what is before that player. But there is one pair of speakers, and a sound at two distances at once is neither, so sound is
+  heard from the left half's camera, the first player's, and both players' engines from there. Rejected: each sound from the nearer
+  camera, which would pan the second player's to where nothing is in the first's half; a second view drawn to a picture of its own and laid over a window
+  drawn whole, which pays for half a window nobody sees. [Rendering](rendering.md#views)
 - **A screen in the world is one image, and a draw that shows it has a material block of its own**
   (2026-12-13, J122). A component on the entity says which screen a place shows, so one material serves
   every model that names it. One image is rewritten behind a barrier however many frames are in flight,

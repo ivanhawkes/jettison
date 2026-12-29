@@ -120,9 +120,10 @@ class StillRenderer
 		std::size_t reaches{0};
 	};
 
+	// Another view's has the first's pipeline, and its layout while that lives.
 	StillRenderer(
 	    std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines,
-	    std::uint32_t framesInFlight);
+	    std::uint32_t framesInFlight, const StillRenderer *pFirst = nullptr);
 
 	// The slot's last frame is done.
 	void BeginFrame(std::uint64_t frame, std::uint32_t slot);
@@ -420,7 +421,8 @@ class StillRenderer
 	    Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, MemoryUse use, const char *name);
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
-	Owned<VkPipelineLayout> m_layout;
+	Owned<VkPipelineLayout> m_ownLayout;
+	VkPipelineLayout m_layout{VK_NULL_HANDLE};
 	PipelineRef m_pipeline;
 	std::array<Laid, kMeshletViews> m_plans;
 	std::uint32_t m_slot{0};

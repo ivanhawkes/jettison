@@ -497,6 +497,12 @@ struct ScreensComponent
 	std::vector<ScreenPlace> places;
 };
 
+// The camera of the window's right half, which the window is in while a camera has this, the active
+// one's view in the left (docs/rendering.md, "Views"). Runtime state, not written to the scene file.
+struct HalfCameraComponent
+{
+};
+
 // A camera that draws onto a screen as well as, or without being, the one the window shows
 // (docs/rendering.md, "Views"): beside its CameraComponent, whose active says nothing of this. The
 // screen shows the last picture drawn. Runtime state, not written to the scene file: the game sets it,

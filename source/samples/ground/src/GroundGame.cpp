@@ -432,14 +432,16 @@ void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
 	console.RegisterCommand(
 	    "players",
 	    "Has two drive, a vehicle and a gamepad or the keyboard each: the first to press A, or Space, "
-	    "has the vehicle driven, and the second the next. Or one again: players 1|2",
-	    [this](Console::Console &, std::span<const std::string> arguments)
+	    "has the vehicle driven, in the window's left half, and the second the next, in its right. Or "
+	    "one again: players 1|2",
+	    [this, &shell](Console::Console &, std::span<const std::string> arguments)
 	    {
 		    if (arguments.size() != 1 || (arguments[0] != "1" && arguments[0] != "2"))
 			    throw std::invalid_argument{"takes 1 or 2"};
 		    m_players.reset();
 		    if (arguments[0] == "2")
 			    m_players.emplace();
+		    StartEngine(shell.Scene().Registry());
 	    });
 	console.RegisterCommand(
 	    "drive",
@@ -808,10 +810,16 @@ void GroundGame::BindVehicles(App::Shell &shell)
 void GroundGame::StartEngine(entt::registry &scene)
 {
 	for (const DrawnVehicle &drawn : m_vehicles)
-		if (drawn.vehicle == m_driven && !drawn.sound.empty())
+		if (HasPlayer(drawn.vehicle) && !drawn.sound.empty())
 			scene.get_or_emplace<Audio::DrivenSoundComponent>(drawn.proxy).sound = drawn.sound;
 		else
 			scene.remove<Audio::DrivenSoundComponent>(drawn.proxy);
+}
+
+
+bool GroundGame::HasPlayer(entt::entity vehicle) const
+{
+	return vehicle != entt::null && (vehicle == m_driven || (m_players && vehicle == NextVehicle()));
 }
 
 
@@ -928,13 +936,17 @@ void GroundGame::AnimateWalker(entt::registry &scene, const App::Shell &shell)
 
 void GroundGame::DriveEngine(entt::registry &scene) const
 {
-	const DrawnVehicle *driven = Driven();
-	if (driven == nullptr || !scene.valid(driven->proxy))
-		return;
-	const std::optional<glm::dvec3> &velocity =
-	    scene.get<Scene::SimProxyComponent>(driven->proxy).velocity;
-	if (auto *engine = scene.try_get<Audio::DrivenSoundComponent>(driven->proxy))
-		engine->drive = velocity ? static_cast<float>(glm::length(*velocity) / driven->topSpeed) : 0.0f;
+	for (const DrawnVehicle &drawn : m_vehicles)
+	{
+		auto *engine = scene.valid(drawn.proxy)
+		                   ? scene.try_get<Audio::DrivenSoundComponent>(drawn.proxy)
+		                   : nullptr;
+		if (engine == nullptr)
+			continue;
+		const std::optional<glm::dvec3> &velocity =
+		    scene.get<Scene::SimProxyComponent>(drawn.proxy).velocity;
+		engine->drive = velocity ? static_cast<float>(glm::length(*velocity) / drawn.topSpeed) : 0.0f;
+	}
 }
 
 
@@ -1051,6 +1063,7 @@ void GroundGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 	KeepTrailer(shell);
 	KeepWood(shell);
 	KeepRamblers(shell);
+	KeepHalf(shell.Scene().Registry());
 	if (m_walker != entt::null)
 	{
 		const Physics::CharacterControls walking{StrollAt(shell.Snapshot().time).velocity};
@@ -1107,25 +1120,46 @@ void GroundGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 }
 
 
+void GroundGame::KeepHalf(entt::registry &scene)
+{
+	const bool drawn = scene.valid(m_halfCamera);
+	if (drawn == m_players.has_value())
+		return;
+	if (drawn)
+	{
+		scene.destroy(m_halfCamera);
+		return;
+	}
+	m_halfCamera = scene.create();
+	scene.emplace<Scene::CameraComponent>(m_halfCamera).active = false;
+	scene.emplace<Scene::HalfCameraComponent>(m_halfCamera);
+	m_secondCamera = Scene::ChaseCamera{kChase};
+}
+
+
 void GroundGame::PlaceCamera(entt::registry &scene, App::Shell &shell, double deltaTime)
 {
-	const entt::entity camera = shell.ActiveCamera();
-	const DrawnVehicle *driven = Driven();
-	const std::optional<Sim::Transform> at =
-	    Sim::Interpolate(shell.Previous(), shell.Snapshot(), m_driven, shell.Alpha());
-	if (camera == entt::null || driven == nullptr || !at)
-		return;
-	m_camera.SetTarget({at->position, at->orientation});
-	const Scene::CameraPose pose = m_camera.Update(deltaTime);
-	scene.emplace_or_replace<Scene::CameraPoseComponent>(
-	    camera, pose.position, pose.orientation, 0.0f, driven->proxy);
+	const auto follow = [&](entt::entity camera, Scene::ChaseCamera &chase, entt::entity vehicle)
+	{
+		const auto drawn = std::ranges::find(m_vehicles, vehicle, &DrawnVehicle::vehicle);
+		const std::optional<Sim::Transform> at =
+		    Sim::Interpolate(shell.Previous(), shell.Snapshot(), vehicle, shell.Alpha());
+		if (!scene.valid(camera) || drawn == m_vehicles.end() || !at)
+			return;
+		chase.SetTarget({at->position, at->orientation});
+		const Scene::CameraPose pose = chase.Update(deltaTime);
+		scene.emplace_or_replace<Scene::CameraPoseComponent>(
+		    camera, pose.position, pose.orientation, 0.0f, drawn->proxy);
+	};
+	follow(shell.ActiveCamera(), m_camera, m_driven);
+	follow(m_halfCamera, m_secondCamera, NextVehicle());
 }
 
 
 bool GroundGame::Hears(const Sim::SimEvent &event) const
 {
 	const entt::entity vehicle = App::EventEntity(event, "vehicle");
-	return vehicle != entt::null && vehicle == m_driven;
+	return HasPlayer(vehicle);
 }
 
 

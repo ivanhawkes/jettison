@@ -136,9 +136,9 @@ class GroundGame final : public App::Game
 	// driving.
 	void AddCommands(Console::Console &console, App::Shell &shell) override;
 
-	// The camera behind the rover, after the shell's rigs, the walker's animation, before the scene's
-	// update (AnimateWalker), as the lander's parts are (App::PoseParts), and the vehicle's engine,
-	// before the shell's sound (DriveEngine).
+	// The camera behind the rover, and behind the second player's, after the shell's rigs, the walker's
+	// animation, before the scene's update (AnimateWalker), as the lander's parts are (App::PoseParts),
+	// and the vehicle's engine, before the shell's sound (DriveEngine).
 	void RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell) override;
 
 	// The vehicles', the walker's, the lander's and the cones' proxies made in the scene, with the
@@ -177,8 +177,9 @@ class GroundGame final : public App::Game
 	// system ground.walker.
 	void AnimateWalker(entt::registry &scene, const App::Shell &shell);
 
-	// The driven vehicle's engine sound (defs/driven-sounds) driven by how fast it goes, a share of its
-	// top speed, and the others' silent: the sample's own rule. The frame system ground.engine.
+	// The engine sound (defs/driven-sounds) of each vehicle a player drives driven by how fast it goes,
+	// a share of its top speed, and the others' silent: the sample's own rule. The frame system
+	// ground.engine.
 	void DriveEngine(entt::registry &scene) const;
 
 	// The vehicles' wheels and the trailer's as the snapshots show them (Physics::WheelsShown): where
@@ -186,7 +187,7 @@ class GroundGame final : public App::Game
 	// shown since the last frame. The frame system ground.wheels.
 	void TurnWheels(entt::registry &scene, App::Shell &shell);
 
-	// The events about the vehicle driven: physics', which name it as their vehicle.
+	// The events about a vehicle a player drives: physics', which name it as their vehicle.
 	bool Hears(const Sim::SimEvent &event) const override;
 
 	// What happens to a vehicle is felt by whoever drives it, and the rest by the first player.
@@ -207,8 +208,14 @@ class GroundGame final : public App::Game
 	// of other kinds than the ones drawn. And the driven one found.
 	void BindVehicles(App::Shell &shell);
 
-	// The driven vehicle's engine heard, and no other's.
+	// The engines of the vehicles players drive heard, and no other's.
 	void StartEngine(entt::registry &scene);
+
+	// Whether it is the driven one, or with two players the second's.
+	bool HasPlayer(entt::entity vehicle) const;
+
+	// The camera of the window's right half there while there are two players.
+	void KeepHalf(entt::registry &scene);
 
 	// The vehicle driven as it is drawn, or null for none.
 	const DrawnVehicle *Driven() const;
@@ -302,7 +309,14 @@ class GroundGame final : public App::Game
 	bool m_landerFlies{false};
 	Physics::FlightControls m_landerSent;
 	PadLamp m_padLamp;
-	Scene::ChaseCamera m_camera{{.offset = {0.0, 3.0, 9.0}, .lookAhead = 6.0, .smoothing = 4.0}};
+
+	// The cameras behind the vehicle driven and, with two players, the second's, and the scene's entity
+	// for that one.
+	static constexpr Scene::ChaseCameraSettings kChase{
+	    .offset = {0.0, 3.0, 9.0}, .lookAhead = 6.0, .smoothing = 4.0};
+	Scene::ChaseCamera m_camera{kChase};
+	Scene::ChaseCamera m_secondCamera{kChase};
+	entt::entity m_halfCamera{entt::null};
 
 	// The palette's name, as the settings screen shows it.
 	std::string m_palette;

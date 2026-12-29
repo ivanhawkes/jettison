@@ -282,8 +282,9 @@ struct ViewState
 	};
 
 	// Of a view that draws onto a screen (Scene::ScreenCameraComponent), the screen; null for the
-	// window's. Its camera, and that as this frame has it.
+	// window's, and for that of its second half. Its camera, and that as this frame has it.
 	Scene::ScreenHandle screen;
+	bool half{false};
 	entt::entity camera{entt::null};
 	CameraView cameraView;
 

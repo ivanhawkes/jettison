@@ -1060,7 +1060,10 @@ TEST_CASE("Ground: two players drive a vehicle each, a gamepad each or one the k
 	float &firstTrigger = one.axes[Input::Gamepad::RightTrigger.code];
 	float &secondTrigger = two.axes[Input::Gamepad::RightTrigger.code];
 
-	// No one drives until they join, the second gamepad here before the first.
+	// No one drives until they join, the second gamepad here before the first; and the window is in
+	// halves.
+	entt::registry &scene = shell.scene.Registry();
+	CHECK(Scene::HalfCamera(scene) == entt::null);
 	console.Execute("players 2");
 	firstTrigger = 1.0f;
 	frame();
@@ -1075,6 +1078,20 @@ TEST_CASE("Ground: two players drive a vehicle each, a gamepad each or one the k
 	frame();
 	CHECK(ahead(kRover) == doctest::Approx(0.5));
 	CHECK(ahead(kTruck) == 1.0f);
+	CHECK(scene.view<const Audio::DrivenSoundComponent>().size() == 2);
+	const entt::entity half = Scene::HalfCamera(scene);
+	REQUIRE(half != entt::null);
+	CHECK(Scene::ActiveCamera(scene) != half);
+
+	// Its camera is behind the second's vehicle.
+	Ecs::Scheduler frames;
+	for (const char *name : {"camera.rig", "camera.sequence", "scene.update", "audio.update"})
+		frames.Register({name, Ecs::TickPhase::Presentation, {}, {}, [](entt::registry &, double) {}});
+	game.RegisterFrame(frames, shell);
+	frames.Run(Ecs::TickPhase::Presentation, scene, kStep);
+	const glm::dvec3 behind = scene.get<const Scene::CameraPoseComponent>(half).position -
+	                          world.get<const Sim::Transform>(vehicles[kTruck]).position;
+	CHECK(glm::length(behind) == doctest::Approx(std::hypot(3.0, 9.0)).epsilon(0.05));
 
 	// One pulled out: its vehicle is let go of, and the other's goes on.
 	shell.input.SetPad(1, std::nullopt);
@@ -1092,6 +1109,8 @@ TEST_CASE("Ground: two players drive a vehicle each, a gamepad each or one the k
 	console.Execute("players 1");
 	frame();
 	CHECK(ahead(kRover) == 0.0f);
+	CHECK(Scene::HalfCamera(scene) == entt::null);
+	CHECK(scene.view<const Audio::DrivenSoundComponent>().size() == 1);
 	console.Execute("players 2");
 	shell.input.SetButton(Input::Keys::Space, true);
 	shell.input.SetButton(Input::Keys::Character('w'), true);

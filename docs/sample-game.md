@@ -38,7 +38,8 @@ What it plays:
 - F, or the pad's Y (triangle), gets into the next vehicle, and the console's `board truck` and `board rover` into one
   by name. The one left stops.
 - With the console's `players 2` two drive, a vehicle each: the first to press A on a gamepad, or Space, has the
-  one the camera follows, and the second the next, each [read apart](ui.md#several-players). `players 1` gives it back to one.
+  one the camera follows, in the window's left half, and the second the next, in [its right](rendering.md#views), each
+  [read apart](ui.md#several-players). Both engines are heard, from the first's camera. `players 1` gives the window back to one.
 - A gamepad [shakes](ui.md#rumble) as the vehicle its player drives is thrown about, a tick over the humps, a thump off the end of the
   ramp and a blow against a post (`defs/shakes/jolt.yaml`). The game sends `vehicle.jolt` where a vehicle's velocity
   changes by more than 15 m/s², which its tyres and engine never do on level ground, with how hard. The first

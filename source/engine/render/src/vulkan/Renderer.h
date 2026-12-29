@@ -646,7 +646,8 @@ class Renderer : private GradeTables
 	// Its still things and its plants, once the pipelines are asked for.
 	void CreateViewRenderers();
 
-	// The views that draw onto screens (Scene::ScreenCameraComponent): those whose camera or screen is
+	// The other views: the window's second half, and those that draw onto screens
+	// (Scene::ScreenCameraComponent): those whose camera or screen is
 	// gone, or whose scene was replaced, let go, and those that are due a picture this frame, on a
 	// screen that the last frame showed, listed in m_drawnViews, and made with their first. Of those
 	// that are not drawn every frame, only the one that has waited the longest past its time, so that
@@ -654,7 +655,15 @@ class Renderer : private GradeTables
 	void PlanViews(
 	    const entt::registry &registry, std::span<const ScreenSource> screens, bool sceneReplaced);
 
-	std::unique_ptr<ViewState> MakeView(entt::entity camera, const ScreenSource &screen);
+	std::unique_ptr<ViewState> MakeView(entt::entity camera, VkExtent2D extent);
+
+	// What the window's first or second half covers, while it is in halves
+	// (Scene::HalfCameraComponent).
+	VkExtent2D HalfExtent(bool second) const;
+
+	// The window's view's targets made for the window as it is, or for its first half, with the device
+	// idle.
+	void RemakeWindowTargets();
 
 	bool IsWindowView() const
 	{
@@ -1685,6 +1694,9 @@ class Renderer : private GradeTables
 	// The most cameras that draw onto screens at once; and how early a picture may be, in seconds, so
 	// that a rate that divides the frame's is not kept a frame longer by its rounding.
 	static constexpr std::size_t kMostOtherViews = 4;
+
+	// Whether the window is in halves, the active camera's first.
+	bool m_halves{false};
 	static constexpr double kRateSlack = 0.0005;
 
 	// The probe volumes the frame reads (ProbeField::Write).

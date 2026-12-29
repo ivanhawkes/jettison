@@ -1,6 +1,7 @@
 // The pipelines made off the frame, and the file they are kept in. This binary's own
-// vkCreateGraphicsPipelines, vkCreatePipelineCache and vkGetPipelineCacheData stand in front of the
-// loader's, as those of InjectedResultTests.cpp do, and hold, refuse or answer as a test asks.
+// vkCreateGraphicsPipelines, vkCreateComputePipelines, vkCreatePipelineCache and
+// vkGetPipelineCacheData stand in front of the loader's, as those of InjectedResultTests.cpp do, and
+// hold, refuse or answer as a test asks.
 #include "vulkan/PipelineCache.h"
 
 #include <doctest/doctest.h>
@@ -49,6 +50,9 @@ bool holdPipelines = false;
 int waitingPipelines = 0;
 int letPipelines = 0;
 int madePipelines = 0;
+
+// How many creations were asked for, compute ones among them.
+int askedPipelines = 0;
 
 // The layouts of those being made, waiting included, and whether one was destroyed meanwhile.
 std::multiset<VkPipelineLayout> makingWith;
@@ -100,6 +104,7 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkCreateGraphicsPipelines(
 	{
 		std::unique_lock lock{pipelineMutex};
 		makingWith.insert(pInfos->layout);
+		++askedPipelines;
 		++waitingPipelines;
 		pipelineChanged.wait(lock, [] { return !holdPipelines || letPipelines > 0; });
 		--waitingPipelines;
@@ -117,6 +122,20 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkCreateGraphicsPipelines(
 	++madePipelines;
 	pipelineChanged.notify_all();
 	return result;
+}
+
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkCreateComputePipelines(
+    VkDevice device, VkPipelineCache cache, uint32_t count, const VkComputePipelineCreateInfo *pInfos,
+    const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines)
+{
+	static const auto next =
+	    reinterpret_cast<PFN_vkCreateComputePipelines>(dlsym(RTLD_NEXT, "vkCreateComputePipelines"));
+	{
+		const std::scoped_lock lock{pipelineMutex};
+		++askedPipelines;
+	}
+	return next(device, cache, count, pInfos, pAllocator, pPipelines);
 }
 
 
@@ -579,6 +598,24 @@ TEST_CASE("Pipelines made off the frame: a draw waits for all of its own, in no 
 		CHECK(made > 1);
 		CHECK(Hold::Waiting() == 0);
 		CHECK(pRenderer->PrefetchScene(scene));
+	}
+	SUBCASE("and none more for another view")
+	{
+		const auto asked = []
+		{
+			const std::scoped_lock lock{pipelineMutex};
+			return askedPipelines;
+		};
+		REQUIRE(Within([&] { return frame() && !pRenderer->Streaming(); }));
+		const int before = asked();
+		const entt::entity second = registry.create();
+		registry.emplace<Scene::CameraComponent>(
+		    second, Scene::CameraComponent{.position = {0.0, 0.0, 6.0}, .active = false});
+		registry.emplace<Scene::HalfCameraComponent>(second);
+		CHECK(frame());
+		REQUIRE(Within([&] { return frame() && !pRenderer->Streaming(); }));
+		CHECK(pRenderer->GetFrameStats().otherViews == 1);
+		CHECK(asked() == before);
 	}
 	SUBCASE("closed as they are made")
 	{

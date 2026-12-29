@@ -59,11 +59,14 @@ film.
   the rules in [views](../../../rendering.md#views). `ViewTests.cpp` has it drawn at its rate, only while seen, cut, taken
   away with its camera or its screen in the middle, showing itself, and shadowed far from the window's camera by rays and by
   maps; and the window's picture the same to the byte beside it.
+- The window in halves (step 4): `Scene::HalfCameraComponent` on a second camera, and the ground sample's `players 2`, which
+  gives each player's vehicle a chase camera and a half. Tests hold each half to the same camera's picture alone in a window of
+  half the width, and the window whole again after. Resized under Xvfb twice, to an odd width too, with nothing for the
+  validation layer to say.
 - Twenty-five views are the same to the byte on the 5070 Ti after each step, ray-traced ones among them.
 
 ## What remains
 
-- **Side by side** for two players at one machine. Input and sound for two are the game's and the shell's.
 - **In a panel:** an item turning in one, by a screen the UI shows.
 - **A lounge screen** in the two rooms' own scene, once its dressing is settled: it was tried on a copy.
 - **Costs** on a quiet machine, on both cards.

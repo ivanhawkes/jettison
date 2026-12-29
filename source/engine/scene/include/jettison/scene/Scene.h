@@ -31,6 +31,9 @@ void RegisterSceneTypes();
 // The first camera, in the registry's storage order, that is active; null for none.
 entt::entity ActiveCamera(const entt::registry &registry);
 
+// The camera of the window's second half (HalfCameraComponent); null for a window that is whole.
+entt::entity HalfCamera(const entt::registry &registry);
+
 // A camera's pose and its field of view.
 struct CameraSetting
 {

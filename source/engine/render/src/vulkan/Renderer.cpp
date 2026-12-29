@@ -2630,10 +2630,15 @@ void Renderer::CreateViewRenderers()
 {
 	m_pView->pPlants = std::make_unique<PlantRenderer>(
 	    m_pDeviceContext, *m_pPipelines, *m_pModels, *m_pMaterials, kViewTurns);
-	m_pView->pPlants->Init(
-	    {m_frameSetLayout, m_textureSetLayout, m_meshLayout, m_rayMeshLayout, m_drawStages},
-	    m_plantPrepassState, m_plantState);
-	m_pView->pStills = std::make_unique<StillRenderer>(m_pDeviceContext, *m_pPipelines, kViewTurns);
+	// Made once for all views: one asked for as the game runs would not be made by its first frame.
+	if (IsWindowView())
+		m_pView->pPlants->Init(
+		    {m_frameSetLayout, m_textureSetLayout, m_meshLayout, m_rayMeshLayout, m_drawStages},
+		    m_plantPrepassState, m_plantState);
+	else
+		m_pView->pPlants->Init(*m_view.pPlants);
+	m_pView->pStills = std::make_unique<StillRenderer>(
+	    m_pDeviceContext, *m_pPipelines, kViewTurns, IsWindowView() ? nullptr : m_view.pStills.get());
 }
 
 
@@ -2669,21 +2674,37 @@ bool Renderer::RecreateSwapchain()
 	// the format is too; a surface that changed its mind would need them rebuilt.
 	if (m_pSwapchain->GetImageFormat() != format)
 		throw std::runtime_error("the swapchain's format changed when it was recreated");
+	m_pOverlay->ReleaseTargets();
+	RemakeWindowTargets();
+	CreateUiStencil();
+	CreateRenderFinishedSemaphores();
+	m_pWindow->HasBeenResized(false);
+	return true;
+}
+
+
+VkExtent2D Renderer::HalfExtent(bool second) const
+{
+	VkExtent2D extent = m_pSwapchain->GetExtents();
+	const std::uint32_t first = std::max(extent.width / 2, 1u);
+	extent.width = second ? std::max(extent.width - first, 1u) : first;
+	return extent;
+}
+
+
+void Renderer::RemakeWindowTargets()
+{
 	m_pView->targets = {};
 	m_pMean.reset();
-	m_pOverlay->ReleaseTargets();
-	m_pView->targets.extent = m_pSwapchain->GetExtents();
+	m_pView->targets.extent = m_halves ? HalfExtent(false) : m_pSwapchain->GetExtents();
 	CreateTargets();
-	CreateUiStencil();
 	WritePostSets();
+
 
 	// The frame sets name the ambient access, the opaque copy and the copied depth, which are
 	// targets: the copy is made again by the next frame with a refractive draw.
 	for (ViewFrame &frame : m_pView->frames)
 		WriteFrameSet(frame);
-	CreateRenderFinishedSemaphores();
-	m_pWindow->HasBeenResized(false);
-	return true;
 }
 
 
@@ -3188,8 +3209,8 @@ void Renderer::PlanExposure(FrameUBO &constants, const entt::registry &sceneRegi
 	    adapts && (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear));
 	const bool follows = adapts && !changed && wasMetered && m_pView->clockRuns;
 
-	// One held is the window's view's: another sees by what is before it.
-	const float share = IsWindowView() ? m_exposureShare : 0.0f;
+	// One held is the window's: a screen's view sees by what is before it.
+	const float share = IsWindowView() || m_pView->half ? m_exposureShare : 0.0f;
 	constants.exposing = {
 	    adapts ? 0.0f : ExposureOf(std::lerp(scene.value, m_heldExposure, share)), m_heldExposure,
 	    share, follows ? static_cast<float>(seconds) : 0.0f};
@@ -5129,8 +5150,9 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 {
 	// Another view traces against what was built for the window's, about that one's camera: from much
 	// further off it has the shadow maps. It has ambient occlusion by its own depth, whose rays start
-	// off each surface by the window's draws. shortcut: a view past half of kRayTracingRange from the
-	// window's, trace it by a structure of its own if one is wanted.
+	// off each surface by the window's draws; and so have the window's halves, to look alike. shortcut:
+	// a view past half of kRayTracingRange from the window's, trace it by a structure of its own if one
+	// is wanted.
 	const bool window = IsWindowView();
 	const bool traces =
 	    window || (m_view.frameRays &&
@@ -5142,7 +5164,7 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	const bool reflections = m_paths.rayReflections.enabled && m_pView->reflections;
 	const bool shadows =
 	    traces && m_paths.rayShadows.enabled && (sun || m_pView->frameLightsCast || reflections);
-	const bool occlusion = window && m_paths.rayOcclusion.enabled && m_ambientOcclusion;
+	const bool occlusion = window && !m_halves && m_paths.rayOcclusion.enabled && m_ambientOcclusion;
 	if (window && m_pRays && (viewed || shadows || occlusion || m_frameFillsProbes || forOthers))
 		m_pRays->Gather(draws, m_pView->drawMaterials, m_pView->pStills->Traced());
 
@@ -5200,8 +5222,10 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	if (m_rayOcclusion && m_ambientOcclusion)
 		report(
 		    m_occlusionBy, "ambient occlusion",
-		    m_pView->frameRayOcclusion ? "by rays"
-		                               : "by the screen's depth: " + m_paths.rayOcclusion.why);
+		    m_pView->frameRayOcclusion
+		        ? "by rays"
+		        : "by the screen's depth: " +
+		              (m_halves ? std::string{"the window is in halves"} : m_paths.rayOcclusion.why));
 }
 
 
@@ -5530,12 +5554,12 @@ void Renderer::CollectView(const entt::registry &registry)
 }
 
 
-std::unique_ptr<ViewState> Renderer::MakeView(entt::entity camera, const ScreenSource &screen)
+std::unique_ptr<ViewState> Renderer::MakeView(entt::entity camera, VkExtent2D extent)
 {
 	auto pView = std::make_unique<ViewState>();
 	pView->camera = camera;
-	pView->screen = screen.screen;
-	pView->targets.extent = {screen.width, screen.height};
+	pView->targets.extent = extent;
+
 	const ViewScope scope{*this, *pView};
 	CreateViewSets();
 	CreateTargets();
@@ -5553,10 +5577,18 @@ void Renderer::PlanViews(
 	m_drawnViews.clear();
 	const auto asked =
 	    registry.view<const Scene::ScreenCameraComponent, const Scene::CameraComponent>();
+	const entt::entity half = Scene::HalfCamera(registry);
 	const auto gone = std::stable_partition(
 	    m_otherViews.begin(), m_otherViews.end(),
 	    [&](const std::unique_ptr<ViewState> &pView)
 	    {
+		    if (pView->half)
+		    {
+			    const VkExtent2D extent = HalfExtent(true);
+			    return !sceneReplaced && pView->camera == half &&
+			           pView->targets.extent.width == extent.width &&
+			           pView->targets.extent.height == extent.height;
+		    }
 		    return !sceneReplaced && registry.valid(pView->camera) && asked.contains(pView->camera) &&
 		           asked.get<const Scene::ScreenCameraComponent>(pView->camera).screen ==
 		               pView->screen &&
@@ -5565,6 +5597,17 @@ void Renderer::PlanViews(
 	for (auto view = gone; view != m_otherViews.end(); ++view)
 		m_retiredViews.emplace_back(m_frameNumber, std::move(*view));
 	m_otherViews.erase(gone, m_otherViews.end());
+
+	if (half != entt::null)
+	{
+		auto found = std::ranges::find(m_otherViews, true, &ViewState::half);
+		if (found == m_otherViews.end())
+		{
+			found = m_otherViews.insert(m_otherViews.end(), MakeView(half, HalfExtent(true)));
+			(*found)->half = true;
+		}
+		m_drawnViews.push_back(found->get());
+	}
 
 	// By the clock, not by a count of frames, so that a fixed-step run draws the same pictures however
 	// many frames it held its clock for as it loaded; in those, all of them, as the window's view is.
@@ -5581,10 +5624,10 @@ void Renderer::PlanViews(
 		viewed.push_back(onto.screen);
 		if (std::ranges::find(m_pScreens->Seen(), onto.screen) == m_pScreens->Seen().end())
 			continue;
-		auto found = std::ranges::find(m_otherViews, entity, &ViewState::camera);
+		auto found = std::ranges::find(m_otherViews, onto.screen, &ViewState::screen);
 		if (found == m_otherViews.end())
 		{
-			if (m_otherViews.size() == kMostOtherViews)
+			if (m_otherViews.size() == kMostOtherViews + (half != entt::null ? 1 : 0))
 			{
 				if (!std::exchange(m_viewsRefused, true))
 					Core::Log(
@@ -5593,9 +5636,12 @@ void Renderer::PlanViews(
 					    kMostOtherViews);
 				continue;
 			}
-			found = m_otherViews.insert(m_otherViews.end(), MakeView(entity, *source));
+			found = m_otherViews.insert(
+			    m_otherViews.end(), MakeView(entity, {source->width, source->height}));
+			(*found)->screen = onto.screen;
 		}
 		ViewState &view = **found;
+		view.camera = entity;
 		view.reflections = onto.reflections;
 		view.softShadows = onto.softShadows;
 		view.ambientOcclusion = onto.ambientOcclusion;
@@ -5670,6 +5716,12 @@ bool Renderer::Render(
 	    [&](const auto &retired) { return retired.first + kFramesInFlight <= m_frameNumber; });
 	m_pView->pStills->BeginFrame(m_frameNumber, m_pView->turn);
 	ReadSlot(m_currentFrame);
+	if (const bool halves = Scene::HalfCamera(scene.Registry()) != entt::null; halves != m_halves)
+	{
+		RequireSuccess(m_pDeviceContext->WaitIdle(), "waiting to divide the window");
+		m_halves = halves;
+		RemakeWindowTargets();
+	}
 
 	const bool offscreen = m_pSwapchain->IsOffscreen();
 	uint32_t imageIndex = 0;
@@ -5845,7 +5897,8 @@ bool Renderer::Render(
 		    // Its turn's set names what is the slot's too, which is another's than when it was last
 		    // drawn.
 		    WriteFrameSet(view.Frame());
-		    m_pScreens->PrepareView(m_currentFrame, view.screen);
+		    if (!view.half)
+			    m_pScreens->PrepareView(m_currentFrame, view.screen);
 	    });
 	m_testedLineVertices = WriteLines(frame, debugDraw, camera.position);
 	if (m_checkClusters && viewFrame.gridReadback.handle == VK_NULL_HANDLE)
@@ -5862,7 +5915,7 @@ bool Renderer::Render(
 		viewFrame.exposureReadback = m_pDeviceContext->CreateBuffer(
 		    kExposureReadBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
 		    "exposure-readback-" + std::to_string(m_currentFrame));
-	m_pOverlay->Prepare(m_currentFrame, overlay, m_pView->targets.extent);
+	m_pOverlay->Prepare(m_currentFrame, overlay, m_pSwapchain->GetExtents());
 	frame.reads = ReadsBack();
 	if (frame.reads)
 	{
@@ -5943,8 +5996,9 @@ void Renderer::PrepareScreens()
 		    unseen,
 		    [&](const ViewState *pView)
 		    {
-			    if (std::ranges::find(m_seenScreens, m_pScreens->Element(pView->screen)) ==
-			        m_seenScreens.end())
+			    if (!pView->half &&
+			        std::ranges::find(m_seenScreens, m_pScreens->Element(pView->screen)) ==
+			            m_seenScreens.end())
 				    return false;
 			    m_seenScreens.insert(
 			        m_seenScreens.end(), pView->seenScreens.begin(), pView->seenScreens.end());
@@ -6365,6 +6419,9 @@ void Renderer::RecordViews(FrameData &frame, VkCommandBuffer commandBuffer)
 
 void Renderer::RecordViewOutput(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
+	// The window's output pass has it (RecordOutput).
+	if (m_pView->half)
+		return;
 	const std::array<VkDescriptorSet, 2> sets{
 	    frame.frameSet, m_pView->postSets[m_pView->turn][kPostOutput]};
 
@@ -7481,7 +7538,8 @@ void Renderer::RecordOutput(const ViewFrame &frame, VkCommandBuffer commandBuffe
 
 	VkRenderingInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-	rendering.renderArea = {{0, 0}, m_pView->targets.extent};
+	const VkExtent2D window = m_pSwapchain->GetExtents();
+	rendering.renderArea = {{0, 0}, window};
 	rendering.layerCount = 1;
 	rendering.colorAttachmentCount = 1;
 	rendering.pColorAttachments = &color;
@@ -7490,7 +7548,7 @@ void Renderer::RecordOutput(const ViewFrame &frame, VkCommandBuffer commandBuffe
 	const std::array<VkDescriptorSet, 2> sets{
 	    frame.frameSet, m_pView->postSets[m_pView->turn][kPostOutput]};
 	const bool mean = MeansSamples();
-	const PostPushConstants output{
+	PostPushConstants output{
 	    glm::vec4{m_fadeColor, m_fade},
 	    glm::vec4{0.0f, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_grade.Strength()},
 	    glm::vec4{
@@ -7507,7 +7565,7 @@ void Renderer::RecordOutput(const ViewFrame &frame, VkCommandBuffer commandBuffe
 	// A frame whose UI has layers draws the scene into the overlay's base layer, which the overlay
 	// copies into the swapchain image once its layers are composited (OverlayRenderer::Record).
 	if (m_pOverlay->Layered(m_currentFrame))
-		m_pOverlay->BeginBase(commandBuffer, m_uiStencilView, m_pView->targets.extent);
+		m_pOverlay->BeginBase(commandBuffer, m_uiStencilView, window);
 	else
 		vkCmdBeginRendering(commandBuffer, &rendering);
 	SetViewport(commandBuffer);
@@ -7521,12 +7579,40 @@ void Renderer::RecordOutput(const ViewFrame &frame, VkCommandBuffer commandBuffe
 	    commandBuffer, m_postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(output), &output);
 	vkCmdDraw(commandBuffer, 3, 1, 0, 0);
 
+	// The window's other half, beside this one, with what is over the whole window over it too, and no
+	// lens, whose blur is the first's. shortcut: a recorded frame's samples are averaged in the first
+	// alone, average them in both if a film of two halves is wanted.
+	ForOtherViews(
+	    [&](const ViewState &view)
+	    {
+		    if (!view.half)
+			    return;
+		    const VkRect2D half{
+		        {static_cast<std::int32_t>(window.width - view.targets.extent.width), 0},
+		        view.targets.extent};
+		    const VkViewport viewport{
+		        static_cast<float>(half.offset.x),      0.0f, static_cast<float>(half.extent.width),
+		        static_cast<float>(half.extent.height), 0.0f, 1.0f};
+		    vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+		    vkCmdSetScissor(commandBuffer, 0, 1, &half);
+		    output.fourth = glm::vec4{0.0f};
+		    output.fifth.z = viewport.x;
+		    const std::array<VkDescriptorSet, 2> own{
+		        view.frames[view.turn].frameSet, view.postSets[view.turn][kPostOutput]};
+		    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_outputPipeline);
+		    vkCmdBindDescriptorSets(
+		        commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_postLayout, 0,
+		        static_cast<uint32_t>(own.size()), own.data(), 0, nullptr);
+		    vkCmdPushConstants(
+		        commandBuffer, m_postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(output), &output);
+		    vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+	    });
+
 	// The UI goes over the scene after exposure, in the swapchain's format: the game's
 	// overlay, then the dev tools over it. One rendering holds both: a second one loading what the
 	// first stored would need a barrier between them, which the pass list does not place inside a
 	// pass. ImGui's pipelines declare the stencil and leave it untested.
-	m_pOverlay->Record(
-	    commandBuffer, m_currentFrame, m_pView->targets.extent, color.imageView, m_uiStencilView);
+	m_pOverlay->Record(commandBuffer, m_currentFrame, window, color.imageView, m_uiStencilView);
 	ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
 	vkCmdEndRendering(commandBuffer);
 }

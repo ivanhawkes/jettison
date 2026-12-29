@@ -4,6 +4,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstddef>
+#include <optional>
 
 #include <jettison/geometry/Terrain.h>
 
@@ -75,5 +76,9 @@ bool ReadyTerrain(Scene &scene, const Resource::ResourceManager &resources, cons
 // and for a cluster first asked for when it is already to be drawn: a scene's first frame, or a cut's.
 // So is what is left to make of one asked for ahead when the camera is there. Until then, where loads
 // are settled, one asked for ahead is only read.
-void StreamTerrain(Scene &scene, Resource::ResourceManager &resources, const glm::dvec3 &camera);
+//
+// With a second camera, that of the window's other half, near is near either.
+void StreamTerrain(
+    Scene &scene, Resource::ResourceManager &resources, const glm::dvec3 &camera,
+    const std::optional<glm::dvec3> &second = std::nullopt);
 } // namespace Jettison::Scene

@@ -278,6 +278,19 @@ TEST_CASE("A cluster at the very distance does not come and go")
 }
 
 
+TEST_CASE("Ground is there about a second camera as about the first")
+{
+	Fixture fixture;
+	Scene::AddTerrain(fixture.scene, Wide(1), fixture.resources);
+	constexpr glm::dvec3 kThere{1.0, 25.0, 1.0};
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kGone, kThere);
+	CHECK(fixture.Drawn() != 0);
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kGone);
+	CHECK(fixture.Drawn() == 0);
+	CHECK(fixture.Loaded().empty());
+}
+
+
 TEST_CASE("A cluster's group comes and goes with it, and one that is broken leaves the far model")
 {
 	Fixture fixture;

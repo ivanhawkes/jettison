@@ -108,7 +108,7 @@ void Gather(std::span<Scene::StillPlace> places)
 
 StillRenderer::StillRenderer(
     std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines,
-    std::uint32_t framesInFlight)
+    std::uint32_t framesInFlight, const StillRenderer *pFirst)
     : m_pDeviceContext{std::move(pDeviceContext)}
 {
 	for (Laid &laid : m_plans)
@@ -121,6 +121,12 @@ StillRenderer::StillRenderer(
 	static_assert(sizeof(GpuFrame) == 496);
 	static_assert(offsetof(GpuFrame, occluderCount) == 384);
 	static_assert(offsetof(GpuFrame, runs) == 400);
+	if (pFirst != nullptr)
+	{
+		m_layout = pFirst->m_layout;
+		m_pipeline = pFirst->m_pipeline;
+		return;
+	}
 	const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushConstants)};
 	VkPipelineLayoutCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -131,7 +137,8 @@ StillRenderer::StillRenderer(
 	if (vkCreatePipelineLayout(device, &info, nullptr, &layout) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the still things' pipeline layout");
 	m_pDeviceContext->SetDebugName(layout, "still-things-layout");
-	m_layout = Owned<VkPipelineLayout>{device, layout};
+	m_ownLayout = Owned<VkPipelineLayout>{device, layout};
+	m_layout = m_ownLayout;
 	m_pipeline = pipelines.AskCompute("still_things", m_layout);
 }
 

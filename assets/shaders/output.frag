@@ -40,7 +40,8 @@ layout(push_constant) uniform Output
 	vec4 frame;
 	// Depth of field: x the focus in metres, y the f-number, z how much of it is shown, 0 for none.
 	vec4 lens;
-	// A sequence's own grade: x its strength, y its weight over the scene's, 0 for none.
+	// A sequence's own grade: x its strength, y its weight over the scene's, 0 for none; z: where in the
+	// window its picture starts, in pixels from the left, 0 but for the second of two halves.
 	vec4 sequenceGrade;
 } outputSettings;
 
@@ -74,7 +75,7 @@ vec3 SceneLight(ivec2 pixel)
 
 void main()
 {
-	ivec2 pixel = ivec2(gl_FragCoord.xy);
+	ivec2 pixel = ivec2(gl_FragCoord.xy) - ivec2(outputSettings.sequenceGrade.z, 0);
 #ifdef ADDS_SAMPLE
 	vec4 before = outputSettings.frame.w != 0.0 ? vec4(0.0) : texelFetch(samples, pixel, 0);
 	outColor = before + vec4(SceneLight(pixel) / exposure.scale, 1.0);

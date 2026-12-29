@@ -1796,6 +1796,13 @@ entt::entity ActiveCamera(const entt::registry &registry)
 }
 
 
+entt::entity HalfCamera(const entt::registry &registry)
+{
+	const auto cameras = registry.view<const HalfCameraComponent, const CameraComponent>();
+	return cameras.begin() == cameras.end() ? entt::null : entt::entity{*cameras.begin()};
+}
+
+
 CameraSetting CameraOf(const entt::registry &registry, entt::entity camera)
 {
 	const bool valid = registry.valid(camera);

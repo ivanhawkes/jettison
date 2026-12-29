@@ -334,3 +334,50 @@ TEST_CASE("Views: the window's view is the same to the byte whether or not anoth
 		CHECK(differ == 0);
 	}
 }
+
+
+TEST_CASE("Views: the window in halves shows a camera in each, as each alone, and is whole again after")
+{
+	// As a window of half the width shows what the first camera sees, and what the second does.
+	RendererOptions narrow = StageOptions();
+	narrow.windowWidth /= 2;
+	std::array<TextureData, 2> alone;
+	for (const bool second : {false, true})
+	{
+		ViewStage stage{narrow};
+		if (!stage.pRenderer)
+			return;
+		entt::registry &registry = stage.scene.Registry();
+		registry.remove<Scene::ScreenCameraComponent>(stage.other);
+		registry.get<Scene::CameraComponent>(second ? stage.camera : stage.other).active = false;
+		registry.get<Scene::CameraComponent>(second ? stage.other : stage.camera).active = true;
+		stage.Frames(ViewStage::kSettled);
+		alone.at(second ? 1 : 0) = stage.Shot();
+	}
+
+	ViewStage stage;
+	entt::registry &registry = stage.scene.Registry();
+	registry.remove<Scene::ScreenCameraComponent>(stage.other);
+	stage.Frames(ViewStage::kSettled);
+	const TextureData whole = stage.Shot();
+	registry.emplace<Scene::HalfCameraComponent>(stage.other);
+	stage.Frames(ViewStage::kSettled);
+	CHECK(stage.pRenderer->GetFrameStats().otherViews == 1);
+	const TextureData halves = stage.Shot();
+	const std::uint32_t width = halves.width / 2;
+	std::array<int, 2> differ{};
+	for (std::uint32_t y = 0; y < halves.height; ++y)
+		for (std::uint32_t x = 0; x < halves.width; ++x)
+			for (std::size_t channel = 0; channel < 3; ++channel)
+				differ.at(x / width) +=
+				    std::abs(
+				        static_cast<int>(Channel(halves, x, y, channel)) -
+				        static_cast<int>(Channel(alone.at(x / width), x % width, y, channel))) > 1;
+	CHECK(differ == std::array{0, 0});
+
+	registry.destroy(stage.other);
+	stage.Frames(ViewStage::kSettled);
+	CHECK(stage.pRenderer->GetFrameStats().otherViews == 0);
+	CHECK(Difference(stage.Shot(), whole) <= 1);
+	CHECK(stage.warnings.Messages().empty());
+}

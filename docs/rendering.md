@@ -232,13 +232,31 @@ The screen's size is the view's. The console's `camera <entity> <place> <camera>
   level in the structures, and the level its vertices are deformed at, is the finest any view wants. A structure and a probe volume are placed
   about the window's camera, and `FrameUBO::toShared` is the way there from this one. Only what is near the window's camera is in the
   structures, so a view whose camera is more than half `kRayTracingRange` off has its shadows by maps.
-- **What streams** does by whichever view wants it finest: a texture's levels, a model's and its meshlets' pages.
+- **What streams** does by whichever view wants it finest: a texture's levels, a model's and its meshlets' pages; and a terrain's clusters about
+  the nearer of the window's two halves' cameras.
+- **Its pipelines** are the window's view's, layouts included, so one that comes as the game runs waits for none.
 - **How it is recorded.** After the window's view is drawn and before its output pass, by a plan of its own of the same passes less the shared
   ones (`PassList::Compile`), with a barrier against everything on either side. So the window's own plan is what it is with no second view,
   and its picture the same to the byte.
+- **The window in halves.** While a camera has `Scene::HalfCameraComponent` the window's right half is what it sees, in every frame, and its left
+  the active camera's: two players side by side. The window's view is then drawn at half the width, and the output pass draws both. The right
+  has what the left has, the fade, the bars, the grade and a held exposure included, but no lens. Both have ambient occlusion by depth, to look alike. Each
+  has its own exposure, as each player sees by what is before them. The UI is one, over the whole window; lines and a recorded frame's
+  [averaged samples](recording.md) are the left's alone. A pick is through the half the pointer is in. Dividing the window, or making it whole,
+  waits for the device once, as a resize does.
 - **A view of a view** shows the other's last picture, and one that sees its own screen its own last, so none recurses.
-- **What it costs**, roughly, on the RTX 5070 Ti beside other work (2026-12-29): the lounge at 2560 x 1440 in 4.1 ms, and 1.1 more in a frame that
-  draws the corridor at 1280 x 720 as well, a tenth of a millisecond a frame at 20 a second. Ambient occlusion is a tenth of a millisecond of it.
+- **What it costs**, roughly, at 2560 x 1440 beside other work (2026-12-29, milliseconds of the GPU):
+
+| | RTX 5070 Ti | RTX 5060 Ti |
+| --- | --- | --- |
+| The lounge alone | 4.1 | 7.8 |
+| With the corridor at 1280 x 720 in every frame | 5.2 | 9.7 |
+| The same at 20 a second, a mean frame | 4.2 | 8.0 |
+| The ground sample whole | 2.5 | 4.2 |
+| In halves | 2.5 | 3.9 |
+
+Ambient occlusion is a tenth of a millisecond of the corridor's on the RTX 5070 Ti. The halves have it by depth, which is cheaper than the rays
+the whole window has.
 
 ### What a new effect keeps to
 

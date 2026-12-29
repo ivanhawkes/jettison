@@ -1353,7 +1353,8 @@ void Application::RegisterFrameSystems()
 	     Access::Of<
 	         MeshComponent, Scene::StillThingsComponent, WorldTransformComponent, SkeletonComponent,
 	         CameraComponent, LightComponent, Scene::LightLevelComponent, Scene::OutlineComponent,
-	         Scene::MaskComponent, Scene::ScreensComponent, Scene::ScreenCameraComponent>(),
+	         Scene::MaskComponent, Scene::ScreensComponent, Scene::ScreenCameraComponent,
+	         Scene::HalfCameraComponent>(),
 	     {},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
@@ -2032,7 +2033,11 @@ void Application::StreamTerrain()
 	for (const auto [camera, player] : registry.view<const Scene::SequencePlayerComponent>().each())
 		for (const glm::dvec3 &place : player.ahead)
 			Scene::ReadyTerrain(*m_pScene, *m_pResources, place);
-	Scene::StreamTerrain(*m_pScene, *m_pResources, Render::ActiveCameraView(registry).position);
+	const entt::entity half = Scene::HalfCamera(registry);
+	Scene::StreamTerrain(
+	    *m_pScene, *m_pResources, Render::ActiveCameraView(registry).position,
+	    half != entt::null ? std::optional{Render::CameraViewOf(registry, half).position}
+	                       : std::nullopt);
 }
 
 
@@ -3879,8 +3884,17 @@ std::optional<Physics::CastHit> Application::CastThrough(const glm::dvec2 &point
 
 	// The camera as it was drawn last frame, which is what the cursor is over, and the snapshots and
 	// the alpha it drew them at: the commands phase comes before this frame's steps.
+	const entt::registry &scene = m_pScene->Registry();
+	const entt::entity half = Scene::HalfCamera(scene);
+	glm::dvec2 size{width, height};
+	glm::dvec2 within = point;
+	if (half != entt::null)
+		size.x /= 2.0;
+	const bool second = half != entt::null && point.x >= size.x;
+	if (second)
+		within.x -= size.x;
 	const Math::DRay ray = Render::ScreenRay(
-	    Render::ActiveCameraView(m_pScene->Registry()), point, glm::dvec2{width, height});
+	    second ? Render::CameraViewOf(scene, half) : Render::ActiveCameraView(scene), within, size);
 	if (!m_pPicker)
 		return std::nullopt;
 	return m_pPicker->CastRay(

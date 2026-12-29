@@ -276,7 +276,9 @@ bool ReadyTerrain(Scene &scene, const Resource::ResourceManager &resources, cons
 }
 
 
-void StreamTerrain(Scene &scene, Resource::ResourceManager &resources, const glm::dvec3 &camera)
+void StreamTerrain(
+    Scene &scene, Resource::ResourceManager &resources, const glm::dvec3 &camera,
+    const std::optional<glm::dvec3> &second)
 {
 	entt::registry &registry = scene.Registry();
 	auto &asked = registry.ctx().emplace<ComingClusters>();
@@ -297,7 +299,9 @@ void StreamTerrain(Scene &scene, Resource::ResourceManager &resources, const glm
 	for (const auto [entity, cluster, standIn] :
 	     registry.view<TerrainClusterComponent, StandInComponent>().each())
 	{
-		const double distance = DistanceTo(registry, entity, camera);
+		double distance = DistanceTo(registry, entity, camera);
+		if (second)
+			distance = std::min(distance, DistanceTo(registry, entity, *second));
 		standIn.near =
 		    cluster.whole && distance <= kClusterDrawDistance + (standIn.near ? kClusterSlack : 0.0);
 		double nearest = distance;
