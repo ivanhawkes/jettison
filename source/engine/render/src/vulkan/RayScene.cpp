@@ -104,6 +104,7 @@ void WriteRayInstances(
 		instance.draw = static_cast<std::uint32_t>(index);
 		instance.bothFaces = source.bothFaces;
 		instance.cutOut = source.cutOut;
+		instance.passedBy = (source.record.flags & kRayPassedBy) != 0;
 		if (range.vertices != 0)
 		{
 			instance.key = DrawKey(draw);
@@ -228,6 +229,7 @@ RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBindin
 			continue;
 		}
 		doubleSided += material.doubleSided ? 1 : 0;
+		surface.passedBy = surface.passedBy || (!m_plantsOcclude && material.leaf);
 
 		// An alpha-tested material's own shadow program is what marks it (MaterialBinding).
 		const bool cutOut = VkPipeline{material.shadowPipeline} != VK_NULL_HANDLE;
@@ -237,6 +239,7 @@ RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBindin
 			surface.cutOutBy.push_back(material.cutOut);
 	}
 	surface.cutOut = static_cast<std::uint32_t>(surface.places.size());
+	surface.passedBy = surface.passedBy && surface.cutOut == 0;
 	surface.places.insert(surface.places.end(), rest.begin(), rest.end());
 	surface.materials.insert(surface.materials.end(), restMaterials.begin(), restMaterials.end());
 	surface.bothFaces = doubleSided != 0;
@@ -248,8 +251,9 @@ RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBindin
 
 void RayScene::Gather(
     std::span<const SceneDrawCommand> draws, std::span<const MaterialBinding *const> materials,
-    std::span<const StillInstances> stills)
+    std::span<const StillInstances> stills, bool plantsOcclude)
 {
+	m_plantsOcclude = plantsOcclude;
 	m_surfaces.clear();
 	m_candidates.clear();
 	m_bodies.clear();
@@ -614,7 +618,7 @@ void RayScene::Write(
 		          .indices = m_pDeviceContext->GetBufferAddress(model.m_indexBuffer),
 		          .streams = model.m_streamAddress,
 		          .firstGeometry = static_cast<std::uint32_t>(geometries.size()),
-		          .flags = kRayTraced},
+		          .flags = kRayTraced | (surface.passedBy ? kRayPassedBy : 0)},
 		     .lod = lod,
 		     .whole = surface.whole,
 		     .bothFaces = surface.bothFaces,
@@ -657,6 +661,7 @@ void RayScene::Write(
 				recordOf[still.surface] =
 				    static_cast<std::uint32_t>(planned.size() + stillRecords.size());
 				stillRecords.push_back(raySources[source].record);
+				stillRecords.back().flags &= ~kRayPassedBy;
 			}
 			m_placed[still.still] = {
 			    .like =

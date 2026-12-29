@@ -51,9 +51,10 @@ static_assert(offsetof(GpuRayInstance, flags) == 36);
 static_assert(offsetof(GpuRayInstance, lift) == 40);
 static_assert(offsetof(GpuRayInstance, emissiveScale) == 48);
 
-// GpuRayInstance::flags: rays.glsl's kRayTraced and kRayExact.
+// GpuRayInstance::flags: rays.glsl's kRayTraced, kRayExact and kRayPassedBy.
 inline constexpr std::uint32_t kRayTraced = 1;
 inline constexpr std::uint32_t kRayExact = 2;
+inline constexpr std::uint32_t kRayPassedBy = 4;
 
 // What the instances of a source share (StructureSource): their records' fields, the level it is
 // traced at, and of its surface whether every triangle is drawn and by none of its own rules
@@ -184,10 +185,12 @@ class RayScene
 
 	// The frame's draws that could be traced, with the material each is drawn with (null for its
 	// model's own): not a stand-in that is giving way (StandIn), whose place what it stands for has;
-	// and its still things that could, their models drawn with their own.
+	// and its still things that could, their models drawn with their own. Without plantsOcclude every
+	// other ray of ambient occlusion's passes by the draws with a leaf's material, but not such still
+	// things.
 	void Gather(
 	    std::span<const SceneDrawCommand> draws, std::span<const MaterialBinding *const> materials,
-	    std::span<const StillInstances> stills);
+	    std::span<const StillInstances> stills, bool plantsOcclude);
 
 	// The level each model gathered is traced at, for the structures and the deformed vertices to take
 	// at most room bytes together, the models' giving way first; the levels are asked of the model
@@ -289,6 +292,9 @@ class RayScene
 
 		// The level it is traced at where nothing deforms it.
 		std::uint32_t lod{0};
+
+		// It is an everyday plant's, which every other ray of ambient occlusion's passes by.
+		bool passedBy{false};
 	};
 	static constexpr std::uint32_t kNoSurface = ~std::uint32_t{0};
 
@@ -356,6 +362,7 @@ class RayScene
 	VkDescriptorImageInfo m_objects{};
 	std::uint64_t m_frame{0};
 	std::vector<Surface> m_surfaces;
+	bool m_plantsOcclude{true};
 	std::map<std::pair<const Model *, const MaterialBinding *>, std::uint32_t> m_known;
 	std::vector<Candidate> m_candidates;
 	std::vector<Reached> m_reached;

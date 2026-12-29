@@ -22,8 +22,11 @@ const float kFarthestRay = 1.0e9;
 
 // An instance's mask is one of the first two bits, by whether it is cut out, or neither for one no ray is to meet, and so is the lowest bit of its record's
 // offset; the rest of the offset is where its geometries start among its draw's (AccelerationStructures.cpp).
-const uint kEveryInstance = 3u;
-const uint kWholeInstances = 1u;
+const uint kEveryInstance = 7u;
+const uint kWholeInstances = 5u;
+// A third bit in the first's place is for a whole one that every other ray of ambient occlusion's passes by, an everyday
+// plant's.
+const uint kButPlants = 3u;
 const uint kCutOutRecord = 1u;
 const uint kRecordGeometryShift = 1u;
 
@@ -79,9 +82,11 @@ layout(std430, set = 2, binding = 2) readonly buffer RayGeometries
 	RayGeometry rayGeometries[];
 };
 
-// RayInstance's flags: it is in the structure; and the view draws the very triangles it has there.
+// RayInstance's flags: it is in the structure; the view draws the very triangles it has there; and every other ray of
+// ambient occlusion's passes it by, whose own pixels trace none.
 const uint kRayTraced = 1u;
 const uint kRayExact = 2u;
+const uint kRayPassedBy = 4u;
 
 // The low bits of an object ID, as the depth prepass writes it (Render::ObjectId): one more than the
 // draw's index, 0 for the sky and for a draw past the last that has one.
@@ -359,17 +364,23 @@ const float kCutOutShare = 0.125;
 // other, for half the time, which is spent on the way through the cards and not in looking.
 const float kCutOutShareOfHalf = 0.3125;
 
+// How much what a ray meets of an everyday plant counts, when every other one passes it by.
+const float kPlantCounts = 2.0;
+
 // How far off the nearest thing within so many metres either way along a ray is, for ambient occlusion, or -1 for
 // nothing. What is cut out is not looked into: where no micromap answers for it, a triangle of it stops its share of the 4 x 4 of pixels, by the
 // pixel's place in it, of 16, which the blur over the same 4 x 4 adds up. Within nearEnough a cut-out's hit ends it.
-float TraceOccluder(vec3 origin, vec3 direction, float most, float nearEnough, uint place, uint ray)
+float TraceOccluder(
+    vec3 origin, vec3 direction, float most, float nearEnough, uint place, uint ray, out float counts)
 {
+	counts = 1.0;
+	uint seen = kEveryInstance;
+	if (((place + ray) & 1u) != 0u)
+		seen = kButPlants & (HairAtBest() ? kEveryInstance : kWholeInstances);
 	rayQueryEXT query;
 	rayQueryInitializeEXT(
 	    query, rayScene, gl_RayFlagsNoneEXT,
-	    !HairAtBest() && ((place + ray) & 1u) != 0u ? kWholeInstances : kEveryInstance,
-	    origin + frame.toShared.xyz, 0.0,
-	    direction, most);
+	    seen, origin + frame.toShared.xyz, 0.0, direction, most);
 	float share = HairAtBest() ? kCutOutShare : kCutOutShareOfHalf;
 	while (rayQueryProceedEXT(query))
 	{
@@ -381,9 +392,12 @@ float TraceOccluder(vec3 origin, vec3 direction, float most, float nearEnough, u
 		if (rayQueryGetIntersectionTEXT(query, false) < nearEnough)
 			rayQueryTerminateEXT(query);
 	}
-	return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT
-	           ? rayQueryGetIntersectionTEXT(query, true)
-	           : -1.0;
+	if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT)
+		return -1.0;
+	uint met = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+	if ((rayInstances[met].flags & kRayPassedBy) != 0u)
+		counts = kPlantCounts;
+	return rayQueryGetIntersectionTEXT(query, true);
 }
 
 // The nearest surface along a ray in render space, false for none: as it is drawn, back faces passed

@@ -660,7 +660,11 @@ TEST_CASE("Ray instances: written the same to the byte by one thread and by seve
 	      0,
 	      true,
 	      false},
-	     {{.vertices = 5, .indices = 6, .streams = 7, .firstGeometry = 8, .flags = kRayTraced},
+	     {{.vertices = 5,
+	       .indices = 6,
+	       .streams = 7,
+	       .firstGeometry = 8,
+	       .flags = kRayTraced | kRayPassedBy},
 	      1,
 	      false,
 	      true}}};
@@ -732,13 +736,17 @@ TEST_CASE("Ray instances: written the same to the byte by one thread and by seve
 	CHECK(serial.records[0].flags == 0);
 	CHECK(serial.records[0].lift == untraced.lift);
 	CHECK(serial.records[1].indices == 6);
-	CHECK(serial.records[1].flags == kRayTraced);
+	CHECK(serial.records[1].flags == (kRayTraced | kRayPassedBy));
 	CHECK(serial.records[1].deformed == 0);
 	CHECK(serial.records[2].flags == kRayTraced);
 	CHECK(serial.records[4].flags == (kRayTraced | kRayExact));
 	CHECK(serial.records[10].deformed == kDeformed + (10 * sizeof(GpuDeformedVertex)));
 	CHECK(serial.records[10].lift == lifts[10]);
 	CHECK(serial.structures[0].instanceCustomIndex == 1);
+
+	// The second source's are an everyday plant's, of a bit of their own (rays.glsl's kButPlants).
+	CHECK(serial.structures[0].mask == 4);
+	CHECK(serial.structures[1].mask == 1);
 	CHECK(serial.structures[0].accelerationStructureReference == structures[1]);
 	CHECK(serial.structures[0].flags == VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR);
 	CHECK(serial.structures[0].transform.matrix[0][3] == draws[1].renderTransform[3][0]);

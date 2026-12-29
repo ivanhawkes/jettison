@@ -64,6 +64,10 @@ struct TracedInstance
 	bool cutOut{false};
 	std::uint32_t firstGeometry{0};
 
+	// Every other ray of ambient occlusion's passes it by, where it is not cut out (rays.glsl's
+	// kButPlants).
+	bool passedBy{false};
+
 	// A deformed draw's own: its key across frames (a draw's entity and part), and its vertices as the
 	// deform pass leaves them (GpuDeformedVertex); no vertices for an instance of the model's own.
 	std::uint64_t key{0};

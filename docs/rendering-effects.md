@@ -658,6 +658,9 @@ same image (J46). `ssao.frag` is built a second time with `RAY_QUERY`, as `ssao_
   cut-out hit within a tenth of the radius ends its ray, since nothing nearer would be more than a twentieth darker.
   Every other ray passes by all that is cut out, and the rest are stopped the more by it (`kCutOutShareOfHalf`), unless
   [hair is cinematic](rendering.md#two-qualities-of-hair): the time goes on the way through the cards.
+- **An everyday plant** ([J205](rendering.md#pot-plants)), any draw with a [leaf's](rendering.md#light-through-a-leaf) material and nothing cut out, is passed by for every other ray, and what the rest meet of
+  it counts twice (`kPlantCounts`), so the earth under a pot's leaves is as dark. The plant's own pixels take the samples of the screen in place of rays (`PassedBy`): a ray that starts among leaves
+  crosses the bounds of hundreds. With `render.plants` at `high`, as `--best` has it, every ray meets them, and their pixels trace theirs. What the GPU places, as a wood's trees, is met by every ray at both levels.
 - **What it adds.** The [structures](rendering.md#ray-tracing) are built and held in every frame with ambient
   occlusion on, those with no sun and no light that casts too, which built none before. The pass takes longer
   than the samples' where surfaces fill the frame from close by

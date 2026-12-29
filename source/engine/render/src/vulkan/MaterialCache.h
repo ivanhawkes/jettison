@@ -185,6 +185,9 @@ struct MaterialBinding
 	// cones.
 	bool doubleSided{false};
 
+	// It is a leaf's, which light comes through (Geometry::ProgramHit::Leaf).
+	bool leaf{false};
+
 	// It is mesh's skin or hair, which take the sun's shadow from the close map in a frame that traces
 	// (lighting.glsl's CloseMapShare).
 	bool closeShadowed{false};

@@ -5336,7 +5336,9 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	    traces && m_paths.rayShadows.enabled && (sun || m_pView->frameLightsCast || reflections);
 	const bool occlusion = window && !m_halves && m_paths.rayOcclusion.enabled && m_ambientOcclusion;
 	if (window && m_pRays && (viewed || shadows || occlusion || m_frameTracesProbes || forOthers))
-		m_pRays->Gather(draws, m_pView->drawMaterials, m_pView->pStills->Traced());
+		m_pRays->Gather(
+		    draws, m_pView->drawMaterials, m_pView->pStills->Traced(),
+		    m_plantDetail == PlantDetail::High);
 
 	m_pView->frameRayShadows = shadows && m_debugView != DebugView::ShadowCascades;
 	m_pView->frameRayReflections = m_pView->frameRayShadows && reflections;

@@ -1205,6 +1205,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   ([measured](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md#as-built)). Directions
   that change by the frame would crawl until something accumulates them
   ([J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md)). [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
+- **Every other occlusion ray passes an everyday plant by, and the rest count it twice** (2026-12-30, J205), and its own
+  pixels take the screen's samples: with rays alone five pot plants took 1.4 ms over the whole view at 2560 x 1440 on the
+  5060 Ti, and so they take nothing, the view's mean brightness within 0.1%. Rejected: passed by for all, which was 0.3 ms
+  less and had the view 5% lighter, the pot's earth most. The full level, `render.plants` at `high`, is as it was to the
+  byte. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
 - **An occlusion ray is stopped by back faces too** (2026-12-24, J46). It starts off its surface, and where another
   stands on that surface it starts inside it; passing out through the back left a ring of light round every
   figure's feet. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)

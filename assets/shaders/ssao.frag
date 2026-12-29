@@ -69,11 +69,12 @@ float RaysObscurance(ivec2 pixel, float depth, vec3 n, float radius)
 	{
 		vec3 direction = AoAboutNormal(AoRayDirection(ray, pixel.x, pixel.y), n);
 		direction -= 2.0 * min(dot(direction, face), 0.0) * face;
+		float counts;
 		float distance = TraceOccluder(
 		    origin, toRender * direction, radius, radius * kAoNearEnough,
-		    uint(AoPixelOrder(pixel.x, pixel.y)), uint(ray));
+		    uint(AoPixelOrder(pixel.x, pixel.y)), uint(ray), counts);
 		if (distance >= 0.0)
-			sum += AoRayObscurance(distance, radius);
+			sum += counts * AoRayObscurance(distance, radius);
 	}
 	return sum;
 }
@@ -123,6 +124,16 @@ bool UnderTrees(ivec2 pixel, float depth)
 	return share > (float(AoPixelOrder(pixel.x, pixel.y)) + 0.5) / float(kAoPattern);
 }
 
+#ifdef RAY_QUERY
+// Whether a pixel's draw is an everyday plant's, which every other ray passes by: its leaves shade one another by the screen's samples,
+// at the same radius.
+bool PassedBy(ivec2 pixel)
+{
+	uint drawn = uint(texelFetch(sceneObjects, pixel, 0).r) & kDrawBits;
+	return drawn != 0u && drawn <= firstStill && (rayInstances[drawn - 1u].flags & kRayPassedBy) != 0u;
+}
+#endif
+
 void main()
 {
 	ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -152,7 +163,7 @@ void main()
 	}
 	float access;
 #ifdef RAY_QUERY
-	if (!underTrees)
+	if (!underTrees && !PassedBy(pixel))
 		access = AmbientAccessByRays(RaysObscurance(pixel, depth, n, radius), intensity);
 	else
 #endif

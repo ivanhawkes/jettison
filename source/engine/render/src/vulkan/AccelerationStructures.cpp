@@ -37,6 +37,7 @@ constexpr VkDeviceSize kInstanceAlignment = 16;
 // most of a cut-out opaque.
 constexpr std::uint32_t kWholeInstance = 1;
 constexpr std::uint32_t kCutOutInstance = 2;
+constexpr std::uint32_t kPassedByInstance = 4;
 constexpr std::uint32_t kCutOutRecord = 1;
 constexpr std::uint32_t kRecordGeometryShift = 1;
 
@@ -149,7 +150,9 @@ void WriteStructureInstances(
 			for (glm::length_t column = 0; column < 4; ++column)
 				traced.transform.matrix[row][column] = instance.transform[column][row];
 		traced.instanceCustomIndex = instance.draw & (kMaxTracedDraws - 1);
-		traced.mask = instance.cutOut ? kCutOutInstance : kWholeInstance;
+		traced.mask = instance.cutOut     ? kCutOutInstance
+		              : instance.passedBy ? kPassedByInstance
+		                                  : kWholeInstance;
 		traced.instanceShaderBindingTableRecordOffset =
 		    (instance.firstGeometry << kRecordGeometryShift) | (instance.cutOut ? kCutOutRecord : 0);
 		if (instance.bothFaces)
