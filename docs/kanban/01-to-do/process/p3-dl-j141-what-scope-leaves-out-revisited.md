@@ -28,7 +28,6 @@ thing out, only to build it later. The rendering rows were changed that day
 | Row | Recommended | Why |
 | --- | --- | --- |
 | Ragdoll | In, after [joints](../../03-done/simulation/p2-ft-j143-joints-between-bodies.md) | Jolt has the constraints; a fall need not be the same on every machine if only the picture has it |
-| Cloth | In | Flags, coats and curtains, for the picture alone |
 | Crowds of animated characters | In | A few dozen at most today; a station's concourse wants hundreds |
 | Wind and water as forces | In, with [water](../rendering/p6-ft-j136e-water.md) | They act on the simulation, so they have to be the same on every machine |
 | Root motion | Reframed | Animation still may not move the simulation; the cook could take the motion out of a clip for the controller to follow |
@@ -45,7 +44,8 @@ thing out, only to build it later. The rendering rows were changed that day
 - Animation state machines ([J155](../../03-done/audio-and-animation/p3-ft-j155-animation-state-machines.md)) and navigation
   meshes ([J156](../../03-done/simulation/p3-ft-j156-navigation-meshes.md)), the same day; and streaming an open world, as a
   [design](../../03-done/process/p2-dl-j154-streaming-a-world-designed.md) first.
-- Ruled out by the user, the same day: visual scripting. Whoever extends a game writes Rust or C
+- Cloth on characters, by the user on 2026-12-29: [J204](../characters/p6-ft-j204-cloth-on-characters.md).
+- Ruled out by the user on 2026-12-27: visual scripting. Whoever extends a game writes Rust or C
   ([scripts](../../../scripts.md)).
 
 ## Waiting on the user
