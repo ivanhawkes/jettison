@@ -445,8 +445,8 @@ particles:
   added to the pool. `size`, `color`, `opacity` and `overLife` go along the strip as they go through a life. Where the emitter was off for more than three
   births' time there is a gap. Light is worked out once a joint.
 - **It does not fold.** At each joint the two parts beside it share one line across, halfway between their ways and square to the view (`ribbon.glsl`), so there is no
-  seam. On the inside of a turn that line takes no more than 0.4 of the shorter part, so two of them never cross; on the outside it is no longer than a square corner's, so
-  a trail that turns back on itself has a blunt end and not a spike. Each part is cut into its two triangles by the diagonal that leaves both the right way round.
+  seam. On the inside of a turn that line takes no more than 0.4 of the shorter part, so two of them never cross. Where it turns back, more sharply than a square corner, the
+  parts share no line and each ends square: shared, it was drawn out to a spike. Each part is cut into its two triangles by the diagonal that leaves both the right way round.
 - **The picture** lies along it with its bottom to the emitter, and stays on the trail as it was laid. It is a material of program `particle` whose texture repeats top to bottom
   (`scripts/make-ribbon-texture.py` makes one), of one frame: a sheet of more, depth, heat and shimmer are refused with a line in the log. With no material it is brightest along its middle.
 - **What it gives up:** its joints are born with the emitter's `speed` alone and not with what it is moving at, or the trail would be carried along. No `burst`, `stretch` or
@@ -485,8 +485,29 @@ particles:
   where particles land, debris is laid in the depth after they have (`debris-prepass`), or each would land on its own picture. One that slides goes on turning until it stops.
 - **What rays see:** every piece, as they see any draw within their reach. They have to: where the sun's shadows are by rays there are no maps, and a piece left out would cast none.
 - **What does not:** a room's bounced light does not follow them.
+- **In a [recording](recording.md) of many samples a picture,** the first two samples of each show the pieces as the last two of the picture before had them. With few, a picture drawn again while
+  something loads has them up to two frames further on.
 
 The `debris` and `debris-rays` reference views (`scene/debris.yaml`) are a thousand pieces in the air, with their shadows by maps and by rays, and `debris-lying` the same once they are down.
+
+#### What ribbons and debris cost
+
+On an RTX 5060 Ti at 2560 x 1440, 2026-12-29: the whole frame's GPU time over the same scene with no emitter, the middle of three runs of 600 frames each. Other work shared the processor, so these are
+rough; the runs were within 0.013 ms of one another. The debris is in the air for the first two seconds or so of the ten, and lies from then on.
+
+| What | Added | Where it goes |
+|---|---:|---|
+| The exhaust of `scene/ribbons.yaml`, three seconds long | 0.05 ms | 0.033 drawn, 0.004 stepped |
+| All three of its ribbons | 0.07 ms | 0.041 drawn, 0.016 stepped |
+| A thousand pieces of `scene/debris.yaml`, the sun's shadows by rays | 0.29 ms | 0.12 opaque, 0.08 the rays' structure, 0.05 ambient occlusion, 0.03 prepass |
+| The same, the sun's shadows by maps | 0.22 ms | 0.08 the rays' structure, 0.055 ambient occlusion, 0.04 opaque, 0.03 prepass, 0.005 the maps |
+
+A thousand pieces are also a thousand more draws for the processor to place, cull and sort: about 1 ms of its time a frame (0.8 and 1.3 in two goes, by the whole run's processor time), to be taken again on a quiet machine.
+
+```bash
+# The debris to last the run: lifetime 200 and lifetimeJitter 0 in a copy of the scene; without it, active: false on the emitter.
+render_test --offscreen --no-sound --gpu 5060 --window 2560x1440 --frame-step 1/60 --ray-shadows --scene <copy>.yaml --benchmark 600
+```
 
 ### Temporal anti-aliasing
 

@@ -99,9 +99,9 @@ void main()
 	ParticlePoint fromLook = LookOf(emitter, from.life);
 	ParticlePoint toLook = LookOf(emitter, to.life);
 	RibbonSides fromSides = RibbonSidesAt(
-	    Joined(emitter, before, from) ? before.at : from.at, from.at, to.at, 0.5 * fromLook.look.y);
+	    Joined(emitter, before, from) ? RibbonBeyond(before.at, from.at, to.at) : from.at, from.at, to.at, 0.5 * fromLook.look.y);
 	RibbonSides toSides = RibbonSidesAt(
-	    from.at, to.at, Joined(emitter, to, after) ? after.at : to.at, 0.5 * toLook.look.y);
+	    from.at, to.at, Joined(emitter, to, after) ? RibbonBeyond(after.at, to.at, from.at) : to.at, 0.5 * toLook.look.y);
 
 	// The first of its two triangles, and then the other, each by its corners: 0 and 1 the left and the right of the first
 	// joint, 2 and 3 those of the second.

@@ -2093,8 +2093,10 @@ TEST_CASE(
 						const glm::vec3 d = c + glm::vec3{std::cos(two), std::sin(two), -deep} * end;
 						if (!Glsl::RibbonShows(b, c))
 							continue;
-						const Glsl::RibbonSides from = Glsl::RibbonSidesAt(a, b, c, 0.5f);
-						const Glsl::RibbonSides to = Glsl::RibbonSidesAt(b, c, d, 0.5f);
+						const Glsl::RibbonSides from =
+						    Glsl::RibbonSidesAt(Glsl::RibbonBeyond(a, b, c), b, c, 0.5f);
+						const Glsl::RibbonSides to =
+						    Glsl::RibbonSidesAt(b, c, Glsl::RibbonBeyond(d, c, b), 0.5f);
 						const bool left = Glsl::RibbonCutLeft(from, to);
 						const float one2 = left ? Glsl::RibbonFacing(from.left, from.right, to.left)
 						                        : Glsl::RibbonFacing(from.left, from.right, to.right);
@@ -2109,6 +2111,20 @@ TEST_CASE(
 						for (const glm::vec3 &side : {from.left, from.right})
 							CHECK(glm::distance(side, b) <= 0.5f * Glsl::kRibbonMitre + 1.0e-4f);
 					}
+
+	// Where it turns back on itself, each part ends square, as wide as it is, and is not drawn to a
+	// point.
+	for (const float turned : {100.0f, 150.0f, 180.0f, 210.0f, 260.0f})
+	{
+		CAPTURE(turned);
+		const glm::vec3 before = ahead(-1.0f, 0.0f);
+		const glm::vec3 tip = ahead(0.0f, 0.0f);
+		const glm::vec3 way{std::cos(glm::radians(turned)), std::sin(glm::radians(turned)), 0.0f};
+		const Glsl::RibbonSides sides =
+		    Glsl::RibbonSidesAt(Glsl::RibbonBeyond(before, tip, tip + way), tip, tip + way, 0.5f);
+		CHECK(glm::distance(sides.left, sides.right) == Approx(1.0f).epsilon(1.0e-3));
+		CHECK(std::abs(glm::dot(sides.left - sides.right, way)) < 1.0e-3f);
+	}
 }
 
 

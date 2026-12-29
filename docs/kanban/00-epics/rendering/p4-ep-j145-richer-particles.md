@@ -24,7 +24,7 @@ asks for none of it costs what it did.
 ## Cards
 
 - [x] [Particles with pictures](../../03-done/rendering/p4-ft-j145a-particles-with-pictures.md)
-- [ ] [Ribbons and debris](../../01-to-do/rendering/p4-ft-j145b-ribbons-and-debris.md)
+- [x] [Ribbons and debris](../../03-done/rendering/p4-ft-j145b-ribbons-and-debris.md)
 - [x] [Sparks that bounce](../../03-done/rendering/p2-ft-j167-sparks-that-bounce.md)
 - [x] [Particles in the wind](../../03-done/rendering/p3-ft-j193-particles-in-the-wind.md)
 - [x] [Fire of any colour](../../03-done/rendering/p3-ft-j194-fire-of-any-colour.md)
