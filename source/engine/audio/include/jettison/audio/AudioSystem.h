@@ -18,6 +18,7 @@
 
 #include <jettison/acoustics/Air.h>
 #include <jettison/acoustics/Linings.h>
+#include <jettison/acoustics/Modes.h>
 #include <jettison/acoustics/Reflections.h>
 #include <jettison/acoustics/Reverb.h>
 #include <jettison/audio/Echoes.h>
@@ -186,6 +187,46 @@ struct HeardRoom
 	float Gain() const;
 };
 
+// What a structure carries of the sounds fixed to it, to whoever is in one of its rooms: a definition
+// (audio/Structures.h).
+struct StructureSound
+{
+	// How loud, beside the sound as it is close to: a linear gain.
+	float amount{0.5f};
+
+	// What it carries as it is, in hertz: over that it is dull, by 12 dB an octave.
+	float below{250.0f};
+
+	// The pitches it rings at of itself.
+	std::vector<Acoustics::Mode> modes;
+};
+
+// The structure about the listener (Rooms::Structure): the entity it is, how much of the listener is
+// in its rooms, from 0 to 1, and how it sounds, good until the rooms are gone.
+struct HeardStructure
+{
+	entt::entity entity{entt::null};
+	float share{0.0f};
+	const StructureSound *pSound{nullptr};
+};
+
+// A helmet the listener wears, as it is heard from within: a definition (audio/Structures.h).
+struct HelmetSound
+{
+	// What its shell takes of all that is outside it: how much quieter, in decibels, and how muffled,
+	// from 0 to 1, which takes up to 8 decibels more.
+	float shellDecibels{6.0f};
+	float shellMuffle{0.8f};
+
+	// How the space within answers the wearer's own voice: how loud, a linear gain, and at which
+	// pitches. It is too small for echoes, so those are all it has.
+	float amount{0.5f};
+	std::vector<Acoustics::Mode> modes;
+};
+
+// The helmets there are to wear, by name.
+using HelmetSounds = std::map<std::string, HelmetSound, std::less<>>;
+
 // How a sound gets into a room that is heard: the room's place among them, how much of the sound does,
 // from 0 to 1, a linear gain, and how many metres it goes within the room to where the listener hears
 // the room from.
@@ -217,6 +258,10 @@ struct SoundWay
 	// Where in the last door it comes by, and a little in from the frame: what stands before that
 	// stands before the sound.
 	glm::dvec3 door{0.0};
+
+	// Whether there is anything to carry it at all, air or a wall: not where only a vacuum lies
+	// between. The rest then says nothing.
+	bool carried{true};
 };
 
 // Finds how a sound at a place comes to the listener (Rooms::WayOf): none for one in the same room,
@@ -256,6 +301,10 @@ struct AudioOptions
 
 	// By the surface's name, as SurfaceSoundsOf reads them.
 	std::map<std::string, SurfaceSound, std::less<>> surfaces{};
+
+	// The helmets there are to choose from, as HelmetSoundsOf reads them. None is worn until
+	// AudioSystem::SetHelmet.
+	HelmetSounds helmets{};
 };
 
 // Counts since the system was made but where one says otherwise, for the tests and the smoke test.
@@ -397,7 +446,7 @@ class AudioSystem
 
 	// Everything on the bus made quieter and duller, from 0, as it was made, to 1, as wholly muffled as
 	// a sound with something before it (SetOcclusion), over whatever its own sounds are: eased over
-	// 250 ms. A game's, such as a helmet's or a wall's about the player.
+	// 250 ms. A game's, such as a wall's about the player; a helmet is SetHelmet.
 	void SetBusMuffle(Bus bus, float amount);
 
 	// The volume the bus was last set to, which it may still be easing to.
@@ -525,6 +574,31 @@ class AudioSystem
 	// How much of a positioned sound rings in the room, from 0 to 1, as it starts: 0 for one heard
 	// by radio, say, or within a helmet. A flat sound rings in none.
 	void SetRoomShare(SourceHandle source, float share);
+
+	// What a positioned sound is fixed to, as a motor is bolted to a frame, and how much of it goes
+	// into that, from 0, as it starts, to 1. While the listener is in that structure (SetStructure) it
+	// is heard by it too, beside what comes through the air: dull, as loud on both sides and wherever
+	// in it either is, through no wall and by no echo.
+	void SetFixed(SourceHandle source, entt::entity structure, float share);
+
+	// The structure about the listener, once a frame after SetRooms; none, as the system starts. One
+	// that comes in another's place is heard once that has faded out, 50 ms.
+	void SetStructure(const std::optional<HeardStructure> &structure);
+
+	// The helmet the listener wears from the next Update, by the name of its definition, or empty for
+	// none, as the system starts: what is outside it, every positioned sound and all that comes of
+	// them, is heard through its shell. A flat sound is not, so a radio or a menu is as it was. Worn
+	// until it is taken off, whatever scene loads. Throws std::invalid_argument for a name there is no
+	// helmet of, and changes nothing.
+	void SetHelmet(std::string_view name);
+
+	// Empty for none.
+	std::string_view Helmet() const;
+
+	// Whether a sound is the wearer's own, their voice or their breath, flat or not: while a helmet is
+	// worn it is heard within it, through no shell and in no room or echo, whatever air there is, and
+	// the space in there answers it. With none worn it is heard as any other.
+	void SetInHelmet(SourceHandle source, bool within);
 
 	// How much a sound matters to play, in decibels over how loud it is, held to kMostMatters either
 	// way: 0, as it starts. Where more sounds than the ranks in force have places for

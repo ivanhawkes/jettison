@@ -30,10 +30,10 @@ void EchoNode::Release::operator()(EchoNode *pNode) const
 
 ma_result EchoNode::Make(
     ma_engine &engine, ma_node *pInto, ma_uint32 input,
-    const std::atomic<const Acoustics::AirLosses *> &air, Handle &pMade)
+    const std::atomic<const Acoustics::AirLosses *> &air, const Shell &shell, Handle &pMade)
 {
 	static_assert(std::is_standard_layout_v<EchoNode>, "miniaudio reads the node through its base");
-	std::unique_ptr<EchoNode> pNode{new EchoNode{engine, air}};
+	std::unique_ptr<EchoNode> pNode{new EchoNode{engine, air, shell}};
 	ma_node_config config = ma_node_config_init();
 	config.vtable = &kTable;
 	config.pOutputChannels = &kMixChannels;
@@ -119,5 +119,6 @@ void EchoNode::Process(std::span<float> out)
 			from += run;
 		}
 	}
+	m_shell.Process(out);
 }
 } // namespace Jettison::Audio

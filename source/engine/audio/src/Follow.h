@@ -12,17 +12,37 @@ namespace Jettison::Audio
 // A loop's start and stop, wherever in its wave it is: long enough not to click.
 inline constexpr float kFadeSeconds = 0.05f;
 
-// What a game says that what is heard from an entity matters (MattersComponent); 0 for no entity.
-inline float MattersOf(const entt::registry &registry, entt::entity entity)
+// The entity with a component that is nearest up from one, itself first; null for none.
+template <typename Component>
+entt::entity NearestWith(const entt::registry &registry, entt::entity entity)
 {
-	while (registry.valid(entity))
+	while (registry.valid(entity) && !registry.all_of<Component>(entity))
 	{
-		if (const auto *matters = registry.try_get<MattersComponent>(entity))
-			return matters->decibels;
 		const auto *parent = registry.try_get<Scene::ParentComponent>(entity);
 		entity = parent != nullptr ? parent->entity : entt::entity{entt::null};
 	}
-	return 0.0f;
+	return registry.valid(entity) ? entity : entt::entity{entt::null};
+}
+
+
+// What a game says that what is heard from an entity matters (MattersComponent); 0 for no entity.
+inline float MattersOf(const entt::registry &registry, entt::entity entity)
+{
+	const entt::entity with = NearestWith<MattersComponent>(registry, entity);
+	return with != entt::null ? registry.get<MattersComponent>(with).decibels : 0.0f;
+}
+
+
+// Has a sound fixed, by so much, to the structure that the entity it is heard from is of.
+inline void Fix(
+    AudioSystem &audio, SourceHandle source, const entt::registry &registry, entt::entity entity,
+    float share)
+{
+	audio.SetFixed(
+	    source,
+	    share > 0.0f ? NearestWith<Scene::StructureComponent>(registry, entity)
+	                 : entt::entity{entt::null},
+	    share);
 }
 
 

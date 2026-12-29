@@ -686,6 +686,21 @@ TEST_CASE("Scene: it has one air at most, saved as it was read, and none is a va
 }
 
 
+TEST_CASE("Scene: an entity is a structure by the name of its sound, saved as it was read")
+{
+	Scene scene;
+	scene.LoadText("version: 3\nentities:\n  - id: lift\n    structure: steel-frame\n");
+	const std::string saved = scene.SaveText();
+	scene.LoadText(saved);
+	const auto structures = scene.Registry().view<const StructureComponent>();
+	REQUIRE(structures.size() == 1);
+	CHECK(structures.get<const StructureComponent>(structures.front()).sound == "steel-frame");
+	CHECK(scene.SaveText() == saved);
+
+	CheckRefused(scene, "  - id: a\n    structure: ''\n", "of no sound");
+}
+
+
 TEST_CASE("Scene: it names one set of sound ranks at most, saved as it was read")
 {
 	Scene scene;

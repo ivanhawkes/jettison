@@ -31,10 +31,11 @@ void RoomNode::Release::operator()(RoomNode *pNode) const
 }
 
 
-ma_result RoomNode::Make(ma_engine &engine, ma_node *pInto, ma_uint32 input, Handle &pMade)
+ma_result RoomNode::Make(
+    ma_engine &engine, ma_node *pInto, ma_uint32 input, const Shell &shell, Handle &pMade)
 {
 	static_assert(std::is_standard_layout_v<RoomNode>, "miniaudio reads the node through its base");
-	std::unique_ptr<RoomNode> pNode{new RoomNode};
+	std::unique_ptr<RoomNode> pNode{new RoomNode{shell}};
 	pNode->m_pAllocation = &engine.allocationCallbacks;
 	std::array<ma_uint32, kRoomsHeard> inputChannels{};
 	inputChannels.fill(kMixChannels);
@@ -147,5 +148,6 @@ void RoomNode::Process(const float *const *ppIn, std::span<float> out)
 		if (levels == Levels{} && targets == Levels{})
 			ring.held.store(false, std::memory_order_release);
 	}
+	m_shell.Process(out);
 }
 } // namespace Jettison::Audio

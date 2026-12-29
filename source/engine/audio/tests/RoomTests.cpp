@@ -1,7 +1,10 @@
 #include <jettison/animation/RigLoader.h>
 #include <jettison/audio/AudioSystem.h>
+#include <jettison/audio/DrivenSounds.h>
+#include <jettison/audio/EventSounds.h>
 #include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundSources.h>
+#include <jettison/audio/Structures.h>
 #include <jettison/audio/SurfaceSounds.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/resource/ResourceManager.h>
@@ -237,11 +240,14 @@ Audio::Rooms RoomsIn(
 {
 	Audio::RegisterRooms();
 	Audio::RegisterSurfaceSounds();
+	Audio::RegisterStructures();
 	Sim::DefinitionRegistry definitions{files};
 	definitions.Load<Audio::RoomDefinition>(
 	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
 	definitions.Load<Audio::SurfaceSound>(
 	    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
+	definitions.Load<Audio::StructureSound>(
+	    Audio::kStructureDirectory, Serialise::FormatVersion{Audio::kStructureVersion});
 	return Audio::Rooms{definitions, pResources};
 }
 
@@ -2468,4 +2474,651 @@ TEST_CASE("Walls benchmark: the first reflections of 40 sounds in a room" * doct
 			    "%zu given back, %-14s %10.1f %14.1f\n", most, walks ? "walked by" : "stood by", update,
 			    mix);
 		}
+}
+
+
+namespace
+{
+const Audio::HelmetSound kHelmet{
+    .shellDecibels = 10.0f,
+    .shellMuffle = 0.5f,
+    .amount = 0.8f,
+    .modes = {{.hertz = 600.0f, .seconds = 0.04f}, {.hertz = 1100.0f, .seconds = 0.03f}}};
+
+const Audio::HelmetSound kVisor{
+    .shellDecibels = 4.0f, .shellMuffle = 0.1f, .amount = 0.3f, .modes = {}};
+
+
+// The rooms and the frame of a vessel, 10 m by 6 by 4, with a cabin and a hold and a door between.
+Audio::Rooms VesselRooms()
+{
+	const Test::Scratch scratch{"structure-tests"};
+	Vfs::FileSystem mounted;
+	mounted.AddMount({"scratch", scratch.Directory(), false});
+	scratch.Put("defs/rooms/cabin.yaml", "version: 1\nseconds: 0.3\n");
+	scratch.Put("defs/rooms/hold.yaml", "version: 1\nseconds: 0.8\n");
+	scratch.Put(
+	    "defs/structures/frame.yaml",
+	    "version: 1\namount: 0.5\nbelow: 250\n"
+	    "modes: [{hertz: 60, seconds: 0.5, decibels: 6}, {hertz: 140, seconds: 0.2}]\n");
+	scratch.Put("defs/structures/tin.yaml", "version: 1\namount: 0.4\nbelow: 400\n");
+	return RoomsIn(mounted);
+}
+
+
+struct Vessel
+{
+	explicit Vessel(
+	    entt::registry &scene, const glm::dvec3 &at = {}, const std::string &sound = "frame")
+	    : structure{scene.create()}
+	{
+		scene.emplace<Scene::StructureComponent>(structure, sound);
+		cabin = Box(scene, "cabin", at, {2.0, 1.5, 2.0});
+		hold = Box(scene, "hold", at + glm::dvec3{6.0, 0.0, 0.0}, {4.0, 1.5, 2.0});
+		door = Door(scene, at + glm::dvec3{2.0, 0.0, 0.0}, {0.2, 1.0, 0.5});
+		for (const entt::entity part : {cabin, hold, door})
+			scene.emplace<Scene::ParentComponent>(part, structure);
+	}
+
+	entt::entity structure;
+	entt::entity cabin{entt::null};
+	entt::entity hold{entt::null};
+	entt::entity door{entt::null};
+};
+
+
+// What is heard with the scene's rooms and structures about the listener, as the shell has it.
+struct Aboard
+{
+	explicit Aboard(Audio::Rooms &heardRooms, std::vector<Audio::DuckRule> rules = {})
+	    : audio{files, {.output = Audio::Output::None, .duckRules = std::move(rules), .helmets = {{"closed", kHelmet}, {"visor", kVisor}}}},
+	      rooms{heardRooms}
+	{
+		files.AddMount({"base", JETTISON_TEST_CONTENT_DIR, false});
+		audio.SetRoomWays([this](const glm::dvec3 &sound, std::uint64_t before)
+		                  { return rooms.WayFrom(sound, before); });
+		audio.SetSoundWays([this](const glm::dvec3 &sound) { return rooms.WayOf(sound); });
+		Stand({});
+	}
+
+
+	void Stand(const glm::dvec3 &at)
+	{
+		audio.SetListener(at, glm::dquat{1.0, 0.0, 0.0, 0.0});
+		audio.SetRooms(rooms.At(scene, at));
+		audio.SetStructure(rooms.Structure());
+	}
+
+
+	std::vector<float> Hear(int frames, const std::function<void(int)> &before = {})
+	{
+		std::vector<float> heard(Audio::kMixChannels * kFrame * static_cast<std::size_t>(frames));
+		for (int frame = 0; frame < frames; ++frame)
+		{
+			if (before)
+				before(frame);
+			audio.Update();
+			REQUIRE(
+			    audio.Mix(
+			        std::span{heard}.subspan(
+			            Audio::kMixChannels * kFrame * static_cast<std::size_t>(frame),
+			            Audio::kMixChannels * kFrame)) == kFrame);
+		}
+		return heard;
+	}
+
+
+	// As it is once it has gone on for half a second.
+	std::vector<float> Steady()
+	{
+		Hear(30);
+		return Hear(30);
+	}
+
+	entt::registry scene;
+	Vfs::FileSystem files;
+	AudioSystem audio;
+	Audio::Rooms &rooms;
+};
+
+
+bool Silent(std::span<const float> samples)
+{
+	return std::ranges::all_of(samples, [](float sample) { return sample == 0.0f; });
+}
+
+
+// How rough a mix may be, by one that is steady: what an ease's two ends add, a five-hundredth of the
+// sound, where a step would add all of it.
+float Eased(std::span<const float> steady)
+{
+	return Roughest(steady) + 0.002f * Loudest(steady);
+}
+
+
+bool SameBothSides(std::span<const float> samples)
+{
+	for (std::size_t at = 0; at < samples.size(); at += 2)
+		if (samples[at] != samples[at + 1])
+			return false;
+	return true;
+}
+} // namespace
+
+
+TEST_CASE("Structures: with a vacuum outside, what is not fixed is silent within, to the bit")
+{
+	Audio::Rooms rooms = VesselRooms();
+	Aboard aboard{rooms};
+	const Vessel vessel{aboard.scene};
+	aboard.Stand({});
+	const Audio::SourceHandle drill =
+	    aboard.audio.PlayStream(Tone(100.0), Bus::Effects, {0.0, 3.0, 0.0}, kNear);
+	const Audio::SourceHandle shot =
+	    aboard.audio.Play("audio/effects/clap.wav", Bus::Effects, {0.0, 2.0, 0.0}, true, kNear);
+	CHECK(Silent(aboard.Hear(60)));
+	CHECK(!aboard.audio.CanBeHeard(drill));
+
+	// Nor by an open door onto it, nor of what is hard by the wall; and as silent for whoever is out
+	// there with it.
+	Door(aboard.scene, {-2.0, 0.0, 0.0}, {0.2, 1.0, 0.5});
+	aboard.audio.SetPosition(drill, {-2.6, 0.0, 0.0});
+	aboard.Stand({});
+	CHECK(Silent(aboard.Hear(60)));
+	aboard.Stand({0.0, 4.0, 0.0});
+	aboard.Hear(30);
+	CHECK(Silent(aboard.Hear(30)));
+
+	// Once it is bolted on it is heard; out there no more than before.
+	aboard.audio.SetFixed(drill, vessel.structure, 1.0f);
+	CHECK(Silent(aboard.Hear(30)));
+	aboard.Stand({});
+	CHECK(!Silent(aboard.Steady()));
+	CHECK(aboard.audio.CanBeHeard(drill));
+	CHECK(!aboard.audio.CanBeHeard(shot));
+
+	// And let go, silent again.
+	aboard.audio.SetFixed(drill, entt::null, 0.0f);
+	aboard.Hear(150);
+	CHECK(Silent(aboard.Hear(30)));
+
+	// With air out there both are heard, through the wall and by the door.
+	aboard.scene.emplace<Scene::AirComponent>(aboard.scene.create());
+	aboard.Stand({});
+	CHECK(!Silent(aboard.Steady()));
+}
+
+
+TEST_CASE("Structures: what is fixed is dull and as loud on both sides, wherever it is")
+{
+	Audio::Rooms rooms = VesselRooms();
+	const auto heard =
+	    [&](double hertz, const glm::dvec3 &at, const Audio::Falloff &falloff, float share)
+	{
+		Aboard aboard{rooms};
+		const Vessel vessel{aboard.scene};
+		aboard.Stand({});
+		const Audio::SourceHandle tone =
+		    aboard.audio.PlayStream(Tone(hertz), Bus::Effects, at, falloff);
+		aboard.audio.SetFixed(tone, vessel.structure, share);
+		const std::vector<float> steady = aboard.Steady();
+		CHECK(SameBothSides(steady));
+		return Level(steady, hertz) / 0.2;
+	};
+	const glm::dvec3 left{-3.0, 0.0, 0.0};
+	const double low = heard(40.0, left, kNear, 1.0f);
+	CHECK(low == doctest::Approx(0.5).epsilon(0.35));
+
+	// A mode's own pitch stands out, and what is over the mark falls away.
+	CHECK(20.0 * std::log10(heard(60.0, left, kNear, 1.0f) / 0.5) > 5.0);
+	CHECK(20.0 * std::log10(heard(2000.0, left, kNear, 1.0f) / 0.5) < -30.0);
+
+	// As loud from the far end and out of its own reach in air, and by half with half of it.
+	CHECK(heard(40.0, {40.0, 9.0, 2.0}, kNear, 1.0f) == doctest::Approx(low).epsilon(0.001));
+	CHECK(
+	    heard(40.0, {40.0, 0.0, 0.0}, {1.0f, 10.0f, 1.0f}, 1.0f) ==
+	    doctest::Approx(low).epsilon(0.001));
+	CHECK(heard(40.0, left, kNear, 0.5f) == doctest::Approx(0.5 * low).epsilon(0.001));
+}
+
+
+TEST_CASE("Structures: one that nothing is fixed to is, to the bit, none")
+{
+	Audio::Rooms rooms = VesselRooms();
+	const auto mixed = [&](bool said)
+	{
+		Aboard aboard{rooms, {{.lower = {Bus::Effects}, .ring = 6.0f}}};
+		const Vessel vessel{aboard.scene};
+		aboard.scene.emplace<Scene::AirComponent>(aboard.scene.create());
+		aboard.audio.SetAir(Acoustics::AirState{});
+		aboard.audio.PlayStream(Tone(300.0), Bus::Voice, {1.0, 0.0, 0.0}, kNear);
+		aboard.audio.PlayStream(Tone(200.0), Bus::Effects, {5.0, 0.0, 1.0}, kNear);
+		return aboard.Hear(
+		    60,
+		    [&](int frame)
+		    {
+			    aboard.Stand({0.05 * frame, 0.0, 0.0});
+			    if (!said)
+				    aboard.audio.SetStructure(std::nullopt);
+		    });
+	};
+	CHECK(mixed(true) == mixed(false));
+}
+
+
+TEST_CASE("Structures: from one vessel to another only what comes by open doors is heard")
+{
+	Audio::Rooms rooms = VesselRooms();
+	Aboard aboard{rooms};
+	const Vessel vessel{aboard.scene};
+	const Vessel other{aboard.scene, {0.0, 0.0, 6.0}, "tin"};
+	aboard.Stand({});
+	const Audio::SourceHandle tone =
+	    aboard.audio.PlayStream(Tone(200.0), Bus::Effects, {0.0, 0.0, 6.0}, kNear);
+	CHECK(Silent(aboard.Hear(30)));
+
+	// Fixed to the other, as it is to whoever is in this one.
+	aboard.audio.SetFixed(tone, other.structure, 1.0f);
+	CHECK(Silent(aboard.Hear(30)));
+
+	// A hatch from the one to the other, then shut.
+	const entt::entity hatch = Door(aboard.scene, {0.0, 0.0, 3.0}, {1.4, 1.4, 1.2});
+	aboard.Stand({});
+	CHECK(!Silent(aboard.Steady()));
+	Open(aboard.scene, hatch, 0.0f);
+	aboard.Stand({});
+	aboard.Hear(120);
+	CHECK(Silent(aboard.Hear(30)));
+
+	// In one vessel there is a wall between, which lets a little by.
+	Open(aboard.scene, vessel.door, 0.0f);
+	aboard.audio.SetPosition(tone, {6.0, 0.0, 0.0});
+	aboard.Stand({});
+	CHECK(!Silent(aboard.Steady()));
+
+	// Which is which is said by where the listener is.
+	CHECK(rooms.Structure()->entity == vessel.structure);
+	aboard.Stand({0.0, 0.0, 6.0});
+	CHECK(rooms.Structure()->entity == other.structure);
+	aboard.Stand({0.0, 5.0, 0.0});
+	CHECK(!rooms.Structure().has_value());
+}
+
+
+TEST_CASE(
+    "Structures: one of no definition is none, said once, and a definition no thing can be is refused")
+{
+	Audio::Rooms rooms = VesselRooms();
+	entt::registry scene;
+	const Vessel vessel{scene, {}, "glass"};
+	Test::LogCapture log;
+	rooms.At(scene, {});
+	rooms.At(scene, {});
+	CHECK(!rooms.Structure().has_value());
+	CHECK(log.Messages().size() == 1);
+	CHECK(log.Contains("glass"));
+
+	const auto refusal = [](const std::string &file, const std::string &text)
+	{
+		const Test::Scratch scratch{"structure-refusals"};
+		Vfs::FileSystem mounted;
+		mounted.AddMount({"scratch", scratch.Directory(), false});
+		scratch.Put("defs/" + file + ".yaml", "version: 1\n" + text);
+		Audio::RegisterStructures();
+		return Test::Refusal(
+		    [&]
+		    {
+			    Sim::DefinitionRegistry definitions{mounted};
+			    definitions.Load<Audio::StructureSound>(
+			        Audio::kStructureDirectory, Serialise::FormatVersion{Audio::kStructureVersion});
+			    definitions.Load<Audio::HelmetSound>(
+			        Audio::kHelmetDirectory, Serialise::FormatVersion{Audio::kHelmetVersion});
+			    Audio::StructureSoundsOf(definitions);
+			    Audio::HelmetSoundsOf(definitions);
+		    });
+	};
+	CHECK(refusal("structures/a", "below: 5\n").starts_with("defs/structures/a: carries"));
+	CHECK(Test::Contains(refusal("structures/a", "amount: -1\n"), "is heard by -1"));
+	CHECK(Test::Contains(refusal("structures/a", "modes: [{hertz: .nan}]\n"), "a mode of nan hertz"));
+	CHECK(Test::Contains(refusal("structures/a", "modes: [{seconds: 60}]\n"), "rings for 60 seconds"));
+	CHECK(Test::Contains(refusal("structures/a", "modes: [{decibels: 90}]\n"), "of 90 decibels"));
+	CHECK(Test::Contains(refusal("structures/a", "modes: [{},{},{},{},{},{},{},{},{}]\n"), "9 modes"));
+	CHECK(refusal("helmets/a", "shellDecibels: -3\n").starts_with("defs/helmets/a: has a shell"));
+	CHECK(Test::Contains(refusal("helmets/a", "shellMuffle: 2\n"), "muffles by 2"));
+}
+
+
+TEST_CASE("Structures: no step as a sound is fixed and let go, or the listener goes in, out and across")
+{
+	Audio::Rooms rooms = VesselRooms();
+	Aboard aboard{rooms};
+	const Vessel vessel{aboard.scene};
+	const Vessel other{aboard.scene, {0.0, 0.0, 6.0}, "tin"};
+	aboard.Stand({});
+	const Audio::SourceHandle tone =
+	    aboard.audio.PlayStream(Tone(100.0), Bus::Effects, {0.0, 4.0, 0.0}, kNear);
+	const Audio::SourceHandle across =
+	    aboard.audio.PlayStream(Tone(100.0), Bus::Effects, {0.0, 4.0, 6.0}, kNear);
+	aboard.audio.SetFixed(across, other.structure, 1.0f);
+	aboard.audio.SetFixed(tone, vessel.structure, 1.0f);
+	const float most = Eased(aboard.Steady());
+	CHECK(
+	    Roughest(aboard.Hear(
+	        240,
+	        [&](int frame)
+	        {
+		        aboard.audio.SetFixed(tone, vessel.structure, frame % 40 < 20 ? 0.0f : 1.0f);
+		        const bool out = frame % 60 > 50;
+		        aboard.Stand({0.0, out ? 5.0 : 0.0, frame % 120 < 60 ? 0.0 : 6.0});
+	        })) < most);
+
+	// One that began before it was known to be fixed is whole, from its first sample.
+	const auto clapped = [&](bool late)
+	{
+		Aboard hears{rooms};
+		const Vessel stood{hears.scene};
+		hears.Stand({});
+		if (!late)
+			hears.Hear(3);
+		const Audio::SourceHandle clap =
+		    hears.audio.Play("audio/effects/clap.wav", Bus::Effects, {0.0, 4.0, 0.0}, false, kNear);
+		std::vector<float> between(std::size_t{6} * kFrame);
+		if (late)
+			REQUIRE(hears.audio.Mix(between) == 3 * kFrame);
+		hears.audio.SetFixed(clap, stood.structure, 1.0f);
+		return hears.Hear(20);
+	};
+	CHECK(!Silent(clapped(false)));
+	CHECK(clapped(true) == clapped(false));
+}
+
+
+TEST_CASE("Helmet: what is outside comes through its shell, its ring too, and a flat sound as it was")
+{
+	Audio::Rooms rooms = VesselRooms();
+	const auto heard = [&](std::string_view helmet, bool flat, double hertz)
+	{
+		Aboard aboard{rooms};
+		aboard.audio.SetHelmet(helmet);
+		CHECK(aboard.audio.Helmet() == helmet);
+		const Vessel vessel{aboard.scene};
+		aboard.Stand({});
+		if (flat)
+			aboard.audio.PlayFlat("audio/voice/hail.wav", Bus::Voice);
+		else
+			aboard.audio.PlayStream(Tone(hertz), Bus::Effects, {1.0, 0.0, 0.0}, kNear);
+		return aboard.Steady();
+	};
+	CHECK(heard("closed", true, 0.0) == heard({}, true, 0.0));
+
+	// The shell's ten decibels, and what half a muffle takes, its dullness apart: the sound, its ring
+	// and its first reflections alike.
+	const double open = Decibels(Energy(heard({}, false, 50.0)));
+	const double shut = Decibels(Energy(heard("closed", false, 50.0)));
+	CHECK(open - shut == doctest::Approx(10.0 - 20.0 * std::log10(0.7)).epsilon(0.02));
+	const double bright = Decibels(Energy(heard({}, false, 5000.0)));
+	const double dull = Decibels(Energy(heard("closed", false, 5000.0)));
+	CHECK(bright - dull > open - shut + 1.5);
+
+	System system;
+	CHECK_THROWS_AS(system.audio.SetHelmet("closed"), std::invalid_argument);
+	CHECK(system.audio.Helmet().empty());
+}
+
+
+TEST_CASE("Helmet: the wearer's own is within it, in no room, whatever is out there, flat or not")
+{
+	Audio::Rooms rooms = VesselRooms();
+	const auto heard =
+	    [&](std::string_view helmet, bool own, bool flat, const glm::dvec3 &at, std::size_t &ringing)
+	{
+		Aboard aboard{rooms};
+		const Vessel vessel{aboard.scene};
+		aboard.audio.SetHelmet(helmet);
+		aboard.Stand(at);
+		const Audio::SourceHandle voice =
+		    flat ? aboard.audio.PlayFlat("audio/voice/hail.wav", Bus::Voice)
+		         : aboard.audio.Play("audio/voice/hail.wav", Bus::Voice, at, false, kNear);
+		aboard.audio.SetInHelmet(voice, own);
+		std::vector<float> all = aboard.Hear(60);
+		ringing = aboard.audio.Counters().ringing;
+		return all;
+	};
+	const glm::dvec3 cabin{0.0};
+	const glm::dvec3 outside{0.0, 9.0, 0.0};
+	std::size_t ringing = 0;
+	const std::vector<float> dry = heard({}, false, true, cabin, ringing);
+
+	// With none worn it is a sound like any other.
+	CHECK(heard({}, true, true, cabin, ringing) == dry);
+	CHECK(heard({}, true, false, cabin, ringing) == heard({}, false, false, cabin, ringing));
+	CHECK(ringing == 1);
+
+	// In a vacuum it is heard with one on alone, and it rings nowhere but there.
+	CHECK(Silent(heard({}, true, false, outside, ringing)));
+	const std::vector<float> within = heard("closed", true, true, outside, ringing);
+	CHECK(ringing == 0);
+	const std::vector<float> placed = heard("closed", true, false, cabin, ringing);
+	CHECK(ringing == 0);
+	CHECK(Decibels(Energy(placed) / Energy(within)) == doctest::Approx(0.0).scale(1.0).epsilon(0.5));
+
+	// What the space adds is at its own pitches, beside a voice that is as it was.
+	const std::vector<float> added = Less(within, dry);
+	CHECK(SameBothSides(added));
+	const double share = Decibels(Energy(added) / Energy(dry));
+	CHECK(share > -25.0);
+	CHECK(share < -3.0);
+}
+
+
+TEST_CASE("Helmet: no step as it goes on and off, or one goes on in another's place")
+{
+	Audio::Rooms rooms = VesselRooms();
+	Aboard aboard{rooms};
+	const Vessel vessel{aboard.scene};
+	aboard.Stand({});
+	const Audio::SourceHandle pump =
+	    aboard.audio.PlayStream(Tone(100.0), Bus::Effects, {1.0, 0.0, 0.0}, kNear);
+	aboard.audio.SetFixed(pump, vessel.structure, 1.0f);
+	const Audio::SourceHandle voice =
+	    aboard.audio.PlayStream(Tone(200.0), Bus::Voice, {0.0, 0.0, -0.5}, kNear);
+	aboard.audio.SetInHelmet(voice, true);
+	const float most = Eased(aboard.Steady());
+	CHECK(
+	    Roughest(aboard.Hear(
+	        240,
+	        [&](int frame)
+	        {
+		        if (frame % 20 == 0)
+			        aboard.audio.SetHelmet(
+			            std::array<std::string_view, 4>{
+			                "closed", "", "visor", "closed"}[static_cast<std::size_t>(frame / 20 % 4)]);
+	        })) < most);
+
+	// Off again, all is to the bit as if it had never been on.
+	Aboard never{rooms};
+	const Vessel stood{never.scene};
+	const auto play = [](Aboard &hears, const Vessel &in, bool wears)
+	{
+		if (wears)
+			hears.audio.SetHelmet("closed");
+		hears.Hear(20);
+		hears.audio.SetHelmet({});
+		hears.Hear(40);
+		hears.Stand({});
+		const Audio::SourceHandle tone =
+		    hears.audio.PlayStream(Tone(150.0), Bus::Effects, {1.0, 0.0, 0.0}, kNear);
+		hears.audio.SetFixed(tone, in.structure, 1.0f);
+		return hears.Hear(60);
+	};
+	Aboard once{rooms};
+	const Vessel in{once.scene};
+	CHECK(play(once, in, true) == play(never, stood, false));
+}
+
+
+TEST_CASE("Structures: a sound says how much of it goes into the one its entity is of, and what is own")
+{
+	Audio::Rooms rooms = VesselRooms();
+	Aboard aboard{rooms};
+	const Vessel vessel{aboard.scene};
+	const entt::entity engine = aboard.scene.create();
+	aboard.scene.emplace<Scene::ParentComponent>(engine, vessel.structure);
+	aboard.scene.emplace<Scene::WorldTransformComponent>(engine).matrix[3] = {0.0, 8.0, 0.0, 1.0};
+	aboard.Stand({});
+
+	SUBCASE("a sound component")
+	{
+		Audio::SoundSources sources;
+		auto &sound = aboard.scene.emplace<Audio::SoundComponent>(engine);
+		sound.sound = "audio/effects/tube-hum.wav";
+		sound.falloff = kNear;
+		const auto follow = [&](int) { sources.Update(aboard.scene, aboard.audio); };
+		CHECK(Silent(aboard.Hear(30, follow)));
+		sound.structure = 1.0f;
+		CHECK(!Silent(aboard.Hear(30, follow)));
+		sound.structure = 0.0f;
+		aboard.Hear(120, follow);
+		CHECK(Silent(aboard.Hear(30, follow)));
+		sound.inHelmet = true;
+		aboard.audio.SetHelmet("closed");
+		CHECK(!Silent(aboard.Hear(30, follow)));
+	}
+	SUBCASE("an event's, a loop's and a driven one")
+	{
+		Audio::RegisterTypes();
+		const Test::Scratch scratch{"structure-sounds"};
+		Vfs::FileSystem mounted;
+		mounted.AddMount({"scratch", scratch.Directory(), false});
+		const std::string common = "minDistance: 1\n";
+		scratch.Put(
+		    "defs/sounds/clunk.yaml",
+		    "version: 1\ncue: clunk\nsounds: [audio/effects/clap.wav]\nstructure: 1\n" + common);
+		scratch.Put(
+		    "defs/sounds/loose.yaml",
+		    "version: 1\ncue: loose\nsounds: [audio/effects/clap.wav]\n" + common);
+		scratch.Put(
+		    "defs/sounds/breath.yaml",
+		    "version: 1\nloop: true\nall: [worn]\nsounds: [audio/effects/tube-hum.wav]\n"
+		    "inHelmet: true\n");
+		scratch.Put(
+		    "defs/driven-sounds/pump.yaml",
+		    "version: 1\nlayers: [{sound: audio/effects/tube-hum.wav, restVolume: 1}]\n"
+		    "structure: 1\n" +
+		        common);
+		Sim::DefinitionRegistry definitions{mounted};
+		definitions.Load<Audio::EventSound>(
+		    Audio::kEventSoundDirectory, Serialise::FormatVersion{Audio::kEventSoundVersion});
+		definitions.Load<Audio::DrivenSound>(
+		    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
+		Audio::EventSounds events{definitions};
+		const auto send = [&](const std::string &name)
+		{
+			CHECK(
+			    events.Answer(
+			        name, {.name = name, .entity = engine}, {aboard.audio, aboard.scene, {}}) == 1);
+			return aboard.Hear(30);
+		};
+		CHECK(Silent(send("loose")));
+		CHECK(!Silent(send("clunk")));
+		aboard.Hear(240);
+		CHECK(Silent(aboard.Hear(10)));
+
+		Audio::DrivenSounds driven{definitions};
+		aboard.scene.emplace<Audio::DrivenSoundComponent>(engine).sound = "pump";
+		CHECK(!Silent(
+		    aboard.Hear(30, [&](int) { driven.Update(aboard.scene, aboard.audio, 1.0 / 60.0); })));
+	}
+}
+
+
+TEST_CASE("Structures: sounds, structures and helmets change as a device's thread mixes")
+{
+	Audio::Rooms rooms = VesselRooms();
+	entt::registry scene;
+	const Vessel vessel{scene};
+	const Vessel other{scene, {0.0, 0.0, 6.0}, "tin"};
+	Vfs::FileSystem files;
+	files.AddMount({"base", JETTISON_TEST_CONTENT_DIR, false});
+	AudioSystem audio{
+	    files,
+	    {.output = Audio::Output::Null,
+	     .duckRules = {{.lower = {Bus::Effects}, .ring = 6.0f}},
+	     .helmets = {{"closed", kHelmet}, {"visor", kVisor}}}};
+	audio.SetRoomWays([&](const glm::dvec3 &sound, std::uint64_t before)
+	                  { return rooms.WayFrom(sound, before); });
+	audio.SetSoundWays([&](const glm::dvec3 &sound) { return rooms.WayOf(sound); });
+	std::vector<Audio::SourceHandle> tones;
+	for (int frame = 0; frame < 200; ++frame)
+	{
+		const glm::dvec3 stood{0.0, frame % 50 < 40 ? 0.0 : 5.0, frame / 30 % 2 == 0 ? 0.0 : 6.0};
+		audio.SetListener(stood, glm::dquat{1.0, 0.0, 0.0, 0.0});
+		audio.SetRooms(rooms.At(scene, stood));
+		audio.SetStructure(rooms.Structure());
+		if (frame % 25 == 0)
+			audio.SetHelmet(frame % 75 == 0 ? "closed" : frame % 75 == 25 ? "visor" : "");
+		const Audio::SourceHandle tone =
+		    frame % 3 == 0
+		        ? audio.PlayFlat("audio/effects/tube-hum.wav", Bus::Voice, true)
+		        : audio.PlayStream(Tone(120.0), Bus::Effects, {0.0, 3.0, 3.0 * (frame % 3)}, kNear);
+		audio.SetInHelmet(tone, frame % 3 == 0 || frame % 5 == 0);
+		tones.push_back(tone);
+		if (tones.size() > 12)
+		{
+			audio.Stop(tones.front(), frame % 2 == 0 ? 0.02f : 0.0f);
+			tones.erase(tones.begin());
+		}
+		for (std::size_t index = 0; index < tones.size(); ++index)
+			audio.SetFixed(
+			    tones[index], index % 2 == 0 ? vessel.structure : other.structure,
+			    (static_cast<std::size_t>(frame) / 10 + index) % 3 == 0 ? 0.0f : 1.0f);
+		audio.Update();
+		std::this_thread::sleep_for(std::chrono::milliseconds(4));
+	}
+	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Structures benchmark: 40 sounds of which some are fixed, and a helmet" * doctest::skip())
+{
+	Audio::Rooms rooms = VesselRooms();
+	std::printf("%-28s %10s %14s\n", "", "update us", "mix 10 ms us");
+	for (const auto &[fixed, helmet] :
+	     {std::pair{0, false}, std::pair{1, false}, std::pair{8, false}, std::pair{40, false},
+	      std::pair{0, true}, std::pair{8, true}})
+	{
+		Aboard aboard{rooms};
+		const Vessel vessel{aboard.scene};
+		aboard.Stand({});
+		aboard.audio.SetReflected(0);
+		if (helmet)
+			aboard.audio.SetHelmet("closed");
+		for (int sound = 0; sound < 40; ++sound)
+		{
+			const Audio::SourceHandle tone = aboard.audio.PlayStream(
+			    std::make_shared<Feed>([](std::uint64_t frame)
+			                           { return frame % 100 < 50 ? 0.01f : -0.01f; }),
+			    Bus::Effects, {std::sin(sound) * 1.5, 0.0, std::cos(sound) * 1.5}, kNear);
+			aboard.audio.SetFixed(tone, vessel.structure, sound < fixed ? 1.0f : 0.0f);
+			aboard.audio.SetInHelmet(tone, helmet && sound == 39);
+		}
+		std::vector<float> buffer(std::size_t{2} * Audio::kMixRate / 100);
+		double update = std::numeric_limits<double>::max();
+		double mix = std::numeric_limits<double>::max();
+		for (int run = 0; run < 3000; ++run)
+		{
+			using Clock = std::chrono::steady_clock;
+			using Microseconds = std::chrono::duration<double, std::micro>;
+			const Clock::time_point begin = Clock::now();
+			aboard.audio.Update();
+			const Clock::time_point updated = Clock::now();
+			aboard.audio.Mix(buffer);
+			const Clock::time_point mixed = Clock::now();
+			update = std::min(update, Microseconds{updated - begin}.count());
+			mix = std::min(mix, Microseconds{mixed - updated}.count());
+		}
+		std::printf(
+		    "%2d fixed, %-17s %10.1f %14.1f\n", fixed, helmet ? "a helmet on" : "no helmet", update,
+		    mix);
+	}
 }

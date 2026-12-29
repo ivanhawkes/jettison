@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <jettison/audio/AudioSystem.h>
+#include <jettison/audio/Structures.h>
 
 namespace Jettison::Sim
 {
@@ -81,6 +82,9 @@ struct RoomBox
 	// For a room, what the scene says of it, null for a model's; for a door, how far it is open.
 	const Scene::RoomComponent *pRoom{nullptr};
 	float open{1.0f};
+
+	// The one it is, or its model's.
+	entt::entity entity{entt::null};
 };
 
 struct RoomBoxes
@@ -96,10 +100,15 @@ void FindRoomBoxes(
 
 // The rooms heard from where the listener is, and which of them a sound rings in (docs/audio.md,
 // "Rooms"). Each box is where its entity is, so one in a vehicle goes with it. The main thread's.
+//
+// Where a scene has a structure and no air, what is out of doors is a vacuum: no sound goes through a
+// door to it or is heard over a room's edge, nor from the rooms of one structure to those of another
+// but by open doors.
 class Rooms
 {
   public:
-	// Every RoomDefinition loaded in the registry, lined with the SurfaceSounds loaded there. Throws
+	// Every RoomDefinition loaded in the registry, lined with the SurfaceSounds loaded there, and the
+	// StructureSounds. Throws
 	// std::runtime_error naming the definition for one with a number no room can have, or a surface
 	// there is not. The manager must outlive the rooms.
 	explicit Rooms(
@@ -126,6 +135,11 @@ class Rooms
 	// doors, and of a room with no door, which has no walls to be behind. Each number goes over into
 	// the next with no step as either goes from place to place or a door moves.
 	std::optional<SoundWay> WayOf(const glm::dvec3 &sound);
+
+	// The structure the listener was in as At was last called: that of the rooms about them, or most of
+	// them; none for rooms at or under no entity with a Scene::StructureComponent. One that names no
+	// sound there is, is logged once and is none.
+	std::optional<HeardStructure> Structure() const;
 
   private:
 	using Sound = std::map<std::string, RoomDefinition, std::less<>>::const_iterator;
@@ -158,19 +172,23 @@ class Rooms
 
 		// Null for a model's.
 		const Scene::RoomComponent *pRoom;
+
+		// The structure it is in, null for none.
+		entt::entity structure;
 	};
 
 	struct Room
 	{
 		std::uint64_t id;
 		Sound sound;
+		entt::entity structure;
+
+		// Whether it has a door, open or shut, and so walls; or holds the only air there is.
+		bool walled;
 
 		// Its boxes' together.
 		double volume{0.0};
 		RoomSound rings{};
-
-		// Whether it has a door, open or shut, and so walls.
-		bool walled{false};
 	};
 
 	// What was worked out for a room, and what it was of then.
@@ -217,6 +235,10 @@ class Rooms
 		Opening opening;
 	};
 	static constexpr std::size_t kOpen = std::numeric_limits<std::size_t>::max();
+
+	// How far out of every box a place is still in the nearest: between two of one room that meet, and
+	// where one stops a little short of the wall.
+	static constexpr double kBesideBox = 0.25;
 
 	// What of a room is had at a place: how much of it the place is in, and what comes through a door.
 	struct Hold
@@ -277,6 +299,7 @@ class Rooms
 	void HangDoor(const Cuboid &shape, int through, double way, double open, std::size_t from);
 	std::size_t RoomBeyond(const Cuboid &door, const glm::dvec3 &out) const;
 	void HoldAt(const glm::dvec3 &place);
+	void FindStructure(const entt::registry &scene);
 	glm::dvec3 NearestIn(std::size_t room, const glm::dvec3 &place) const;
 	std::size_t WalledRoomAt(const glm::dvec3 &place) const;
 	void FindLegs();
@@ -284,7 +307,9 @@ class Rooms
 
 	std::map<std::string, RoomDefinition, std::less<>> m_sounds;
 	std::map<std::string, SurfaceSound, std::less<>> m_surfaces;
+	StructureSounds m_structures;
 	std::set<std::string, std::less<>> m_unknown;
+	std::set<std::string, std::less<>> m_unknownStructures;
 	std::set<std::string, std::less<>> m_unknownDoors;
 	const Resource::ResourceManager *m_pResources;
 
@@ -303,6 +328,10 @@ class Rooms
 	std::vector<Door> m_doors;
 	std::vector<HeardRoom> m_heard;
 	std::vector<HeardRoom> m_before;
+	std::optional<HeardStructure> m_structure;
+
+	// Whether what is out of doors is a vacuum.
+	bool m_airless{false};
 
 	// By heard room: its place in m_rooms, and where in it the listener is or is nearest to.
 	struct Listened

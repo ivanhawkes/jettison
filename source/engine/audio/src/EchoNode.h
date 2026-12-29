@@ -12,6 +12,8 @@
 
 #include <jettison/acoustics/Air.h>
 #include <jettison/audio/AudioSystem.h>
+
+#include "MuffleFilter.h"
 #include <jettison/audio/Echoes.h>
 
 namespace Jettison::Audio
@@ -37,10 +39,10 @@ class EchoNode
 	using Handle = std::unique_ptr<EchoNode, Release>;
 
 	// Playing into the node given, by its input of that index, and stopped. The air is read as it
-	// mixes.
+	// mixes, and all of it is heard through the shell.
 	static ma_result Make(
 	    ma_engine &engine, ma_node *pInto, ma_uint32 input,
-	    const std::atomic<const Acoustics::AirLosses *> &air, Handle &pMade);
+	    const std::atomic<const Acoustics::AirLosses *> &air, const Shell &shell, Handle &pMade);
 
 	// The main thread's: how loud an echo is in the left and in the right, and how many metres it
 	// comes.
@@ -75,8 +77,9 @@ class EchoNode
 		Acoustics::AirFilter air;
 	};
 
-	EchoNode(ma_engine &engine, const std::atomic<const Acoustics::AirLosses *> &air)
-	    : m_pEngine{&engine}, m_pAir{&air}
+	EchoNode(
+	    ma_engine &engine, const std::atomic<const Acoustics::AirLosses *> &air, const Shell &shell)
+	    : m_pEngine{&engine}, m_pAir{&air}, m_shell{shell}
 	{
 	}
 
@@ -92,5 +95,6 @@ class EchoNode
 	const std::atomic<const Acoustics::AirLosses *> *m_pAir;
 	std::array<Line, kEchoesHeard> m_lines;
 	std::uint64_t m_next{0};
+	ShellFilter m_shell;
 };
 } // namespace Jettison::Audio

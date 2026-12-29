@@ -182,6 +182,8 @@ Where no box is placed, rays give a rough size. The Division 2 is said to cast t
   own ring on it; what is outside in a vacuum is not heard at all unless it touches the hull. A bus with its own muffle and a few resonances of the hull does it (inferred), and agrees with [sound being
   diegetic](audio.md).
 - **A helmet** is a very small room, 0.1 s or less, with the wearer's voice and breath in it, and a radio that is dry.
+- **Both are [built](audio.md#structures)** by J189, on one filter: a few pitches that ring, beside the sound under a mark for a hull and alone for a helmet. A space of 25 cm has sixteen pitches under 1.5 kHz and no echo that could be told from the sound, so it is no reverb. The cabin's ring on what comes by the hull
+  is left out until an ear misses it.
 - **Headphones.** Filters of the head and ears (HRTF) put a sound outside the head. Measured: 12 µs a sound for two ears of 128 taps, so 0.5 ms for forty; through a shared field of sixteen channels the cost no longer
   grows with the sounds (inferred). SADIE II, of 20 heads, is Apache 2.0 [31]; MIT's KEMAR asks only to be cited [32]; SONICOM, of 300, does not state its terms where we looked [33]. Another's ears blur up from down and
   front from back, less when the head is tracked [34]. Strictly a setting: on speakers it colours the sound and must be off.
@@ -263,7 +265,7 @@ Each is a card of [its epic](kanban/00-epics/audio-and-animation/p4-ep-j180-envi
 | 6 | [First reflections from the walls](kanban/02-in-progress/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md) | Subtle, and dearer than the ring |
 | 7 | [Rooms' numbers from their surfaces](kanban/02-in-progress/audio-and-animation/p4-ft-j187-rooms-numbers-from-their-surfaces.md) | Saves handwork once there are many rooms |
 | 8 | [The sound of a place at its best](kanban/01-to-do/audio-and-animation/p6-ft-j188-the-sound-of-a-place-at-its-best.md) | Only if it is heard |
-| 9 | [A hull heard from within, and a helmet](kanban/01-to-do/audio-and-animation/p4-ft-j189-a-hull-heard-from-within-and-a-helmet.md) | As a game needs it |
+| 9 | [A hull heard from within, and a helmet](kanban/02-in-progress/audio-and-animation/p4-ft-j189-a-hull-heard-from-within-and-a-helmet.md) | As a game needs it |
 | 10 | [Headphones](kanban/01-to-do/audio-and-animation/p4-ft-j190-headphones.md) | A choice, off by default |
 
 ## How to judge

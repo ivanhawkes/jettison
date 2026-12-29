@@ -13,6 +13,8 @@
 #include <jettison/acoustics/Reflections.h>
 #include <jettison/audio/AudioSystem.h>
 
+#include "MuffleFilter.h"
+
 namespace Jettison::Audio
 {
 // What the listener's walls give back of the loudest sounds: miniaudio's node, through its base, the
@@ -31,8 +33,9 @@ class ReflectionNode
 	using Handle = std::unique_ptr<ReflectionNode, Release>;
 
 	// Playing into the node given, by its input of that index, and stopped. It is to be read after
-	// every sound, and so attached there before them.
-	static ma_result Make(ma_engine &engine, ma_node *pInto, ma_uint32 input, Handle &pMade);
+	// every sound, and so attached there before them. All of it is heard through the shell.
+	static ma_result Make(
+	    ma_engine &engine, ma_node *pInto, ma_uint32 input, const Shell &shell, Handle &pMade);
 
 	// The main thread's: a voice that nothing sounds in, kept for whoever asks until Leave; none while
 	// each still does.
@@ -85,7 +88,7 @@ class ReflectionNode
 		bool taken{false};
 	};
 
-	explicit ReflectionNode(ma_engine &engine) : m_pEngine{&engine}
+	ReflectionNode(ma_engine &engine, const Shell &shell) : m_pEngine{&engine}, m_shell{shell}
 	{
 	}
 
@@ -100,5 +103,6 @@ class ReflectionNode
 	ma_engine *m_pEngine;
 	std::array<Voice, kVoices> m_voices;
 	std::uint64_t m_next{0};
+	ShellFilter m_shell;
 };
 } // namespace Jettison::Audio

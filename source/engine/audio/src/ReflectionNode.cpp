@@ -24,11 +24,12 @@ void ReflectionNode::Release::operator()(ReflectionNode *pNode) const
 }
 
 
-ma_result ReflectionNode::Make(ma_engine &engine, ma_node *pInto, ma_uint32 input, Handle &pMade)
+ma_result ReflectionNode::Make(
+    ma_engine &engine, ma_node *pInto, ma_uint32 input, const Shell &shell, Handle &pMade)
 {
 	static_assert(
 	    std::is_standard_layout_v<ReflectionNode>, "miniaudio reads the node through its base");
-	std::unique_ptr<ReflectionNode> pNode{new ReflectionNode{engine}};
+	std::unique_ptr<ReflectionNode> pNode{new ReflectionNode{engine, shell}};
 	ma_node_config config = ma_node_config_init();
 	config.vtable = &kTable;
 	config.pOutputChannels = &kMixChannels;
@@ -142,5 +143,6 @@ void ReflectionNode::Process(std::span<float> out)
 		if (*voice.since >= kLeaveFrames + voice.reflections.Longest())
 			voice.held.store(false, std::memory_order_release);
 	}
+	m_shell.Process(out);
 }
 } // namespace Jettison::Audio

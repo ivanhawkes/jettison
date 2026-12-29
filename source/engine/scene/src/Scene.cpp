@@ -254,6 +254,7 @@ struct EntityRecord
 	std::optional<DoorComponent> door;
 	std::optional<AirComponent> air;
 	std::optional<std::string> soundRanks;
+	std::optional<std::string> structure;
 	std::optional<MeshRecord> mesh;
 	std::optional<OutlineComponent> outline;
 	std::optional<MaskRecord> mask;
@@ -513,6 +514,7 @@ void RegisterTypes()
 		    .Field<&EntityRecord::door>("door", kSaved)
 		    .Field<&EntityRecord::air>("air", kSaved)
 		    .Field<&EntityRecord::soundRanks>("soundRanks", kSaved)
+		    .Field<&EntityRecord::structure>("structure", kSaved)
 		    .Field<&EntityRecord::mesh>("mesh", kSaved)
 		    .Field<&EntityRecord::outline>("outline", kSaved)
 		    .Field<&EntityRecord::mask>("mask", kSaved)
@@ -980,6 +982,8 @@ void Validate(const SceneDocument &document)
 			if (++soundRanks > 1)
 				Refuse("A scene can name only one set of sound ranks");
 		}
+		if (entity.structure && !Cues::IsName(*entity.structure))
+			Refuse("'" + id + "' is a structure of no sound: '" + *entity.structure + "'");
 		if (entity.door)
 			CheckDoor(*entity.door, entity.transform.scale, id);
 		if (entity.outline)
@@ -1656,9 +1660,9 @@ bool IsPlain(const EntityRecord &record)
 	       scale.x * scale.y * scale.z > 0.0f && !record.layer && !record.camera && !record.sun &&
 	       !record.sky && !record.grade && !record.exposure && !record.body && !record.atmosphere &&
 	       !record.rings && !record.light && !record.room && !record.door && !record.air &&
-	       !record.soundRanks && !record.outline && !record.mask && !record.particles &&
-	       !record.forceField && !record.transformAnimation && !record.animation && !record.clip &&
-	       !record.control && !record.group && !record.changes;
+	       !record.soundRanks && !record.structure && !record.outline && !record.mask &&
+	       !record.particles && !record.forceField && !record.transformAnimation && !record.animation &&
+	       !record.clip && !record.control && !record.group && !record.changes;
 }
 
 
@@ -1722,9 +1726,9 @@ void StripAuthored(entt::registry &registry, entt::entity entity)
 	registry.remove<
 	    SceneEntityId, TransformComponent, LayerComponent, CameraComponent, OrbitCameraComponent,
 	    LightComponent, RoomComponent, DoorComponent, AirComponent, SoundRanksComponent,
-	    OutlineComponent, MaskComponent, SunComponent, SkyComponent, ColourGradeComponent,
-	    BodyComponent, AtmosphereComponent, RingsComponent, RigComponent, MeshComponent,
-	    ParticleEmitterComponent, ForceFieldComponent, RotationAnimationComponent,
+	    StructureComponent, OutlineComponent, MaskComponent, SunComponent, SkyComponent,
+	    ColourGradeComponent, BodyComponent, AtmosphereComponent, RingsComponent, RigComponent,
+	    MeshComponent, ParticleEmitterComponent, ForceFieldComponent, RotationAnimationComponent,
 	    AnimationPlayerComponent, Animation::AnimationControlComponent, ClipPlayerComponent,
 	    ParentComponent, Animation::SkeletonComponent, Animation::ControlRigComponent>(entity);
 }
@@ -1996,6 +2000,8 @@ bool Scene::Make(File &file, std::size_t &steps)
 				m_registry.emplace<AirComponent>(entity, *record.air);
 			if (record.soundRanks)
 				m_registry.emplace<SoundRanksComponent>(entity, *record.soundRanks);
+			if (record.structure)
+				m_registry.emplace<StructureComponent>(entity, *record.structure);
 			if (record.outline)
 				m_registry.emplace<OutlineComponent>(entity, *record.outline);
 			if (const auto &mask = record.mask)
@@ -2453,6 +2459,8 @@ Scene::File Scene::Records() const
 			record.air = *air;
 		if (const auto *ranks = m_registry.try_get<SoundRanksComponent>(entity))
 			record.soundRanks = ranks->set;
+		if (const auto *structure = m_registry.try_get<StructureComponent>(entity))
+			record.structure = structure->sound;
 		if (const auto *mesh = m_registry.try_get<MeshComponent>(entity))
 		{
 			record.mesh = ToRecord(*mesh);

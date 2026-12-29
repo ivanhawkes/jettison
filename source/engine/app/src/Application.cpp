@@ -83,6 +83,7 @@
 #include <jettison/audio/LightSounds.h>
 #include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundRanks.h>
+#include <jettison/audio/Structures.h>
 #include <jettison/audio/SurfaceSounds.h>
 
 namespace Jettison::App
@@ -901,6 +902,12 @@ Application::Application(
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    { ChooseRanks(console, arguments); });
 	m_console.RegisterCommand(
+	    "helmet",
+	    "Says which helmet the listener hears through, or has them put one on by its definition's "
+	    "name, or take it off: helmet [<name>|off]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    { WearHelmet(console, arguments); });
+	m_console.RegisterCommand(
 	    "locomotion",
 	    "Sets the velocity, in metres a second on its model's axes (forward +Z), that the blend spaces "
 	    "of the scene's entity of that id play by, or takes it away: locomotion <entity> <x> <y> <z> | "
@@ -1166,7 +1173,8 @@ void Application::RegisterFrameSystems()
 	     Access::Of<
 	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent,
 	         Scene::SimProxyComponent, ParentComponent, Animation::LocomotionComponent,
-	         Cues::TagsComponent, Scene::RoomComponent, Audio::MattersComponent>()
+	         Cues::TagsComponent, Scene::RoomComponent, Scene::StructureComponent, Scene::AirComponent,
+	         Audio::MattersComponent>()
 	         .Writing<Scene::ParticleEmitterComponent>(),
 	     {"light.sounds", "scene.update"},
 	     [this](entt::registry &registry, double) { DeliverCues(registry); }});
@@ -1178,7 +1186,8 @@ void Application::RegisterFrameSystems()
 	     Access::Of<
 	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent,
 	         Scene::SimProxyComponent, ParentComponent, Scene::PlacementComponent,
-	         Audio::DrivenSoundComponent, Audio::MattersComponent, Cues::TagsComponent>()
+	         Scene::StructureComponent, Audio::DrivenSoundComponent, Audio::MattersComponent,
+	         Cues::TagsComponent>()
 	         .Writing<Audio::SoundComponent>(),
 	     {"cues.deliver"},
 	     [this](entt::registry &registry, double deltaTime) { UpdateAudio(registry, deltaTime); }});
@@ -1681,6 +1690,7 @@ void Application::InitResources()
 	Audio::RegisterSoundRanks();
 	Audio::RegisterSurfaceSounds();
 	Audio::RegisterRooms();
+	Audio::RegisterStructures();
 	RegisterModTypes();
 	m_registrationClosed.emplace();
 }
@@ -1832,12 +1842,15 @@ void Application::InitAudio()
 	    Audio::kDuckRuleDirectory, Serialise::FormatVersion{Audio::kDuckRuleVersion});
 	mixRules.Load<Audio::SoundRanks>(
 	    Audio::kSoundRanksDirectory, Serialise::FormatVersion{Audio::kSoundRanksVersion});
+	mixRules.Load<Audio::HelmetSound>(
+	    Audio::kHelmetDirectory, Serialise::FormatVersion{Audio::kHelmetVersion});
 	m_soundDefinitions.emplace(m_assets);
 	m_soundDefinitions->Load<Audio::SurfaceSound>(
 	    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
 	options.duckRules = Audio::DuckRules(mixRules);
 	options.surfaces = Audio::SurfaceSoundsOf(*m_soundDefinitions);
 	options.soundRanks = Audio::SoundRankSetsOf(mixRules);
+	options.helmets = Audio::HelmetSoundsOf(mixRules);
 	m_pAudio = std::make_unique<Audio::AudioSystem>(m_assets, options);
 	TakeLevelRanks();
 	for (const Audio::Bus bus : Audio::kBuses)
@@ -1869,6 +1882,8 @@ void Application::InitAudio()
 	m_drivenSounds.emplace(*m_soundDefinitions);
 	m_soundDefinitions->Load<Audio::RoomDefinition>(
 	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+	m_soundDefinitions->Load<Audio::StructureSound>(
+	    Audio::kStructureDirectory, Serialise::FormatVersion{Audio::kStructureVersion});
 	m_rooms.emplace(*m_soundDefinitions, m_pResources.get());
 	m_pAudio->SetRoomWays([this](const glm::dvec3 &sound, std::uint64_t before)
 	                      { return m_rooms->WayFrom(sound, before); });
@@ -1908,6 +1923,7 @@ void Application::HearOutdoors(
     const entt::registry &registry, const glm::dvec3 &listener, std::span<const Audio::HeardRoom> rooms)
 {
 	m_pAudio->SetRooms(rooms);
+	m_pAudio->SetStructure(m_rooms->Structure());
 	std::optional<Acoustics::AirState> air;
 	for (const auto [entity, component] : registry.view<const Scene::AirComponent>().each())
 		air = {component.celsius, component.humidity, component.kilopascals};
@@ -3053,11 +3069,30 @@ void Application::ShowRooms(Console::Console &console, std::span<const std::stri
 		        room.sound.low, room.sound.across));
 	if (heard.empty())
 		console.Print("no room");
+	if (const std::optional<Audio::HeardStructure> structure = m_rooms->Structure())
+		console.Print(
+		    std::format(
+		        "in the structure {} by {:.2f}",
+		        registry.get<Scene::StructureComponent>(structure->entity).sound, structure->share));
 	if (m_pAudio)
 		console.Print(
 		    std::format(
 		        "first reflections of {} sounds, {} at most", m_pAudio->Counters().reflected,
 		        m_pAudio->Reflected()));
+}
+
+
+void Application::WearHelmet(Console::Console &console, std::span<const std::string> arguments)
+{
+	if (!m_pAudio)
+		return;
+	if (arguments.size() > 1)
+		throw std::invalid_argument{"helmet [<name>|off]"};
+	if (!arguments.empty())
+		m_pAudio->SetHelmet(
+		    arguments[0] == "off" ? std::string_view{} : std::string_view{arguments[0]});
+	const std::string_view worn = m_pAudio->Helmet();
+	console.Print(std::format("helmet: {}", worn.empty() ? "none" : worn));
 }
 
 

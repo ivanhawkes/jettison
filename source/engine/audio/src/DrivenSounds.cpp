@@ -136,6 +136,8 @@ void DrivenSounds::Update(const entt::registry &registry, AudioSystem &audio, do
 				    {sound.minDistance, sound.maxDistance, Falloff{}.rolloff}, volume, kFadeSeconds));
 			const SourceHandle source = playing.sources[index];
 			Follow(audio, source, world.matrix, carried, sound.occlusion, sound.room, matters);
+			Fix(audio, source, registry, entity, sound.structure);
+			audio.SetInHelmet(source, sound.inHelmet);
 			audio.SetDoppler(source, sound.doppler);
 			audio.SetMuffle(source, component.muffle);
 			audio.SetPitch(source, std::lerp(layer.restPitch, layer.fullPitch, playing.drive));

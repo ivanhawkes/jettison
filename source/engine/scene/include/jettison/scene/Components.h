@@ -335,8 +335,17 @@ struct DoorsComponent
 	std::map<std::string, float, std::less<>> open;
 };
 
+// A structure that carries sound: a vehicle's frame, a building's (docs/audio.md, "Structures"). The
+// rooms at and under the entity are in it, and a sound from there that says so is fixed to it.
+struct StructureComponent
+{
+	// How it sounds, by the name of its definition (Audio::StructureSound).
+	std::string sound;
+};
+
 // The air out of doors, which takes the highs of what is heard from far off and lets a cliff answer. A
-// scene has at most one; one with none is a vacuum's, in which nothing is taken and nothing answers.
+// scene has at most one; one with none is a vacuum's, in which nothing is taken and nothing answers,
+// and which, in a scene that has a structure, no sound crosses.
 struct AirComponent
 {
 	float celsius{20.0f};

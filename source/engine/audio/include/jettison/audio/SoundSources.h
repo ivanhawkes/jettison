@@ -29,6 +29,11 @@ struct SoundComponent
 	float muffle{0.0f};
 	float room{1.0f};
 
+	// How much of it goes into the structure its entity is of (AudioSystem::SetFixed), and whether it
+	// is the listener's own voice or breath (SetInHelmet).
+	float structure{0.0f};
+	bool inHelmet{false};
+
 	// Who says a line, for its subtitle (Words). Empty for the scene's entity itself, by its id: guide
 	// is the string tables' speakers.guide.
 	std::string speaker{};

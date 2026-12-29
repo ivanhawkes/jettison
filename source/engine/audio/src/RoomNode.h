@@ -15,6 +15,8 @@
 #include <jettison/acoustics/Reverb.h>
 #include <jettison/audio/AudioSystem.h>
 
+#include "MuffleFilter.h"
+
 
 namespace Jettison::Audio
 {
@@ -43,8 +45,9 @@ class RoomNode
 	using Handle = std::unique_ptr<RoomNode, Release>;
 
 	// Playing into the node given, by its input of that index, and stopped: it reads nothing of what
-	// plays into it until Hear.
-	static ma_result Make(ma_engine &engine, ma_node *pInto, ma_uint32 input, Handle &pMade);
+	// plays into it until Hear. All of it is heard through the shell.
+	static ma_result Make(
+	    ma_engine &engine, ma_node *pInto, ma_uint32 input, const Shell &shell, Handle &pMade);
 
 	// The main thread's, once a frame: the rooms to be heard, the most first, of which the first
 	// kRoomsHeard are. One that finds every ring still ringing for another waits for one to fade.
@@ -56,7 +59,9 @@ class RoomNode
 	std::optional<std::size_t> RingOf(std::string_view name, std::uint64_t id) const;
 
   private:
-	RoomNode() = default;
+	explicit RoomNode(const Shell &shell) : m_shell{shell}
+	{
+	}
 
 	static void OnProcess(
 	    ma_node *pNode, const float **ppIn, ma_uint32 *pFramesIn, float **ppOut, ma_uint32 *pFramesOut);
@@ -84,5 +89,6 @@ class RoomNode
 	ma_node_base m_base{};
 	const ma_allocation_callbacks *m_pAllocation{nullptr};
 	std::array<Ring, kRoomsHeard> m_rings;
+	ShellFilter m_shell;
 };
 } // namespace Jettison::Audio

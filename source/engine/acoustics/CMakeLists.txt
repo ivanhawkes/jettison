@@ -6,17 +6,20 @@ jettison_add_module(acoustics
 	HEADERS
 		include/jettison/acoustics/Air.h
 		include/jettison/acoustics/Linings.h
+		include/jettison/acoustics/Modes.h
 		include/jettison/acoustics/Reflections.h
 		include/jettison/acoustics/Reverb.h
 	SOURCES
 		src/Air.cpp
 		src/Four.h
 		src/Linings.cpp
+		src/Modes.cpp
 		src/Reflections.cpp
 		src/Reverb.cpp
 	TESTS
 		tests/AirTests.cpp
 		tests/LiningTests.cpp
+		tests/ModeTests.cpp
 		tests/ReflectionTests.cpp
 		tests/ReverbTests.cpp
 )

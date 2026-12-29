@@ -43,6 +43,8 @@ void SoundSources::Update(entt::registry &registry, AudioSystem &audio)
 		    component.room, MattersOf(registry, entity));
 		audio.SetDoppler(source, component.bus == Bus::Voice ? 0.0f : component.doppler);
 		audio.SetMuffle(source, component.muffle);
+		Fix(audio, source, registry, entity, component.structure);
+		audio.SetInHelmet(source, component.inHelmet);
 	};
 	std::vector<entt::entity> ended;
 	for (const auto [entity, component, world] :

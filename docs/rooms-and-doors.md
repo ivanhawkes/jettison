@@ -60,6 +60,14 @@ A level's own rooms can be written in its scene file, as the ground sample's tun
 
 `mouths` is short for a door as large as the whole side: `+x`, `-x`, `+y`, `-y`, `+z` or `-z`, of the box's own axes.
 
+## What is bolted on
+
+A ship, a lift or a house is a **structure** if its entity says so, by the name of a file in `defs/structures`: `structure: steel-frame`. Its rooms are those at or under it, a model's empties too.
+
+A sound with `structure: 1` in its file, from anything at or under it, is then heard in all its rooms, dull and from no side: a pump, a thruster, a clamp that closes on the outside. Leave it out for what only floats by.
+
+In a scene with a structure and no `air`, outside is a vacuum. What is out there and is not bolted on is not heard at all. Give a level with a sky its `air`.
+
 ## See and hear it
 
 In the running game's console:
@@ -70,6 +78,7 @@ In the running game's console:
 | Ask what is heard where you stand | `rooms` |
 | Clap, in the ground sample or the test content | `cue clap` |
 | Hear the walls give a sound back, or not, to compare | `rooms reflections 0`, and `rooms reflections 8` to go back |
+| Hear it through a helmet, and take it off | `helmet closed`, a file in `defs/helmets`, and `helmet off` |
 | Turn the ring up, to hear what you are doing | `volume rooms 2`, and `volume rooms 1` to go back |
 
 **Each room is tuned by its own file**, `defs/rooms/<name>.yaml`, which can be changed as you listen: `amount` is how loud it rings, `seconds` how long, `bright` and `low` how dull and how deep ([what each takes](audio.md#rooms)). All but `amount` can be left out.
@@ -92,7 +101,7 @@ The game comes near with rooms that open wide, as a tunnel does, and with those 
 
 - **A model's door is open** until the game says otherwise. The game gives how far open each is, from 0 to 1, as it moves.
 - **That is not saved.** A game says it again after it has loaded a save: a model's by the door's name, a scene's own by the empty name.
-- **A door onto a vacuum is the game's to keep shut.** The engine does not know where there is air.
+- **A door onto a vacuum lets no sound by**, open or shut, where the ship is a [structure](#what-is-bolted-on). Letting the air out of a room is the game's to do: it takes the room away.
 
 ```cpp
 scene.get_or_emplace<Scene::DoorsComponent>(ship).open["hatch"] = 0.3f;
@@ -112,4 +121,6 @@ scene.get_or_emplace<Scene::DoorsComponent>(ship).open["hatch"] = 0.3f;
 | A room rings far too long, or too little | It was worked out from what it is of: [write `seconds`](#when-to-write-a-rooms-numbers) |
 | The game will not start, and names a room's file | A number no room can have, or a surface that `defs/surfaces` has not |
 | A door stays open | The game opens it by another name: the log says so once |
+| Nothing outside is heard | The scene has a structure and no `air`, so outside is a vacuum |
+| What is bolted on is not heard | `structure` is not in the sound's own file, its entity is not under the structure's, or the room you are in is not |
 | A room is heard through a wall | Its box sticks out through the wall |

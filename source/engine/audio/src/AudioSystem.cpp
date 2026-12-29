@@ -4,12 +4,15 @@
 #include "DuckNode.h"
 #include "EchoNode.h"
 #include "MiniaudioAllocator.h"
+#include "ModesNode.h"
+#include "MuffleFilter.h"
 #include "PitchResampler.h"
 #include "ReflectionNode.h"
 #include "RoomNode.h"
 
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/SoundRanks.h>
+#include <jettison/audio/Structures.h>
 #include <jettison/core/Assert.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
@@ -23,6 +26,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -87,12 +91,6 @@ constexpr double kSpeedOfSound = 343.0;
 // more is heard so, since past it the true shift runs away, and faster than sound has none.
 constexpr double kMaxDopplerPitch = 2.0;
 
-// Wholly muffled: a one-pole low-pass at about 700 Hz, by the share of the way each sample moves the
-// output (1 - e^(-2 pi 700 / 48000)), and about 8 dB quieter, so what is left is the low end of the
-// sound, as through a wall.
-constexpr float kMuffledPass = 0.0876f;
-constexpr float kMuffledGain = 0.4f;
-
 // How muffled a sound is that comes round a corner, for each right angle its way turns in all, and at
 // most, however it winds: some 4 dB down and dull over 4 kHz for the first.
 constexpr float kMufflePerRightAngle = 0.6f;
@@ -105,18 +103,6 @@ constexpr double kPastWall = std::numbers::pi / 12.0;
 // Of what comes by the door and what comes through the wall, the louder has the sound's place and its
 // dullness: all but by itself where it is 6 dB over the other, as the ear has it.
 constexpr double kLouderCounts = 4.0;
-
-// How long a sound takes to be wholly muffled, or clear again: long enough that something passing
-// between is a change in the sound rather than a gate.
-constexpr std::uint32_t kMuffleEaseMilliseconds = 250;
-constexpr float kMuffleStep =
-    static_cast<float>(kMillisecondsPerSecond) / (kMixRate * kMuffleEaseMilliseconds);
-
-// How far what a sound's way lets by (MuffleNode::way) may go a sample: from none to all of it in 10
-// ms, as the mixer eases what its distance lets by.
-constexpr std::uint32_t kPassEaseMilliseconds = 10;
-constexpr float kPassStep =
-    static_cast<float>(kMillisecondsPerSecond) / (kMixRate * kPassEaseMilliseconds);
 
 // How a sound's share of the room (MuffleNode::send) eases: two thirds of the way in 10 ms, and
 // the least two shares are told apart by.
@@ -262,13 +248,6 @@ std::size_t BusIndex(Bus bus)
 float Share(float amount)
 {
 	return amount > 0.0f ? std::min(amount, 1.0f) : 0.0f;
-}
-
-
-// How much quieter a muffle by that much makes what it is dull with.
-float MuffledGain(float amount)
-{
-	return 1.0f - amount * (1.0f - kMuffledGain);
 }
 
 
@@ -798,41 +777,6 @@ using Feed = std::unique_ptr<FeedSource, FeedRelease>;
 // the mix's.
 struct MuffleNode
 {
-	// A one-pole low-pass that lowers as well, by an amount eased to.
-	struct Filter
-	{
-		float amount{0.0f};
-		std::array<float, kMixChannels> held{};
-
-
-		bool Clear(float to) const
-		{
-			return amount == 0.0f && to == 0.0f;
-		}
-
-
-		void Process(std::span<const float> in, std::span<float> out, float to)
-		{
-			if (Clear(to))
-			{
-				std::ranges::copy(in, out.begin());
-				std::ranges::copy(in.last(kMixChannels), held.begin());
-				return;
-			}
-			for (std::size_t frame = 0; frame < in.size(); frame += kMixChannels)
-			{
-				amount = std::clamp(to, amount - kMuffleStep, amount + kMuffleStep);
-				const float pass = 1.0f - amount * (1.0f - kMuffledPass);
-				const float gain = MuffledGain(amount);
-				for (std::size_t channel = 0; channel < kMixChannels; ++channel)
-				{
-					held[channel] += pass * (in[frame + channel] - held[channel]);
-					out[frame + channel] = held[channel] * gain;
-				}
-			}
-		}
-	};
-
 	ma_node_base base{};
 	const ma_allocation_callbacks *pAllocation{nullptr};
 	std::atomic<float> target{0.0f};
@@ -872,22 +816,41 @@ struct MuffleNode
 	std::atomic<bool> reflectsNothing{true};
 	float reflected{0.0f};
 
-	// Set before the sound starts: what lowers the sound by its distance, and how far a rule has its
-	// bus down, null for no rules. The mix thread's to read.
+	// What of it goes into the structure it is fixed to, and into the helmet it is within: how loud, as
+	// send is; and, the mix thread's, how loud now and how muffled.
+	struct Modal
+	{
+		std::atomic<float> level{0.0f};
+		float now{0.0f};
+		MuffleFilter filter;
+
+
+		bool Idle() const
+		{
+			return now == 0.0f && level.load(std::memory_order_relaxed) == 0.0f;
+		}
+	};
+	Modal fixed;
+	Modal within;
+
+	// Set before the sound starts: what lowers the sound by its distance, null for one of none, and how
+	// far a rule has its bus down, null for no rules. The mix thread's to read.
 	const ma_gainer *pDistance{nullptr};
 	const float *pDucked{nullptr};
 	const std::atomic<const Acoustics::AirLosses *> *ppAir{nullptr};
 	EchoNode *pEchoes{nullptr};
 	ReflectionNode *pReflections{nullptr};
+	ModesNode *pStructure{nullptr};
+	ModesNode *pHelmet{nullptr};
 
 	// The mix thread's: how muffled it is, what its way lets by and what it sends, now. The first mix
 	// takes the targets at once. The last the distance let through is 0 for not known.
 	bool mixed{false};
 	Acoustics::AirFilter air;
-	Filter heard;
-	Filter rung;
-	Filter givenBack;
-	float passed{1.0f};
+	MuffleFilter heard;
+	MuffleFilter rung;
+	MuffleFilter givenBack;
+	PassedGain passed;
 	float sent{0.0f};
 	float let{0.0f};
 
@@ -918,12 +881,17 @@ struct MuffleNode
 		{
 			self.sent = self.send.load(std::memory_order_relaxed) * ducked;
 			self.heard.amount = to;
-			self.passed = self.way.load(std::memory_order_relaxed);
+			self.passed.now = self.way.load(std::memory_order_relaxed);
 			self.rung.amount = self.sendMuffle.load(std::memory_order_relaxed);
 			for (Echo &echo : self.echoes)
 				echo.now = echo.level.load(std::memory_order_relaxed) * ducked;
 			self.reflected = self.reflects.load(std::memory_order_acquire) ? ducked : 0.0f;
 			self.givenBack.amount = self.rung.amount;
+			for (Modal *pModal : {&self.fixed, &self.within})
+			{
+				pModal->now = pModal->level.load(std::memory_order_relaxed) * ducked;
+				pModal->filter.amount = self.rung.amount;
+			}
 		}
 		const Acoustics::AirLosses *pLosses =
 		    self.ppAir != nullptr ? self.ppAir->load(std::memory_order_acquire) : nullptr;
@@ -935,7 +903,7 @@ struct MuffleNode
 		}
 		else
 			self.heard.Process(in, out, to);
-		self.PassBy(out, self.way.load(std::memory_order_relaxed));
+		self.passed.Process(out, self.way.load(std::memory_order_relaxed));
 
 		// The distance's gain is undone in what rings and comes back, as it went over these frames, and
 		// not by what the main thread takes it for: a sound that comes near at a cut would ring as loud
@@ -947,27 +915,50 @@ struct MuffleNode
 		const bool rings = self.sent != 0.0f || sends != 0.0f;
 		const float reflects = self.reflects.load(std::memory_order_acquire) ? ducked : 0.0f;
 		const bool reflected = self.reflected != 0.0f || reflects != 0.0f;
+		const bool modal = !self.fixed.Idle() || !self.within.Idle();
 		const float meanBefore = self.letMean;
 		self.letMean = 0.0f;
-		const float letNow = echoes || rings || reflected ? self.LetThrough() : 0.0f;
+		const float letNow = echoes || rings || reflected || modal ? self.LetThrough() : 0.0f;
 		const float letBefore = self.let > 0.0f ? self.let : letNow;
 		self.let = letNow;
 		self.Send(in, {ppOut[1], in.size()}, sends, letBefore);
-		if (!echoes && !reflected)
+		if (!echoes && !reflected && !modal)
 			return;
 		const std::uint64_t begin = std::max(self.mixedTo, self.pEchoes->Now());
 		self.mixedTo = begin + frames;
 		if (echoes)
 			self.Answer(in, begin, ducked, letBefore);
+		const float mean = meanBefore > 0.0f ? meanBefore : self.letMean;
 		if (reflected)
-			self.Reflect(in, begin, reflects, meanBefore > 0.0f ? meanBefore : self.letMean);
+		{
+			self.Write(
+			    in, reflects, mean, self.reflected, self.givenBack,
+			    [&self, begin, into = self.voice.load(std::memory_order_relaxed)](
+			        std::size_t from, std::span<const float> dulled, float before, float after)
+			    { self.pReflections->Add(into, begin + from, dulled, before, after); });
+			self.reflectsNothing.store(
+			    self.reflected == 0.0f && reflects == 0.0f, std::memory_order_release);
+		}
+		if (modal)
+			for (const auto &[pModal, pInto] :
+			     {std::pair{&self.fixed, self.pStructure}, std::pair{&self.within, self.pHelmet}})
+				if (!pModal->Idle())
+					self.Write(
+					    in, pModal->level.load(std::memory_order_relaxed) * ducked, mean, pModal->now,
+					    pModal->filter,
+					    [begin, pInto](
+					        std::size_t from, std::span<const float> dulled, float before, float after)
+					    { pInto->Add(begin + from, dulled, before, after); });
 	}
 
 
-	// Writes the sound into its voice, eased in and out of it.
-	void Reflect(std::span<const float> in, std::uint64_t begin, float to, float meanBefore)
+	// Gives the sound to what it is heard by beside itself, block by block, each from its frame on and
+	// with the gain that undoes its distance: eased in and out by now, and muffled by what is given.
+	template <typename Add>
+	void Write(
+	    std::span<const float> in, float to, float meanBefore, float &now, MuffleFilter &filter,
+	    const Add &add) const
 	{
-		const std::size_t into = voice.load(std::memory_order_relaxed);
 		const float muffled = sendMuffle.load(std::memory_order_relaxed);
 		const float meanStep = (letMean - meanBefore) / static_cast<float>(in.size());
 		constexpr std::size_t kBlockFrames = 128;
@@ -977,30 +968,13 @@ struct MuffleNode
 			const std::span<const float> block =
 			    in.subspan(from, std::min(dulled.size(), in.size() - from));
 			const std::span<float> out = std::span{dulled}.first(block.size());
-			givenBack.Process(block, out, muffled);
+			filter.Process(block, out, muffled);
 			const float most = kPassStep * static_cast<float>(block.size() / kMixChannels);
-			const float before = reflected / (meanBefore + meanStep * static_cast<float>(from));
-			reflected = std::clamp(to, reflected - most, reflected + most);
-			const float after =
-			    reflected / (meanBefore + meanStep * static_cast<float>(from + block.size()));
-			pReflections->Add(into, begin + from / kMixChannels, out, before, after);
+			const float before = now / (meanBefore + meanStep * static_cast<float>(from));
+			now = std::clamp(to, now - most, now + most);
+			const float after = now / (meanBefore + meanStep * static_cast<float>(from + block.size()));
+			add(from / kMixChannels, out, before, after);
 		}
-		reflectsNothing.store(reflected == 0.0f && to == 0.0f, std::memory_order_release);
-	}
-
-
-	void PassBy(std::span<float> out, float to)
-	{
-		if (passed == 1.0f && to == 1.0f)
-			return;
-		const std::size_t frames = out.size() / kMixChannels;
-		const float most = kPassStep * static_cast<float>(frames);
-		const float change = std::clamp(to - passed, -most, most);
-		const float step = change / static_cast<float>(frames);
-		for (std::size_t frame = 0; frame < frames; ++frame)
-			for (std::size_t channel = 0; channel < kMixChannels; ++channel)
-				out[frame * kMixChannels + channel] *= passed + step * static_cast<float>(frame + 1);
-		passed = change == to - passed ? to : passed + change;
 	}
 
 
@@ -1092,6 +1066,11 @@ struct MuffleNode
 	// two speakers' power, and letMean.
 	float LetThrough()
 	{
+		if (pDistance == nullptr)
+		{
+			letMean = 1.0f;
+			return 1.0f;
+		}
 		const ma_gainer &gainer = *pDistance;
 		const ma_uint32 smooth = gainer.config.smoothTimeInFrames;
 		const float along =
@@ -1225,16 +1204,10 @@ struct Source
 	bool excused{false};
 	bool unheard{false};
 
-
-	void ApplyMuffle() const
-	{
-		if (!pMuffle)
-			return;
-		pMuffle->target.store(
-		    std::max({muffle, occluded ? occlusion : 0.0f, way ? way->muffle : 0.0f}),
-		    std::memory_order_relaxed);
-		pMuffle->way.store(way ? way->level : 1.0f, std::memory_order_relaxed);
-	}
+	// What it is fixed to, and how much of it goes into that; and whether it is the wearer's own.
+	entt::entity structure{entt::null};
+	float fixed{0.0f};
+	bool inHelmet{false};
 };
 
 class AudioState
@@ -1313,6 +1286,7 @@ class AudioState
 		m_sampleRate = ma_engine_get_sample_rate(&m_engine);
 		m_rankSets = options.soundRanks;
 		m_surfaces = options.surfaces;
+		m_helmets = options.helmets;
 
 		for (const Bus bus : kBuses)
 		{
@@ -1330,20 +1304,16 @@ class AudioState
 			// The first to play into master, or the last into the rules, and so, as miniaudio reads the
 			// last attached first, the last read: a sound's two outputs are then read in one order, and
 			// what it sends is of this buffer and not of the one before.
+			ma_node *pAround = m_pDuck ? static_cast<ma_node *>(m_pDuck.get()) : pMaster;
+			const auto around = static_cast<ma_uint32>(m_pDuck ? DuckNode::kRoomsInput : 0);
+			Check(RoomNode::Make(m_engine, pAround, around, m_shell, m_pRooms), "the rooms");
 			Check(
-			    m_pDuck ? RoomNode::Make(m_engine, m_pDuck.get(), DuckNode::kRoomsInput, m_pRooms)
-			            : RoomNode::Make(m_engine, pMaster, 0, m_pRooms),
-			    "the rooms");
+			    EchoNode::Make(m_engine, pAround, around, m_losses, m_shell, m_pEchoes), "the echoes");
 			Check(
-			    EchoNode::Make(
-			        m_engine, m_pDuck ? static_cast<ma_node *>(m_pDuck.get()) : pMaster,
-			        m_pDuck ? DuckNode::kRoomsInput : 0, m_losses, m_pEchoes),
-			    "the echoes");
-			Check(
-			    ReflectionNode::Make(
-			        m_engine, m_pDuck ? static_cast<ma_node *>(m_pDuck.get()) : pMaster,
-			        m_pDuck ? DuckNode::kRoomsInput : 0, m_pReflections),
+			    ReflectionNode::Make(m_engine, pAround, around, m_shell, m_pReflections),
 			    "the reflections");
+			Check(ModesNode::Make(m_engine, pAround, around, &m_shell, m_pStructure), "the structure");
+			Check(ModesNode::Make(m_engine, pAround, around, nullptr, m_pHelmetNode), "the helmet");
 		}
 		if (m_device)
 			Core::Log(
@@ -1364,6 +1334,8 @@ class AudioState
 			ma_sound_group_uninit(*group);
 		for (Muffle &pMuffle : m_busMuffles)
 			pMuffle.reset();
+		m_pHelmetNode.reset();
+		m_pStructure.reset();
 		m_pReflections.reset();
 		m_pEchoes.reset();
 		m_pRooms.reset();
@@ -1418,6 +1390,23 @@ class AudioState
 		if (result != MA_SUCCESS)
 			return result;
 		pMuffle.reset(pNode.release());
+		return result;
+	}
+
+
+	// A sound's own muffle, with all it reads and writes as it mixes.
+	ma_result MakeMuffleOf(Source &source)
+	{
+		const ma_result result = MakeMuffle(source.pMuffle);
+		if (result != MA_SUCCESS)
+			return result;
+		MuffleNode &muffle = *source.pMuffle;
+		muffle.pEchoes = m_pEchoes.get();
+		muffle.pReflections = m_pReflections.get();
+		muffle.pStructure = m_pStructure.get();
+		muffle.pHelmet = m_pHelmetNode.get();
+		if (m_pDuck && source.bus != Bus::Master)
+			muffle.pDucked = &m_pDuck->SendOf(source.bus);
 		return result;
 	}
 
@@ -1758,9 +1747,106 @@ class AudioState
 		ApplyVolume(source);
 		ma_sound_set_pitch(source.pSound.get(), PitchOf(source));
 		source.pMuffle->metres.store(DistanceOf(source), std::memory_order_relaxed);
-		source.ApplyMuffle();
+		ApplyMuffle(source);
 		SendToRooms(source);
 		SendToEchoes(source);
+		SendToModes(source);
+	}
+
+
+	// Whether a sound is heard within the helmet worn.
+	bool WithinHelmet(const Source &source) const
+	{
+		return source.inHelmet && m_pHelmet != nullptr;
+	}
+
+
+	// How loud beside itself, as it is close to, a sound is heard by the structure about the listener.
+	float ByStructure(const Source &source) const
+	{
+		return m_structure && source.structure == m_structure->entity
+		           ? source.fixed * m_structure->share * m_structure->pSound->amount
+		           : 0.0f;
+	}
+
+
+	// What the mix makes of a sound as it comes to the listener: how muffled it is, and how much its
+	// way lets by of it. One in the structure about them is not silenced itself past its farthest,
+	// since that has it from here, so the way does that.
+	void ApplyMuffle(Source &source) const
+	{
+		if (!source.pMuffle || !source.positioned)
+			return;
+		float muffled = source.muffle;
+		float level = 1.0f;
+		if (!WithinHelmet(source))
+		{
+			muffled = std::max(
+			    {muffled, source.occluded ? source.occlusion : 0.0f,
+			     source.way ? source.way->muffle : 0.0f, ShellMuffle()});
+			level = (source.way ? source.way->level : 1.0f) * ShellGain();
+		}
+		if (ByStructure(source) > 0.0f)
+			level *= TaperAt(source, DistanceOf(source));
+		source.pMuffle->target.store(muffled, std::memory_order_relaxed);
+		source.pMuffle->way.store(level, std::memory_order_relaxed);
+	}
+
+
+	float ShellMuffle() const
+	{
+		return m_shell.muffle.load(std::memory_order_relaxed);
+	}
+
+
+	float ShellGain() const
+	{
+		return m_shell.gain.load(std::memory_order_relaxed);
+	}
+
+
+	// Has the structure about the listener and the helmet they wear heard, or fade as they go.
+	void HearModes()
+	{
+		m_structureHears = m_pStructure->Hear(
+		    m_structure
+		        ? std::optional{ModesNode::Wanted{
+		              entt::to_integral(m_structure->entity), m_structure->pSound->below,
+		              m_structure->pSound->modes, m_structure->share * m_structure->pSound->amount}}
+		        : std::nullopt);
+		m_helmetHears = m_pHelmetNode->Hear(
+		    m_pHelmet != nullptr ? std::optional{ModesNode::Wanted{
+		                               m_helmetWorn, 0.0f, m_pHelmet->modes, m_pHelmet->amount}}
+		                         : std::nullopt);
+	}
+
+
+	// Gives a sound to the structure it is fixed to, where that is the one heard, and the wearer's own
+	// to the helmet they wear.
+	void SendToModes(Source &source) const
+	{
+		const float volume = source.resting ? 0.0f : BusVolumeOf(source);
+		source.pMuffle->fixed.level.store(
+		    m_structureHears && ByStructure(source) > 0.0f ? source.fixed * volume : 0.0f,
+		    std::memory_order_relaxed);
+		source.pMuffle->within.level.store(
+		    m_helmetHears && WithinHelmet(source) ? volume : 0.0f, std::memory_order_relaxed);
+		source.pMuffle->sendMuffle.store(SendMuffleOf(source), std::memory_order_relaxed);
+	}
+
+
+	float BusVolumeOf(const Source &source) const
+	{
+		return source.bus == Bus::Master ? 1.0f : VolumeOf(source.bus);
+	}
+
+
+	// How muffled what a sound sends elsewhere is: as a game has it or its bus, and not by what stands
+	// before it.
+	float SendMuffleOf(const Source &source) const
+	{
+		return source.bus == Bus::Master ? source.muffle
+		                                 : std::max(source.muffle, MuffleOf(source.bus));
 	}
 
 
@@ -1785,6 +1871,11 @@ class AudioState
 	{
 		if (!m_soundWays || !source.positioned || !RingAsked(source))
 			return;
+		if (WithinHelmet(source))
+		{
+			source.way.reset();
+			return;
+		}
 		const std::optional<SoundWay> found = m_soundWays(source.position);
 		if (!found)
 		{
@@ -1793,6 +1884,13 @@ class AudioState
 		}
 		const glm::dvec3 to = source.position - m_listenerPosition;
 		const double straight = glm::length(to);
+		const glm::dvec3 side = straight > 0.0 ? to / straight : to;
+		if (!found->carried)
+		{
+			source.way =
+			    Way{.toward = side, .metres = static_cast<float>(straight), .level = 0.0f, .door = {}};
+			return;
+		}
 		const float turn = std::min(
 		    static_cast<float>(found->turn / (std::numbers::pi / 2.0)) * kMufflePerRightAngle,
 		    kMostTurnMuffle);
@@ -1805,7 +1903,6 @@ class AudioState
 		                      Amplitude(-double{source.wall.wallDecibels});
 		const double share =
 		    byDoor > 0.0 ? 1.0 / (1.0 + std::pow(byWall / byDoor, kLouderCounts)) : 0.0;
-		const glm::dvec3 side = straight > 0.0 ? to / straight : to;
 		Way &way = source.way.emplace();
 		way.toward = glm::mix(side, found->toward, share);
 		way.metres = static_cast<float>(std::lerp(straight, found->metres, share));
@@ -1831,11 +1928,18 @@ class AudioState
 
 	// How much of itself a positioned sound has kept where the listener is: by its distance, the
 	// mixer's own falloff, the inverse model's, and what is over it past the farthest; and by its way
-	// from another room, as it is heard, its dullness in it.
+	// from another room, as it is heard, its dullness in it; and through the helmet worn. Or by the
+	// structure about them, where that is louder.
 	float FallOf(const Source &source) const
 	{
-		const float fall = FallAt(source, DistanceOf(source));
-		return source.way ? fall * source.way->level * MuffledGain(source.way->muffle) : fall;
+		float fall = FallAt(source, DistanceOf(source));
+		if (WithinHelmet(source))
+			return fall;
+		if (source.way)
+			fall *= source.way->level;
+		const float muffled = source.way ? source.way->muffle : 0.0f;
+		return std::max(fall * MuffledGain(std::max(muffled, ShellMuffle())), ByStructure(source)) *
+		       ShellGain();
 	}
 
 
@@ -1866,7 +1970,7 @@ class AudioState
 	void ApplyVolume(Source &source) const
 	{
 		float volume = source.resting || source.restsAt ? 0.0f : source.volume * source.let;
-		if (source.positioned)
+		if (source.positioned && !(ByStructure(source) > 0.0f))
 			volume *= TaperAt(source, DistanceOf(source));
 		ma_sound_set_volume(source.pSound.get(), volume);
 	}
@@ -1934,6 +2038,18 @@ class AudioState
 				Rest(source);
 		}
 		ma_sound_start(source.pSound.get());
+	}
+
+
+	// Has one that was at rest as it began, for what was known of it by then, begin now if it can be
+	// heard after all: from its first sample, and so with its attack.
+	void BeginAgain(Source &source)
+	{
+		if (!source.resting || !source.rests || HasRanks(source) ||
+		    ma_sound_get_time_in_pcm_frames(source.pSound.get()) != 0)
+			return;
+		BeginNow(source);
+		RestOrWake(source);
 	}
 
 
@@ -2005,6 +2121,21 @@ class AudioState
 	}
 
 
+	// Puts a muffle between a flat sound and its bus, by which what it gives the helmet is taken. One
+	// that cannot be made leaves the sound as it was.
+	void GiveMuffle(Source &source)
+	{
+		ma_result result = MakeMuffleOf(source);
+		if (result == MA_SUCCESS)
+			result = ma_node_attach_output_bus(source.pSound.get(), 0, source.pMuffle.get(), 0);
+		if (result == MA_SUCCESS && !source.resting)
+			result =
+			    ma_node_attach_output_bus(source.pMuffle.get(), 0, &m_buses[BusIndex(source.bus)], 0);
+		if (result != MA_SUCCESS)
+			Refuse("a sound within the helmet", result);
+	}
+
+
 	// Takes a sound out of the mix, which it then costs nothing: detached, it is not so much as passed
 	// over. The mix reads nothing of it once that returns, so where it had got to can be asked.
 	void Rest(Source &source)
@@ -2022,6 +2153,8 @@ class AudioState
 			SendToRooms(source);
 			SendToEchoes(source);
 		}
+		if (source.pMuffle)
+			SendToModes(source);
 
 		// Less what the mixer had read of the file and not yet played, which may have been a lap's end.
 		ma_uint64 cursor = 0;
@@ -2359,7 +2492,7 @@ class AudioState
 	// detached, so the rooms are given what is heard and no more, however many play.
 	Ringing RingingOf(const Source &source) const
 	{
-		if (m_heard.empty() || source.roomShare <= 0.0f)
+		if (m_heard.empty() || source.roomShare <= 0.0f || WithinHelmet(source))
 			return {};
 		const std::optional<RoomWay> way =
 		    m_ways ? m_ways(source.position, source.room)
@@ -2389,14 +2522,11 @@ class AudioState
 		const std::optional<std::size_t> into = ringing.level > 0.0f ? ringing.ring : std::nullopt;
 		source.within = ringing.within;
 		MuffleNode &muffle = *source.pMuffle;
-		const float volume = source.bus == Bus::Master ? 1.0f : VolumeOf(source.bus);
+		const float volume = BusVolumeOf(source);
 		const float sends =
 		    ringing.level * volume * std::sqrt(1.0f - AimReflections(source, ringing, volume));
 		muffle.send.store(
 		    into && (!source.ring || source.ring == into) ? sends : 0.0f, std::memory_order_relaxed);
-		muffle.sendMuffle.store(
-		    source.bus == Bus::Master ? source.muffle : std::max(source.muffle, MuffleOf(source.bus)),
-		    std::memory_order_relaxed);
 		if (source.ring && source.ring != into)
 		{
 			if (!source.resting && !muffle.sendsNothing.load(std::memory_order_relaxed))
@@ -2544,8 +2674,10 @@ class AudioState
 	// By the way from the sound's image behind each face, which is as far as by the face itself.
 	void SendToEchoes(Source &source)
 	{
-		const float volume = source.volume * (source.bus == Bus::Master ? 1.0f : VolumeOf(source.bus));
-		const float open = m_open * (1.0f - source.within) * source.roomShare * m_roomsVolume;
+		const float volume = source.volume * BusVolumeOf(source);
+		const float open = WithinHelmet(source)
+		                       ? 0.0f
+		                       : m_open * (1.0f - source.within) * source.roomShare * m_roomsVolume;
 		bool any = false;
 		for (std::size_t index = 0; index < m_faces.size(); ++index)
 		{
@@ -2572,9 +2704,7 @@ class AudioState
 					    std::memory_order_relaxed);
 			}
 			any = any || level > 0.0f;
-			echo.level.store(
-			    level * (source.bus == Bus::Master ? 1.0f : VolumeOf(source.bus)),
-			    std::memory_order_relaxed);
+			echo.level.store(level * BusVolumeOf(source), std::memory_order_relaxed);
 		}
 		if (std::exchange(source.echoes, any) != any)
 			m_counters.echoing = any ? m_counters.echoing + 1 : m_counters.echoing - 1;
@@ -2707,7 +2837,7 @@ class AudioState
 				continue;
 			}
 			source.occluded = met.has_value();
-			source.ApplyMuffle();
+			ApplyMuffle(source);
 		}
 	}
 
@@ -2795,6 +2925,19 @@ class AudioState
 	};
 	std::optional<Walls> m_walls;
 	std::size_t m_mostReflected{kMostReflected};
+
+	// Beside them too, each stopped while it has nothing to sound with: the structure about the
+	// listener, and the helmet they wear, with which of those there are it is, from 1, 0 for none. And
+	// whether each takes what is given it, which one that comes after another does once that is gone.
+	Shell m_shell;
+	ModesNode::Handle m_pStructure;
+	std::optional<HeardStructure> m_structure;
+	bool m_structureHears{false};
+	ModesNode::Handle m_pHelmetNode;
+	HelmetSounds m_helmets;
+	const HelmetSound *m_pHelmet{nullptr};
+	std::uint64_t m_helmetWorn{0};
+	bool m_helmetHears{false};
 	bool m_logMade{false};
 	bool m_resourcesMade{false};
 	bool m_contextMade{false};
@@ -2964,15 +3107,11 @@ SourceHandle AudioSystem::StartPlaced(
 		m_pState->Release(handle.index);
 		return false;
 	};
-	if (!works(m_pState->MakeMuffle(pSource->pMuffle)) ||
+	if (!works(m_pState->MakeMuffleOf(*pSource)) ||
 	    !works(ma_node_attach_output_bus(pSound, 0, pSource->pMuffle.get(), 0)))
 		return {};
 	pSource->pMuffle->pDistance = &pSound->engineNode.spatializer.gainer;
 	pSource->pMuffle->ppAir = &m_pState->m_losses;
-	pSource->pMuffle->pEchoes = m_pState->m_pEchoes.get();
-	pSource->pMuffle->pReflections = m_pState->m_pReflections.get();
-	if (m_pState->m_pDuck && bus != Bus::Master)
-		pSource->pMuffle->pDucked = &m_pState->m_pDuck->SendOf(bus);
 	ma_sound_set_positioning(pSound, ma_positioning_relative);
 	ma_sound_set_attenuation_model(pSound, ma_attenuation_model_inverse);
 	pSource->falloff = falloff;
@@ -3115,7 +3254,7 @@ void AudioSystem::SetMuffle(SourceHandle source, float amount)
 	if (Detail::Source *pSource = m_pState->Find(source))
 	{
 		pSource->muffle = Share(amount);
-		pSource->ApplyMuffle();
+		m_pState->ApplyMuffle(*pSource);
 	}
 }
 
@@ -3126,7 +3265,7 @@ void AudioSystem::SetOcclusion(SourceHandle source, float strength, entt::entity
 	{
 		pSource->occlusion = Share(strength);
 		pSource->emitter = emitter;
-		pSource->ApplyMuffle();
+		m_pState->ApplyMuffle(*pSource);
 	}
 }
 
@@ -3194,6 +3333,66 @@ void AudioSystem::SetRoomShare(SourceHandle source, float share)
 		return;
 	pSource->roomShare = Share(share);
 	m_pState->SendToRooms(*pSource);
+}
+
+
+void AudioSystem::SetFixed(SourceHandle source, entt::entity structure, float share)
+{
+	if (Detail::Source *pSource = m_pState->Find(source); pSource && pSource->positioned)
+	{
+		const bool comes = pSource->fixed == 0.0f && Share(share) > 0.0f;
+		pSource->structure = structure;
+		pSource->fixed = Share(share);
+		if (comes)
+			m_pState->BeginAgain(*pSource);
+	}
+}
+
+
+void AudioSystem::SetStructure(const std::optional<HeardStructure> &structure)
+{
+	m_pState->m_structure = structure;
+}
+
+
+void AudioSystem::SetHelmet(std::string_view name)
+{
+	const HelmetSounds &helmets = m_pState->m_helmets;
+	const auto found = helmets.find(name);
+	if (!name.empty() && found == helmets.end())
+		throw std::invalid_argument(std::format("{} has no '{}'", kHelmetDirectory, name));
+	const bool worn = found != helmets.end();
+	m_pState->m_pHelmet = worn ? &found->second : nullptr;
+	m_pState->m_helmetWorn =
+	    worn ? static_cast<std::uint64_t>(std::distance(helmets.begin(), found)) + 1 : 0;
+	m_pState->m_shell.muffle.store(worn ? found->second.shellMuffle : 0.0f, std::memory_order_relaxed);
+	m_pState->m_shell.gain.store(
+	    worn ? static_cast<float>(Amplitude(-double{found->second.shellDecibels})) : 1.0f,
+	    std::memory_order_relaxed);
+}
+
+
+std::string_view AudioSystem::Helmet() const
+{
+	for (const auto &[name, helmet] : m_pState->m_helmets)
+		if (&helmet == m_pState->m_pHelmet)
+			return name;
+	return {};
+}
+
+
+void AudioSystem::SetInHelmet(SourceHandle source, bool within)
+{
+	Detail::Source *pSource = m_pState->Find(source);
+	if (pSource == nullptr || pSource->inHelmet == within)
+		return;
+	pSource->inHelmet = within;
+	if (!within)
+		return;
+	if (!pSource->pMuffle)
+		m_pState->GiveMuffle(*pSource);
+	m_pState->FindWay(*pSource);
+	m_pState->BeginAgain(*pSource);
 }
 
 
@@ -3273,7 +3472,7 @@ void AudioSystem::SetObstruction(Obstructed obstructed)
 	for (Detail::Source &source : m_pState->m_sources)
 	{
 		source.occluded = false;
-		source.ApplyMuffle();
+		m_pState->ApplyMuffle(source);
 	}
 }
 
@@ -3376,6 +3575,7 @@ void AudioSystem::SetListener(
 void AudioSystem::Update()
 {
 	std::vector<Detail::Source> &sources = m_pState->m_sources;
+	m_pState->HearModes();
 	for (Detail::Source &source : sources)
 		if (source.pSound)
 			m_pState->FindWay(source);
@@ -3403,6 +3603,8 @@ void AudioSystem::Update()
 		}
 		if (source.positioned && !source.resting)
 			m_pState->Place(source);
+		else if (source.pMuffle && !source.resting)
+			m_pState->SendToModes(source);
 	}
 	++m_pState->m_updates;
 	m_pState->m_roomsChanged = false;

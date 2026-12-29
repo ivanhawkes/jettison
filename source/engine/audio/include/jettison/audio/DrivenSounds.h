@@ -61,6 +61,10 @@ struct DrivenSound
 	float occlusion{1.0f};
 	float room{1.0f};
 
+	// SetFixed's share, of the structure its entity is of, and SetInHelmet.
+	float structure{0.0f};
+	bool inHelmet{false};
+
 	// How much it matters to play, in decibels (AudioSystem::SetMatters), under what its entity's
 	// MattersComponent adds.
 	float matters{0.0f};

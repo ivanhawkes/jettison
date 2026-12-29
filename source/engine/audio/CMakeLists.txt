@@ -24,6 +24,7 @@ jettison_add_module(audio
 		include/jettison/audio/Rooms.h
 		include/jettison/audio/SoundRanks.h
 		include/jettison/audio/SoundSources.h
+		include/jettison/audio/Structures.h
 		include/jettison/audio/SurfaceSounds.h
 	SOURCES
 		src/AudioSystem.cpp
@@ -39,6 +40,9 @@ jettison_add_module(audio
 		src/Follow.h
 		src/LightSounds.cpp
 		src/Line.h
+		src/ModesNode.cpp
+		src/ModesNode.h
+		src/MuffleFilter.h
 		src/PitchResampler.cpp
 		src/PitchResampler.h
 		src/ReflectionNode.cpp
@@ -49,6 +53,7 @@ jettison_add_module(audio
 		src/SoundRanks.cpp
 		src/SoundSources.cpp
 		src/SoundWays.cpp
+		src/Structures.cpp
 		src/SurfaceSounds.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS

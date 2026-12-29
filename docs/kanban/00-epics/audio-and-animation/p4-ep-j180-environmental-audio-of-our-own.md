@@ -45,6 +45,6 @@ What stays true of all of it: sound is heard as it reaches the listener, and spa
 - [ ] [First reflections from the walls](../../02-in-progress/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md)
 - [ ] [Rooms' numbers from their surfaces](../../02-in-progress/audio-and-animation/p4-ft-j187-rooms-numbers-from-their-surfaces.md)
 - [ ] [The sound of a place at its best](../../01-to-do/audio-and-animation/p6-ft-j188-the-sound-of-a-place-at-its-best.md)
-- [ ] [A hull heard from within, and a helmet](../../01-to-do/audio-and-animation/p4-ft-j189-a-hull-heard-from-within-and-a-helmet.md)
+- [ ] [A hull heard from within, and a helmet](../../02-in-progress/audio-and-animation/p4-ft-j189-a-hull-heard-from-within-and-a-helmet.md)
 - [ ] [Headphones](../../01-to-do/audio-and-animation/p4-ft-j190-headphones.md)
 - [ ] [The sounds that matter, first](../../01-to-do/audio-and-animation/p4-ft-j191-the-sounds-that-matter-first.md)

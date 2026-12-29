@@ -21,6 +21,8 @@
 #include <jettison/scene/Components.h>
 #include <jettison/sim/DefinitionRegistry.h>
 
+#include "Follow.h"
+
 namespace Jettison::Audio
 {
 namespace
@@ -160,11 +162,11 @@ void AddAuthored(const entt::registry &scene, RoomBoxes &boxes)
 {
 	for (const auto [entity, room, world] :
 	     scene.view<const Scene::RoomComponent, const Scene::WorldTransformComponent>().each())
-		boxes.rooms.push_back({room.sound, world.matrix, IdOf(entity, 0), &room});
+		boxes.rooms.push_back({room.sound, world.matrix, IdOf(entity, 0), &room, 1.0f, entity});
 	for (const auto [entity, door, world] :
 	     scene.view<const Scene::DoorComponent, const Scene::WorldTransformComponent>().each())
 		boxes.doors.push_back(
-		    {{}, world.matrix, IdOf(entity, 0), nullptr, OpenOf(scene, entity, {}, door.open)});
+		    {{}, world.matrix, IdOf(entity, 0), nullptr, OpenOf(scene, entity, {}, door.open), entity});
 }
 
 
@@ -183,11 +185,12 @@ void AddModels(
 	std::size_t index = 0;
 	for (const Animation::RigBox &room : rig.rooms)
 		boxes.rooms.push_back(
-		    {room.name, pWorld->matrix * glm::dmat4{room.transform}, IdOf(entity, ++index)});
+		    {room.name, pWorld->matrix * glm::dmat4{room.transform}, IdOf(entity, ++index), nullptr,
+		     1.0f, entity});
 	for (const Animation::RigBox &door : rig.doors)
 		boxes.doors.push_back(
 		    {door.name, pWorld->matrix * glm::dmat4{door.transform}, IdOf(entity, ++index), nullptr,
-		     OpenOf(scene, entity, door.name, 1.0f)});
+		     OpenOf(scene, entity, door.name, 1.0f), entity});
 }
 } // namespace
 
@@ -225,7 +228,8 @@ float Rooms::Hold::Gain() const
 
 
 Rooms::Rooms(const Sim::DefinitionRegistry &definitions, const Resource::ResourceManager *pResources)
-    : m_surfaces{SurfaceSoundsOf(definitions)}, m_pResources{pResources}
+    : m_surfaces{SurfaceSoundsOf(definitions)}, m_structures{StructureSoundsOf(definitions)},
+      m_pResources{pResources}
 {
 	for (const std::string &name : definitions.Names<RoomDefinition>())
 	{
@@ -349,6 +353,8 @@ void Rooms::LayBoxes(const entt::registry &scene)
 	AddAuthored(scene, m_found);
 	LookForModels(scene);
 	WarnOfDoors(scene);
+	m_airless = !scene.view<const Scene::StructureComponent>().empty() &&
+	            scene.view<const Scene::AirComponent>().empty();
 	for (const RoomBox &found : m_found.rooms)
 	{
 		const auto sound = m_sounds.find(found.name);
@@ -364,8 +370,10 @@ void Rooms::LayBoxes(const entt::registry &scene)
 		const double volume = shape.half.x * shape.half.y * shape.half.z;
 		if (!(volume > 0.0) || !std::isfinite(volume))
 			continue;
-		const float edge = found.pRoom != nullptr ? found.pRoom->edge : Scene::RoomComponent{}.edge;
-		m_boxes.push_back({shape, volume, double{edge}, found.id, sound, kOpen, found.pRoom});
+		const double edge{found.pRoom != nullptr ? found.pRoom->edge : Scene::RoomComponent{}.edge};
+		m_boxes.push_back(
+		    {shape, volume, m_airless ? std::min(edge, kBesideBox) : edge, found.id, sound, kOpen,
+		     found.pRoom, NearestWith<Scene::StructureComponent>(scene, found.entity)});
 	}
 	std::ranges::sort(m_boxes, {}, [](const Box &box) { return std::pair{box.volume, box.id}; });
 }
@@ -382,7 +390,8 @@ void Rooms::JoinRooms()
 	{
 		if (m_boxes[first].room != kOpen)
 			continue;
-		Room &room = m_rooms.emplace_back(m_boxes[first].id, m_boxes[first].sound);
+		Room &room = m_rooms.emplace_back(
+		    m_boxes[first].id, m_boxes[first].sound, m_boxes[first].structure, m_airless);
 		m_boxes[first].room = m_rooms.size() - 1;
 		m_reached.assign(1, first);
 		while (!m_reached.empty())
@@ -392,8 +401,9 @@ void Rooms::JoinRooms()
 			room.id = std::min(room.id, at.id);
 			room.volume += at.volume;
 			for (std::size_t other = first + 1; other < m_boxes.size(); ++other)
-				if (Box &box = m_boxes[other];
-				    box.room == kOpen && box.sound == at.sound && Meet(at.shape, box.shape))
+				if (Box &box = m_boxes[other]; box.room == kOpen && box.sound == at.sound &&
+				                               box.structure == at.structure &&
+				                               Meet(at.shape, box.shape))
 				{
 					box.room = at.room;
 					m_reached.push_back(other);
@@ -619,7 +629,8 @@ void Rooms::HangDoor(const Cuboid &shape, int through, double way, double open, 
 		return;
 	glm::dvec3 half = shape.half;
 	std::ranges::sort(&half.x, &half.x + 3);
-	const double area = 4.0 * half.y * half.z * open;
+	const bool vacuum = m_airless && (from == kOpen || to == kOpen);
+	const double area = vacuum ? 0.0 : 4.0 * half.y * half.z * open;
 	const int along = (through + 1) % 3;
 	const int up = (through + 2) % 3;
 	m_doors.push_back(
@@ -735,6 +746,38 @@ glm::dvec3 Rooms::NearestIn(std::size_t room, const glm::dvec3 &place) const
 }
 
 
+// By what each room about the listener has of them, as they were last held.
+void Rooms::FindStructure(const entt::registry &scene)
+{
+	m_structure.reset();
+	for (const Room &of : m_rooms)
+	{
+		if (of.structure == entt::null)
+			continue;
+		double share = 0.0;
+		for (std::size_t room = 0; room < m_rooms.size(); ++room)
+			if (m_rooms[room].structure == of.structure)
+				share += m_holds[room].share;
+		if (!(share > (m_structure ? double{m_structure->share} : 0.0)))
+			continue;
+		const std::string &name = scene.get<Scene::StructureComponent>(of.structure).sound;
+		const auto sound = m_structures.find(name);
+		if (sound != m_structures.end())
+			m_structure = {of.structure, static_cast<float>(share), &sound->second};
+		else if (m_unknownStructures.insert(name).second)
+			Core::Log(
+			    Core::Severity::Warning, kAudio, "A structure names '{}', which {} has not", name,
+			    kStructureDirectory);
+	}
+}
+
+
+std::optional<HeardStructure> Rooms::Structure() const
+{
+	return m_structure;
+}
+
+
 std::span<const HeardRoom> Rooms::At(const entt::registry &scene, const glm::dvec3 &place)
 {
 	LayBoxes(scene);
@@ -745,6 +788,7 @@ std::span<const HeardRoom> Rooms::At(const entt::registry &scene, const glm::dve
 	m_placeRoom = WalledRoomAt(place);
 	m_legsFound = false;
 	HoldAt(place);
+	FindStructure(scene);
 	std::swap(m_heard, m_before);
 	m_heard.clear();
 	for (std::size_t room = 0; room < m_rooms.size(); ++room)

@@ -163,6 +163,8 @@ void RegisterTypes()
 		    .Field<&EventSound::maxDistance>("maxDistance", Attribute::Saved)
 		    .Field<&EventSound::occlusion>("occlusion", Attribute::Saved)
 		    .Field<&EventSound::room>("room", Attribute::Saved)
+		    .Field<&EventSound::structure>("structure", Attribute::Saved)
+		    .Field<&EventSound::inHelmet>("inHelmet", Attribute::Saved)
 		    .Field<&EventSound::matters>("matters", Attribute::Saved)
 		    .Field<&EventSound::caption>("caption", Attribute::Saved)
 		    .Field<&EventSound::speaker>("speaker", Attribute::Saved);
@@ -183,6 +185,8 @@ void RegisterTypes()
 		    .Field<&DrivenSound::doppler>("doppler", Attribute::Saved)
 		    .Field<&DrivenSound::occlusion>("occlusion", Attribute::Saved)
 		    .Field<&DrivenSound::room>("room", Attribute::Saved)
+		    .Field<&DrivenSound::structure>("structure", Attribute::Saved)
+		    .Field<&DrivenSound::inHelmet>("inHelmet", Attribute::Saved)
 		    .Field<&DrivenSound::matters>("matters", Attribute::Saved);
 		return true;
 	}();
@@ -286,6 +290,8 @@ std::size_t EventSounds::Answer(std::string_view listened, const Cues::Cue &cue,
 		hearing.audio.SetOcclusion(source, sound.occlusion, emitter);
 		hearing.audio.SetRoomShare(source, sound.room);
 		hearing.audio.SetMatters(source, sound.matters + MattersOf(hearing.scene, cue.entity));
+		Fix(hearing.audio, source, hearing.scene, cue.entity, sound.structure);
+		hearing.audio.SetInHelmet(source, sound.inHelmet);
 		hearing.audio.SetWords(source, {sound.caption, sound.speaker});
 		started += source != SourceHandle{} ? 1 : 0;
 	}
@@ -316,6 +322,7 @@ void EventSounds::UpdateLoops(const entt::registry &scene, AudioSystem &audio)
 			const SourceHandle source = audio.PlayFlat(Take(loop), sound.bus, true, sound.volume);
 			audio.SetWords(source, {sound.caption, sound.speaker});
 			audio.SetMatters(source, sound.matters);
+			audio.SetInHelmet(source, sound.inHelmet);
 			m_looping[{index, entt::null}] = source;
 		}
 		for (const entt::entity entity : scene.view<const Cues::TagsComponent>())
@@ -334,6 +341,8 @@ void EventSounds::UpdateLoops(const entt::registry &scene, AudioSystem &audio)
 			Follow(
 			    audio, playing->second, world, Scene::CarriedBy(scene, entity), sound.occlusion,
 			    sound.room, sound.matters + MattersOf(scene, entity));
+			Fix(audio, playing->second, scene, entity, sound.structure);
+			audio.SetInHelmet(playing->second, sound.inHelmet);
 		}
 	}
 }

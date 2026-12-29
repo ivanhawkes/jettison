@@ -82,6 +82,11 @@ struct EventSound
 	// How much of it rings in the room (AudioSystem::SetRoomShare).
 	float room{1.0f};
 
+	// How much of it goes into the structure the cue's entity is of (AudioSystem::SetFixed), and
+	// whether it is the listener's own, as their breath is (SetInHelmet).
+	float structure{0.0f};
+	bool inHelmet{false};
+
 	// How much it matters to play, in decibels (AudioSystem::SetMatters), under what the
 	// MattersComponent of the cue's entity adds.
 	float matters{0.0f};

@@ -297,6 +297,10 @@ class Application final : private Shell
 	// place; or asks for a set, or goes back to the level's.
 	void ChooseRanks(Console::Console &console, std::span<const std::string> arguments);
 
+	// The console's helmet command: which the listener wears, once they have put on or taken off what
+	// is asked.
+	void WearHelmet(Console::Console &console, std::span<const std::string> arguments);
+
 	// The console's locomotion command: the velocity, on its model's axes, the blend spaces of the
 	// scene's entity of that id play by (Animation::LocomotionComponent), or none by off. Throws,
 	// saying why, for an entity the scene lacks or a velocity that is not three numbers.

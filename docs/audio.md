@@ -30,6 +30,8 @@ sees it: it raises events, and presentation decides what the player hears
 | Room | A place that rings: a box in the scene (`Scene::RoomComponent`) or a model's empty, and a definition of how it sounds (`Audio::RoomSound`, under `defs/rooms`) ([rooms](#rooms)). |
 | Door | An opening a room is heard through from outside it (`Scene::DoorComponent`, or a model's empty), open by 0 to 1 as a game says ([doors](#doors)). |
 | First reflection | A sound as one wall about the listener gives it back, before the room rings (`Acoustics::Reflections`) ([first reflections](#first-reflections)). |
+| Structure | What carries the sounds fixed to it to whoever is in its rooms: a vehicle's frame, a building's (`Scene::StructureComponent`, and `Audio::StructureSound` under `defs/structures`) ([structures](#structures)). |
+| Helmet | What the listener wears about their head: a shell that all outside it comes through, and a small space that answers their own voice (`Audio::HelmetSound`, under `defs/helmets`) ([a helmet](#a-helmet)). |
 | Way | How a sound in another room comes to the listener, by the doors between or through the wall (`Audio::SoundWay`) ([the way it takes](#the-way-it-takes)). |
 | Output | Where the mix goes (`Audio::Output`): the playback device, miniaudio's null backend, or none. |
 
@@ -360,7 +362,7 @@ its box that stand open, as a cave's does.
 - **From where:** from the door, and from all about as one comes up to it.
 - **A sound outside** rings within by the same law, so a shot before a hangar's door is heard to be before a hangar.
 - **A game opens a door** by its name on the model's entity (`Scene::DoorsComponent`), and a scene's own by the empty name. That is not saved: a game says it again after a load. A name the model has not is logged once.
-  A door onto a vacuum is the game's to keep shut.
+  A door onto a [vacuum](#a-vacuum-outside) lets nothing by, however far open.
 - **A room two doors off** does not ring where the listener is. What sounds in it is heard, by [the way it takes](#the-way-it-takes), and rings in the room between.
 
 <a id="the-way-it-takes"></a>**The way it takes.** A sound in another room than the listener's is heard from the door it comes by, and not through the wall (`Rooms::WayOf`, `AudioSystem::SetSoundWays`). One in the same room, or out of doors with the listener,
@@ -400,7 +402,7 @@ neither clicks.
 - **By distance** the ring falls by the square root of what the sound itself does over its way within the room: far off, a voice is mostly ring.
 - **By its muffling**, a game's or its bus's. What stands before a sound does not muffle its ring, which comes round it.
 - **By bus**, at the bus's volume and lowered by the same [rules](#giving-way), so a muted bus rings no more. What it rang before dies away.
-- **Flat sounds** ring nowhere: music, the UI, a voice in the listener's own helmet. A placed one says how much of it does by its `room`, from 0 to 1
+- **Flat sounds** ring nowhere: music, the UI, a radio in the listener's own [helmet](#a-helmet). A placed one says how much of it does by its `room`, from 0 to 1
   (`SetRoomShare`): 0 for one heard by radio.
 - **Only what can be heard** rings (`CanBeHeard`), faded out over the last 6 dB, so a thousand sounds with forty near are forty in the ring
   (`AudioCounters::ringing`).
@@ -468,9 +470,64 @@ The rays are cast against the bodies as the frame draws them, in the frame the g
 **What it costs**, on the development machine (2026-12-28, 40 sounds, the least of 2,900 mixes of 10 ms, others at work beside it): the air 17 µs with every sound 30 m off, 29 at 100 m and 63 at 300 m; two echoes 6 µs with four sounds loud
 enough and 16 with all forty. The two rays are some 17 µs of the main thread in the ground sample.
 
+### Structures
+
+What is bolted to a frame is heard through it: a pump in the cellar on every floor, an engine outside in the cabin. A **structure** is an entity with the name of a definition, and what is in it is said by where it hangs:
+
+```yaml
+- id: lift
+  structure: steel-frame   # defs/structures/steel-frame.yaml
+- id: lift-cabin
+  parent: lift             # a room at or under it, a model's too, is one of its rooms
+  transform: {translation: [0, 1.2, 0], scale: [1, 1.2, 1]}
+  room: {sound: cabin}
+```
+
+- **A sound is fixed to it by one number, `structure`**, from 0, its default, to 1: how much of it goes into the structure that its entity is at or under, the nearest up. An [event sound](#event-sounds), a [driven one](#driven-sounds) and a [component](#sounds-on-entities) each have it. In code it is `AudioSystem::SetFixed`.
+- **Heard while the listener is in one of its rooms**, by as much as they are, beside whatever of the sound comes through the air. From outside it, or in another structure, there is nothing of it.
+- **Dull, as loud on both sides, and everywhere alike:** not by how far off it is or on which side, through no wall and past no door, and with no ring of the room's on it.
+- **By its bus and its muffling**, as a [ring](#rooms) is, and lowered by the same [rules](#giving-way). What it is counts for its [rank](#the-sounds-that-matter-first), its captions and its rest.
+
+| Field of `defs/structures/<name>.yaml` | Meaning |
+| --- | --- |
+| `amount` | How loud it is heard beside the sound as it is close to: a linear gain, 0 to 4 (default 0.5). |
+| `below` | What it carries as it is, in hertz: over that it falls by 12 dB an octave (default 250). |
+| `modes` | The pitches it rings at of itself, eight at most, each `{hertz, seconds, decibels}`: how long it takes to fall by 60 dB, 0.002 to 10, and how loud a held note of that pitch is beside the note itself, -40 to 40. |
+
+One structure is heard at once: that of most of what is about the listener. Another's comes in as the first has faded out, 50 ms. A definition with a number none can have is refused by name as the shell starts, and a structure that names no definition is logged once and is none.
+
+<a id="a-vacuum-outside"></a>**A vacuum outside.** A scene with no [`air`](#outdoors) has a vacuum out of doors, and where it has a structure too, sound keeps to that:
+
+- **What is out there is silent, to the bit**, to whoever is within, whatever door stands open, unless it is fixed to the structure they are in. So is all but what they [wear](#a-helmet) to a listener out there.
+- **Between two structures** a sound goes by open doors alone, as when they dock. Between two rooms of one there is a [wall](#through-the-wall).
+- **Every room has walls**, whether it has a door or none, since it holds the air there is, and its `edge` is 0.25 m at most.
+- **Air let out of a room** is said by taking the room away. Air outside is said by giving the scene its `air`, which a level with a building and a sky over it must have.
+
+With no structure in the scene none of this holds, and a scene with no `air` is heard as if there were some.
+
+**What it costs**, roughly (3900X, Release, 2026-12-29, other work running, 40 sounds, the least of 3,000 mixes of 10 ms, by the suite's [benchmark](build-and-gates.md#benchmark)): a structure takes 4 µs with one sound fixed to it, and each more 0.2; a helmet that is on takes 63 µs for the 40 and what rings about them, and nothing while off. The main thread takes nothing that can be told apart.
+Nothing is allocated or locked on the mixer's thread. With no structure about the listener, or nothing fixed to it, the mix is to the bit what it was.
+
+### A helmet
+
+`AudioSystem::SetHelmet("closed")` puts on the listener the helmet `defs/helmets/closed.yaml` says, and an empty name takes it off. Which is worn, and when, is the game's: it stays on whatever scene loads, and is not saved. `helmet closed` and `helmet off` do it in the console.
+
+- **All that is outside it comes through its shell**: every placed sound, and the rooms' rings, the echoes, the first reflections and the [structure](#structures) with them. That takes 10 ms to go down and 250 to go dull, and the tail of what rang before goes down too.
+- **What is the wearer's own**, their voice and their breath, says so by `inHelmet: true` in its definition or component (`SetInHelmet`). While one is worn it comes through no shell, rings in no room, is heard [whatever air there is](#a-vacuum-outside), and the space in there answers it. With none worn it is a sound as any other.
+- **A radio is dry**, as is the UI and the music: what is played flat, and not the wearer's own, is to the bit what it is with none on.
+
+| Field of `defs/helmets/<name>.yaml` | Meaning |
+| --- | --- |
+| `shellDecibels` | How much quieter all outside is, 0 to 120 (default 6). |
+| `shellMuffle` | And how [muffled](#muffling-and-occlusion), 0 to 1 (default 0.8), which takes up to 8 dB more. |
+| `amount` | How loud the space in it answers: a linear gain, 0 to 4 (default 0.5). |
+| `modes` | The pitches it answers at, as a structure's. |
+
+So small a space has no echoes that could be told apart, only a few pitches, half a wave of each as long as it is wide, that die in some hundredths of a second. That is why it is modes and not a small [room](#rooms), whose reverb begins at half a metre across.
+
 ### Listening for a game
 
-The engine has no rule for where sound carries. In a vacuum, say, a game puts what is outside on a
+Beyond a [vacuum outside a structure](#a-vacuum-outside), the engine has no rule for where sound carries. A game puts what it wants unheard on a
 bus of its choosing and mutes or muffles that bus (`Shell::Audio`, `SetBusMuffle`), or sets the `volume` or
 `muffle` of each component it wants unheard or dulled. The buses' volumes are the player's settings.
 
@@ -514,6 +571,8 @@ simulation, a clip, a sequence, a tag taken or let go, or a game's own code.
 | `minDistance`, `maxDistance` | The falloff, when the sound is placed (defaults 100 and 20 000). |
 | `occlusion` | How muffled it is while something but the entity's own body stands before it (default 0, never asked). |
 | `room` | How much of it rings in the [room](#rooms) (default 1). |
+| `structure` | How much of it goes into the [structure](#structures) its entity is of (default 0). |
+| `inHelmet` | Whether it is the listener's own, heard within the [helmet](#a-helmet) they wear (default false). |
 | `matters` | How much it [matters to play](#the-sounds-that-matter-first), in decibels over how loud it is (default 0). |
 | `caption` | Its words for whoever cannot hear it, a key of the string tables ([subtitles](ui.md#subtitles)). |
 | `speaker` | Who says it, for a line on the voice bus: a key of the string tables, or a name. |
@@ -548,7 +607,7 @@ heard from its entity's world transform (`Scene::WorldTransformComponent`). A so
 an entity has both, follows the entity each frame, and stops when the entity loses either or is
 destroyed. It goes as fast as what carries the entity ([Doppler](#doppler)) and is
 [muffled](#muffling-and-occlusion) from behind something, by its component's `doppler` and `occlusion`, both 1 unless
-it says, and by its `muffle`, and rings in the [room](#rooms) by its `room`, 1 too. A component whose `sound` changes starts again with the
+it says, and by its `muffle`, rings in the [room](#rooms) by its `room`, 1 too, and is fixed to its [structure](#structures) by its `structure`, 0. A component whose `sound` changes starts again with the
 new file. A file that will not play is reported once and not tried again every frame. Presentation
 is rebuilt from the simulation at will, so nothing here is saved; `Clear` stops every source as a
 scene is torn down.
@@ -581,6 +640,7 @@ A vehicle's engine, a thruster and a door's motor are each a loop that follows h
 | `bus`, `minDistance`, `maxDistance` | As an event sound's. |
 | `easeSeconds` | How long what is heard takes to follow the drive from 0 to 1 (default 0.25). |
 | `doppler`, `occlusion`, `room` | The factor, the strength and how much of it rings in the [room](#rooms) (default 1 each). |
+| `structure`, `inHelmet` | As an event sound's. |
 | `matters` | As an event sound's. |
 
 A game puts an `Audio::DrivenSoundComponent` on a presentation entity: the definition's name in `sound`,
@@ -626,7 +686,7 @@ flowchart TD
         Hears -- yes --> Send["Scene::SendEvent: a cue"]
     end
     subgraph Deliver["Presentation phase: cues.deliver"]
-        Listener["SetListener(active camera, its carrier's velocity), SetRooms(Rooms::At its place), SetAir, SetEchoes(Echoes::Look)"] --> Clips["The clips' and the sequences' events sent"]
+        Listener["SetListener(active camera, its carrier's velocity), SetRooms(Rooms::At its place), SetStructure(Rooms::Structure), SetAir, SetEchoes(Echoes::Look)"] --> Clips["The clips' and the sequences' events sent"]
         Clips --> Answers["CueQueue::Deliver: EventSounds::Answer, among the answers"]
     end
     subgraph Presentation["Presentation phase: audio.update"]
@@ -895,6 +955,7 @@ volume                 # prints every bus's volume
 volume music 0.25      # sets the music bus, 0 to 4, and saves it in the settings
 volume rooms 0.5       # sets how loud rooms ring, the same way
 rooms reflections 2    # sets how many sounds the walls give back, 0 to 8, the same way
+helmet closed          # puts a helmet on the listener, by its definition's name; "helmet off" takes it off
 music off              # fades the music out over a second; "music on" fades it in, "music" toggles
 say guide audio/voice/hail.wav   # the scene's entity of that id says a line, its face moved by its clip
 ```
@@ -927,6 +988,10 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 - A sound that begins between two `Update`s, and is mixed before the second, has the first 10 ms or so of its first reflections eased in.
 - What a moving sound's Doppler shift does is in its first reflections too, over what their own ways' change does.
 - What would better the rooms, in order, is in [environmental audio](environmental-audio.md#in-what-order).
+- A structure is all of a piece: what is bolted to one end of it is as loud at the other, so a very large one is better several. The room it is heard in does not ring with it.
+- One structure is heard at once, and by whoever is in its rooms alone, not by one who stands on it or holds on to it. Two that touch, as docked ones do, pass nothing from the one to the other.
+- Sound crosses from air to a vacuum by all or nothing: air that thins as a hatch is opened is the game's to turn down.
+- A helmet changes how sounds come to the listener and not where the listener is: a camera behind its wearer hears as they do. The structure is heard through its shell as all else is, though feet and hands would bring it past that.
 - An echo is looked for round the listener and not round the sound, so a cliff that a far shot stands under answers only by where the listener is.
 - An echo is not muffled by what stands before it, nor by its sound's own muffling, and a sound that moves fast has no Doppler in it.
 - Two echoes at most, and one bounce: a valley does not roll.
@@ -965,6 +1030,8 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
   `src/RoomNode.h`, the three heard in the mix.
 - `source/engine/audio/src/SoundWays.cpp`: the way a sound takes through the doors, `Rooms::WayOf`. `source/engine/audio/include/jettison/audio/SurfaceSounds.h`: what a wall of a surface lets by.
 - `source/engine/acoustics/include/jettison/acoustics/Reflections.h`: what six walls give back of a sound, with no mixer in it; `source/engine/audio/src/ReflectionNode.h`, the voices of the sounds given back.
+- `source/engine/audio/include/jettison/audio/Structures.h`: the structures' and the helmets' definitions; `src/ModesNode.h`, the one of each that is heard in the mix; `src/MuffleFilter.h`, how a sound is muffled, and the shell.
+- `source/engine/acoustics/include/jettison/acoustics/Modes.h`: what a thing with a few pitches of its own makes of a sound, with no mixer in it.
 - `source/engine/audio/include/jettison/audio/Echoes.h`: what answers round the listener; `src/EchoNode.h`, the two heard in the mix.
 - `source/engine/acoustics/include/jettison/acoustics/Air.h`: what air takes from a sound, and the filter that takes it.
 - `source/engine/acoustics/include/jettison/acoustics/Reverb.h`: how a room rings, with no mixer in it, and

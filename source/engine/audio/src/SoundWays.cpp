@@ -19,10 +19,6 @@ namespace
 // as far as a room may begin from its door.
 constexpr double kPastDoor = 0.5;
 
-// How far out of every box a place is still in the nearest: between two of one room that meet, and
-// where one stops a little short of the wall.
-constexpr double kBesideBox = 0.25;
-
 // The most doors a sound comes through, past which it has long been too faint.
 constexpr std::size_t kMostDoors = 8;
 
@@ -288,9 +284,11 @@ Rooms::Tried Rooms::Try(const Leg &leg, const glm::dvec3 &sound) const
 
 std::optional<SoundWay> Rooms::WayOf(const glm::dvec3 &sound)
 {
-	if (m_doors.empty())
+	if (m_doors.empty() && !m_airless)
 		return std::nullopt;
 	const std::size_t room = WalledRoomAt(sound);
+	if (m_airless && (room == kOpen || m_placeRoom == kOpen))
+		return SoundWay{.door = {}, .carried = false};
 	if (room == m_placeRoom)
 		return std::nullopt;
 	if (!m_legsFound)
@@ -313,7 +311,10 @@ std::optional<SoundWay> Rooms::WayOf(const glm::dvec3 &sound)
 	}
 
 	if (m_tried.empty())
-		return SoundWay{.toward = straight > 0.0 ? to / straight : to, .metres = straight};
+		return SoundWay{
+		    .toward = straight > 0.0 ? to / straight : to,
+		    .metres = straight,
+		    .carried = !m_airless || m_rooms[room].structure == m_rooms[m_placeRoom].structure};
 	const double alike = std::min(kAlike, kAlikeOverStraight * (shortest - straight));
 	SoundWay way;
 	double all = 0.0;
