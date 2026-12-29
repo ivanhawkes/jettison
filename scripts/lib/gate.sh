@@ -2,11 +2,12 @@
 #
 # The gate's bookkeeping, sourced by scripts/ci.sh and by Manifest's, each from its repository's root
 # (docs/build-and-gates.md, "The gate"). A gate that passed is not run again on the same inputs: the
-# files of the working tree, tracked or untracked and not ignored, *.md aside, the toolchain and the
-# options. Its key is kept under build/gate-passed when the inputs are the same at the end of the run
-# as at its start, with the working tree's Git tree, the base the next run's change is measured from
-# (scripts/affected.py). The Markdown's links and the kanban's cards, the checks that read *.md, take
-# under a second and run first on every run.
+# files of the working tree, tracked or untracked and not ignored, *.md aside, the toolchain, the
+# drivers and the options. Its key is kept under build/gate-passed when the inputs are the same at the
+# end of the run as at its start, with the working tree's Git tree, the base the next run's change is
+# measured from (scripts/affected.py), and the drivers it drew by, whose change reaches everything. The
+# Markdown's links and the kanban's cards, the checks that read *.md, take under a second and run first
+# on every run.
 
 gate_scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 gate_passed="build/gate-passed"
@@ -36,8 +37,20 @@ gate_tools() {
 	}
 }
 
-# The inputs' key: the working tree's contents, the toolchain, and the arguments, the options every
-# stage depends on. The presets set every option a stage reads, so a build's cache cannot hold one the
+# The drivers the gate draws by, a line each: NVIDIA's as the kernel has it, and lavapipe's Vulkan version
+# and library, whose path names its build under Nix. One the machine has not has no line.
+gate_drivers() {
+	(
+		sed -n 's/^NVRM version: *//p' /proc/driver/nvidia/version 2>/dev/null || true
+		# shellcheck source=headless.sh
+		source "$gate_scripts/lib/headless.sh"
+		! headless_use_lavapipe >/dev/null 2>&1 ||
+			sed -n 's/.*"\(api_version\|library_path\)": *"\([^"]*\)".*/lavapipe \2/p' "$VK_DRIVER_FILES"
+	)
+}
+
+# The inputs' key: the working tree's contents, the toolchain, the drivers, and the arguments, the options
+# every stage depends on. The presets set every option a stage reads, so a build's cache cannot hold one the
 # key misses.
 #
 # A step that fails fails the key (status 1, nothing on stdout): a key made of less than the inputs
@@ -55,7 +68,7 @@ gate_key_of() {
 	# The listing without its Markdown, which sed filters with a status of its own.
 	listing="$(git ls-tree -r "$tree" | sed '/\.md$/d')" || return 1
 	tools="$(gate_tools)" || return 1
-	printf '%s\n%s\n%s\n' "$listing" "$tools" "$*" | sha256sum | cut -d' ' -f1
+	printf '%s\n%s\n%s\n%s\n' "$listing" "$tools" "$(gate_drivers)" "$*" | sha256sum | cut -d' ' -f1
 }
 
 # Where the tree of the last gate that passed with these options and this toolchain is kept: a pass
@@ -67,12 +80,22 @@ gate_base_file() {
 }
 
 # The tree of the last gate that passed with these options, while Git still has it: a tree is written
-# unreachable, and git gc prunes it after two weeks. Returns 1 when there is none.
+# unreachable, and git gc prunes it after two weeks. Returns 1, printing why, when there is none, or when
+# it passed by other drivers: what a driver makes of a program is only known by drawing it.
 gate_base() {
-	local file tree
-	file="$(gate_base_file "$@")" || return 1
-	[ -e "$file" ] || return 1
-	tree="$(cat "$file")" && git ls-tree -r "$tree" >/dev/null 2>&1 || return 1
+	local file tree past now
+	if ! file="$(gate_base_file "$@")" || ! tree="$(head -n 1 "$file" 2>/dev/null)" ||
+		! git ls-tree -r "$tree" >/dev/null 2>&1; then
+		echo "no gate has passed with these options and this toolchain"
+		return 1
+	fi
+	past="$(tail -n +2 "$file")"
+	now="$(gate_drivers)"
+	if [ "$past" != "$now" ]; then
+		past="${past:-drivers not kept}"
+		echo "the last gate passed by other drivers: ${past//$'\n'/, }; now ${now//$'\n'/, }"
+		return 1
+	fi
 	echo "$tree"
 }
 
@@ -100,14 +123,15 @@ gate_passed_before() {
 }
 
 # A gate that passed, kept under the key its inputs had as it began, unless they changed while it ran
-# (the same options given as gate_key had), and its tree as the base of the next run with them.
+# (the same options given as gate_key had), and its tree as the base of the next run with them, the
+# drivers under it.
 gate_record_passed() {
 	local key="$1"
 	shift
 	local now tree base
 	if tree="$(gate_tree)" && now="$(gate_key_of "$tree" "$@")" && [ "$now" = "$key" ] &&
 		base="$(gate_base_file "$@")"; then
-		mkdir -p "$gate_passed" && touch "$gate_passed/$key" && echo "$tree" >"$base"
+		mkdir -p "$gate_passed" && touch "$gate_passed/$key" && { echo "$tree" && gate_drivers; } >"$base"
 		echo "gate passed"
 	else
 		echo "gate passed, on inputs that changed while it ran: not recorded as passed"

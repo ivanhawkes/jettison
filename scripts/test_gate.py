@@ -1,4 +1,5 @@
-"""scripts/lib/gate.sh's key and scripts/ci.sh's early checks, on repositories of their own."""
+"""scripts/lib/gate.sh's key and base, scripts/lib/gpus.sh's order and scripts/ci.sh's early checks, on
+repositories of their own."""
 
 import os
 import shutil
@@ -69,6 +70,48 @@ def test_a_git_that_cannot_stage_gives_no_key(tmp_path):
     assert failed.returncode != 0
     assert failed.stdout == ""
     assert "could not fingerprint" in failed.stderr
+
+
+def test_another_driver_has_everything_tried_again_and_says_why(tmp_path):
+    root = repository(tmp_path)
+    (root / ".gitignore").write_text("build/\n")
+    manifest = tmp_path / "lvp_icd.json"
+    environment = {**os.environ, "JETTISON_LAVAPIPE_ICD": str(manifest)}
+
+    def run(command):
+        return subprocess.run(["bash", "-c", f"source {GATE}; {command}"], cwd=root, capture_output=True, text=True,
+                              env=environment)
+
+    def driver(version):
+        manifest.write_text(f'{{\n "ICD": {{\n  "api_version": "1.4.0",\n  "library_path": "/mesa-{version}/lvp.so"\n }}\n}}\n')
+
+    driver("26.2.5")
+    none = run("gate_base options")
+    assert none.returncode == 1 and "no gate has passed" in none.stdout
+    assert "gate passed" in run('gate_record_passed "$(gate_key options)" options').stdout
+    before = key(root, environment)
+    same = run("gate_base options")
+    assert same.returncode == 0
+    assert same.stdout == run("gate_tree").stdout
+
+    driver("26.3.2")
+    assert key(root, environment).stdout != before.stdout
+    other = run("gate_base options")
+    assert other.returncode == 1
+    assert "/mesa-26.2.5/lvp.so" in other.stdout and "now" in other.stdout and "/mesa-26.3.2/lvp.so" in other.stdout
+
+
+def test_the_card_with_the_monitor_is_tried_last(tmp_path):
+    (tmp_path / "uname").write_text("#!/usr/bin/env bash\necho lythir\n")
+    (tmp_path / "nvidia-smi").write_text(
+        "#!/usr/bin/env bash\n"
+        "echo 'RTX 5060 Ti, 16000, 1000, Enabled'; echo 'RTX 5070 Ti, 16000, 15000, Disabled'\n"
+        "echo 'RTX 5090, 32000, 1000, Disabled'\n")
+    for name in ("uname", "nvidia-smi"):
+        (tmp_path / name).chmod(0o755)
+    found = subprocess.run(["bash", "-c", f"source {os.path.join(HERE, 'lib', 'gpus.sh')}; usable_gpus"],
+                           capture_output=True, text=True, env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+    assert found.stdout.splitlines() == ["RTX 5070 Ti", "RTX 5060 Ti"]
 
 
 def test_an_early_check_that_fails_replaces_the_log_of_a_pass(tmp_path):

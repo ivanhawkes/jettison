@@ -198,7 +198,7 @@ everything=1
 if [ "$full" -eq 1 ]; then
 	reach="everything: --full"
 elif ! base="$(gate_base "$(options)")"; then
-	reach="everything: no gate has passed with these options and this toolchain"
+	reach="everything: $base"
 else
 	found="$(affected --print scope changed)"
 	reach="${found%%$'\n'*}"

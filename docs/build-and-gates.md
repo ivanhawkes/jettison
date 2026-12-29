@@ -387,6 +387,7 @@ The key is a SHA-256 over:
 - the working tree's files, tracked or untracked but not ignored, less `*.md` (whose check always
   runs), read through a scratch copy of the Git index so the real one is never touched;
 - the versions of clang, clang-format, clang-tidy and CMake;
+- the drivers it draws by, NVIDIA's and lavapipe's;
 - the gate's options. The presets set every build option a stage reads, so no cached setting escapes
   the key.
 
@@ -423,8 +424,8 @@ codemodel, asked for before each configure), so no list kept by hand falls behin
   changed, through its cache.
 
 Everything runs, as before this, with `--full`, with no recorded pass for these options and
-toolchain (or one `git gc` has pruned, after two weeks), and when a file changes that reaches every
-target without one of its own: a `CMakeLists.txt`, `cmake/`, a preset, `source/external`, the
+toolchain (or one `git gc` has pruned, after two weeks), when that pass drew by other drivers, and
+when a file changes that reaches every target without one of its own: a `CMakeLists.txt`, `cmake/`, a preset, `source/external`, the
 devenv and Nix files, `.clang-tidy` or `.clang-format`, or the gate's own scripts (`ci.sh`,
 `scripts/lib`, `affected.py`, the smoke, capture, tidy, format and lock scripts). A change of
 documents alone (`*.md`, `docs/`, the other scripts, whose tests the first stage runs, and the
@@ -432,7 +433,10 @@ dot-directories' settings) runs the document checks and records the pass.
 
 The summary's first line after the documents says which (`scope: what changed since the gate passed on
 tree 1a2b3c4d5e6f reaches (3 files)`, or `scope: everything: CMakeLists.txt changed`), and each stage
-skipped says why. A run on a subset records its pass, and the next run is measured from it.
+skipped says why. A driver that changed is named with the one the last pass drew by: what its compiler
+makes of a program is only known by trying it. A pinned library, or the shell's Mesa, loader or
+validation layer, is `source/external` or `devenv.lock`, and named so. A run on a subset records its
+pass, and the next run is measured from it.
 
 Measured warm in lane B on 2026-12-10, with `--werror --skip-release`: `--full` took 195 s; a
 change to one dock source 51 s (the dock and app targets built, the `dock`, `app` and `neutral_words`
