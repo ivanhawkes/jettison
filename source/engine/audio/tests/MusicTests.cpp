@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -51,6 +52,9 @@ constexpr const char *kPiece = "piece.wav";
 
 // The frames that a mix is late by, one for each bus on the way: the music's and master's.
 constexpr std::size_t kLate = 2;
+
+// And those of a sound that is no music by a clock: one more, its own, for what has its pitch turned.
+constexpr std::size_t kSoundLate = kLate + 1;
 
 
 Clock::time_point At(double seconds)
@@ -213,6 +217,64 @@ Errors Off(
 }
 
 
+// Gear that leads: at 120 for four seconds, and then at another tempo, at once or over some seconds,
+// with so much jitter in when it says so; and how far off what goes by it may be, at worst and at the
+// end.
+struct Gear
+{
+	std::string what;
+	double tempo;
+	double over;
+	double jitter;
+	double worst;
+	double after;
+
+
+	// Where the music is at a time, and its tempo.
+	std::pair<double, double> At(double time) const
+	{
+		const double past = std::max(time - 4.0, 0.0);
+		const double within = std::min(past, over);
+		const double by = (tempo - kTempo) / 60.0;
+		const double share = over > 0.0 ? within / over : (past > 0.0 ? 1.0 : 0.0);
+		return {
+		    time * 2.0 + by * (0.5 * share * within + (past - within)),
+		    kTempo + (tempo - kTempo) * share};
+	}
+
+
+	// As one that is followed has it, each frame anew, and nothing before it has happened.
+	void Tell(MusicClock &clock, double now, double noise) const
+	{
+		const auto [place, speed] = At(now);
+		clock.Set(::At(now), std::max(place + noise * jitter * speed / 60.0, 0.0), speed);
+	}
+
+
+	double When(double place) const
+	{
+		double low = 0.0;
+		double high = 60.0;
+		while (high - low > 1e-7)
+		{
+			const double middle = 0.5 * (low + high);
+			(At(middle).first < place ? low : high) = middle;
+		}
+		return low;
+	}
+};
+
+
+std::vector<Gear> Gears()
+{
+	return {
+	    {"steady", 120.0, 0.0, 0.0, 0.1, 0.1},         {"jitter of 1 ms", 120.0, 0.0, 0.001, 1.0, 1.0},
+	    {"at once to 125", 125.0, 0.0, 0.0, 1.0, 0.1}, {"at once to 140", 140.0, 0.0, 0.0, 3.0, 0.1},
+	    {"at once to 100", 100.0, 0.0, 0.0, 3.0, 0.1}, {"to 140 in 4 s", 140.0, 4.0, 0.0, 2.5, 0.1},
+	    {"to 100 in 16 s", 100.0, 16.0, 0.0, 2.5, 0.1}};
+}
+
+
 // A stretcher as plain as can be, half as loud so that it is told from the engine's own: what it is
 // given drawn out or pressed together by straight lines, for which it has to be given one frame ahead
 // at the least, as late as it says it is.
@@ -364,37 +426,7 @@ TEST_CASE("Music by a clock: jitter, steps and ramps of tempo are taken up with 
 	const std::vector<float> piece = Ticks();
 	scratch.Put(kPiece, Wav(piece));
 
-	// Where the music is at a time, and its tempo: 120 for four seconds, and then another, at once or
-	// over some seconds.
-	const auto to = [](double tempo, double over)
-	{
-		return [tempo, over](double time)
-		{
-			const double after = std::max(time - 4.0, 0.0);
-			const double within = std::min(after, over);
-			const double by = (tempo - kTempo) / 60.0;
-			const double share = over > 0.0 ? within / over : (after > 0.0 ? 1.0 : 0.0);
-			return std::pair{
-			    time * 2.0 + by * (0.5 * share * within + (after - within)),
-			    kTempo + (tempo - kTempo) * share};
-		};
-	};
-	struct Gear
-	{
-		std::string what;
-		std::function<std::pair<double, double>(double)> at;
-		double jitter;
-		double worst;
-		double after;
-	};
-	const std::vector<Gear> gears{{"steady", to(120.0, 0.0), 0.0, 0.1, 0.1},
-	                              {"jitter of 1 ms", to(120.0, 0.0), 0.001, 1.0, 1.0},
-	                              {"at once to 125", to(125.0, 0.0), 0.0, 1.0, 0.1},
-	                              {"at once to 140", to(140.0, 0.0), 0.0, 3.0, 0.1},
-	                              {"at once to 100", to(100.0, 0.0), 0.0, 3.0, 0.1},
-	                              {"to 140 in 4 s", to(140.0, 4.0), 0.0, 2.5, 0.1},
-	                              {"to 100 in 16 s", to(100.0, 16.0), 0.0, 2.5, 0.1}};
-	for (const Gear &gear : gears)
+	for (const Gear &gear : Gears())
 	{
 		CAPTURE(gear.what);
 		std::mt19937 random{5};
@@ -402,28 +434,15 @@ TEST_CASE("Music by a clock: jitter, steps and ramps of tempo are taken up with 
 		MusicClock clock;
 		AudioSystem audio{scratch.files, Told()};
 		audio.PlayMusic(kPiece);
-		const std::vector<float> heard = Mix(
-		    audio, 0.0, 28.0,
-		    [&](double now)
-		    {
-			    // As one that is followed has it, each frame anew, and nothing before it has happened.
-			    const auto [place, tempo] = gear.at(now);
-			    clock.Set(
-			        At(now), std::max(place + noise(random) * gear.jitter * tempo / 60.0, 0.0), tempo);
-			    return &clock;
-		    });
-		const auto when = [&](double place)
-		{
-			double low = 0.0;
-			double high = 60.0;
-			while (high - low > 1e-7)
-			{
-				const double middle = 0.5 * (low + high);
-				(gear.at(middle).first < place ? low : high) = middle;
-			}
-			return low;
-		};
-		const int last = static_cast<int>(gear.at(27.5).first);
+		const std::vector<float> heard =
+		    Mix(audio, 0.0, 28.0,
+		        [&](double now)
+		        {
+			        gear.Tell(clock, now, noise(random));
+			        return &clock;
+		        });
+		const auto when = [&](double place) { return gear.When(place); };
+		const int last = static_cast<int>(gear.At(27.5).first);
 		const Errors all = Off(heard, piece, 1, last, when);
 		const Errors after = Off(heard, piece, last - 6, last, when);
 		MESSAGE(gear.what, ": ", all.rms, " ms, at worst ", all.worst, "; at the end ", after.worst);
@@ -696,6 +715,247 @@ TEST_CASE("Music by a clock: as a device mixes, it is told and changed by anothe
 	}
 	CHECK(audio.Problems() == 0);
 	CHECK(audio.IsPlaying(audio.Music()));
+}
+
+
+TEST_CASE("Sounds at a set time: the first sample is the mix's at that time, whatever the blocks")
+{
+	Scratch scratch;
+	std::vector<float> click(480);
+	click[0] = 0.5f;
+	scratch.Put("click.wav", Wav(click));
+	scratch.Put("tone.wav", Wav(Ticks()));
+	constexpr std::array kTimes{0.0, 0.25, 0.2501, 0.7071, 1.0 / 3.0, 0.9};
+	for (const std::size_t block :
+	     {std::size_t{1}, std::size_t{37}, std::size_t{800}, std::size_t{4096}})
+	{
+		CAPTURE(block);
+		AudioSystem audio{scratch.files, Told()};
+		std::vector<SourceHandle> waiting;
+		for (const double time : kTimes)
+			waiting.push_back(audio.PlayFlat(
+			    "click.wav", Audio::Bus::Effects, false, 1.0f, Audio::Due{.at = At(time)}));
+		CHECK(audio.PlayPosition(waiting[1]) == 0.0);
+		CHECK(audio.PlayPositionAt(waiting[1], At(0.0)) == doctest::Approx(-0.25));
+		std::vector<float> heard;
+		std::vector<float> out(block * 2);
+		while (heard.size() < 48000)
+		{
+			audio.Mix(out);
+			audio.Update();
+			for (std::size_t at = 0; at < out.size(); at += 2)
+				heard.push_back(out[at]);
+		}
+		for (const double time : kTimes)
+		{
+			CAPTURE(time);
+			const auto at = static_cast<std::size_t>(std::llround(time * kRate)) + kSoundLate;
+			CHECK(heard[at] == doctest::Approx(0.5).epsilon(0.001));
+			CHECK(std::abs(heard[at - 1]) < 0.001f);
+			CHECK(std::abs(heard[at + 1]) < 0.001f);
+		}
+		CHECK(std::ranges::none_of(waiting, [&](SourceHandle one) { return audio.IsPlaying(one); }));
+		CHECK(audio.Problems() == 0);
+	}
+
+	// One that waits changes nothing of the rest, to the bit, and nor does one taken back.
+	const auto with = [&](bool waits, bool taken)
+	{
+		AudioSystem audio{scratch.files, Told()};
+		audio.PlayFlat("tone.wav", Audio::Bus::Effects);
+		const SourceHandle one = waits ? audio.Play(
+		                                     "click.wav", Audio::Bus::Effects, {1.0, 0.0, 0.0}, false,
+		                                     {}, 1.0f, 0.0f, Audio::Due{.at = At(taken ? 0.5 : 3.0)})
+		                               : SourceHandle{};
+		std::vector<float> heard = Mix(audio, 0.0, 0.4, [](double) { return nullptr; });
+		CHECK(audio.IsPlaying(one) == waits);
+		CHECK(audio.Heard().empty());
+		if (taken)
+			audio.Stop(one, 0.5f);
+		CHECK(audio.IsPlaying(one) == (waits && !taken));
+		const std::vector<float> after = Mix(audio, 0.4, 1.0, [](double) { return nullptr; });
+		heard.insert(heard.end(), after.begin(), after.end());
+		return heard;
+	};
+	const std::vector<float> plain = with(false, false);
+	CHECK(with(true, false) == plain);
+	CHECK(with(true, true) == plain);
+}
+
+
+TEST_CASE("Sounds at a set time: on the beat of a clock that jitters, steps and ramps")
+{
+	Scratch scratch;
+	std::vector<float> tick;
+	for (int at = 0; at < 24; ++at)
+		tick.push_back(0.4f - 0.4f * static_cast<float>(std::cos(2.0 * std::numbers::pi * at / 24.0)));
+	tick.resize(480);
+	scratch.Put("tick.wav", Wav(tick));
+	std::vector<float> alone(4800);
+	std::ranges::copy(tick, alone.begin() + 2400);
+	const double middle = TickNear(alone, 0.05).value() - 0.05;
+	for (const Gear &gear : Gears())
+	{
+		CAPTURE(gear.what);
+		std::mt19937 random{5};
+		std::normal_distribution<double> noise{0.0, 1.0};
+		MusicClock clock;
+		AudioSystem audio{scratch.files, Told()};
+		int given = 1;
+		const std::vector<float> heard =
+		    Mix(audio, 0.0, 28.0,
+		        [&](double now)
+		        {
+			        gear.Tell(clock, now, noise(random));
+
+			        // Four crotchets ahead, so each is there for what the tempo does meanwhile.
+			        for (; given < gear.At(now).first + 4.0; ++given)
+				        audio.PlayFlat(
+				            "tick.wav", Audio::Bus::Effects, false, 1.0f,
+				            Audio::Due{.at = static_cast<double>(given)});
+			        return &clock;
+		        });
+		Errors errors;
+		const int last = static_cast<int>(gear.At(27.5).first);
+		for (int beat = 1; beat < last; ++beat)
+		{
+			const std::optional<double> at = TickNear(heard, gear.When(beat));
+			if (!at)
+			{
+				++errors.missing;
+				continue;
+			}
+			const double off = (*at - gear.When(beat) - middle - kSoundLate / kRate) * 1000.0;
+			errors.rms += off * off / (last - 1);
+			errors.worst = std::max(errors.worst, std::abs(off));
+		}
+		MESSAGE("set, ", gear.what, ": ", std::sqrt(errors.rms), " ms, at worst ", errors.worst);
+		CHECK(errors.missing == 0);
+
+		// As far off as the clock was when it was last asked, which evens out nothing.
+		CHECK(errors.worst < (gear.jitter > 0.0 ? 3.5 : 0.15));
+	}
+}
+
+
+TEST_CASE("Sounds at a set time: one is moved, held, late or taken back as the music's clock goes")
+{
+	Scratch scratch;
+	scratch.Put("tick.wav", Wav(std::vector<float>(4800, 0.5f)));
+	AudioSystem audio{scratch.files, Told()};
+	MusicClock clock;
+	const MusicClock *pClock = nullptr;
+	double now = 0.0;
+	const auto run = [&](double seconds)
+	{
+		const std::vector<float> heard = Mix(audio, now, seconds, [&](double) { return pClock; });
+		now += seconds;
+		const auto first = std::ranges::find_if(heard, [](float sample) { return sample > 0.1f; });
+		return first == heard.end()
+		           ? -1.0
+		           : now - seconds + static_cast<double>(first - heard.begin()) / kRate;
+	};
+	const auto give = [&](double place, bool drops)
+	{
+		return audio.PlayFlat(
+		    "tick.wav", Audio::Bus::Effects, false, 1.0f, Audio::Due{.at = place, .dropsLate = drops});
+	};
+	const auto near = [](double time) { return doctest::Approx(time).epsilon(0.0005); };
+
+	// With no clock it waits, and then for the place, a stop and a tempo in between.
+	const SourceHandle held = give(8.0, true);
+	CHECK(run(1.0) == -1.0);
+	clock.Set(At(1.0), 0.0, 120.0);
+	pClock = &clock;
+	CHECK(run(1.0) == -1.0);
+	clock.Set(At(2.0), 2.0, 0.0);
+	CHECK(run(5.0) == -1.0);
+	CHECK(audio.IsPlaying(held));
+	clock.Set(At(7.0), 2.0, 240.0);
+	CHECK(run(2.0) == near(8.5));
+	CHECK_FALSE(audio.IsPlaying(held));
+
+	// Passed by a jump: let go, or at once.
+	clock.Set(At(9.0), 10.0, 120.0);
+	const SourceHandle drops = give(14.0, true);
+	CHECK(run(0.5) == -1.0);
+	CHECK(audio.IsPlaying(drops));
+	clock.Set(At(9.5), 16.0, 120.0);
+	CHECK(run(0.5) == -1.0);
+	CHECK_FALSE(audio.IsPlaying(drops));
+	give(20.0, false);
+	CHECK(run(0.5) == -1.0);
+	clock = {};
+	clock.Set(At(10.5), 24.0, 120.0);
+	CHECK(run(0.5) == near(10.5));
+
+	// Given late by a time.
+	CHECK(
+	    audio.PlayFlat(
+	        "tick.wav", Audio::Bus::Effects, false, 1.0f,
+	        Audio::Due{.at = At(10.9), .dropsLate = true}) == SourceHandle{});
+	audio.PlayFlat("tick.wav", Audio::Bus::Effects, false, 1.0f, Audio::Due{.at = At(10.9)});
+	CHECK(run(0.5) == near(11.0));
+
+	// Taken back; and one that has begun is stopped as any other.
+	audio.Stop(give(27.0, false));
+	const SourceHandle begun = give(28.0, false);
+	CHECK(run(1.05) == near(12.5));
+	CHECK(audio.IsPlaying(begun));
+	audio.Stop(begun, 0.01f);
+	(void)run(0.05);
+	CHECK_FALSE(audio.IsPlaying(begun));
+	CHECK(audio.Playing() == 0);
+	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE(
+    "Sounds at a set time: JACK's delay is counted, and a device's mix is not met as one is moved")
+{
+	Scratch scratch;
+	std::vector<float> click(480);
+	click[0] = 0.5f;
+	scratch.Put("click.wav", Wav(click));
+	{
+		JackServer server;
+		for (const char *pPort : {"card:playback_1", "card:playback_2"})
+			server.jack.Find(pPort)->latency = 9600;
+		AudioSystem audio{scratch.files, Told(Output::Jack)};
+		const Clock::time_point began = server.at;
+		(void)server.Run(1, 480);
+		audio.PlayFlat(
+		    "click.wav", Audio::Bus::Effects, false, 1.0f,
+		    Audio::Due{.at = began + std::chrono::seconds{1}});
+		std::vector<float> heard(480);
+		for (int cycle = 0; cycle < 100; ++cycle)
+		{
+			audio.Update();
+			const std::vector<float> more = server.Run(1, 480);
+			heard.insert(heard.end(), more.begin(), more.end());
+		}
+
+		// 0.2 s before it is to be heard it left for the card.
+		const auto most = std::ranges::max_element(heard) - heard.begin();
+		CHECK(std::abs(static_cast<double>(most) - 0.8 * kRate - kSoundLate) <= 1.0);
+	}
+	AudioSystem audio{scratch.files, Told(Output::Null)};
+	MusicClock clock;
+	clock.Set(Clock::now(), 0.0, 600.0);
+	std::vector<SourceHandle> given;
+	for (int turn = 0; turn < 200; ++turn)
+	{
+		clock.SetTempo(Clock::now(), turn % 2 == 0 ? 640.0 : 560.0);
+		given.push_back(audio.PlayFlat(
+		    "click.wav", Audio::Bus::Effects, false, 1.0f,
+		    Audio::Due{.at = *clock.PlaceAt(Clock::now()) + turn % 5, .dropsLate = turn % 3 == 0}));
+		if (turn % 7 == 0)
+			audio.Stop(given[given.size() / 2]);
+		audio.SetMusicClock(&clock);
+		audio.Update();
+		std::this_thread::sleep_for(std::chrono::milliseconds{3});
+	}
+	CHECK(audio.Problems() == 0);
 }
 
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <map>
 #include <string>
 #include <string_view>
 
@@ -26,6 +27,19 @@ class LabMusic
 	bool Drums() const
 	{
 		return m_drums;
+	}
+
+
+	// A metronome's tick on each crotchet, louder on the first of four, with whatever music there is.
+	void SetTicks(bool on)
+	{
+		m_ticks = on;
+	}
+
+
+	bool Ticks() const
+	{
+		return m_ticks;
 	}
 
 
@@ -60,7 +74,10 @@ class LabMusic
 	static constexpr double kTempo = 120.0;
 
   private:
+	void GiveTicks(Audio::AudioSystem &audio, const Time::MusicClock *pClock, Clock::time_point now);
+
 	bool m_drums{false};
+	bool m_ticks{false};
 	double m_speed{1.0};
 
 	// What plays, or empty; when that begins; and by what clock.
@@ -68,5 +85,8 @@ class LabMusic
 	Clock::time_point m_begins;
 	Time::MusicClock m_own;
 	Audio::SourceHandle m_source;
+
+	// The ticks given and not yet gone by, by their crotchets.
+	std::map<int, Audio::SourceHandle> m_given;
 };
 } // namespace Jettison::SoundLab

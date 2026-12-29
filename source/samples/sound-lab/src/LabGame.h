@@ -373,6 +373,7 @@ class LabGame final : public App::Game
 		Input::ActionId drums;
 		Input::ActionId slower;
 		Input::ActionId faster;
+		Input::ActionId ticks;
 		std::vector<Input::ActionId> places;
 	};
 	Actions m_actions;

@@ -51,7 +51,8 @@ Then recorded music by whichever clock (the user's, 2026-12-30).
 
 - **[Music by a clock](../../../audio.md#music-by-a-clock)**, `AudioSystem::SetMusicClock`: a piece that says its tempo and first beat, by `defs/music`, is played at the clock's tempo and place, whether the engine leads or a `MidiFollower` does. Resampled, so its pitch goes with it ([why](../../../decisions.md#audio)); small errors taken up slowly, and a jump only where the clock has one.
 - **[A game's own stretcher](../../../audio.md#a-games-own-stretcher)**, `Audio::MusicStretcher`: a game that wants the pitch kept gives `PlayMusic` one, which is handed the piece's frames and says its delay, and the engine keeps it on the clock. The engine has none itself, being one sort of game's want (the user's question, 2026-12-30). A worked example with a library is on the branch `j207-music-stretched`, which is not to be merged.
-- **The sound lab**'s own music goes by its clock, or by one that comes; L plays drums over a chord, and [ and ] turn the tempo.
+- **[Sounds at a set time](../../../audio.md#sounds-at-a-set-time)**, `Audio::Due`: a tick, a count-in or a drum given ahead by a time or a place in the music, heard to the sample, moved as the clock's tempo is, and taken back by `Stop`.
+- **The sound lab**'s own music goes by its clock, or by one that comes; L plays drums over a chord, U a metronome's tick on the beat, and [ and ] turn the tempo.
 
 **Met by test**, by the suites `input`, `audio`, `time`, `platform` and `sample-sound-lab`, an instrument being a port the suite makes:
 
@@ -65,99 +66,56 @@ Then recorded music by whichever clock (the user's, 2026-12-30).
 - Every note of a part went once and was let go, by 30 random runs of stops, jumps, tempos, delays and long frames, and at a port's closing, a crash, an abort, SIGINT, SIGTERM and SIGHUP.
 - An input whose own sound was fed back to it, 11 to 200 ms later and 1.2 to 6 times as loud, by one pitch or all, was cut in each of 18 ways and let nothing out over 3 dB under full scale. It had come to that for 0.4 s or less by then, but for the slowest, 1.2 times as loud each 200 ms: 1.3 s. A held chord and a struck one, a note with a tremolo, drums and a swelling roll, their peaks at full scale, were not cut in 12 s of each.
 - Music by a clock had its beats within 0.01 ms of a steady one's at 0.8 to 1.25 of its tempo, 0.32 of one that jitters by 1 ms, and 2.0 through steps and ramps between 100 and 140 a minute, [and was back on it after](../../../audio.md#music-by-a-clock); by the suite's JACK as each beat left the card, 200 ms of delay counted. With no clock it is its file, to the bit. A plain stretcher of the suite's was within 0.1 ms, at four delays up to 8192 frames and 0.8 to 2 times the tempo.
+- A sound at a set time was at its sample, by blocks of 1 to 4096 frames and by the suite's JACK with 200 ms of delay; on the beat to 0.08 ms at worst through the same steps and ramps, and 1.8 of a clock that jitters by 1. The lab's metronome was on every crotchet to the sample as the tempo was turned.
 - On the user's machine the ports are listed by their names, and `MidiSport 4x4 MIDI 1` opened and was listened to for three seconds, with nothing played on it.
 
 ## What remains
 
-### The user's instruments
+The user's own steps, and nothing else: a quarter of an hour in one sitting. No real instrument, input or gear has been met yet. What is to be written down is marked **Tell us**.
 
-Nothing has yet been played on a real instrument. They are a Roland FP-30X, whose one USB port carries MIDI and sound ([Roland](https://www.roland.com/global/products/fp-30x/specifications/)), and a Korg Triton. The Roland by its USB, and the Triton's MIDI out into any input of the MidiSport, then:
+**Set up first.** The Roland FP-30X by its USB. The Triton's MIDI out into an input of the MidiSport, and the MidiSport's output of the same number into the Triton's MIDI in: by another number its clock could come back and be followed. The guitar in the Scarlett's input 1, set to *INST*, its *direct monitor* off. Every volume low.
 
-1. `scripts/sound-lab.sh`, and press M. The line at the top left names the ports. *Midi Through* is the kernel's own, and stays silent.
-2. Play a note, let it go, press the pedal and let it go. Each is a line: its time in seconds, how hard, and *Shown after*, how old it was when the frame took it, which should be
-   under two frames' time. *After last* is the milliseconds since the note struck before.
-3. Look at the piano at the foot of the screen, on the left, as you play: each key is lit while you hold it, brighter for one struck harder, and the pedals' lamps with your feet. On the Triton turn the joystick and change the programme: the bars move, and the programme is named. Tell us what does not show.
-4. Play a run as fast as you can, and a chord. No note is missing, and a chord's are a millisecond or so apart, the cable bringing one at a time.
-5. Pull the Roland's USB out, and then the MidiSport's: *(unplugged)* comes beside its ports. Put it back: that goes within a second or two, and notes come again.
-6. Press M again: music plays, and *In the music* says where in it each note was struck. Leave it for ten seconds, and read how near their time the sound card's blocks come. Tell us that number: it is the one
-   that could not be measured here.
-7. Press M again: it is off. With both out, M says there is no port, or names *Midi Through* alone.
+### 1. Start
 
-### The user's guitar, microphone and a cable
+1. `PIPEWIRE_LATENCY=128/48000 scripts/sound-lab.sh --jack`. The terminal says *Playing through JACK at 48000 Hz*. **Tell us** the words after it if it says *No JACK*.
+2. Press I, time after time, to go through the inputs, and stop at the guitar's, `Scarlett 2i2 USB:capture_FL` or the like. Do not press O yet. **Tell us** whether the Roland is among the inputs.
+3. Leave that input open: the last line at the foot of the screen counts the *blocks dropped* since it was opened, and is read in part 4.
 
-Nothing has yet come in by a real card. The Scarlett first: its *direct monitor* off, or all is heard twice.
+### 2. The Roland
 
-**The delay**, by a cable from one line output at the back to input 1 at the front, that input set to *LINE*, and the monitors off or unplugged:
+1. Press M. The ports are named at the top left. Play a note, a run as fast as you can, a chord, and the pedals. Each is a line, and the piano at the foot of the screen, on the left, shows it. **Tell us** the largest *Shown after*, and anything that is missing.
+2. Press M again: music. Play to it for ten seconds. **Tell us** how near their time the sound card's blocks come, at the top left.
+3. Press N until the line names the Roland, and B: it plays a note each half second, shown on the right. Press the comma or the full stop until it is in time with the music. **Tell us** that number.
+4. Play along with it, then take your hands off. **Tell us** whether the left lights by itself, and, of a key that both of you hold, whether its release cuts your note short.
+5. Pull its USB out as it plays, and put it back: *(unplugged)* comes and goes, and it plays on in time.
+6. Press B as a note sounds: it stops at once.
 
-1. `scripts/sound-lab.sh --jack`. The terminal says *Playing through JACK at 48000 Hz*. If it says *No JACK* instead, tell us the words after it.
-2. Press I until the line at the foot of the screen names the input the cable is in, `Scarlett 2i2 USB:capture_FL` for the first.
-3. Turn the Scarlett's volume and that input's gain half way up, and press K. A click goes out, and half a second later the last line says how long it was coming back, and what JACK says it should be. Press K three times: it should be the same each time to a frame or two.
-   If it says the click did not come back, turn both up.
-4. Quit, and do it again as `PIPEWIRE_LATENCY=128/48000 scripts/sound-lab.sh --jack`, which asks PipeWire for shorter blocks for as long as the lab runs.
-5. Tell us both lines of each. JACK says 53.33 ms for the first and 16.00 for the second, if nothing else asks for another block.
+### 3. The Triton
 
-**Ten minutes without a drop.** With the input still open, read the number of *blocks dropped*, which may have gone up by one or two as the input was opened. Leave the lab for ten minutes, walking about in it for some of them, and read it again: it is the same. Once with the 128 frames too.
+1. Play a note, turn the joystick and change the programme: the left piano shows all three. **Tell us** what does not show.
+2. Set its clock to external MIDI in its global settings, choose a pattern or a song, and press N until the line names its port. Press L for the drums, U for a metronome on them, and C: the Triton starts, at 120 or nearly.
+3. Listen to the drums and the metronome. **Tell us** whether the tick sits on the drums. Then to the Triton: press the comma or the full stop until it does too. **Tell us** that number.
+4. Press ] up to 1.25 and [ down to 0.8. The drums, the tick and the Triton go together, with no click and no beat lost. **Tell us** from which number on the drums' pitch, which goes with the tempo, is wrong to you. Come back to 1.
+5. Press C twice: it stops, and starts again with the music. Press C once more, so that it is off.
+6. Now it leads: set its clock to internal and to send MIDI clock, and start it; or put the drum machine's MIDI out in its place, and start that. Its line at the top left says its tempo and *locked*, a lamp lights on its beat, and the drums of L go by it. Turn its tempo slowly, then at once; stop it, and continue.
+   **Tell us** which machine it was, how far the tempo shown is from its own, and whether the lamp or the drums were ever off its beat.
+7. Pull that MIDI cable as it plays, for a second: *not locked*, and the beat goes on; put back, it is *locked* and still on the beat.
+8. Stop it, and press L and U so that nothing plays.
 
-**Whether the desk would howl**, before anything is heard. A desk that sends the computer's sound back to the input goes round and round, louder each time. All as you mean to use it, monitors turned low, and nothing playing:
+### 4. The desk, before anything is heard of an input
 
-1. Press I until the input is named that the desk's send comes in by, and press K. A quiet click goes out.
-2. *The click did not come back* is what is wanted: nothing sends the output to this input. If it says *What goes out comes back to this input at -6 dB*, it will howl from a gain of about +6 dB on. On the Mackie turn down the AUX send of the channel that the computer comes in by, and press K again, until it does not come back.
-   With *Too much else comes in to tell*, stop what plays.
-3. Do it with the microphone's own input too, the speakers as loud as you mean to have them. Tell us the lines.
+1. Read *blocks dropped*, ten minutes or more after the input was opened. **Tell us** the number.
+2. The desk as you mean to use it, and the monitors turned low. Press K. *The click did not come back* is what is wanted. If it says *What goes out comes back to this input at -6 dB*, it would howl from a gain of about +6 dB on: on the Mackie turn down the AUX send of the channel the computer comes in by, and press K again.
+3. The same for the input the desk's send comes in by, and the microphone's, by I. **Tell us** the line of each.
 
-**Hearing yourself, with headphones on and the monitors off**, since a microphone heard by speakers howls:
+### 5. The guitar
 
-1. The guitar in input 1, set to *INST*, or a microphone in it. Press I until that input is named, and play: the meter moves, and the loudest does not reach its end.
-2. Press O, and read what it warns of. Nothing plays yet. Press O again: you hear yourself through the mix, quiet at first and whole after a second. If it says *Howling: cut*, do as it says; if you were only playing loud, tell us what. Press = and - for the gain: the meter stays as it was, since it is of what came in and the gain is where a game's effects would be.
-3. With 1024 frames it is heard late, some 53 ms, and with the 128 it should feel at once, or nearly. Tell us whether it does.
-4. Pull the Scarlett's USB out and put it back: *(unplugged)* comes and goes, and you hear yourself again. Tell us if the sound itself does not come back.
-5. Press I until nothing is named. Each input starts unheard, whatever the last was.
-
-**The Roland by USB**, whose one cable carries its sound too: if Linux has it as a card, its two channels are among the inputs that I goes through. That is untried.
-
-### The user's Triton and piano, sent to
-
-Nothing has yet been sent to a real instrument. The lab sends to none until N chooses it, and then nothing until B or C. Turn each instrument's volume down first.
-
-**The Triton following the clock.** A MIDI out of the MidiSport into the Triton's MIDI in, and the Triton's MIDI out into the MidiSport's input of the same number, or unplugged: by another number its clock could come back and be followed. In its global MIDI settings its clock is set to external MIDI.
-
-1. `scripts/sound-lab.sh`, and press N until the line at the top left names that port of the MidiSport. The line says pattern off, clock off. If C is refused later, since the Triton's own clock is followed, set that to external and press M until it is off.
-2. Choose a pattern, a song or an arpeggio on the Triton, and press C. The lab's music begins. The Triton shows 120, or nearly, and starts by itself; an arpeggio wants keys held.
-3. Listen for a minute to the two together. If the Triton is behind, press the comma until it is not, and if it is ahead, the full stop. Tell us the number.
-4. Press C: the Triton stops. Press it again: the music begins again, and the Triton with it.
-5. Close the lab with the clock on: the Triton stops.
-
-**The piano playing the pattern.** The Roland by its USB.
-
-1. Press N until the line names the Roland, and press B. It plays a note each half second, up and down four chords, in time with the lab's music, and the keys on the right of the screen show each as it goes.
-2. Turn the delay as above, and tell us its number.
-3. Press B as a note sounds: it stops at once. Again, and close the lab as one sounds: that stops too.
-4. Again, and pull the USB out, and put it back: within a second or two it plays on, in time.
-5. Heard and played on at once: press M, and play along with the pattern. What you play is on the left at the foot of the screen and what is sent on the right, and none of yours is missing. Take your hands off: if the left lights by itself, the piano sends back what it is sent. Tell us whether it does.
-6. With both on, press the key that the pattern holds, and tell us whether its release cuts your note short.
-
-### Music at another tempo, by the user's ear
-
-1. `scripts/sound-lab.sh`, and press L: drums over a held chord, at their own tempo.
-2. Press ] once and again, up to 1.25, and [ down to 0.8. Each press bends it to the new tempo with no click, a beat lost or a beat doubled, and its pitch goes with it. Tell us from which number on the pitch is wrong to you: it is from there that a game would want a stretcher.
-3. With N and C the Triton follows it as it is turned.
-4. With the drum machine leading, as below, and M pressed, the drums of L go by it: on its beat, silent when it stops, and on from where it was at a continue. Tell us whether the two are ever apart to the ear, with `--jack`, since any other output's own delay is not known.
-
-The engine has no way to give a sound a time of its own yet (a click on a beat to come), so there is nothing else of it that could go by a clock.
-
-### The user's drum machine
-
-No real gear's clock has been followed yet. Its MIDI out goes into any input of the MidiSport, and it is set to send MIDI clock (*clock out*, *sync out* or *master* in its MIDI settings). Then:
-
-1. `scripts/sound-lab.sh`, and press M. A line with a small lamp comes for the port as soon as it ticks, which for some gear is only once it plays: its tempo, *not locked*, and *locked* within half a crotchet.
-   The tempo should be the one set on the machine, and hold still to the tenth, or nearly.
-2. Press start on it. The beat counts from 1, and the lamp lights on each beat, with the machine's own.
-3. Turn its tempo slowly, then make it jump, by tap or by another pattern. The number follows, *not locked* for a moment at a jump, and the lamp is still on the beat after it.
-4. Stop: *waiting for its start*. Continue, if it has that: the beat goes on from where it was, and with start from 1.
-5. Pull its MIDI cable as it plays: within half a second *not locked*, a warning in the terminal, and the beat goes on. Put it back: *locked*, and still on the beat.
-6. Leave it for five minutes: the lamp is still with it.
-
-Tell us what the machine is, how far the tempo shown is from its own, and whether the lamp was ever off the beat.
+1. Headphones on and the monitors off. Press I until the guitar's input is named, and play: the meter moves, and does not reach its end.
+2. Press O, read what it warns of, and press O again: you hear yourself, whole after a second. Press = and -: you are louder and softer, and the meter stays as it was. **Tell us** whether it feels at once, and if it says *Howling: cut* as you only play loud, what you played.
+3. Pull the Scarlett's USB out and put it back. **Tell us** if you do not hear yourself again.
+4. Last, the delay. A cable from one of the Scarlett's line outputs into input 1, now set to *LINE*, its volume and gain half way up, and press K three times. **Tell us** the line, and whether it was the same each time to a frame or two. JACK says 16.00 ms.
+5. Press B with the Roland named by N, and close the lab as a note sounds: the note ends.
+6. `scripts/sound-lab.sh --jack`, without the rest, I to the same input, and K three times. **Tell us** the line. JACK says 53.33 ms.
 
 **Done when**
 

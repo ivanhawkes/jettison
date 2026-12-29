@@ -413,3 +413,10 @@ for bar, notes in ((0, (45, 57, 60, 64)), (2, (41, 57, 60, 65))):
 write('drums-and-chord.wav', 1,
       [d + h for d, h in zip(normalise(drums, 0.6), normalise(held, 0.25))])
 print('Wrote drums-and-chord.wav here; encode it with flac.')
+
+# A metronome's tick, for the sound lab: a wood block's knock, its attack the first sample.
+tick = [sum(level * math.cos(2 * math.pi * hertz * i / RATE) * math.exp(-i / (ring * RATE))
+            for hertz, level, ring in ((1900.0, 1.0, 0.006), (2950.0, 0.6, 0.004))) for i in range(int(0.05 * RATE))]
+write(os.path.join(ROOT, '..', '..', '..', 'samples', 'sound-lab', 'assets', 'audio', 'lab', 'tick.wav'), 1,
+      normalise(tick, 0.8))
+print('Wrote the metronome\'s tick to the sound lab.')

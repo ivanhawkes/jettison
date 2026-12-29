@@ -254,6 +254,7 @@ void LabGame::Register(App::Shell &shell)
 	m_actions.drums = button("lab_drums", Character('l'));
 	m_actions.slower = button("lab_slower", Character('['));
 	m_actions.faster = button("lab_faster", Character(']'));
+	m_actions.ticks = button("lab_ticks", Character('u'));
 	for (std::size_t place = 0; place < Places().size(); ++place)
 		m_actions.places.push_back(
 		    button(std::format("lab_place_{}", place + 1), Character(static_cast<char>('1' + place))));
@@ -334,7 +335,7 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 	console.RegisterCommand(
 	    "drums",
 	    "Plays drums and a held chord by the lab's clock, or by one that is followed: drums "
-	    "<on|off>|speed <0.8 to 1.25>, as a share of their own tempo",
+	    "<on|off>|speed <0.8 to 1.25>, as a share of their own tempo|ticks <on|off>, a metronome's",
 	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
 		    if (arguments.size() == 1 && Core::ParseSwitch(arguments[0]))
@@ -343,8 +344,12 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 		        arguments.size() == 2 && arguments[0] == "speed" &&
 		        Core::ParseNumber<double>(arguments[1]))
 			    m_music.SetSpeed(*Core::ParseNumber<double>(arguments[1]));
+		    else if (
+		        arguments.size() == 2 && arguments[0] == "ticks" && Core::ParseSwitch(arguments[1]))
+			    m_music.SetTicks(*Core::ParseSwitch(arguments[1]));
 		    else
-			    throw std::invalid_argument{"takes on, off, or speed and a number"};
+			    throw std::invalid_argument{
+			        "takes on, off, speed and a number, or ticks and on or off"};
 	    });
 	console.RegisterCommand(
 	    "live",
@@ -878,6 +883,8 @@ void LabGame::PollSend(const Input::InputSystem &input, Audio::AudioSystem *pAud
 		TurnSpeed(-1);
 	if (input.WasPressedThisFrame(m_actions.faster))
 		TurnSpeed(1);
+	if (input.WasPressedThisFrame(m_actions.ticks))
+		m_music.SetTicks(!m_music.Ticks());
 
 	const Time::MusicClock *pFollowed = m_midi.Followed();
 	m_music.Update(pAudio, pFollowed, m_send.Sends() || m_midi.IsListening() == Listening::Along);

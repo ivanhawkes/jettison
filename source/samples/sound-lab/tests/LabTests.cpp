@@ -1246,6 +1246,13 @@ TEST_CASE("The lab: drums and a chord go by its clock, turned by the keys, or by
 	CHECK(
 	    music.By(nullptr)->TempoAt(std::chrono::steady_clock::now() + std::chrono::seconds{1}) ==
 	    102.0);
+	const std::size_t playing = lab.shell.audio->Playing();
+	press('u', 1);
+	CHECK(shown().find(" a minute, with a tick on the beat. ") != std::string::npos);
+	CHECK(lab.shell.audio->Playing() > playing);
+	lab.Say("drums ticks off");
+	lab.Frames(1);
+	CHECK(lab.shell.audio->Playing() == playing);
 	press(']', 3);
 	CHECK(music.Speed() == 1.0);
 	press(']', 9);
@@ -1271,6 +1278,52 @@ TEST_CASE("The lab: drums and a chord go by its clock, turned by the keys, or by
 	CHECK(shown().empty());
 	lab.Say("drums on");
 	CHECK(music.Drums());
+}
+
+
+TEST_CASE(
+    "The lab: its metronome ticks on each crotchet of the clock, to the sample, as that is turned")
+{
+	using namespace std::chrono_literals;
+	Vfs::FileSystem files;
+	files.AddMount({"base", JETTISON_SOUND_LAB_COOKED});
+	constexpr int kBlocks = 600;
+	const auto mix = [&](bool ticks)
+	{
+		Audio::AudioSystem audio{files, {.output = Audio::Output::None}};
+		LabMusic music;
+		music.SetTicks(ticks);
+		std::vector<float> heard;
+		std::vector<float> out(Audio::kMixChannels * Audio::kMixRate / 100);
+		for (int block = 0; block < kBlocks; ++block)
+		{
+			const LabMusic::Clock::time_point now{block * 10ms};
+			if (block == 220)
+				music.SetSpeed(1.25, now);
+			music.Update(&audio, nullptr, true, now);
+			audio.Update();
+			audio.Mix(out);
+			for (std::size_t at = 0; at < out.size(); at += Audio::kMixChannels)
+				heard.push_back(out[at]);
+		}
+		CHECK(audio.Problems() == 0);
+		return heard;
+	};
+	const std::vector<float> without = mix(false);
+	const std::vector<float> with = mix(true);
+
+	// It begins at 0.2 s, and at 2.2, on the fifth crotchet, is turned to 150 a minute.
+	constexpr std::size_t kTick = 2400;
+	std::vector<std::size_t> ticks;
+	for (std::size_t at = 0; at < with.size(); ++at)
+		if (with[at] != without[at] && (ticks.empty() || at > ticks.back() + kTick + 100))
+			ticks.push_back(at);
+	std::vector<std::size_t> due;
+	for (int crotchet = 0; crotchet < 4; ++crotchet)
+		due.push_back(9600 + static_cast<std::size_t>(crotchet) * 24000 + 3);
+	for (std::size_t at = 105600; at < with.size(); at += 19200)
+		due.push_back(at + 3);
+	CHECK(ticks == due);
 }
 
 

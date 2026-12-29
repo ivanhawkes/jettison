@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include <jettison/acoustics/Air.h>
@@ -70,6 +71,18 @@ struct Falloff
 	float rolloff{1.0f};
 
 	bool operator==(const Falloff &) const = default;
+};
+
+// When a sound that is given ahead is heard (AudioSystem::Play, PlayFlat), OutputDelay counted: at a
+// time by the steady clock, or at a place in the music, in crotchets, whenever the music's clock has it
+// there (AudioSystem::SetMusicClock).
+struct Due
+{
+	std::variant<std::chrono::steady_clock::time_point, double> at;
+
+	// Whether one that is late, given so or passed as the clock jumps, is let go unheard, and not
+	// played at once.
+	bool dropsLate{false};
 };
 
 // The mixer's rate, in frames a second, which every sound is decoded to once: what desktop devices
@@ -593,13 +606,21 @@ class AudioSystem
 	// one ends. A positioned sound should be mono: miniaudio places a stereo one's channels about the
 	// point. It starts at the volume, SetVolume's, faded in from silence over fadeSeconds. An empty
 	// handle (index 0) when the sound could not be played, which is logged and counted.
+	//
+	// With a due it is given ahead, and its first sample is the mix's at that time, to the sample,
+	// whatever the blocks and frames. Until then it waits: its handle names it, all that is set of it
+	// holds, and Stop takes it back. One for a place moves as the music's clock does, by a tempo, a
+	// jump or a stop, up to 50 ms before it is due, and waits for as long as that clock is not going
+	// there. An empty handle too for one that is late and drops.
 	SourceHandle Play(
 	    std::string_view virtualPath, Bus bus, const glm::dvec3 &position, bool loop = false,
-	    const Falloff &falloff = {}, float volume = 1.0f, float fadeSeconds = 0.0f);
+	    const Falloff &falloff = {}, float volume = 1.0f, float fadeSeconds = 0.0f,
+	    const std::optional<Due> &due = {});
 
 	// A sound with no position, heard alike wherever the listener is: the UI's.
 	SourceHandle PlayFlat(
-	    std::string_view virtualPath, Bus bus, bool loop = false, float volume = 1.0f);
+	    std::string_view virtualPath, Bus bus, bool loop = false, float volume = 1.0f,
+	    const std::optional<Due> &due = {});
 
 	// A sound fed as it plays, at a position as Play's is, until Stop: held until then, and read on
 	// miniaudio's mixing thread. An empty handle, logged and counted, for a feed of no channels, more
@@ -643,7 +664,8 @@ class AudioSystem
 	// It jumps, and falls silent, only as the clock does; what little it is off by it takes up. It is
 	// silent while the clock has no place or stands, and at less than a quarter of its own tempo or
 	// more than four times it. With null, as the system starts, it goes on from where it is at its own
-	// tempo. A playlist's pieces go by no clock.
+	// tempo. A playlist's pieces go by no clock. What is due at a place (Due) goes by the same clock,
+	// whatever music plays, and with null waits.
 	//
 	// The clock is not one set from where the same piece is (PlayPositionAt): it would lead itself.
 	void SetMusicClock(const Time::MusicClock *pClock);
@@ -833,11 +855,12 @@ class AudioSystem
 	// a handle that names nothing.
 	double PlayPosition(SourceHandle source) const;
 
-	// The same as it was, or will be if the sound goes on as it is, at a time: where in the music a
-	// note was struck (Input::MidiMessage::at), to a part of a sample and not to a block. Less than 0
-	// for a time before the sound began. It is what was being mixed then: what was heard then was mixed
-	// earlier, by as long as the device holds it, which is the same from one note to the next. With no
-	// device the mixer began with the clock: a time is the seconds of output mixed since its epoch.
+	// The same as it was, or will be if the sound goes on or begins as it is to, at a time: where in
+	// the music a note was struck (Input::MidiMessage::at), to a part of a sample and not to a block.
+	// Less than 0 for a time before the sound began. It is what was being mixed then: what was heard
+	// then was mixed earlier, by as long as the device holds it, which is the same from one note to the
+	// next. With no device the mixer began with the clock: a time is the seconds of output mixed since
+	// its epoch.
 	double PlayPositionAt(SourceHandle source, std::chrono::steady_clock::time_point time) const;
 
 	// What the sound says. A line needs none: one that plays once on the voice bus is one.
@@ -926,7 +949,7 @@ class AudioSystem
 	// A sound made and not yet started, placed and at its volume, then started: the handle as given.
 	SourceHandle StartPlaced(
 	    SourceHandle handle, Bus bus, const glm::dvec3 &position, const Falloff &falloff, float volume,
-	    float fadeSeconds);
+	    float fadeSeconds, const std::optional<Due> &due = {});
 
 	std::unique_ptr<Detail::AudioState> m_pState;
 };

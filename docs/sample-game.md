@@ -424,6 +424,7 @@ loudspeaker or two and a **plinth**, whose screen says how large the room is, wh
 | B | Plays a pattern on it, a note a crotchet in time with the lab's music, or stops |
 | C | Sends it a MIDI clock by that music, 120 a minute until it is turned, or stops. A clock that comes, with M, leads both instead once it has begun, and has them stand while it is stopped |
 | L | Plays drums over a held chord, four bars at 120 a minute, or stops. `drums <on\|off>` in the console |
+| U | A [metronome's tick](audio.md#sounds-at-a-set-time) on each crotchet of whatever music the lab has, louder on the first of four, or none. `drums ticks <on\|off>` in the console |
 | [ and ] | Has the lab's music, these drums or the quiet music of M, B and C, go slower or faster by a twentieth, from 0.8 to 1.25 of its tempo, [its pitch with it](audio.md#music-by-a-clock), and what is sent with it. `drums speed 1.1` in the console. While a clock that comes leads, with M, the music goes by that |
 | , and . | Has it all go 5 ms earlier or later. In the console these are `send next\|open <port>\|test\|off\|pattern <on\|off>\|clock <on\|off>\|delay <milliseconds>` |
 | I | Listens to the next [live input](audio.md#live-input), an instrument's or a microphone's, or to none after the last: how loud it comes, the delays JACK says it has, and the blocks dropped since. It wants `--jack` |

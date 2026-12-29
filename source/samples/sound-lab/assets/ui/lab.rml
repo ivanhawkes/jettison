@@ -77,7 +77,7 @@
 	<div id="listen">
 		<div class="muted">M  hears instruments by MIDI, again with music, again off · I  the next live input · O  hear it, with headphones on · - and =  its gain · K  whether the sound comes back to it, and how late</div>
 		<div class="muted">N  the next MIDI port to send to · B  a pattern played on it · C  a clock for it to follow · , and .  5 ms earlier or later</div>
-		<div class="muted">L  drums and a chord · [ and ]  the music slower or faster, 0.8 to 1.25 of its tempo, its pitch with it</div>
+		<div class="muted">L  drums and a chord · U  a metronome's tick on the beat · [ and ]  the music slower or faster, 0.8 to 1.25 of its tempo, its pitch with it</div>
 		<div id="send">{{screen.send}}</div>
 		<div>{{screen.music}}</div>
 	</div>

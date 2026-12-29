@@ -192,6 +192,11 @@ constexpr double kSecondsPerMinute = 60.0;
 // than a clock that is followed corrects itself by, and less than its shortest step.
 constexpr double kLeapFrames = 0.02 * kMixRate;
 
+// A sound that waits is let be once it is due in so many frames, 50 ms: longer than the longest block a
+// sound server asks for, so that the mix cannot come to it as it is moved. And the frame that never is.
+constexpr ma_uint64 kSettledFrames = kMixRate / 20;
+constexpr ma_uint64 kNever = std::numeric_limits<ma_uint64>::max();
+
 
 // The largest sound file played. The test content's music is 1.2 MB of FLAC, and the largest effect
 // 103 KiB of WAV (2026-11-28): this is about six minutes of 16-bit stereo WAV at 48 kHz, or hours of
@@ -1228,6 +1233,10 @@ struct Source
 	ma_uint64 startedAt{0};
 	std::int64_t behind{0};
 
+	// While it waits to begin, when it is to: startedAt is then when that is by the mixer's clock, or
+	// kNever.
+	std::optional<Due> due;
+
 	// How much it matters, in decibels and as a gain (AudioSystem::SetMatters).
 	float matters{0.0f};
 	float weight{1.0f};
@@ -1955,6 +1964,7 @@ class AudioState
 			ma_sound_uninit(source.pSound.get());
 		source.pSound.reset();
 		source.pClocked.reset();
+		source.due.reset();
 		source.pStream.reset();
 		source.pFeed.reset();
 	}
@@ -2318,11 +2328,20 @@ class AudioState
 
 
 	// Starts a sound made and placed, or puts it at rest where it cannot be heard as it starts, or
-	// until the next Update has given it a place.
-	void Begin(Source &source)
+	// until the next Update has given it a place; or has it wait until it is due.
+	void Begin(Source &source, const std::optional<Due> &due = {})
 	{
 		FollowRanks();
 		source.length = LengthOf(source);
+		if (due)
+		{
+			source.due = due;
+			source.startedAt = kNever;
+			ma_sound_set_start_time_in_pcm_frames(source.pSound.get(), kNever);
+			ma_sound_start(source.pSound.get());
+			SetDue(source, nullptr);
+			return;
+		}
 		source.rests = !source.pFeed && source.length > 0;
 		if (source.rests)
 		{
@@ -2333,6 +2352,63 @@ class AudioState
 				Rest(source);
 		}
 		ma_sound_start(source.pSound.get());
+	}
+
+
+	// Has a sound that waits begin when it is due as things are now: never, for a place that the
+	// music's clock, null for none, is not going to. One that is late begins at once, or is let go.
+	void SetDue(Source &source, const Time::MusicClock *pClock)
+	{
+		const ma_uint64 now = ma_engine_get_time_in_pcm_frames(&m_engine);
+		if (source.startedAt < now + kSettledFrames)
+			return;
+		std::optional<MixClock::Clock::time_point> time;
+		bool late = false;
+		if (const auto *pTime = std::get_if<MixClock::Clock::time_point>(&source.due->at))
+			time = *pTime;
+		else if (const double place = std::get<double>(source.due->at); pClock != nullptr)
+		{
+			time = pClock->TimeOf(place);
+			late = !time &&
+			       pClock->PlaceAt(m_clock.TimeOf(static_cast<double>(now)) + OutputDelay()) > place;
+		}
+		const std::int64_t frame =
+		    time ? std::llround(m_clock.FrameAt(*time - OutputDelay())) : std::int64_t{0};
+		late = late || (time && frame < static_cast<std::int64_t>(now));
+		if (late && source.due->dropsLate)
+			return Release(static_cast<std::uint32_t>(&source - m_sources.data()));
+		const ma_uint64 was = std::exchange(
+		    source.startedAt, late   ? now
+		                      : time ? static_cast<ma_uint64>(frame)
+		                             : kNever);
+		ma_sound_set_start_time_in_pcm_frames(source.pSound.get(), source.startedAt);
+
+		// Held up for so long just now that the mix has come to it where it was, it has begun.
+		if (was < ma_engine_get_time_in_pcm_frames(&m_engine))
+		{
+			source.startedAt = was;
+			ma_sound_set_start_time_in_pcm_frames(source.pSound.get(), was);
+		}
+	}
+
+
+	// Whether a sound is still waiting to begin. One that has begun since it was last asked is from
+	// then on as any other, and as if it had been heard all along.
+	bool Waits(Source &source)
+	{
+		if (!source.due || ma_engine_get_time_in_pcm_frames(&m_engine) <= source.startedAt)
+			return source.due.has_value();
+		source.due.reset();
+		source.rests = source.length > 0;
+		if (source.rests)
+			source.pLoudest = LoudestOf(source);
+		source.countedTo = source.startedAt;
+		if (HasRanks(source))
+		{
+			source.rank = 0;
+			source.excused = true;
+		}
+		return false;
 	}
 
 
@@ -2866,8 +2942,8 @@ class AudioState
 		if (m_walls && m_mostReflected > 0)
 			for (Source &source : m_sources)
 			{
-				if (!source.pSound || !source.ring || source.resting || !(source.within > 0.0f) ||
-				    source.room != m_walls->room)
+				if (!source.pSound || source.due || !source.ring || source.resting ||
+				    !(source.within > 0.0f) || source.room != m_walls->room)
 					continue;
 				const Loudness loudness = LoudnessOf(source, false);
 				if (!loudness.unheard)
@@ -3466,11 +3542,11 @@ float AudioSystem::BusVolume(Bus bus) const
 
 SourceHandle AudioSystem::Play(
     std::string_view virtualPath, Bus bus, const glm::dvec3 &position, bool loop,
-    const Falloff &falloff, float volume, float fadeSeconds)
+    const Falloff &falloff, float volume, float fadeSeconds, const std::optional<Due> &due)
 {
 	return StartPlaced(
 	    m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE, loop), bus, position, falloff, volume,
-	    fadeSeconds);
+	    fadeSeconds, due);
 }
 
 
@@ -3485,7 +3561,7 @@ SourceHandle AudioSystem::PlayStream(
 
 SourceHandle AudioSystem::StartPlaced(
     SourceHandle handle, Bus bus, const glm::dvec3 &position, const Falloff &falloff, float volume,
-    float fadeSeconds)
+    float fadeSeconds, const std::optional<Due> &due)
 {
 	Detail::Source *pSource = m_pState->Find(handle);
 	if (pSource == nullptr)
@@ -3525,19 +3601,20 @@ SourceHandle AudioSystem::StartPlaced(
 		return {};
 	if (const ma_uint64 fade = m_pState->Frames(fadeSeconds); fade > 0)
 		ma_sound_set_fade_in_pcm_frames(pSound, 0.0f, 1.0f, fade);
-	m_pState->Begin(*pSource);
-	return handle;
+	m_pState->Begin(*pSource, due);
+	return IsPlaying(handle) ? handle : SourceHandle{};
 }
 
 
-SourceHandle AudioSystem::PlayFlat(std::string_view virtualPath, Bus bus, bool loop, float volume)
+SourceHandle AudioSystem::PlayFlat(
+    std::string_view virtualPath, Bus bus, bool loop, float volume, const std::optional<Due> &due)
 {
 	const SourceHandle handle =
 	    m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE | MA_SOUND_FLAG_NO_SPATIALIZATION, loop);
 	SetVolume(handle, volume);
 	if (Detail::Source *pSource = m_pState->Find(handle))
-		m_pState->Begin(*pSource);
-	return handle;
+		m_pState->Begin(*pSource, due);
+	return IsPlaying(handle) ? handle : SourceHandle{};
 }
 
 
@@ -3588,6 +3665,8 @@ void AudioSystem::SetMusicClock(const Time::MusicClock *pClock)
 	for (Detail::Source &source : m_pState->m_sources)
 		if (source.pClocked)
 			m_pState->Lead(source, pClock);
+		else if (m_pState->Waits(source) && std::holds_alternative<double>(source.due->at))
+			m_pState->SetDue(source, pClock);
 }
 
 
@@ -3597,7 +3676,7 @@ void AudioSystem::Stop(SourceHandle source, float fadeSeconds)
 	if (pSource == nullptr)
 		return;
 	const ma_uint64 fade = m_pState->Frames(fadeSeconds);
-	if (fade == 0 || pSource->resting)
+	if (fade == 0 || pSource->resting || m_pState->Waits(*pSource))
 	{
 		m_pState->Release(source.index);
 		return;
@@ -3926,7 +4005,7 @@ std::vector<HeardSound> AudioSystem::Heard() const
 	for (std::uint32_t index = 1; index < m_pState->m_sources.size(); ++index)
 	{
 		const Detail::Source &source = m_pState->m_sources[index];
-		if (!source.pSound || !source.positioned || source.resting)
+		if (!source.pSound || source.due || !source.positioned || source.resting)
 			continue;
 		const Detail::AudioState::Ringing ringing = m_pState->RingingOf(source);
 		const auto room =
@@ -3998,8 +4077,11 @@ double AudioSystem::PlayPositionAt(
     SourceHandle source, std::chrono::steady_clock::time_point time) const
 {
 	const Detail::Source *pSource = m_pState->Find(source);
-	if (pSource == nullptr)
+	if (pSource == nullptr || (pSource->due && pSource->startedAt == kNever))
 		return 0.0;
+	if (pSource->due)
+		return (m_pState->m_clock.FrameAt(time) - static_cast<double>(pSource->startedAt)) /
+		       m_pState->m_sampleRate;
 
 	// Both of one moment: while a block is mixed the sound's own clock is ahead of the mixer's.
 	const double began = m_pState->m_clock.Between(
@@ -4036,7 +4118,8 @@ std::vector<WordedSound> AudioSystem::Worded() const
 	{
 		const Detail::Source &source = m_pState->m_sources[index];
 		const SourceHandle handle{index, source.generation};
-		if (!source.pSound || (!source.line && source.words.caption.empty()) || !CanBeHeard(handle))
+		if (!source.pSound || source.due || (!source.line && source.words.caption.empty()) ||
+		    !CanBeHeard(handle))
 			continue;
 
 		// Heard at another pitch, it goes at another rate than the clock's.
@@ -4164,6 +4247,9 @@ void AudioSystem::Update()
 	std::vector<Detail::Source> &sources = m_pState->m_sources;
 	m_pState->HearModes();
 	for (Detail::Source &source : sources)
+		if (m_pState->Waits(source) && !std::holds_alternative<double>(source.due->at))
+			m_pState->SetDue(source, nullptr);
+	for (Detail::Source &source : sources)
 		if (source.pSound)
 			m_pState->FindWay(source);
 	m_pState->RankSounds();
@@ -4177,6 +4263,13 @@ void AudioSystem::Update()
 		{
 			m_pState->EaseBack(source);
 			m_pState->RestOrWake(source);
+		}
+
+		if (source.due)
+		{
+			if (source.positioned)
+				m_pState->Place(source);
+			continue;
 		}
 
 		// A looping sound is never at its end; one that ended, or would have by now at rest, or that

@@ -1950,6 +1950,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
     [A game's own stretcher](audio.md#a-games-own-stretcher)
   - **Taken up over half a second and by 1 % at most**, since a jump clicks or repeats, and a bend of 17 cents for so short a time is not heard as one. Rejected: following each time told, which gives jitter as warble.
   - **Decoded whole**, not streamed: a song position may be anywhere, and a page read then is late.
+- **A sound at a set time begins by miniaudio's own start time, which is moved till 50 ms before** (2026-12-30, J207). [Sounds at a set time](audio.md#sounds-at-a-set-time)
+  - **By the mixer, not by a feed of ours**, since miniaudio begins a sound within a block at the sample it is told, and such a sound is then as any other: placed, ringing, ranked and at rest. Music is a feed because it is bent all along; a tick is only begun.
+  - **Let be in the last 50 ms**, longer than the longest block a sound server asks for. The mix thread reads the time as it comes to it, and one moved later as it began would stop and begin again.
+  - **An argument of `Play` and `PlayFlat`**, not parts of a tune as [MIDI output](ui.md#midi-output) has. A game that has a part gives its next second each frame, as the sound lab's metronome does in twenty lines.
 - **JACK is a small client of our own, one for sound out and in, and is met only when it is asked for by name** (2026-12-30, J207). Read in the sources of miniaudio 0.11.26 and PipeWire 1.6.12, and tried
   against a server of our own with a dummy card. [By JACK](audio.md#by-jack)
   - **Not miniaudio's JACK.** It has one device, the default, and joins every port in order, so an input cannot be chosen; and it begins its duplex two blocks ahead, though JACK gives both sides in one call. Ours is fewer than twenty
