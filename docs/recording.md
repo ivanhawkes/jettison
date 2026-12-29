@@ -50,7 +50,7 @@ has every picture asked for. A run that failed leaves none.
 
 The engine's pictures are dithered as they are rounded to 8 bits ([the frame](rendering.md#the-frame)), so what lies between two
 levels is in them. The change of colour to 4:2:0 rounds again, and ffmpeg dithers that only where it comes down from more bits: straight from 8 to 8
-it put the steps back. It goes by 10 bits, therefore, and is dithered on the way down. x264 then smooths off some of the dither, less with more of its
+it put the steps back. It goes by 10 bits, therefore, and is dithered on the way down, by zscale, which scatters what it rounds off: swscale's own dither is a grid of 8 by 8 fixed to the screen, seen on plain walls ([J202](kanban/01-to-do/rendering/p2-is-j202-a-films-dither-is-a-grid.md)). x264 then smooths off some of the dither, less with more of its
 rate given to what is flat (`-aq-strength` 1.3).
 
 `--bits 10` leaves out the way down, and encodes H.264 High 10 from the same pictures: a file a quarter smaller, or in a sky less than half as large, and about as smooth or smoother.

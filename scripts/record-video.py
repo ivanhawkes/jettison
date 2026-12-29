@@ -39,9 +39,10 @@ QUALITY = 16
 
 # The change of colour goes by 10 bits. ffmpeg dithers what it brings down to 8 from more, and not what comes to it at 8:
 # straight to 8 the picture's own dither is rounded off again, which is steps in a slow gradient, of colour most of all.
+# The way down scatters what it rounds off: swscale's own is a grid fixed to the screen, seen on whatever is plain.
 CHANGE_COLOUR = ("scale=threads=8:in_range=full:out_range=limited:out_color_matrix=bt709:"
                  "flags=accurate_rnd+full_chroma_int,format=yuv420p10le,")
-TO_BITS = {8: "scale=threads=8,format=yuv420p,", 10: ""}
+TO_BITS = {8: "zscale=dither=error_diffusion,format=yuv420p,", 10: ""}
 
 # For x264. At 8 bits what is flat and slow gets more of the rate than by default, 1, or its dither is smoothed off.
 ENCODING = {8: ["-profile:v", "high", "-aq-strength", "1.3"], 10: ["-profile:v", "high10"]}

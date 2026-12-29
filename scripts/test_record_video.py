@@ -5,7 +5,9 @@ import array
 import importlib.util
 import itertools
 import os
+import random
 import shutil
+import statistics
 import subprocess
 import sys
 
@@ -119,6 +121,21 @@ def test_a_slow_gradient_has_no_steps(tmp_path, bits):
         seen /= height * block * 2 ** (bits - 8)
         drawn = 16 + sum(shade[left:left + block]) / block * 219 / 255
         assert abs(seen - drawn) < 0.15, left
+
+
+def test_what_is_plain_has_no_grid_fixed_to_the_screen():
+    # A painted wall's grain, by chance, so that a pattern in the picture is the change of colour's own.
+    size, cell = 512, 8
+    chance = random.Random(1)
+    picture = b"".join(bytes([round(chance.gauss(shade, 1.5)) for shade in (120, 126, 130)] + [0])
+                       for _ in range(size * size))
+    change = record_video.pictures_command(f"{size}x{size}", 60, 8, 10, "medium", "-")
+    luma = subprocess.run(
+        [*change[:change.index("-c:v")], "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"],
+        input=picture, check=True, capture_output=True).stdout[:size * size]
+    places = [statistics.fmean(b"".join(luma[y * size + x:(y + 1) * size:cell] for y in range(top, size, cell)))
+              for top in range(cell) for x in range(cell)]
+    assert statistics.pstdev(places) < 0.05
 
 
 def test_an_engine_that_fails_leaves_no_video(tmp_path, engine, monkeypatch, capsys):
