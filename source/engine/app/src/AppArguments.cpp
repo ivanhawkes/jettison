@@ -159,27 +159,27 @@ std::optional<RunCommand> ParseRunCommand(std::string_view text)
 // uses, so the two halves of one exit path arrive together.
 void PrintUsage(const char *argv0)
 {
-	std::cerr
-	    << "Usage: " << argv0
-	    << " [--describe] [--smoke-test] [--assets <directory | pack>] [--content <directory | pack>] "
-	       "[--scene <file>]"
-	       " [--save-scene <file>] [--benchmark <frames>] [--window <width>x<height>]"
-	       " [--[no-]ambient-occlusion] [--bloom <strength>]"
-	       " [--user-dir <directory>]"
-	       " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
-	       "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
-	       "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
-	       "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
-	       "[--[no-]cinematic-hair] [--[no-]fine-smoke] [--plants <off | on | high>] "
-	       "[--probe-updates <off | on | high>] "
-	       "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
-	       " [--no-sound] "
-	       "[--screenshot <file.png> [--after-frames <n>]]"
-	       " [--frame-step <seconds | ratio>] [--record <from> <to> [--record-pictures <file>] "
-	       "[--record-sound <file.wav>] [--record-samples <n>] [--record-shutter <share>] "
-	       "[--record-lead <seconds>] [--record-careful]] [--best] [--run [@<frame> | "
-	       "@<seconds>s] <console command>]..."
-	       " [--offscreen] [--parallel-systems]\n";
+	std::cerr << "Usage: " << argv0
+	          << " [--describe] [--check] [--smoke-test] [--assets <directory | pack>] [--content "
+	             "<directory | pack>] "
+	             "[--scene <file>]"
+	             " [--save-scene <file>] [--benchmark <frames>] [--window <width>x<height>]"
+	             " [--[no-]ambient-occlusion] [--bloom <strength>]"
+	             " [--user-dir <directory>]"
+	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
+	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
+	             "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
+	             "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
+	             "[--[no-]cinematic-hair] [--[no-]fine-smoke] [--plants <off | on | high>] "
+	             "[--probe-updates <off | on | high>] "
+	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
+	             " [--no-sound] "
+	             "[--screenshot <file.png> [--after-frames <n>]]"
+	             " [--frame-step <seconds | ratio>] [--record <from> <to> [--record-pictures <file>] "
+	             "[--record-sound <file.wav>] [--record-samples <n>] [--record-shutter <share>] "
+	             "[--record-lead <seconds>] [--record-careful]] [--best] [--run [@<frame> | "
+	             "@<seconds>s] <console command>]..."
+	             " [--offscreen] [--parallel-systems]\n";
 }
 } // namespace
 
@@ -200,6 +200,8 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.smokeTest = true;
 		else if (argument == "--describe")
 			arguments.describe = true;
+		else if (argument == "--check")
+			arguments.check = true;
 		else if (argument == "--assets" && index + 1 < argc)
 			arguments.assets = std::filesystem::absolute(argv[++index]);
 		else if (argument == "--content" && index + 1 < argc)

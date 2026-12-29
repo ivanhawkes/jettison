@@ -169,7 +169,8 @@ named: {a: {watts: x}, b: {watts: 7}}
 	}
 	CHECK(read.bulb.watts == 60.0f);
 	CHECK(read.glow == Glow::Blinking);
-	CHECK(read.steps == std::vector{0.25f, 0.75f});
+	CHECK(read.steps == std::vector{0.25f, 2.0f, 0.75f});
+	CHECK(read.range == -1.0f);
 	CHECK(read.named.at("b").watts == 7.0f);
 
 	// What is no document of the type is thrown, as without a check.

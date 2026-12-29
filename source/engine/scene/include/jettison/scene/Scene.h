@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -16,6 +17,11 @@
 namespace Jettison::Resource
 {
 class ResourceManager;
+}
+
+namespace Jettison::Serialise
+{
+struct YamlLayer;
 }
 
 namespace Jettison::Vfs
@@ -86,6 +92,14 @@ class Scene
 	// (Vfs::FileSystem::ReadPatched, YamlArchive::ReadLayered). A file that fails, or a patch with no
 	// whole file under it, leaves the scene empty, as LoadText does, and the exception names the path.
 	bool Load(const Vfs::FileSystem &files, std::string_view virtualPath);
+
+	// Tells everything wrong with a scene's text, read as Load reads it and with no resource manager,
+	// model or entity made: what its fields and Validate refuse, the groups it places, and each file it
+	// names that no mount has. A fault names its file, and its line or that of its entity; one of two
+	// scenes, or two placements, that have it is told for each.
+	static void Check(
+	    std::span<const Serialise::YamlLayer> layers, const Vfs::FileSystem &files,
+	    const std::function<void(const std::string &fault)> &told);
 
 	// Writes the file whole or not at all (Core::WriteFileDurably): a write that fails throws, naming
 	// the path, and leaves any file there as it was.

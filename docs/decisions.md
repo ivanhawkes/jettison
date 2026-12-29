@@ -2163,6 +2163,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   prints its registrations as text. Rejected: a tool beside it, which would have to link each game; and a schema in JSON,
   since what reads it is an agent or a person, and a line a field says the limits and the default as well.
   [A description of what is read](app-shell.md#a-description-of-what-is-read)
+- **A check of the content is a run that stops before it draws** (2026-12-29, J153). `--check` reads by the loaders the run has, told
+  every fault in place of throwing the first, so it cannot say other than the run would. The world is made only of
+  definitions that all read, since a world of half of them would tell faults that are not there. It takes the whole content and
+  not a file by name, as what is wrong with a definition is often seen in what uses it, and the ground's takes a fifth of a second.
+  [A check of what is written](app-shell.md#a-check-of-what-is-written)
 - **A recording draws a picture again until it is whole, and gives what it draws raw to a pipe** (2026-12-27, J159). The
   other way, a wait of so many frames after a change, guesses. What only the graphics card knows a picture lacked is learnt before the picture is
   written and not as it is drawn, so the card is kept busy, and a stretch with one is made again with a wait for each (2026-12-29, J197). The encoder is a program of its own, which the script runs, so the engine holds none. Best guesses, open

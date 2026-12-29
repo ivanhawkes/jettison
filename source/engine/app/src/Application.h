@@ -145,6 +145,10 @@ class Application final : private Shell
 	// The whole run of --describe: the content brought as far as the world, and told.
 	void DescribeContent();
 
+	// The whole run of --check: all that is wrong with the content told, and thrown as one if anything
+	// is.
+	void CheckContent();
+
 	// Every definition presentation reads, the shell's and the game's, for a run that looks at them
 	// alone.
 	void LoadPresentationDefinitions(Sim::DefinitionRegistry &definitions) const;
@@ -589,6 +593,9 @@ class Application final : private Shell
 
 	// The mods mounted, in order, with their versions: what a save records it was made with.
 	std::vector<Sim::ModVersion> m_mods;
+
+	// Given each fault of the content as --check starts the world; none for any other run.
+	std::function<void(const std::string &fault)> m_told;
 
 	// The resources read from it on the I/O worker - the scene's rigs, the renderer's models,
 	// materials and textures - which hot-reload in a development build. Updated once a frame,

@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -1486,6 +1487,11 @@ void Application::Run()
 		DescribeContent();
 		return;
 	}
+	if (m_arguments.check)
+	{
+		CheckContent();
+		return;
+	}
 	Init();
 	RunFrameLoop();
 	JudgeRun();
@@ -1624,6 +1630,47 @@ void Application::DescribeContent()
 	std::cout << DescribeRun(
 	    {m_windowTitle, m_pGame->DefaultScene(), m_pSession->Definitions(), presentation,
 	     m_pSession->World(), std::move(commands)});
+}
+
+
+void Application::CheckContent()
+{
+	FindUserPaths();
+
+	// Each once: the world and presentation read some definitions both, and scenes place one group.
+	std::set<std::string> faults;
+	m_told = [&faults](const std::string &fault)
+	{
+		if (faults.insert(fault).second)
+			std::cout << fault << '\n';
+	};
+	bool started = true;
+	try
+	{
+		InitResources();
+	}
+	catch (const Host::StartupError &error)
+	{
+		// After a definition's faults it is no more than their count, or what comes of them.
+		started = false;
+		if (faults.empty())
+			m_told(error.what());
+	}
+	const auto refused = [this](const Serialise::FormatError &fault) { m_told(fault.what()); };
+	Sim::DefinitionRegistry presentation{m_assets};
+	presentation.TellFaults(refused);
+	LoadPresentationDefinitions(presentation);
+	const std::size_t read = CheckFiles(m_assets, m_arguments.scenePath, m_told);
+	m_told = {};
+	if (faults.empty())
+	{
+		std::cout << std::format(
+		    "Nothing is wrong with the definitions, the world they make or {} other files\n", read);
+		return;
+	}
+	if (!started)
+		std::cout << "The world was not made, which may have more to say once these are mended\n";
+	throw std::runtime_error(std::format("Faults: {}", faults.size()));
 }
 
 
@@ -1772,12 +1819,30 @@ void Application::InitResources()
 	Animation::RegisterControlFileLoader(*m_pResources);
 	Animation::RegisterBlendSpaceLoader(*m_pResources);
 	Animation::RegisterControlRigLoader(*m_pResources);
+	Scene::RegisterSequenceLoader(*m_pResources);
+
+	// Every type the shell uses, before the I/O worker's first load, which decodes materials, clips and
+	// sequences through the reflection tables; and before the world, whose content may not start.
+	Scene::RegisterSceneTypes();
+	Geometry::RegisterMaterialTypes();
+	Sim::RegisterSaveTypes();
+	Host::RegisterWorldContentTypes();
+	Audio::RegisterTypes();
+	Audio::RegisterDuckRules();
+	Audio::RegisterSoundRanks();
+	Audio::RegisterSurfaceSounds();
+	Audio::RegisterRooms();
+	Audio::RegisterStructures();
+	RegisterShakeTypes();
+	RegisterModTypes();
 
 	// Its failure is a Host::StartupError, which names the phase and the source it was reading.
 	// The session runs the mods' scripts, as the game's server does.
 	Host::Options options{SessionMounts(m_assets), kSimStep, kSimSeed};
 	options.scripts = Script::HostLimits{};
 	options.parallelSystems = m_arguments.parallelSystems;
+	if (m_told)
+		options.refused = [this](const Serialise::FormatError &fault) { m_told(fault.what()); };
 	m_pSession = std::make_unique<Host::Session>(
 	    std::move(options), std::make_unique<ShellComposition>(std::move(m_pWorldGame)));
 	FollowWorld();
@@ -1794,23 +1859,7 @@ void Application::InitResources()
 			    scripts);
 	}
 	m_sceneUpdateSystem.emplace(m_pResources.get(), m_pWorkers.get());
-	Scene::RegisterSequenceLoader(*m_pResources);
 	m_sequences.emplace(*m_pResources);
-
-	// Every type first used after this, before the I/O worker's first load: it decodes materials, clips
-	// and sequences through the reflection tables.
-	Scene::RegisterSceneTypes();
-	Geometry::RegisterMaterialTypes();
-	Sim::RegisterSaveTypes();
-	Host::RegisterWorldContentTypes();
-	Audio::RegisterTypes();
-	Audio::RegisterDuckRules();
-	Audio::RegisterSoundRanks();
-	Audio::RegisterSurfaceSounds();
-	Audio::RegisterRooms();
-	Audio::RegisterStructures();
-	RegisterShakeTypes();
-	RegisterModTypes();
 	m_registrationClosed.emplace();
 }
 

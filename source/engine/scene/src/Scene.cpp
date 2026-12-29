@@ -582,6 +582,61 @@ void RegisterTypes()
 }
 
 
+// A check of a whole document, in place of a load (Scene::Check): where each fault is told, and the
+// text it is in, for its file and its line.
+struct Checking
+{
+	const Serialise::Check &check;
+	std::span<const Serialise::YamlLayer> layers;
+};
+
+
+// The line that gives an entity its id, "- id: lamp" or "{id: lamp, ...", from 1; 0 for none.
+std::size_t LineOf(std::string_view text, std::string_view id)
+{
+	constexpr std::string_view kKey{"id:"};
+	for (std::size_t at = text.find(kKey); at != std::string_view::npos; at = text.find(kKey, at + 1))
+	{
+		if (at > 0 && std::string_view{" \n{-,"}.find(text[at - 1]) == std::string_view::npos)
+			continue;
+		std::string_view rest = text.substr(at + kKey.size());
+		rest = rest.substr(std::min(rest.find_first_not_of(" '\""), rest.size()));
+		if (rest.starts_with(id) &&
+		    (rest.size() == id.size() ||
+		     std::string_view{" \r\n,}'\""}.find(rest[id.size()]) != std::string_view::npos))
+			return static_cast<std::size_t>(std::ranges::count(text.substr(0, at), '\n')) + 1;
+	}
+	return 0;
+}
+
+
+// Holds a document, or its entity of that id, to one rule, and says whether it kept it. What it breaks
+// is thrown, or told in a check.
+template <typename Rule> bool Holds(const Checking *pChecking, std::string_view id, Rule rule)
+{
+	if (pChecking == nullptr)
+	{
+		rule();
+		return true;
+	}
+	try
+	{
+		rule();
+		return true;
+	}
+	catch (const Serialise::FormatError &fault)
+	{
+		// The last layer that has the entity is the one that had the last word on it.
+		std::string place = std::format("{}: {}", pChecking->layers.front().name, fault.what());
+		for (const Serialise::YamlLayer &layer : pChecking->layers)
+			if (const std::size_t line = id.empty() ? 0 : LineOf(layer.text, id); line != 0)
+				place = std::format("{}: {} (line {})", layer.name, fault.what(), line);
+		pChecking->check.fault(Serialise::FormatError{place});
+		return false;
+	}
+}
+
+
 void CheckVirtualPath(const std::string &path, const char *what, const std::string &id)
 {
 	if (!Vfs::FileSystem::IsValidPath(path))
@@ -848,14 +903,22 @@ void CheckHierarchy(
 // Every rule a scene file is held to that its types do not already say, in one place: the loader
 // runs it on what it read and the writer on what it is about to write, so neither accepts what the
 // other refuses.
-void Validate(const SceneDocument &document)
+//
+// In a check, each fault is told and the rest looked at: a group's parts by the group, not here again.
+void Validate(const SceneDocument &document, const Checking *pChecking = nullptr)
 {
+	bool whole = true;
 	std::unordered_map<std::string, std::size_t> ids;
 	for (std::size_t index = 0; index < document.entities.size(); ++index)
 	{
 		const std::string &id = document.entities[index].id;
-		if (id.empty() || !ids.emplace(id, index).second)
-			Refuse("Scene entity ids must be non-empty and unique: " + id);
+		whole &= Holds(
+		    pChecking, id,
+		    [&]
+		    {
+			    if (id.empty() || !ids.emplace(id, index).second)
+				    Refuse("Scene entity ids must be non-empty and unique: " + id);
+		    });
 	}
 	const auto exists = [&ids](const std::string &other, const std::string &self)
 	{ return other != self && ids.contains(other); };
@@ -870,137 +933,243 @@ void Validate(const SceneDocument &document)
 	std::size_t exposures = 0;
 	for (const EntityRecord &entity : document.entities)
 	{
+		if (pChecking != nullptr && !entity.placement.empty())
+			continue;
 		const std::string &id = entity.id;
-		if (entity.parent && !exists(*entity.parent, id))
-			Refuse("Invalid parent '" + *entity.parent + "' in scene");
-		if (const auto &camera = entity.camera)
-		{
-			if (camera->active && ++activeCameras > 1)
-				Refuse("A scene can have only one active camera");
-			if (const auto &orbit = camera->orbit)
-			{
-				if (!exists(orbit->target, id))
-					Refuse("Invalid camera orbit target '" + orbit->target + "' in scene");
-				if (!(orbit->distance >= orbit->minDistance))
-					Refuse("A camera's orbit distance is at least its minDistance: " + id);
-			}
-		}
-		if (entity.light)
-			CheckLight(*entity.light, id);
-		if (entity.room)
-			CheckRoom(*entity.room, entity.transform.scale, id);
-		if (entity.probes)
-			CheckProbes(entity.transform.scale, id);
-		if (entity.air && ++airs > 1)
-			Refuse("A scene can have only one air");
-		if (entity.soundRanks)
-		{
-			if (!Cues::IsName(*entity.soundRanks))
-				Refuse("'" + id + "' names no set of sound ranks: '" + *entity.soundRanks + "'");
-			if (++soundRanks > 1)
-				Refuse("A scene can name only one set of sound ranks");
-		}
-		if (entity.structure && !Cues::IsName(*entity.structure))
-			Refuse("'" + id + "' is a structure of no sound: '" + *entity.structure + "'");
-		if (entity.door)
-			CheckDoor(entity.transform.scale, id);
-		if (entity.decal)
-			CheckDecal(*entity.decal, entity.transform.scale, id);
-		if (entity.sun && ++suns > 1)
-			Refuse("A scene can have only one sun");
-		if (entity.sky)
-		{
-			CheckSky(*entity.sky, id);
-			if (++skies > 1)
-				Refuse("A scene can have only one sky");
-		}
-		if (entity.haze && ++hazes > 1)
-			Refuse("A scene can have only one haze");
-		if (entity.exposure)
-		{
-			CheckExposure(*entity.exposure, id);
-			if (++exposures > 1)
-				Refuse("A scene can have only one exposure");
-		}
-		if (entity.grade)
-		{
-			if (entity.grade->lut.empty())
-				Refuse("A colour grade names its table: " + id);
-			if (++grades > 1)
-				Refuse("A scene can have only one colour grade");
-		}
-		if (entity.atmosphere)
-		{
-			CheckAtmosphere(*entity.atmosphere, id);
-			if (!entity.mesh || !entity.mesh->shape)
-				Refuse("An atmosphere is over a shape's surface, and needs a mesh of one: " + id);
-		}
-		if (entity.rings)
-		{
-			CheckRings(*entity.rings, id);
-			if (!entity.mesh || !entity.mesh->shape)
-				Refuse("Rings are about a shape's centre, and need a mesh of one: " + id);
-		}
-		if (entity.body)
-		{
-			if (entity.body->name.empty())
-				Refuse("Entity body needs a name: " + id);
-		}
-		if (entity.mesh)
-		{
-			CheckMesh(*entity.mesh, id);
-			if (entity.mesh->glowsWith && !ids.contains(*entity.mesh->glowsWith))
-				Refuse(
-				    "Entity '" + id + "' glows with '" + *entity.mesh->glowsWith +
-				    "', which is not an entity of the scene");
-		}
-		if (const auto &particles = entity.particles)
-		{
-			CheckParticles(*particles, id);
-			if (particles->frame && !exists(*particles->frame, id))
-				Refuse("Invalid particles frame '" + *particles->frame + "' in scene");
-			if (particles->glowsWith && !ids.contains(*particles->glowsWith))
-				Refuse(
-				    "Entity '" + id + "' glows with '" + *particles->glowsWith +
-				    "', which is not an entity of the scene");
-		}
+		const auto hold = [&](const auto &rule) { whole &= Holds(pChecking, id, rule); };
+		hold(
+		    [&]
+		    {
+			    if (entity.parent && !exists(*entity.parent, id))
+				    Refuse("Invalid parent '" + *entity.parent + "' in scene");
+		    });
+		hold(
+		    [&]
+		    {
+			    if (const auto &camera = entity.camera)
+			    {
+				    if (camera->active && ++activeCameras > 1)
+					    Refuse("A scene can have only one active camera");
+				    if (const auto &orbit = camera->orbit)
+				    {
+					    if (!exists(orbit->target, id))
+						    Refuse("Invalid camera orbit target '" + orbit->target + "' in scene");
+					    if (!(orbit->distance >= orbit->minDistance))
+						    Refuse("A camera's orbit distance is at least its minDistance: " + id);
+				    }
+			    }
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.light)
+				    CheckLight(*entity.light, id);
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.room)
+				    CheckRoom(*entity.room, entity.transform.scale, id);
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.probes)
+				    CheckProbes(entity.transform.scale, id);
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.air && ++airs > 1)
+				    Refuse("A scene can have only one air");
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.soundRanks)
+			    {
+				    if (!Cues::IsName(*entity.soundRanks))
+					    Refuse(
+					        "'" + id + "' names no set of sound ranks: '" + *entity.soundRanks + "'");
+				    if (++soundRanks > 1)
+					    Refuse("A scene can name only one set of sound ranks");
+			    }
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.structure && !Cues::IsName(*entity.structure))
+				    Refuse("'" + id + "' is a structure of no sound: '" + *entity.structure + "'");
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.door)
+				    CheckDoor(entity.transform.scale, id);
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.decal)
+				    CheckDecal(*entity.decal, entity.transform.scale, id);
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.sun && ++suns > 1)
+				    Refuse("A scene can have only one sun");
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.sky)
+			    {
+				    CheckSky(*entity.sky, id);
+				    if (++skies > 1)
+					    Refuse("A scene can have only one sky");
+			    }
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.haze && ++hazes > 1)
+				    Refuse("A scene can have only one haze");
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.exposure)
+			    {
+				    CheckExposure(*entity.exposure, id);
+				    if (++exposures > 1)
+					    Refuse("A scene can have only one exposure");
+			    }
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.grade)
+			    {
+				    if (entity.grade->lut.empty())
+					    Refuse("A colour grade names its table: " + id);
+				    if (++grades > 1)
+					    Refuse("A scene can have only one colour grade");
+			    }
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.atmosphere)
+			    {
+				    CheckAtmosphere(*entity.atmosphere, id);
+				    if (!entity.mesh || !entity.mesh->shape)
+					    Refuse(
+					        "An atmosphere is over a shape's surface, and needs a mesh of one: " + id);
+			    }
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.rings)
+			    {
+				    CheckRings(*entity.rings, id);
+				    if (!entity.mesh || !entity.mesh->shape)
+					    Refuse("Rings are about a shape's centre, and need a mesh of one: " + id);
+			    }
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.body)
+			    {
+				    if (entity.body->name.empty())
+					    Refuse("Entity body needs a name: " + id);
+			    }
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.mesh)
+			    {
+				    CheckMesh(*entity.mesh, id);
+				    if (entity.mesh->glowsWith && !ids.contains(*entity.mesh->glowsWith))
+					    Refuse(
+					        "Entity '" + id + "' glows with '" + *entity.mesh->glowsWith +
+					        "', which is not an entity of the scene");
+			    }
+		    });
+		hold(
+		    [&]
+		    {
+			    if (const auto &particles = entity.particles)
+			    {
+				    CheckParticles(*particles, id);
+				    if (particles->frame && !exists(*particles->frame, id))
+					    Refuse("Invalid particles frame '" + *particles->frame + "' in scene");
+				    if (particles->glowsWith && !ids.contains(*particles->glowsWith))
+					    Refuse(
+					        "Entity '" + id + "' glows with '" + *particles->glowsWith +
+					        "', which is not an entity of the scene");
+			    }
+		    });
 
 		// A mesh is not part of what a rotation animation runs on: the update system walks the
 		// transform, so an entity with nothing to draw can still spin. The clip player is the one
 		// that needs a model, for a rig to sample.
-		if (entity.transformAnimation && glm::length(entity.transformAnimation->axis) == 0.0f)
-			Refuse("Animation rotation axis cannot be zero: " + id);
-		if (entity.animation)
-		{
-			if (!entity.mesh || !entity.mesh->model)
-				Refuse("Entity animation needs a model to play its clip on: " + id);
-			if (entity.animation->clip.empty())
-				Refuse("Animation clip name cannot be empty: " + id);
-		}
-		if (entity.control)
-		{
-			CheckVirtualPath(*entity.control, "a control file", id);
-			if (!entity.mesh || !entity.mesh->model)
-				Refuse("Entity control needs a model to play its clips on: " + id);
-		}
-		if (const auto &clip = entity.clip)
-		{
-			CheckVirtualPath(clip->file, "a clip file", id);
-			if (clip->name.empty())
-				Refuse("Entity '" + id + "' plays a clip of no name");
+		hold(
+		    [&]
+		    {
+			    if (entity.transformAnimation && glm::length(entity.transformAnimation->axis) == 0.0f)
+				    Refuse("Animation rotation axis cannot be zero: " + id);
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.animation)
+			    {
+				    if (!entity.mesh || !entity.mesh->model)
+					    Refuse("Entity animation needs a model to play its clip on: " + id);
+				    if (entity.animation->clip.empty())
+					    Refuse("Animation clip name cannot be empty: " + id);
+			    }
+		    });
+		hold(
+		    [&]
+		    {
+			    if (entity.control)
+			    {
+				    CheckVirtualPath(*entity.control, "a control file", id);
+				    if (!entity.mesh || !entity.mesh->model)
+					    Refuse("Entity control needs a model to play its clips on: " + id);
+			    }
+		    });
+		hold(
+		    [&]
+		    {
+			    if (const auto &clip = entity.clip)
+			    {
+				    CheckVirtualPath(clip->file, "a clip file", id);
+				    if (clip->name.empty())
+					    Refuse("Entity '" + id + "' plays a clip of no name");
 
-			// A node bound to the player's own entity is a rig of one.
-			for (const ClipNodeRecord &node : clip->nodes)
-				if (node.node.empty() || !ids.contains(node.entity))
-					Refuse(
-					    std::format(
-					        "Entity '{}' binds clip node '{}' to '{}', which is not an entity of the "
-					        "scene",
-					        id, node.node, node.entity));
-		}
+				    // A node bound to the player's own entity is a rig of one.
+				    for (const ClipNodeRecord &node : clip->nodes)
+					    if (node.node.empty() || !ids.contains(node.entity))
+						    Refuse(
+						        std::format(
+						            "Entity '{}' binds clip node '{}' to '{}', which is not an entity "
+						            "of the "
+						            "scene",
+						            id, node.node, node.entity));
+			    }
+		    });
 	}
-	CheckLeaving(document, ids);
-	CheckHierarchy(document, ids);
+
+	// Between entities, which a document at fault may not have.
+	if (!whole)
+		return;
+	Holds(pChecking, {}, [&] { CheckLeaving(document, ids); });
+	Holds(pChecking, {}, [&] { CheckHierarchy(document, ids); });
 }
 
 
@@ -1348,12 +1517,13 @@ std::vector<std::string> SharesOf(std::string_view text, std::size_t bytes)
 
 
 // A group's document, on every core for a large one of one layer.
-SceneDocument ReadGroupDocument(std::span<const Serialise::YamlLayer> layers, bool shared)
+SceneDocument ReadGroupDocument(
+    std::span<const Serialise::YamlLayer> layers, bool shared, const Serialise::Check *pCheck)
 {
-	const auto read = [](std::span<const Serialise::YamlLayer> given)
+	const auto read = [pCheck](std::span<const Serialise::YamlLayer> given)
 	{
 		return Serialise::YamlArchive::ReadLayered<SceneDocument>(
-		    given, Serialise::FormatVersion{Scene::kFormatVersion});
+		    given, Serialise::FormatVersion{Scene::kFormatVersion}, pCheck);
 	};
 	if (!shared || layers.size() != 1 || layers.front().text.size() < kSharedGroupBytes)
 		return read(layers);
@@ -1394,39 +1564,46 @@ SceneDocument ReadGroupDocument(std::span<const Serialise::YamlLayer> layers, bo
 class GroupPlacer
 {
   public:
-	// Shared, a large file is read on every core, for a caller the frame waits for.
-	GroupPlacer(const Vfs::FileSystem *pMounts, GroupFiles &files, bool shared = true)
-	    : m_pMounts{pMounts}, m_files{files}, m_shared{shared}
+	// Shared, a large file is read on every core, for a caller the frame waits for. Given a check, what
+	// is wrong with a group is told to it.
+	GroupPlacer(
+	    const Vfs::FileSystem *pMounts, GroupFiles &files, bool shared = true,
+	    const Serialise::Check *pCheck = nullptr)
+	    : m_pMounts{pMounts}, m_files{files}, m_shared{shared}, m_pCheck{pCheck}
 	{
 	}
 
 
-	// Puts each placement's parts after the entities given.
-	void Place(std::vector<EntityRecord> &entities)
+	// Puts each placement's parts after the entities given, which are those of the document checked.
+	void Place(std::vector<EntityRecord> &entities, const Checking *pChecking = nullptr)
 	{
 		std::size_t nested = 0;
 		std::size_t &made = m_open.empty() ? m_made : nested;
 		const std::size_t own = entities.size();
 		for (std::size_t index = 0; index < own; ++index)
 		{
-			if (!entities[index].group)
-			{
-				if (entities[index].changes)
-					Refuse("Entity '" + entities[index].id + "' has changes and no group to change");
+			if (!entities[index].group && !entities[index].changes)
 				continue;
-			}
 
 			// A copy, as the parts put after it move it.
 			const EntityRecord placement = entities[index];
-			std::vector<EntityRecord> parts = PartsOf(placement);
-			made += parts.size();
-			if (made > kMaxGroupParts)
-				Refuse(std::format("the groups placed have more than {} parts", kMaxGroupParts));
-			for (EntityRecord &part : parts)
-			{
-				PutUnder(part, placement);
-				entities.push_back(std::move(part));
-			}
+			Holds(
+			    pChecking, placement.id,
+			    [&]
+			    {
+				    if (!placement.group)
+					    Refuse("Entity '" + placement.id + "' has changes and no group to change");
+				    std::vector<EntityRecord> parts = PartsOf(placement);
+				    made += parts.size();
+				    if (made > kMaxGroupParts)
+					    Refuse(
+					        std::format("the groups placed have more than {} parts", kMaxGroupParts));
+				    for (EntityRecord &part : parts)
+				    {
+					    PutUnder(part, placement);
+					    entities.push_back(std::move(part));
+				    }
+			    });
 		}
 	}
 
@@ -1472,6 +1649,7 @@ class GroupPlacer
 		// As its file has it, once: most placements change nothing.
 		if (const auto known = m_parts.find(path); known != m_parts.end() && !placement.changes)
 			return known->second;
+		const std::size_t depth = m_open.size();
 		try
 		{
 			if (std::ranges::find(m_open, path) != m_open.end())
@@ -1484,15 +1662,17 @@ class GroupPlacer
 			if (placement.changes)
 				for (const Serialise::YamlTree &tree : *placement.changes)
 					layers.push_back({change, {}, tree.pNode.get()});
-			SceneDocument group = ReadGroupDocument(layers, m_shared);
+			SceneDocument group = ReadGroupDocument(layers, m_shared, m_pCheck);
+			const std::optional<Checking> checking =
+			    m_pCheck != nullptr ? std::optional{Checking{*m_pCheck, layers}} : std::nullopt;
 			CheckOwnIds(group.entities);
 			std::ranges::for_each(group.entities, CheckHasNoneOfTheScenes);
 			const auto roots = std::ranges::count_if(
 			    group.entities, [](const EntityRecord &entity) { return !entity.parent; });
 			if (roots != 1)
 				Refuse(std::format("it has {} entities with no parent, where a group has one", roots));
-			Place(group.entities);
-			Validate(group);
+			Place(group.entities, checking ? &*checking : nullptr);
+			Validate(group, checking ? &*checking : nullptr);
 			m_open.pop_back();
 			if (!placement.changes)
 				m_parts.emplace(path, group.entities);
@@ -1500,6 +1680,8 @@ class GroupPlacer
 		}
 		catch (const std::exception &error)
 		{
+			// A check goes on to the next placement.
+			m_open.resize(depth);
 			throw Serialise::FormatError{
 			    std::format("Group '{}' placed as '{}': {}", path, placement.id, error.what())};
 		}
@@ -1508,6 +1690,7 @@ class GroupPlacer
 	const Vfs::FileSystem *m_pMounts;
 	GroupFiles &m_files;
 	bool m_shared;
+	const Serialise::Check *m_pCheck;
 
 	// The groups being placed, the outermost first.
 	std::vector<std::string> m_open;
@@ -1518,11 +1701,13 @@ class GroupPlacer
 
 // A document as it was read, given its groups' parts and checked whole.
 void Complete(
-    SceneDocument &document, const Vfs::FileSystem *pMounts, GroupFiles &files, bool shared = true)
+    SceneDocument &document, const Vfs::FileSystem *pMounts, GroupFiles &files, bool shared = true,
+    const Checking *pChecking = nullptr)
 {
-	CheckOwnIds(document.entities);
-	GroupPlacer{pMounts, files, shared}.Place(document.entities);
-	Validate(document);
+	Holds(pChecking, {}, [&] { CheckOwnIds(document.entities); });
+	GroupPlacer{pMounts, files, shared, pChecking != nullptr ? &pChecking->check : nullptr}.Place(
+	    document.entities, pChecking);
+	Validate(document, pChecking);
 }
 
 
@@ -1783,6 +1968,32 @@ void Scene::LoadText(std::string_view text)
 		throw;
 	}
 	Load(file);
+}
+
+
+void Scene::Check(
+    std::span<const Serialise::YamlLayer> layers, const Vfs::FileSystem &files,
+    const std::function<void(const std::string &fault)> &told)
+{
+	RegisterTypes();
+	const Serialise::Check check{
+	    [&told](const Serialise::FormatError &fault) { told(fault.what()); },
+
+	    // A path no file could have is told by the scene's own rule.
+	    [&files](const std::string &path)
+	    { return !Vfs::FileSystem::IsValidPath(path) || files.Exists(path); }};
+	const Checking checking{check, layers};
+	try
+	{
+		SceneDocument document = Serialise::YamlArchive::ReadLayered<SceneDocument>(
+		    layers, Serialise::FormatVersion{kFormatVersion}, &check);
+		GroupFiles groups;
+		Complete(document, &files, groups, false, &checking);
+	}
+	catch (const std::runtime_error &fault)
+	{
+		told(fault.what());
+	}
 }
 
 

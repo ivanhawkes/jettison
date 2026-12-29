@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/serialise/Archive.h>
@@ -88,6 +89,14 @@ class DefinitionRegistry
 	// without, throws, and the type's previous set stays; one, for a type whose definitions are each
 	// optional (a mod's script), is given the error and the definition is left out of the set.
 	using Refused = std::function<void(const Serialise::FormatError &error)>;
+
+	// From now on a definition that does not read ends no load, whatever its policy: every fault in it
+	// is told, and the set has it with what did read, so that what looks it up goes on. For a check of
+	// a game's content, whose world is not then made.
+	void TellFaults(Refused told)
+	{
+		m_told = std::move(told);
+	}
 
 	// Loads every definition of the type under the directory, replacing the type's previous set.
 	// A file or a patch that does not fit the type, or is of another version, is refused as the
@@ -173,11 +182,13 @@ class DefinitionRegistry
 	void LoadWith(
 	    const entt::meta_type &type, std::string_view virtualDirectory,
 	    Serialise::FormatVersion version,
-	    const std::function<entt::meta_any(std::span<const Serialise::YamlLayer>)> &read,
+	    const std::function<entt::meta_any(
+	        std::span<const Serialise::YamlLayer>, const Serialise::Check *pCheck)> &read,
 	    const Refused &refused = {});
 
 	const Vfs::FileSystem &m_fileSystem;
 	std::map<entt::id_type, Definitions> m_types;
 	std::vector<DefinitionDirectory> m_directories;
+	Refused m_told;
 };
 } // namespace Jettison::Sim

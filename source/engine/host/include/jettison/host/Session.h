@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -17,6 +18,11 @@
 namespace Jettison::Vfs
 {
 class FileSystem;
+}
+
+namespace Jettison::Serialise
+{
+class FormatError;
 }
 
 namespace Jettison::Sim
@@ -147,6 +153,11 @@ struct Options
 	// loaded after the game's content, and a script host made once the world is registered, its
 	// commands sent into the world's queue as the game's sender says. None for no scripts.
 	std::optional<Script::HostLimits> scripts{};
+
+	// For a check of a game's content: given each fault of a definition that does not read
+	// (Sim::DefinitionRegistry::TellFaults), in place of the first ending the start. With any, the
+	// start ends once the content is loaded, before a world is made of it.
+	std::function<void(const Serialise::FormatError &fault)> refused{};
 };
 
 // The owner of one game's file system, definitions and world. Constructing a session starts it: a

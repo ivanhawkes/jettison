@@ -45,8 +45,9 @@ void DefinitionRegistry::Load(
     const Refused &refused)
 {
 	LoadWith(
-	    type, virtualDirectory, version, [&type, version](std::span<const Serialise::YamlLayer> layers)
-	    { return Serialise::YamlArchive::ReadLayered(layers, type, version); }, refused);
+	    type, virtualDirectory, version,
+	    [&type, version](std::span<const Serialise::YamlLayer> layers, const Serialise::Check *pCheck)
+	    { return Serialise::YamlArchive::ReadLayered(layers, type, version, pCheck); }, refused);
 }
 
 
@@ -56,14 +57,16 @@ void DefinitionRegistry::Load(
 {
 	LoadWith(
 	    type, virtualDirectory, migrations.Current(),
-	    [&type, &migrations](std::span<const Serialise::YamlLayer> layers)
-	    { return Serialise::YamlArchive::ReadLayered(layers, type, migrations); });
+	    [&type,
+	     &migrations](std::span<const Serialise::YamlLayer> layers, const Serialise::Check *pCheck)
+	    { return Serialise::YamlArchive::ReadLayered(layers, type, migrations, pCheck); });
 }
 
 
 void DefinitionRegistry::LoadWith(
     const entt::meta_type &type, std::string_view virtualDirectory, Serialise::FormatVersion version,
-    const std::function<entt::meta_any(std::span<const Serialise::YamlLayer>)> &read,
+    const std::function<
+        entt::meta_any(std::span<const Serialise::YamlLayer>, const Serialise::Check *pCheck)> &read,
     const Refused &refused)
 {
 	if (!Reflect::RegisteredType(type) || !type.is_class())
@@ -89,6 +92,13 @@ void DefinitionRegistry::LoadWith(
 		names.insert(path.substr(prefix.size(), path.size() - prefix.size() - suffix));
 	}
 
+	const auto refusalOf = [](const std::runtime_error &error)
+	{ return Serialise::FormatError{std::format("Definitions: {}", error.what())}; };
+	const Serialise::Check check{
+	    [&](const Serialise::FormatError &fault) { m_told(refusalOf(fault)); },
+	    [this](const std::string &path)
+	    { return Vfs::FileSystem::IsValidPath(path) && m_fileSystem.Exists(path); }};
+
 	// Built aside and swapped in, so a bad file leaves the type's previous set in place.
 	Definitions definitions;
 	for (const std::string &name : names)
@@ -103,11 +113,17 @@ void DefinitionRegistry::LoadWith(
 		{
 			file = m_fileSystem.ReadPatched(path);
 			if (file)
-				definition = read(Serialise::LayersOf(*file));
+				definition = read(Serialise::LayersOf(*file), m_told ? &check : nullptr);
 		}
 		catch (const std::runtime_error &error)
 		{
-			const Serialise::FormatError refusal{std::format("Definitions: {}", error.what())};
+			const Serialise::FormatError refusal = refusalOf(error);
+			if (m_told)
+			{
+				m_told(refusal);
+				definitions.emplace(name, Record{type.construct(), {}});
+				continue;
+			}
 			if (!refused)
 				throw refusal;
 			refused(refusal);

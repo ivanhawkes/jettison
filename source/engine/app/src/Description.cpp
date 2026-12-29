@@ -5,17 +5,23 @@
 #include <cstdint>
 #include <format>
 #include <map>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <utility>
 
 #include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/core/Assert.h>
+#include <jettison/core/File.h>
 #include <jettison/core/Text.h>
 #include <jettison/core/Version.h>
 #include <jettison/geometry/Material.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/scene/Scene.h>
 #include <jettison/scene/Sequence.h>
+#include <jettison/serialise/Archive.h>
 #include <jettison/serialise/Describe.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SimWorld.h>
@@ -34,10 +40,15 @@ struct FileKind
 	std::uint32_t version;
 };
 
+// What stands for a file's own name in its kind's path.
+constexpr std::string_view kName{"<name>"};
+constexpr std::string_view kSceneType{"Scene"};
+constexpr std::string_view kSceneFiles{"scene/<name>.yaml"};
+
 constexpr std::array kFileKinds{
-    FileKind{"a scene", "scene/<name>.yaml", "Scene", Scene::Scene::kFormatVersion},
+    FileKind{"a scene", kSceneFiles, kSceneType, Scene::Scene::kFormatVersion},
     FileKind{
-        "a group of entities, placed in scenes", "groups/<name>.yaml", "Scene",
+        "a group of entities, placed in scenes", "groups/<name>.yaml", kSceneType,
         Scene::Scene::kFormatVersion},
     FileKind{
         "a material", "materials/<name>.material.yaml", "Geometry.MaterialDefinition",
@@ -58,6 +69,24 @@ constexpr std::array kFileKinds{
         "clips on a scene's entities", "animations/<name>.clip.yaml", "Animation.ClipFile",
         Animation::kClipFileVersion}};
 
+// The mounts' files of a kind, whole or patched, each once and by its whole file's path.
+std::set<std::string> PathsOf(const Vfs::FileSystem &files, std::string_view kind)
+{
+	const std::size_t name = kind.find(kName);
+	const std::string_view directory = kind.substr(0, name - 1);
+	const std::string_view ending = kind.substr(name + kName.size());
+	std::set<std::string> paths;
+	for (std::string path : files.Enumerate(directory))
+	{
+		constexpr std::string_view kPatch{".patch.yaml"};
+		if (path.ends_with(kPatch))
+			path.replace(path.size() - kPatch.size(), kPatch.size(), ".yaml");
+		if (path.ends_with(ending))
+			paths.insert(std::move(path));
+	}
+	return paths;
+}
+
 constexpr std::string_view kHowItIsWritten = R"(
 How a file is written
 
@@ -75,7 +104,9 @@ How a file is written
 constexpr std::string_view kHowItIsTried = R"(
 How it is tried
 
-  --scene <file>             runs a scene from a file of its own
+  --check                    says all that is wrong with what the program reads, each fault with its file
+                             and its line where it has one, draws nothing, and fails if there is any
+  --scene <file>             runs, or checks, a scene from a file of its own
   --content <directory>      runs other content in place of the game's own
   --offscreen --frame-step 1/60 --screenshot <file.png>
                              draws one frame with no window, once everything has loaded, and ends
@@ -141,5 +172,61 @@ std::string DescribeRun(const DescribedRun &run)
 
 	text += "\nEvery type named here, and its fields\n\n";
 	return text + Serialise::DescribeTypes(types);
+}
+
+
+std::size_t CheckFiles(
+    const Vfs::FileSystem &files, const std::filesystem::path &scene,
+    const std::function<void(const std::string &fault)> &told)
+{
+	// What it reads and what reading it throws, which is a fault of the file's too.
+	std::size_t read = 0;
+	const auto check = [&](std::string_view path, const auto &look)
+	{
+		++read;
+		try
+		{
+			look();
+		}
+		catch (const std::runtime_error &fault)
+		{
+			told(std::format("{}: {}", path, fault.what()));
+		}
+	};
+	if (!scene.empty())
+		check(
+		    scene.native(),
+		    [&]
+		    {
+			    const std::string text = Core::ReadTextFile(scene);
+			    const Serialise::YamlLayer layer{scene.native(), text};
+			    Scene::Scene::Check({&layer, 1}, files, told);
+		    });
+	for (const FileKind &kind : kFileKinds)
+	{
+		const bool scenes = kind.path == kSceneFiles;
+		if (scenes && !scene.empty())
+			continue;
+		const Serialise::Check each{
+		    [&told](const Serialise::FormatError &fault) { told(fault.what()); },
+		    [&files](const std::string &path)
+		    { return Vfs::FileSystem::IsValidPath(path) && files.Exists(path); }};
+		for (const std::string &path : PathsOf(files, kind.path))
+			check(
+			    path,
+			    [&]
+			    {
+				    const std::optional<Vfs::PatchedFile> file = files.ReadPatched(path);
+				    if (!file)
+					    return;
+				    const std::vector<Serialise::YamlLayer> layers = Serialise::LayersOf(*file);
+				    if (scenes)
+					    Scene::Scene::Check(layers, files, told);
+				    else
+					    Serialise::YamlArchive::ReadLayered(
+					        layers, Reflect::Resolve(kind.type), {kind.version}, &each);
+			    });
+	}
+	return read;
 }
 } // namespace Jettison::App

@@ -376,6 +376,43 @@ entities: !merge=id
 }
 
 
+TEST_CASE("Scene: a check tells each fault with the layer and the line that made it, and loads nothing")
+{
+	const Scratch scratch;
+	scratch.Put("base/scene/main.yaml", "version: 3\nentities:\n  - id: post\n  - id: lamp\n");
+	scratch.Put("mod/scene/main.patch.yaml", R"(version: 3
+entities: !merge=id
+  - id: lamp
+    parent: lamp
+  - id: post
+    mesh: {}
+)");
+	Jettison::Vfs::FileSystem files;
+	files.AddMount({"base", scratch.Path("base")});
+	files.AddMount({"mod", scratch.Path("mod")});
+	const auto patched = files.ReadPatched("scene/main.yaml");
+	REQUIRE(patched);
+	std::vector<std::string> told;
+	Scene::Check(
+	    Jettison::Serialise::LayersOf(*patched), files,
+	    [&told](const std::string &fault) { told.push_back(fault); });
+	REQUIRE(told.size() == 2);
+	for (const auto &[line, fault] : {std::pair{"(line 3)", "'lamp'"}, {"(line 5)", "post"}})
+	{
+		CAPTURE(fault);
+		CHECK(
+		    std::ranges::any_of(
+		        told,
+		        [&](const std::string &text)
+		        {
+			        return Jettison::Test::Contains(text, "scene/main.patch.yaml") &&
+			               Jettison::Test::Contains(text, line) &&
+			               Jettison::Test::Contains(text, fault);
+		        }));
+	}
+}
+
+
 TEST_CASE("Scene: a parent cycle, a patch's or a game's, is refused before it is loaded or saved")
 {
 	const Scratch scratch;

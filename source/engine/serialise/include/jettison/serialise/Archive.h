@@ -133,9 +133,9 @@ struct YamlLayer
 std::vector<YamlLayer> LayersOf(const Vfs::PatchedFile &file);
 
 // A read that says all that is wrong, not the first of it (YamlArchive::ReadLayered): each fault is
-// told, what is at fault keeps its default, and the rest is read on. What cannot be read on from is
-// thrown as it is without a check: text that is no YAML, another version, or more faults than anyone
-// would read.
+// told and the rest is read on. What does not read keeps its default, and a value that reads and is
+// refused is kept. What cannot be read on from is thrown as it is without a check: text that is no
+// YAML, another version, or more faults than anyone would read.
 struct Check
 {
 	std::function<void(const FormatError &fault)> fault;

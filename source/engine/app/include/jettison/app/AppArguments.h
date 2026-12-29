@@ -70,6 +70,11 @@ struct AppArguments
 	// no window, device or sound (--describe).
 	bool describe{false};
 
+	// All that is wrong with the text the program reads told on the standard output, the world started
+	// and nothing drawn (--check); the run fails if anything is. With --scene, that scene in place of
+	// the content's.
+	bool check{false};
+
 	// The engine's assets, its shaders, fonts and the shell's own screens and strings: a directory, or
 	// a pack of one (vfs/Pack.h), mounted as "engine" at the bottom. Defaults to the tree the build
 	// stages beside the executable, or, where there is none, the pack of the same name beside it, as

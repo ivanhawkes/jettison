@@ -127,6 +127,14 @@ Session::Session(Options options, std::unique_ptr<Game> game) : m_pGame{std::mov
 		LeaveOutClientPackages();
 	m_packages = DescribePackages(*m_pFiles);
 	m_pDefinitions = std::make_unique<Sim::DefinitionRegistry>(*m_pFiles);
+	std::size_t refused = 0;
+	if (options.refused)
+		m_pDefinitions->TellFaults(
+		    [&](const Serialise::FormatError &fault)
+		    {
+			    ++refused;
+			    options.refused(fault);
+		    });
 	Run(Phase::Content, {},
 	    [&]
 	    {
@@ -134,6 +142,9 @@ Session::Session(Options options, std::unique_ptr<Game> game) : m_pGame{std::mov
 		    if (options.scripts)
 			    Script::LoadDefinitions(*m_pDefinitions);
 	    });
+	if (refused != 0)
+		throw StartupError{Phase::Content, {}, std::format("{} faults in the definitions", refused)};
+	m_pDefinitions->TellFaults({});
 
 	Run(Phase::World, {},
 	    [&]

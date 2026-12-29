@@ -1459,10 +1459,9 @@ std::string Printed(App::Application &shell)
 	{
 		shell.Run();
 	}
-	catch (...)
+	catch (const std::exception &error)
 	{
-		std::cout.rdbuf(pWas);
-		throw;
+		printed << "failed: " << error.what();
 	}
 	std::cout.rdbuf(pWas);
 	return printed.str();
@@ -1494,6 +1493,66 @@ TEST_CASE(
 		CAPTURE(told);
 		CHECK(Test::Contains(text, told));
 	}
+}
+
+
+TEST_CASE("Game: --check tells every fault of the definitions and the scenes, with its file and line")
+{
+	const Test::Scratch scratch{"check-tests"};
+	const auto checked = [&]
+	{
+		App::AppArguments arguments = WindowlessArguments(scratch.Path("user"));
+		arguments.check = true;
+		arguments.content = scratch.Path("content");
+		SeamGame game;
+		App::Application shell{arguments, "Worlds", &game, std::make_unique<CrateWorld>()};
+		return Printed(shell);
+	};
+	const auto holds = [](const std::string &text, std::initializer_list<std::string_view> told)
+	{
+		for (const std::string_view line : told)
+		{
+			CAPTURE(text);
+			CAPTURE(line);
+			CHECK(Test::Contains(text, line));
+		}
+	};
+	scratch.Put("content/defs/crates/tin.yaml", "version: 1\nlabel: tin\nmass: -2\ncolour: red\n");
+	scratch.Put("content/scene/main.yaml", R"(version: 3
+entities:
+  - id: lamp
+    light: {type: point, color: [1, 1, 1], lumens: -5, range: 4}
+  - id: crate
+    parent: nobody
+    mesh: {model: models/none.glb}
+  - id: placed
+    group: groups/pair.yaml
+)");
+	scratch.Put("content/groups/pair.yaml", R"(version: 3
+entities:
+  - id: one
+  - id: two
+    parent: three
+)");
+	std::string text = checked();
+	holds(
+	    text,
+	    {"defs/crates/tin.yaml", "mass: -2 is out of its limits: above 0 (line 3)", "'colour' (line 4)",
+	     "lumens: -5 is out of its limits: 0 or more (line 4)",
+	     "there is no file 'models/none.glb' (line 7)", "Invalid parent 'nobody' in scene (line 5)",
+	     "Invalid parent 'three' in scene (line 4)", "The world was not made", "failed: Faults: 6"});
+
+	// What only the game's own code refuses, told once its definitions read.
+	scratch.Put("content/defs/crates/tin.yaml", "version: 1\nlabel: tin\nholds: egg\n");
+	scratch.Put("content/scene/main.yaml", "version: 3\nentities:\n  - id: crate\n");
+	scratch.Put("content/groups/pair.yaml", "version: 3\nentities: []\n");
+	holds(checked(), {"defs/crates/tin holds no crate 'egg'", "failed: Faults: 1"});
+
+	scratch.Put("content/defs/crates/tin.yaml", "version: 1\nlabel: tin\n");
+	text = checked();
+	CAPTURE(text);
+	CHECK(text.starts_with("Nothing is wrong with "));
+	CHECK_FALSE(Test::Contains(text, "failed"));
 }
 
 

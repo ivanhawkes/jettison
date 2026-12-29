@@ -54,7 +54,7 @@ nothing by default, so a game overrides only those it needs. It reads and drives
 | `RegisterFrame` | As the shell is made, after the shell's frame systems | Adds frame systems, ordered against the shell's by name |
 | `UserDirectoryName` | As the run starts | Names the [player's directories](#the-users-directories) for this game; `jettison` by default |
 | `DefaultScene` | Each scene load with no `--scene` | Names the scene to load; `scene/main.yaml` by default |
-| `LoadDefinitions` | For [`--describe`](#a-description-of-what-is-read), and as the game itself calls it | Loads the definitions only its presentation reads |
+| `LoadDefinitions` | For [`--describe`](#a-description-of-what-is-read) and [`--check`](#a-check-of-what-is-written), and as the game itself calls it | Loads the definitions only its presentation reads |
 | `SceneLoaded`, `SceneUnloading` | After each scene loads, and before one is replaced | Builds onto the scene; releases what it built |
 | `StepsBesideFrame` | Once, as the world starts | Returns true for the world to step on a thread of its own beside the frame, the frame then costing the longer of the two rather than their sum and showing the world a frame later; refused while a script is loaded ([the stepper](simulation.md#snapshots-and-the-stepper)) |
 | `OpenUi` | Once the game UI exists | Adds its data models and documents ([UI](ui.md)) |
@@ -237,6 +237,7 @@ and ends the program with failure.
 | `--scene <file>` | A scene file on disk in place of the game's default |
 | `--save-scene <file>` | Writes the loaded scene back out |
 | `--describe` | Tells the text the program reads, and ends ([below](#a-description-of-what-is-read)) |
+| `--check` | Tells all that is wrong with the text the program reads, and ends ([below](#a-check-of-what-is-written)) |
 | `--user-dir <directory>` | Settings in `<dir>/config`, saves and mods in `<dir>/data`, crash reports under `<dir>/state`, the driver's pipelines in `<dir>/cache` |
 | `--no-sound` | Plays to miniaudio's null backend: everything sounds as it would, unheard; with `--frame-step`, each frame mixes its own time ([output](audio.md#output-and-threads)) |
 | `--gpu <name>` | Draws with the GPU whose name contains it ("5060", "llvmpipe"); fails, listing the GPUs, if none |
@@ -297,6 +298,20 @@ and defaults. The game's own are among the engine's. It is made from the registr
 
 The run goes as far as the world's initial state and stops: no window, device or sound. The log goes to stderr, so
 stdout is the description alone. A definition that only a game's presentation reads is in it if `Game::LoadDefinitions` loads it.
+
+### A check of what is written
+
+`ground --check` reads what a run would, with no window, device or sound, and prints every fault, one a line, with its file
+and its line where it has one:
+
+- every definition the world or presentation reads, and, if they all read, the world the game makes of them;
+- every scene of the content, or the one `--scene` gives, with the groups it places and the files it names;
+- the text of every material, shader's program, sequence, control file, blend space and clip file, found by its name's ending.
+
+It exits with failure if there is a fault. A rule between fields is told with the line of the entity's `id`, a field's own
+with the field's. What it does not see is what only a run looks up: a clip or a node by name in a model, a sound's file, a
+name of one definition in another that the game does not check as its world starts, and a material's parameters against its
+program. The checks a game or a module makes of a definition in code are told as the world starts, the first alone and with no line.
 
 ### Keys
 

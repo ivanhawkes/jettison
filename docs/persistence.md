@@ -26,7 +26,8 @@ pointer with attributes:
 A field of numbers may have **limits** (`Reflect::Limits`: `kNotNegative`, `kPositive`, `kShare`, `kFinite` or its
 own least and most), which each number in it is held to, a vector's components and a list's elements alike. YAML
 outside them is refused, with its line, and is not written, so a loader has no check of its own to make. A rule
-between two fields stays the loader's.
+between two fields stays the loader's. A read given a `Serialise::Check` tells every fault and reads on, where one without
+throws at the first.
 
 An archive writes fields in registration order. An enumeration is registered with each
 enumerator's name, so a file stores `Docked` rather than `3`, and reordering it changes no file's

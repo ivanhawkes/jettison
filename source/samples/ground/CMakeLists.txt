@@ -85,4 +85,8 @@ if(JETTISON_BUILD_TESTS)
 	set_property(TARGET jettison_sample_ground_tests PROPERTY FOLDER "Test")
 	add_test(NAME sample-ground COMMAND jettison_sample_ground_tests)
 	set_tests_properties(sample-ground PROPERTIES LABELS smoke)
+
+	# Its content, by the check an agent or an editor makes of its own.
+	add_test(NAME sample-ground-content
+		COMMAND ground --check --user-dir "${CMAKE_CURRENT_BINARY_DIR}/check-user")
 endif()

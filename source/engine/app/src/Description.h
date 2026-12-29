@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstddef>
+#include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,6 +12,11 @@ namespace Jettison::Sim
 class DefinitionRegistry;
 class SimWorld;
 } // namespace Jettison::Sim
+
+namespace Jettison::Vfs
+{
+class FileSystem;
+}
 
 namespace Jettison::App
 {
@@ -33,4 +41,11 @@ struct DescribedRun
 // definition with its fields, and how to draw what was written: all that an agent or an editor needs to
 // write them, from the registrations alone.
 std::string DescribeRun(const DescribedRun &run);
+
+// Tells everything wrong with the files of those kinds: each scene, with the groups it places and the
+// files it names, and the text of each other. A scene's file on disk, where one is given, is in place
+// of the mounts' scenes. Returns how many files were read.
+std::size_t CheckFiles(
+    const Vfs::FileSystem &files, const std::filesystem::path &scene,
+    const std::function<void(const std::string &fault)> &told);
 } // namespace Jettison::App

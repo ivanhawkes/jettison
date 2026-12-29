@@ -638,13 +638,29 @@ class Reader
 	}
 
 
-	[[noreturn]] void Fail(const YAML::Node &node, std::string_view problem) const
+	FormatError Fault(const YAML::Node &node, std::string_view problem) const
 	{
 		const YAML::Mark mark = node.Mark();
 		if (mark.is_null())
-			throw FormatError{std::format("YamlArchive: {}: {}", m_path.Text(), problem)};
-		throw FormatError{
+			return FormatError{std::format("YamlArchive: {}: {}", m_path.Text(), problem)};
+		return FormatError{
 		    std::format("YamlArchive: {}: {} (line {})", m_path.Text(), problem, mark.line + 1)};
+	}
+
+
+	[[noreturn]] void Fail(const YAML::Node &node, std::string_view problem) const
+	{
+		throw Fault(node, problem);
+	}
+
+
+	// What is wrong with a value that is of its type: a check tells it and keeps the value, so that a
+	// rule that asks whether the field was given is not broken by it too.
+	void Object(const YAML::Node &node, std::string_view problem)
+	{
+		if (m_pCheck == nullptr || ++m_faults >= kMostFaults)
+			Fail(node, problem);
+		m_pCheck->fault(Fault(node, problem));
 	}
 
 
@@ -751,7 +767,7 @@ class Reader
 				if (m_pCheck != nullptr && m_pCheck->exists && !node.Scalar().empty() && m_field &&
 				    Reflect::HasAll(Reflect::AttributesOf(m_field), Attribute::File) &&
 				    !m_pCheck->exists(node.Scalar()))
-					Fail(node, std::format("there is no file '{}'", node.Scalar()));
+					Object(node, std::format("there is no file '{}'", node.Scalar()));
 				return;
 			}
 			case Kind::Enum:
@@ -807,7 +823,7 @@ class Reader
 	{
 		Component(shape, node, bytes);
 		if (const std::string problem = LimitProblem(m_field, shape, node.Scalar()); !problem.empty())
-			Fail(node, problem);
+			Object(node, problem);
 	}
 
 
