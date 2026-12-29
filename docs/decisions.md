@@ -1269,8 +1269,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **The shapes' code is compiled in only once a scene has such a light** (2026-12-29, J133c). A branch round it, and a second loop for those lights, were both
   measured on an RTX 5060 Ti: a plain lamp's pixel still cost 34% and 14% more. With the constant it costs what it did. The programs are not built back when the scene goes,
   as a game that has such lights has them again in the next one. [Light shapes](rendering.md#light-shapes)
-- **A shape has one level, not a costly one and an everyday one** (2026-12-29, J133c; open to change). At 0.31 ms a panel over a whole 1440p view on an RTX 5060 Ti, a room of a few is
-  within a frame. What a cheaper level would do is light by a representative point, which gets wrong what the shape is there for. [Light shapes](rendering.md#light-shapes)
+- **A ball has an everyday level beside its full one, and a tube and a panel have one** (2026-12-29, J201; the ball's the user's). It was the dearest shape, and a disc's highlight in closed form costs a third
+  or less with little to see. A tube or a panel is 0.31 ms on an RTX 5060 Ti and could not cost less than the ball's 0.16, so at most 0.15 ms a light would be saved, by a second way to light for each. [Light shapes](rendering.md#light-shapes)
+- **A ball's level goes by `render.softShadows`** (2026-12-29, J201; open to change), and is no setting of its own: that one is what says how well a lamp's breadth is drawn, is off by default, is on in
+  `--best`, and is each screen camera's own. The light list carries the level, so it changes at once and no program is built again. [Light shapes](rendering.md#light-shapes)
+- **A ball small in the view takes the level of the others** (2026-12-29, J201; open to change). One of a hundredth of its distance is the same to the eye by either (5 of 255 at the worst pixel, on floors of
+  roughness 0.5 and 0.12 and on steel). But changing from one to the other within the full level would be a line across a floor, since on rough surfaces seen from along them the two part by up to 18% of a
+  highlight, there by the full one's own fit. [Light shapes](rendering.md#light-shapes)
 - **A decal is a box and a material of the program `mesh`** (2026-12-29, J133d). No program or format of its own: what authors a surface authors a marking, and
   a ray's hit reads both alike. [Decals](rendering.md#decals)
 - **A decal's relief is added to the surface's and its colour covers it** (2026-12-29, J133d; open to change), as paint and soot lie on plates whose joints still show. Replacing

@@ -1,0 +1,44 @@
+---
+title: 'A ball light for every day'
+description: 'A cheap level for shaped lamps beside the dear one'
+date: '2026-12-29'
+author: Ivan Hawkes
+params:
+    completionDate: '2026-12-29'
+    due: null
+    dependencies: null
+    references:
+        - p4-ep-j133-decorated-station-interiors
+        - p2-ft-j133c-light-shapes-profiles-patterns
+---
+
+A cheap level for shaped lamps beside the dear one.
+
+<!--more-->
+
+## Why now
+
+A ball takes 0.51 to 0.87 ms of a full screen at 1440p on an RTX 5060 Ti ([measured](../../../rendering.md#light-shapes)), the most of the shapes. The user approved a cheaper level beside it (2026-12-29).
+
+## What was built
+
+- **An everyday ball** (`light_shapes.glsl`): its light on a matt surface and its highlight each in closed form. How it is lit, what it costs and where it differs are in
+  [light shapes](../../../rendering.md#light-shapes). The card's way, a point of the ball with a widened lobe, was built first and dropped: it lost the skirts of a
+  highlight, seen as a missing glow round a lamp's mirror image in the `leaves` view.
+- **Its test** (`LightShapeTests.cpp`) has the skirts, and views all round a surface: a first closed form lit what rays met of the lounge's plants far too brightly, seen from beside the lamp. The
+  shapes' other checks had a tolerance that let through anything small, and hold now that it does not.
+- **The level goes by `render.softShadows`**, on the light list, for surfaces, smoke, probes and what a ray hits alike.
+- **No setting was made, and a small ball has no rule of its own**: measured, and settled in the [decisions](../../../decisions.md#rendering).
+- **Tubes and panels keep their one level**: at most 0.15 ms a light would be saved.
+
+## Exit criterion, met
+
+- **It costs no more than half of the full one**: over a whole view at 1440p, 0.16 ms a light beside 0.47 and 0.75 (near by) on an RTX 5060 Ti, and 0.08 beside 0.24 and 0.37 on
+  an RTX 5070 Ti. Rough figures: other lanes were building beside them.
+- **The two side by side** on a rough floor, a polished one and steel, with a ball 0.2 m across 0.3 m over them: the worst pixel is 4, 19 and 14 of 255 apart, at the
+  highlight's rim.
+- **A scene with no shaped lamp is the same to the byte**: sixteen views with lamps, fires, skin, hair, decals and haze, before and after, on the RTX 5070 Ti. So is the full ball, in
+  `light-shapes`, `leaves` and the two rooms with soft shadows on.
+- **Seven reference views were redrawn**, `leaves` and the six of the two rooms, which have a ball and no soft shadows. With the full ball forced on, each was its old reference.
+
+**Feature doc:** [light shapes](../../../rendering.md#light-shapes).

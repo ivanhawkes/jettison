@@ -4913,8 +4913,9 @@ void Renderer::WriteLights(
 		Scene::LightComponent shining = light;
 		shining.lumens = light.lumens * output.share;
 		shining.color = output.color;
-		GpuLight packed =
-		    PackLight(shining, glm::vec3{relative}, glm::vec3{direction}, glm::vec3{along});
+		GpuLight packed = PackLight(
+		    shining, glm::vec3{relative}, glm::vec3{direction}, glm::vec3{along},
+		    m_paths.softShadows.enabled && m_pView->softShadows);
 		packed.lamp.w = static_cast<float>(element);
 		packed.lamp.y = static_cast<float>(1 + entt::to_entity(entity) % Glsl::kMostLamps);
 		if (lightsMirrored)

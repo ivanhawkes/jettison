@@ -88,10 +88,11 @@ float SpotAttenuation(const GpuLight &light, const glm::vec3 &lightToSurface);
 
 // A light as the light list carries it: its position in render space, and the way it points and its X
 // axis lies, unit length, in the same space. The picture of one that has one is the renderer's to give
-// (lamp.w).
+// (lamp.w). A ball is lit by its outline where balls are fine, and by a point of it where not
+// (docs/rendering.md, "Light shapes").
 GpuLight PackLight(
     const Scene::LightComponent &light, const glm::vec3 &renderPosition, const glm::vec3 &direction,
-    const glm::vec3 &along = {1.0f, 0.0f, 0.0f});
+    const glm::vec3 &along = {1.0f, 0.0f, 0.0f}, bool fineBalls = true);
 
 // The GPU's assignment for one frame, read back, against the CPU's from the same inputs. Each
 // cluster's lights are compared as sets with a tolerance: every light that reaches the cluster with

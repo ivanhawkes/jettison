@@ -121,9 +121,9 @@ float SpotAttenuation(const GpuLight &light, const glm::vec3 &lightToSurface)
 namespace
 {
 // The shape's sides, for a light that has one.
-void PackShape(const Scene::LightComponent &light, GpuLight &packed)
+void PackShape(const Scene::LightComponent &light, bool fineBalls, GpuLight &packed)
 {
-	std::uint32_t shape = Glsl::kShapeBall;
+	std::uint32_t shape = fineBalls ? Glsl::kShapeBall : Glsl::kShapeEverydayBall;
 	glm::vec2 half{0.0f, light.size * 0.5f};
 	if (light.shape == Scene::LightShape::Tube)
 	{
@@ -140,7 +140,7 @@ void PackShape(const Scene::LightComponent &light, GpuLight &packed)
 	packed.lamp.z = half.y;
 
 	// A shadow's edge is blurred alike all round, so by the disc nearly as large as the shape.
-	if (light.castsShadows && shape != Glsl::kShapeBall)
+	if (light.castsShadows && light.shape != Scene::LightShape::Ball)
 		packed.lamp.x = std::sqrt(half.x * half.y);
 }
 } // namespace
@@ -148,7 +148,7 @@ void PackShape(const Scene::LightComponent &light, GpuLight &packed)
 
 GpuLight PackLight(
     const Scene::LightComponent &light, const glm::vec3 &renderPosition, const glm::vec3 &direction,
-    const glm::vec3 &along)
+    const glm::vec3 &along, bool fineBalls)
 {
 	GpuLight packed;
 	packed.positionRange = glm::vec4{renderPosition, light.range};
@@ -162,7 +162,7 @@ GpuLight PackLight(
 		packed.along = glm::vec4{along, 0.0f};
 	}
 	if (light.shape)
-		PackShape(light, packed);
+		PackShape(light, fineBalls, packed);
 	if (light.type != Scene::LightType::Spot)
 		return packed;
 

@@ -14,9 +14,10 @@
 
 // The shapes, as the light list's directionType.w carries them (clusters.glsl's LightShape).
 const uint kShapeNone = 0u;
-const uint kShapeBall = 1u;
-const uint kShapeTube = 2u;
-const uint kShapePanel = 3u;
+const uint kShapeEverydayBall = 1u;
+const uint kShapeBall = 2u;
+const uint kShapeTube = 3u;
+const uint kShapePanel = 4u;
 
 // The outline's first corner in shares of its two half sides, about its middle, and the turn from each to the next, as
 // its cosine and sine: a rectangle's, and a figure's of eight sides and one of sixteen, each as large as the disc of
@@ -41,7 +42,11 @@ const float kLeastOutline = 1.0e-6f;
 // be read between.
 const float kMinShapeRoughness = 0.04f;
 
-// What a point sees of a light: from the point to its middle, its two half sides, and its area as it faces.
+// The least cosine of a half vector to a view or to a normal that an everyday ball's highlight divides by.
+const float kLeastBallCosine = 0.01f;
+
+// What a point sees of a light: from the point to its middle, its two half sides, and its area as it faces. An
+// everyday ball has no corners, and is its middle and its area.
 struct LightOutline
 {
 	vec3 middle;
@@ -65,7 +70,12 @@ LightOutline OutlineOf(uint shape, vec3 middle, vec3 facing, vec3 along, float h
 	outline.area = 4.0f * halfLength * halfBreadth;
 	outline.across = along * halfLength;
 	outline.up = cross(along, facing) * halfBreadth;
-	if (shape == kShapeTube)
+	if (shape == kShapeEverydayBall)
+	{
+		outline.corners = 0u;
+		outline.area = kPi * halfBreadth * halfBreadth;
+	}
+	else if (shape == kShapeTube)
 	{
 		vec3 side = cross(middle, along);
 		outline.up = side * (halfBreadth / max(length(side), kLeastOutline));
@@ -109,6 +119,20 @@ vec3 HorizonCrossing(vec3 over, float overHeight, vec3 under, float underHeight)
 	return crossing / max(length(crossing), kLeastOutline);
 }
 
+// OutlineShare for an everyday ball, in closed form: a disc that faces the point. Across the horizon, the surface's
+// share is the parabola that leaves nothing as the disc sets and meets the whole disc's cosine as it clears.
+vec4 DiscShare(LightOutline outline, vec3 up)
+{
+	float squared = dot(outline.middle, outline.middle);
+	float share = outline.area / (kPi * squared + outline.area);
+	vec3 way = outline.middle * inversesqrt(max(squared, kLeastOutline * kLeastOutline));
+	float cosine = dot(way, up);
+	float breadth = sqrt(share);
+	if (cosine < breadth)
+		cosine = pow(max(cosine + breadth, 0.0f), 2.0f) / (4.0f * breadth);
+	return vec4(way * share, share * cosine);
+}
+
 // Lambert's sum over an outline bent by a matrix, xyz: its way is where the light comes from on the whole, and its
 // length the share it fills of the light a surface facing that way could take, 1 for a sky. w: the share a surface
 // whose normal is `up` takes, by the part of the outline over its horizon.
@@ -117,6 +141,8 @@ vec3 HorizonCrossing(vec3 over, float overHeight, vec3 under, float underHeight)
 // all but cancel, and a bulb ten metres away would be lost in how those round.
 vec4 OutlineShare(LightOutline outline, mat3 bend, vec3 up)
 {
+	if (outline.corners == 0u)
+		return DiscShare(outline, up);
 	vec3 middle = bend * outline.middle;
 	vec3 across = bend * outline.across;
 	vec3 beside = bend * outline.up;
@@ -202,9 +228,50 @@ vec2 LtcCoordinate(float nDotV, float roughness)
 	return (at * (kLtcSide - 1.0f) + vec2(0.5f)) / kLtcSide;
 }
 
-// The share of a GGX lobe, about a normal and seen from a way, that an outline fills, from the table's four numbers.
-float LobeShare(LightOutline outline, vec3 normal, vec3 toViewer, vec4 lobe)
+// LobeShare for an everyday ball, in closed form: how much of GGX's lobe, laid flat over the half vectors' slopes, a disc
+// among them takes, which is exact there from the middle of the highlight to the last of its skirts. The mirrored view
+// says how broad the disc is the way the normal lies from it, as at a glance it is an ellipse.
+float BallLobe(LightOutline outline, vec3 normal, vec3 toViewer, float roughness)
 {
+	float squared = max(dot(outline.middle, outline.middle), kLeastOutline * kLeastOutline);
+	float radiusSquared = outline.area / kPi;
+	vec3 way = outline.middle * inversesqrt(squared);
+	float nDotL = dot(normal, way);
+	if (nDotL <= 0.0f)
+		return 0.0f;
+	float alpha = max(roughness, kMinShapeRoughness) * max(roughness, kMinShapeRoughness);
+	vec3 between = normalize(way + toViewer);
+	float vDotH = max(dot(toViewer, between), kLeastBallCosine);
+	float nDotH = max(dot(normal, between), kLeastBallCosine);
+	vec3 sine = cross(normal, between);
+	float slope = dot(sine, sine) / (nDotH * nDotH);
+
+	// How much of the disc is about the mirrored view: all of it within the disc, and less by the square further out. There
+	// its slopes are the lobe's middle's, and far out its own middle's.
+	vec3 aside = normal * (2.0f * dot(normal, toViewer)) - toViewer - way;
+	float radii = dot(aside, aside) * squared / radiusSquared;
+	float about = 1.0f / max(radii, 1.0f);
+	nDotH = mix(nDotH, 1.0f, about);
+
+	// Both squared: the disc's radius, and the same towards the mirrored view, as at a glance it is an ellipse.
+	float breadth = radiusSquared / (4.0f * squared * vDotH * nDotH * nDotH * nDotH);
+	float reach = breadth + (slope - breadth * radii) * about;
+
+	// Half of 1 - past / root, where that has digits left and where it has none.
+	float past = slope + alpha * alpha - reach;
+	float under = 4.0f * alpha * alpha * breadth;
+	float root = sqrt(past * past + under);
+	float filled = past > 0.0f ? 0.5f * under / (root * (root + past)) : 0.5f - 0.5f * past / root;
+	return filled * 4.0f * vDotH / nDotH * nDotL *
+	       VisibilitySmithGgx(nDotL, max(dot(normal, toViewer), 0.0001f), alpha);
+}
+
+// The share of a GGX lobe, about a normal and seen from a way, that an outline fills, from the table's four numbers, or
+// for an everyday ball from the roughness and the light the whole lobe sends back.
+float LobeShare(LightOutline outline, vec3 normal, vec3 toViewer, vec4 lobe, float roughness, float albedo)
+{
+	if (outline.corners == 0u)
+		return min(BallLobe(outline, normal, toViewer, roughness) / albedo, 1.0f);
 	vec3 level = toViewer - normal * dot(normal, toViewer);
 	float breadth = length(level);
 	vec3 aside = abs(normal.y) < 0.9f ? vec3(0.0f, 1.0f, 0.0f) : vec3(1.0f, 0.0f, 0.0f);
@@ -250,7 +317,8 @@ vec3 EvaluateShape(
 	vec3 base = EvaluatePrincipled(surface, rest, n, v, way) * (kPi * share);
 	vec3 specular = (SpecularF0(surface, lobes) * scaleBias.x + vec3(SpecularF90(surface, lobes) * scaleBias.y)) *
 	                lobes.energyCompensation *
-	                LobeShare(outline, ShapeNormal(surface, lobes, n, v), v, lobe);
+	                LobeShare(outline, ShapeNormal(surface, lobes, n, v), v, lobe,
+	                          ShapeRoughness(surface, lobes), scaleBias.x + scaleBias.y);
 	if ((lobes.mask & kLobeSkin) != 0u)
 		specular = specular * mix(1.0f, SkinPoreMasking(dot(lobes.skinNormal, way)) *
 		                                    SkinPoreMasking(dot(lobes.skinNormal, v)),
@@ -263,7 +331,7 @@ vec3 EvaluateShape(
 	float coatWeight = lobes.clearcoat * (kDielectricF0 + (1.0f - kDielectricF0) *
 	                                                          FresnelWeight(dot(lobes.clearcoatNormal, v)));
 	return base * (1.0f - coatWeight) +
-	       vec3(coatWeight * LobeShare(outline, lobes.clearcoatNormal, v, coatLobe));
+	       vec3(coatWeight * LobeShare(outline, lobes.clearcoatNormal, v, coatLobe, lobes.clearcoatRoughness, 1.0f));
 }
 
 #endif

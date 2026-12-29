@@ -55,7 +55,7 @@ struct PathSettings
 
 	// The sun's shadow by rays as wide at its edge as the sun's disc makes it (--soft-shadows,
 	// --no-soft-shadows, the setting render.softShadows), on the ray-traced shadows' path
-	// (docs/rendering.md, "Soft shadows").
+	// (docs/rendering.md, "Soft shadows"); and a ball light by its whole outline ("Light shapes").
 	bool softShadows{false};
 
 	// On the ray-traced reflections' path.

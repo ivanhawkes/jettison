@@ -12,6 +12,7 @@
 #include <cmath>
 #include <numbers>
 #include <string>
+#include <utility>
 
 #include "LightLobes.h"
 #include "Stage.h"
@@ -182,7 +183,7 @@ TEST_CASE("Light shapes: a shape's light on a surface is what many points over i
 					// metal's highlight away from its middle, where there is next to none of it.
 					const bool grazing = angle > 1.0f;
 					const float mostOff = grazing ? 0.4f : 0.07f;
-					CHECK(outlined == Approx(summed).epsilon(mostOff));
+					CHECK(outlined == Approx(summed).epsilon(mostOff).scale(0));
 				}
 }
 
@@ -198,10 +199,82 @@ TEST_CASE(
 	                 0.6f,
 	                 0.3f};
 	const Seen matt{{0.0f, 0.0f, 1.0f}, 0.0f, 1.0f};
-	CHECK(ByOutline(wall, matt).x == Approx(ByPoints(wall, matt).x).epsilon(0.03));
+	CHECK(ByOutline(wall, matt).x == Approx(ByPoints(wall, matt).x).epsilon(0.03).scale(0));
 	Shape sunk = wall;
 	sunk.middle.z = -0.4f;
 	CHECK(ByOutline(sunk, matt) == glm::vec3{0.0f});
+}
+
+
+TEST_CASE("Light shapes: an everyday ball's light on a surface is what many points over it send")
+{
+	const auto view = [](float angle) { return glm::vec3{std::sin(angle), 0.0f, std::cos(angle)}; };
+	Shape ball{
+	    LightGlsl::kShapeEverydayBall,
+	    {-1.2f, 0.1f, 1.4f},
+	    {0.0f, 0.0f, -1.0f},
+	    {1.0f, 0.0f, 0.0f},
+	    0.0f,
+	    0.15f};
+	for (const float radius : {0.02f, 0.15f, 0.4f})
+		for (const float angle : {0.1f, 0.7f, 1.3f})
+			for (const float roughness : {0.1f, 0.25f, 0.5f, 1.0f})
+				for (const float metallic : {0.0f, 1.0f})
+				{
+					// Among them the skirts of a polished surface's highlight, far under its middle.
+					ball.halfBreadth = radius;
+					CAPTURE(radius);
+					CAPTURE(angle);
+					CAPTURE(roughness);
+					CAPTURE(metallic);
+					const Seen seen{view(angle), metallic, roughness};
+					const double mostOff = angle > 1.0f ? 0.3 : 0.12;
+					CHECK(
+					    ByOutline(ball, seen).x ==
+					    Approx(ByPoints(ball, seen).x).epsilon(mostOff).scale(0));
+				}
+
+	// All round the surface from the one seen, a ball beside the viewer and over against it, near the
+	// horizon and not: what rays that meet a leaf see. Summed, as at a glance no one way is as near.
+	for (const float height : {0.05f, 0.2f, 0.6f})
+		for (const float roughness : {0.3f, 0.6f, 1.0f})
+		{
+			CAPTURE(height);
+			CAPTURE(roughness);
+			double lit = 0.0;
+			double summed = 0.0;
+			double most = 0.0;
+			constexpr int kTurns = 12;
+			for (int turn = 0; turn < kTurns; ++turn)
+			{
+				const float angle = glm::pi<float>() * static_cast<float>(turn) / (kTurns - 1);
+				const float level = std::sqrt(1.0f - height * height);
+				ball.halfBreadth = 0.2f;
+				ball.middle =
+				    1.8f * glm::vec3{level * std::cos(angle), level * std::sin(angle), height - 0.02f};
+				const Seen seen{{level, 0.0f, height}, 1.0f, roughness};
+				const double one = ByOutline(ball, seen).x;
+				lit += one;
+				summed += ByPoints(ball, seen).x;
+				most = std::max(most, one);
+
+				// Beside the viewer it is behind the mirrored view, and as good as unseen.
+				if (turn == 0)
+					CHECK(one < 0.05);
+			}
+
+			// At three degrees the ball is half set, and its highlight is not cut there.
+			CHECK(lit == Approx(summed).epsilon(height < 0.1f ? 0.45 : 0.25).scale(0));
+			CHECK(most <= 1.0);
+		}
+
+	// Half under a matt surface's horizon, and wholly.
+	const Seen matt{{0.0f, 0.0f, 1.0f}, 0.0f, 1.0f};
+	ball.halfBreadth = 0.15f;
+	ball.middle = {-1.2f, 0.1f, 0.0f};
+	CHECK(ByOutline(ball, matt).x == Approx(ByPoints(ball, matt).x).epsilon(0.25).scale(0));
+	ball.middle.z = -0.2f;
+	CHECK(ByOutline(ball, matt) == glm::vec3{0.0f});
 }
 
 
@@ -211,10 +284,12 @@ TEST_CASE("Light shapes: the light a tube, a panel and a ball send out is their 
 	light.lumens = 1000.0f;
 	light.length = 1.5f;
 	light.width = 0.4f;
-	for (const Scene::LightShape shape :
-	     {Scene::LightShape::Ball, Scene::LightShape::Tube, Scene::LightShape::Panel})
+	for (const auto &[shape, fine] :
+	     {std::pair{Scene::LightShape::Ball, true}, std::pair{Scene::LightShape::Ball, false},
+	      std::pair{Scene::LightShape::Tube, true}, std::pair{Scene::LightShape::Panel, true}})
 	{
 		CAPTURE(static_cast<int>(shape));
+		CAPTURE(fine);
 		light.shape = shape;
 		light.size = shape == Scene::LightShape::Panel ? 0.0f : 0.05f;
 
@@ -231,8 +306,8 @@ TEST_CASE("Light shapes: the light a tube, a panel and a ball send out is their 
 				const glm::vec3 way{
 				    std::sin(polar) * std::cos(turn), std::sin(polar) * std::sin(turn),
 				    std::cos(polar)};
-				const Render::GpuLight packed =
-				    Render::PackLight(light, -way * kRadius, {0.0f, 0.0f, -1.0f});
+				const Render::GpuLight packed = Render::PackLight(
+				    light, -way * kRadius, {0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}, fine);
 				if (shape == Scene::LightShape::Panel && way.z > 0.0f)
 					continue;
 				const LightGlsl::LightOutline outline = LightGlsl::OutlineOf(

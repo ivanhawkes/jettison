@@ -474,8 +474,18 @@ a point, whose highlight is a point's, and is drawn as it always was.
 a ball's disc as a figure of eight sides, or of sixteen from near by. The light on a matt surface is Lambert's sum over the
 outline's edges, cut exactly at the surface's horizon. A highlight is the same sum with the outline bent by the matrix
 that turns a cosine into the material's lobe: linearly transformed cosines (Heitz et al., 2016), read from their table
-(`LightLobes.h`), times the split sum's scale and bias. One way for all three shapes, and no noise. Karis' representative point (2013) costs less
-for a ball and a tube, but its highlight is not theirs at an edge or beside a wall.
+(`LightLobes.h`), times the split sum's scale and bias. One way for all three shapes, and no noise.
+
+**A ball has two levels** (J201), by `render.softShadows`: with [soft shadows](#soft-shadows) on, the sum above; without, the everyday one, a
+third of its cost or less. The setting is at once, and a camera that draws to a screen has its own. A tube and a panel have the one.
+
+- **Everyday, light on a matt surface** is a disc's that faces the point, in closed form, with a parabola for where the horizon cuts it.
+- **Its highlight** is GGX's lobe laid flat over the half vectors' slopes, of which a disc there takes a share that has a closed form, from the middle to
+  the faint skirts that a bright lamp shows on a dark floor. Karis' representative point (2013) was tried first and is not used: with a ball broader than the lobe
+  it gives several times too much light, and dimmed to the right amount it loses the skirts.
+- **What differs** by eye is next to nothing. With a ball 0.2 m across 0.3 m over a floor of roughness 0.5, one of 0.12 and steel, the worst pixel is 4, 19 and 14 of 255 away. Against points
+  summed, over 60,000 views and lamps at random, the two levels are equally near: 10% off in the mean.
+- **What a ray hits, and a probe**, are lit at the level of the view, by the same light list: a mirror shows the room beside it, and lit otherwise the two would part.
 
 **Who reads it.** Every reader of a lamp goes through `light_list.glsl`: surfaces, skin, hair, a coat, particles, fire and smoke, and what a ray hits.
 The base's highlight, an anisotropic one and a coat's are the shape's. Sheen, what is transmitted, hair and skin's diffusion
@@ -487,6 +497,8 @@ draw their rays to places all over the shape, and their blur goes by a disc near
 - Against 180,000 points summed (`LightShapeTests.cpp`), light on a matt surface is within 3% and a highlight within 6%, seen up to 45° or so from
   the normal. Seen along a floor (75°) a dielectric's is up to a third off, and a panel half under a rough metal's horizon is up to 1.9 times
   as bright as it should be: the fit's own error, not the sum's.
+- An everyday ball is within 12% of the same points, and 30% seen along a floor, a polished surface's skirts among them. A few degrees off the surface, with the ball half set behind it, its highlight is
+  not cut at the horizon and is up to twice as bright as it should be.
 - A tube's ends send nothing.
 - Where a fitting glows and rays trace reflections, a mirror shows the light's highlight and leaves out as much of the mesh's glow
   (`GlowPastLamps`), sharp or glossy: the two together would be the lamp twice. What glows and is no light's own shape is mirrored whole, and
@@ -503,6 +515,7 @@ lights before a wall):
 | a spot with a pattern | 0.08 ms | 0.04 ms |
 | a tube, a panel | 0.31 ms | 0.15 ms |
 | a ball; one near by | 0.51 ms; 0.87 ms | 0.24 ms; 0.40 ms |
+| an everyday ball, near by or not | 0.16 ms | 0.08 ms |
 
 So give a range no longer than a fitting needs, and a shape to those whose mirror image or near light is seen.
 
