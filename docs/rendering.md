@@ -3359,6 +3359,14 @@ frame is the one the swapchain would show: the `orbit-offscreen`
 
 ### Presenting
 
+**A swapchain out of date** as an image is asked of it is made again and asked again: once, the frame then
+skipped, or for a run whose frames must all be drawn up to eight times (`kMaxRecreates`), and then the run fails. One found so as
+the frame is presented is made again behind it. One that is only suboptimal is drawn to as it is. Made again, it may have
+another format, its surface offering others: the output's, the game UI's and the dev tools' pipelines are made for it, and the
+frame is drawn. A layer the game UI [saved](ui.md) as a texture before then, a box shadow, keeps the bytes of the old format until its
+element is drawn anew, so where one of the two encodes sRGB and the other does not it is too light or too dark. A lost device says what its
+driver knows of it and ends the run, wherever it is met.
+
 What a player changes of the renderer while it runs (`IRenderer::SetVsync`, `SetFullscreen`, `SetPaths`,
 `SetTextureBudget`; `GetDisplayState` and `Paths` say what it has), which the shell offers a game as the
 [display settings](app-shell.md#display-settings):
@@ -3717,7 +3725,6 @@ committed images.
   `IRenderer` has no setter for them.
 - The [metering](#exposure) does not see the particles that are light alone, which are laid over the frame after its history is made, and its shares and
   speeds are the same for every scene. A cut to another camera adapts as a walk does; a shot that must not holds its own exposure.
-- An acquire that finds the swapchain out of date twice has no test ([J16](kanban/01-to-do/rendering/p3-ts-j16-a-test-of-an-acquire-out-of-date-twice.md)).
 - Transparency and the post chain have their own open work ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md),
   [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md)).
 

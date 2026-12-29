@@ -219,6 +219,7 @@ jettison_add_module(render
 		tests/SoftShadowTests.cpp
 		tests/Stage.h
 		tests/StillThingsTests.cpp
+		tests/SwapchainTests.cpp
 		tests/TemporalTests.cpp
 		tests/TextureTests.cpp
 		tests/ViewTests.cpp
@@ -226,6 +227,7 @@ jettison_add_module(render
 	# The cases that draw whole frames, those of an effect with a history many of them.
 	TEST_PARTS
 		frames "Display state:*,Lights:*,Reflections:*,Screens:*,Views:*"
+		swapchain "Swapchain:*"
 		haze "Fog:*,Haze:*"
 		light_shafts "Light shafts:*"
 		glossy "Glossy reflections:*"
@@ -277,7 +279,9 @@ if(TARGET jettison_render_tests)
 	# the module links imgui privately, which is where the header rule puts it, and a test target is
 	# the same case as the backend's implementation (docs/build-and-gates.md, "The libraries a target
 	# links").
-	target_link_libraries(jettison_render_tests PRIVATE Vulkan::Vulkan stb imgui)
+	target_link_libraries(jettison_render_tests PRIVATE Vulkan::Vulkan stb imgui glfw)
+	# The suite's own (DeviceFixture.cpp) is called in its place.
+	target_link_options(jettison_render_tests PRIVATE "LINKER:--wrap=glfwInitHint")
 
 	# lavapipe takes a thread a core unless told, and frames as small as the cases' keep four busy: side by
 	# side with the rest, the parts took 105 s with four each, 120 s with 24 and 123 s with two.

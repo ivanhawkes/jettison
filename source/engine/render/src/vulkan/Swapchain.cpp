@@ -118,10 +118,8 @@ void Swapchain::Create()
 
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	VkSwapchainKHR swapchain = VK_NULL_HANDLE;
-	if (vkCreateSwapchainKHR(device, &createInfo, nullptr, &swapchain) != VK_SUCCESS)
-	{
-		throw std::runtime_error("failed to create swap chain");
-	}
+	RequireSuccess(
+	    vkCreateSwapchainKHR(device, &createInfo, nullptr, &swapchain), "vkCreateSwapchainKHR");
 	m_vkSwapchainHandle = {device, swapchain};
 	m_images = Enumerate<VkImage>(
 	    "vkGetSwapchainImagesKHR",

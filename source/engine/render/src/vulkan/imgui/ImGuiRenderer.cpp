@@ -51,6 +51,14 @@ void ImGuiRenderer::Init(
 }
 
 
+void ImGuiRenderer::SetColorFormat(VkFormat colorFormat, VkFormat stencilFormat, uint32_t frameCount)
+{
+	ImGui_ImplVulkan_Shutdown();
+	m_vulkanBackendInitialized = false;
+	InitVulkanBackend(colorFormat, stencilFormat, frameCount);
+}
+
+
 void ImGuiRenderer::InitVulkanBackend(VkFormat colorFormat, VkFormat stencilFormat, uint32_t frameCount)
 {
 	ImGui_ImplVulkan_InitInfo initInfo{};

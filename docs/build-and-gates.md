@@ -526,6 +526,12 @@ of it compiling. So a case on `Stage` (`render/tests/Stage.h`) has these from it
 - **One renderer for all its settings**: `Restart` begins the history and the frames' turns again.
 - **`Stage::kLoaded` frames before its own scene is set**, and `kSettled` once it is.
 
+**What Vulkan refuses** is put in by the render suite itself: its own `vkQueueSubmit`, `vkAcquireNextImageKHR`,
+`vkAllocateMemory` and the like stand in front of the loader's, and refuse the call a case asks them to
+(`InjectedResultTests.cpp`, `SwapchainTests.cpp`). A case that wants a swapchain has one on a surface with no display
+(`OffscreenRenderer`'s `presented`), and no suite of render's opens a window. What ends the run, a lost device, is a case
+that is skipped and that another runs as a process of its own.
+
 ### Tests use the defaults
 
 A suite, a script and a reference frame run on the engine's and the game's own defaults, never on the

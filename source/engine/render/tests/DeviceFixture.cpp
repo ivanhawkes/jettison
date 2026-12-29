@@ -1,5 +1,7 @@
 #include "DeviceFixture.h"
 
+#include <GLFW/glfw3.h>
+
 #include <doctest/doctest.h>
 
 #include <cstdint>
@@ -8,6 +10,17 @@
 #include <format>
 #include <stdexcept>
 #include <utility>
+
+// In place of the one the module calls (the target's link options).
+extern "C" void __real_glfwInitHint(int hint, int value);
+extern "C" void __wrap_glfwInitHint(int hint, int value);
+
+
+extern "C" void __wrap_glfwInitHint(int hint, int value)
+{
+	__real_glfwInitHint(hint, hint == GLFW_PLATFORM ? GLFW_PLATFORM_NULL : value);
+}
+
 
 namespace Jettison::Render
 {
@@ -44,7 +57,7 @@ TestDevice::TestDevice(std::initializer_list<const char *> requested)
 
 std::unique_ptr<IRenderer> OffscreenRenderer(
     const Vfs::FileSystem &assets, Resource::ResourceManager &resources, Jobs::WorkerPool &workers,
-    RendererOptions options, bool settled)
+    RendererOptions options, bool settled, bool presented)
 {
 	options.drawEveryFrame = settled;
 	static const std::string kNoDevice = TestDevice{}.why;
@@ -53,7 +66,7 @@ std::unique_ptr<IRenderer> OffscreenRenderer(
 		MESSAGE("no Vulkan device, not run: " << kNoDevice);
 		return nullptr;
 	}
-	options.offscreen = true;
+	options.offscreen = !presented;
 	options.gpu = "llvmpipe";
 	std::unique_ptr<IRenderer> pRenderer = CreateRenderer(assets, resources, workers, options);
 	try

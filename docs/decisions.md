@@ -2349,6 +2349,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   them owed to the next, and does not take the driver as tried. [Tried on the cards](build-and-gates.md#tried-on-the-cards)
 - **A fault met in a library, a driver or a tool is listed with the test that fails without its mend** (2026-12-30, J206), so that a patch goes when its fault has.
   [The faults of others](faults-of-others.md)
+- **A fault under Vulkan is put in by the test's own function in front of the loader's** (2026-12-30, J16), found by the linker with nothing in the engine for it.
+  Rejected: a Vulkan layer, a library and a manifest to build and find; and function pointers in the engine that only a test would change. A swapchain is
+  tested on `VK_EXT_headless_surface`, which needs no X server, so it is in the suite. [Unit tests](build-and-gates.md#unit-tests)
 
 ## Process
 

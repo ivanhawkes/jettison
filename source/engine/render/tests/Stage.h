@@ -58,7 +58,8 @@ class Stage : public Test::Scratch
 	static constexpr int kSettled = 48;
 	static constexpr int kLoaded = 4;
 
-	explicit Stage(const RendererOptions &options = StageOptions(), int frames = kSettled)
+	explicit Stage(
+	    const RendererOptions &options = StageOptions(), int frames = kSettled, bool presented = false)
 	    : Test::Scratch{"render-stage-tests"}
 	{
 		files.AddMount({"assets", JETTISON_ENGINE_ASSET_DIR, false});
@@ -67,7 +68,7 @@ class Stage : public Test::Scratch
 		Put("base/materials/lit.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
 		                                        "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
 		                                        "  - {name: emissive, value: [1, 1, 1, 1000]}\n");
-		pRenderer = OffscreenRenderer(files, resources, workers, options);
+		pRenderer = OffscreenRenderer(files, resources, workers, options, true, presented);
 		if (!pRenderer)
 			return;
 		pRenderer->SetBloom(0.0f);

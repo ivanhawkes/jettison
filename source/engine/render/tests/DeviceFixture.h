@@ -47,10 +47,12 @@ struct TestDevice
 // The whole renderer offscreen and initialised, on the device a TestDevice takes; null where there is
 // none, with why logged as a message. The options' own device and offscreen are not read. Settled, its
 // materials' pipelines are waited for (RendererOptions::drawEveryFrame) and what comes in late is whole
-// at once, so its frames are the same every time.
+// at once, so its frames are the same every time. Presented, it draws to a swapchain rather than to
+// images of its own: that of a surface with no display (VK_EXT_headless_surface), which GLFW's null
+// platform makes. No suite opens a window: every platform asked of GLFW is that one here.
 std::unique_ptr<IRenderer> OffscreenRenderer(
     const Vfs::FileSystem &assets, Resource::ResourceManager &resources, Jobs::WorkerPool &workers,
-    RendererOptions options = {}, bool settled = true);
+    RendererOptions options = {}, bool settled = true, bool presented = false);
 
 // The lumens of a point light of so many candelas.
 constexpr float PointLumens(float candelas)

@@ -220,8 +220,8 @@ void CopyRegion(
 
 
 OverlayPrograms::OverlayPrograms(
-    DeviceContext &deviceContext, PipelineCache &pipelines, VkFormat color, VkFormat stencilFormat)
-    : colorFormat{color}
+    DeviceContext &deviceContext, PipelineCache &pipelines, VkFormat color, VkFormat stencil)
+    : stencilFormat{stencil}
 {
 	const VkDevice device = deviceContext.GetLogicalDevice();
 	const auto makeSetLayout = [&](VkDescriptorType type, const char *name)
@@ -283,7 +283,13 @@ OverlayPrograms::OverlayPrograms(
 		throw std::runtime_error("failed to create the overlay's sampler");
 	sampler = {device, made};
 	deviceContext.SetDebugName(sampler, "overlay-sampler");
+	SetColorFormat(pipelines, color);
+}
 
+
+void OverlayPrograms::SetColorFormat(PipelineCache &pipelines, VkFormat color)
+{
+	colorFormat = color;
 	RenderState state;
 	state.vertices = VertexLayout::Overlay;
 	state.cullMode = VK_CULL_MODE_NONE;

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -80,6 +81,7 @@ struct MaterialBinding;
 class ModelCache;
 class Overlay;
 class OverlayRenderer;
+struct OverlayPrograms;
 class ProbeField;
 class ShaftPrograms;
 class ScreenRenderer;
@@ -303,6 +305,13 @@ class Renderer : private GradeTables
 	VkFormat GetOutputFormat() const
 	{
 		return m_pSwapchain->GetImageFormat();
+	}
+
+	// Called when a swapchain made again has another format, with the device idle, perhaps with a frame
+	// begun: what draws the dev tools is to draw that frame's into the new one.
+	void SetOutputFormatChanged(std::function<void(VkFormat)> changed)
+	{
+		m_outputFormatChanged = std::move(changed);
 	}
 
 	// The game UI's stencil, which the output pass's rendering holds while the dev tools draw too.
@@ -614,6 +623,7 @@ class Renderer : private GradeTables
 		// Copied out, for those files or for a recording.
 		bool reads{false};
 		VkExtent2D screenshotExtent{0, 0};
+		VkFormat screenshotFormat{VK_FORMAT_UNDEFINED};
 		bool screenshotPending{false};
 
 		// A recording's frame kept and not taken yet (TakeSample).
@@ -1258,6 +1268,7 @@ class Renderer : private GradeTables
 	Jobs::WorkerPool &m_workers;
 	std::unique_ptr<Environment> m_pEnvironment;
 	std::unique_ptr<GpuProfiler> m_pProfiler;
+	std::shared_ptr<OverlayPrograms> m_pOverlayPrograms;
 	std::unique_ptr<OverlayRenderer> m_pOverlay;
 
 	// After the material cache, whose texture table its images are in.
@@ -1384,6 +1395,7 @@ class Renderer : private GradeTables
 	Owned<VkSampler> m_opaqueCopySampler;
 	PipelineRef m_outputPipeline;
 	RenderState m_outputState;
+	std::function<void(VkFormat)> m_outputFormatChanged;
 
 	// The same onto a screen, for a view that is not the window's; and the states its plants are drawn
 	// by.

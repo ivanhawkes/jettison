@@ -93,6 +93,12 @@ class VulkanRenderer final : public IRenderer
 		m_pImGuiRenderer->Init(
 		    m_pWindow->GetGLFWWindow(), m_pRenderer->GetOutputFormat(),
 		    m_pRenderer->GetUiStencilFormat(), Renderer::kFramesInFlight);
+		m_pRenderer->SetOutputFormatChanged(
+		    [this](VkFormat format)
+		    {
+			    m_pImGuiRenderer->SetColorFormat(
+			        format, m_pRenderer->GetUiStencilFormat(), Renderer::kFramesInFlight);
+		    });
 	}
 
 

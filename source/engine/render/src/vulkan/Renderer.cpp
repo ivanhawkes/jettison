@@ -515,11 +515,10 @@ void Renderer::Init()
 	if (m_pRays)
 		m_pProbes->AskFill(*m_pPipelines, m_frameSetLayout, m_textureSetLayout, m_pRays->SetLayout());
 	CreatePipelines();
+	m_pOverlayPrograms = std::make_shared<OverlayPrograms>(
+	    *m_pDeviceContext, *m_pPipelines, m_pSwapchain->GetImageFormat(), m_uiStencilFormat);
 	m_pOverlay = std::make_unique<OverlayRenderer>(
-	    m_pDeviceContext,
-	    std::make_shared<OverlayPrograms>(
-	        *m_pDeviceContext, *m_pPipelines, m_pSwapchain->GetImageFormat(), m_uiStencilFormat),
-	    m_pSwapchain->EncodesSrgb(), kFramesInFlight);
+	    m_pDeviceContext, m_pOverlayPrograms, m_pSwapchain->EncodesSrgb(), kFramesInFlight);
 	m_pOverlay->Init();
 	m_pScreens = std::make_unique<ScreenRenderer>(
 	    m_pDeviceContext, *m_pPipelines, *m_pMaterials, kFramesInFlight);
@@ -2783,17 +2782,25 @@ void Renderer::CreateRenderFinishedSemaphores()
 bool Renderer::RecreateSwapchain()
 {
 	const Profile::ScopedEvent event{"swapchain", "made again"};
-	const VkFormat format = m_pSwapchain->GetImageFormat();
 
 	// The device is idle once it returns (DeviceContext::WaitOnWindowResized).
 	if (!m_pSwapchain->Recreate())
 		return false;
 
-	// The pipelines were built for the swapchain's format, and the surface is the same one, so
-	// the format is too; a surface that changed its mind would need them rebuilt.
-	if (m_pSwapchain->GetImageFormat() != format)
-		throw std::runtime_error("the swapchain's format changed when it was recreated");
-	m_pOverlay->ReleaseTargets();
+	// The surface was asked again what it offers, which may be other than it was.
+	if (const VkFormat format = m_pSwapchain->GetImageFormat(); format != m_outputState.colorFormat)
+	{
+		Core::Log(
+		    Core::Severity::Info, kRender, "The swapchain's format is now {}, and was {}", int{format},
+		    int{m_outputState.colorFormat});
+		m_outputState.colorFormat = format;
+		m_outputPipeline = m_pPipelines->Ask({"output", m_outputState, m_postLayout});
+		m_pOverlayPrograms->SetColorFormat(*m_pPipelines, format);
+		m_pPipelines->Require();
+		if (m_outputFormatChanged)
+			m_outputFormatChanged(format);
+	}
+	m_pOverlay->ReleaseTargets(m_pSwapchain->EncodesSrgb());
 	RemakeWindowTargets();
 	CreateUiStencil();
 	CreateRenderFinishedSemaphores();
@@ -5988,8 +5995,8 @@ bool Renderer::Render(
 			    std::format("the swapchain was still out of date after {} recreates", kMaxRecreates));
 		return true;
 	}
-	if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR)
-		throw std::runtime_error("failed to acquire a swapchain image");
+	if (acquired != VK_SUBOPTIMAL_KHR)
+		RequireSuccess(acquired, "acquiring a swapchain image");
 
 	// Present reads this index, and it is the only writer: a recreate can change the image count
 	// behind it, and the next acquire replaces it before the next present looks at it.
@@ -6155,6 +6162,7 @@ bool Renderer::Render(
 		}
 		frame.screenshotPaths = std::exchange(m_screenshotRequests, {});
 		frame.screenshotExtent = extent;
+		frame.screenshotFormat = m_pSwapchain->GetImageFormat();
 	}
 	{
 		ZoneScopedN("render.record");
@@ -6265,8 +6273,8 @@ bool Renderer::Present()
 	// so the slot is spent whether or not the swapchain survives the present, and it moves.
 	const bool outOfDate =
 	    result == VK_ERROR_OUT_OF_DATE_KHR || m_pWindow->HasBeenResized() || m_pSwapchain->IsStale();
-	if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR && result != VK_ERROR_OUT_OF_DATE_KHR)
-		throw std::runtime_error("failed to present swap chain image");
+	if (result != VK_SUBOPTIMAL_KHR && result != VK_ERROR_OUT_OF_DATE_KHR)
+		RequireSuccess(result, "presenting a swapchain image");
 
 	m_currentFrame = (m_currentFrame + 1) % kFramesInFlight;
 	m_pView->turn = (m_pView->turn + 1) % kViewTurns;
@@ -7336,7 +7344,7 @@ void Renderer::ReadScreenshot(const FrameData &frame, Screenshot &shot) const
 {
 	shot.width = frame.screenshotExtent.width;
 	shot.height = frame.screenshotExtent.height;
-	shot.order = ScreenshotOrder(m_pSwapchain->GetImageFormat()).value_or(PixelOrder::Rgba);
+	shot.order = ScreenshotOrder(frame.screenshotFormat).value_or(PixelOrder::Rgba);
 	shot.pixels.resize(std::size_t{shot.width} * shot.height * 4);
 	m_pDeviceContext->ReadBuffer(frame.screenshotReadback, shot.pixels.data(), shot.pixels.size());
 }

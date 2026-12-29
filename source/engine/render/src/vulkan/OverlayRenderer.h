@@ -26,9 +26,13 @@ struct OverlayPrograms
 	// A missing program throws here, naming it. The pipelines are asked for, not waited for
 	// (PipelineCache::Require).
 	OverlayPrograms(
-	    DeviceContext &deviceContext, PipelineCache &pipelines, VkFormat color, VkFormat stencilFormat);
+	    DeviceContext &deviceContext, PipelineCache &pipelines, VkFormat color, VkFormat stencil);
+
+	// Has the pipelines be those for targets of another colour format, with the device idle.
+	void SetColorFormat(PipelineCache &pipelines, VkFormat color);
 
 	VkFormat colorFormat{VK_FORMAT_UNDEFINED};
+	VkFormat stencilFormat{VK_FORMAT_UNDEFINED};
 	Owned<VkDescriptorSetLayout> setLayout;
 	Owned<VkDescriptorSetLayout> stopsLayout;
 	Owned<VkPipelineLayout> layout;
@@ -111,10 +115,12 @@ class OverlayRenderer
 	    VkCommandBuffer commandBuffer, std::uint32_t slot, VkExtent2D extent, VkImageView output,
 	    VkImageView stencil) const;
 
-	// Lets the layered frames' targets go, with the device idle, as the swapchain is made again.
-	void ReleaseTargets()
+	// Lets the layered frames' targets go, with the device idle, as the swapchain is made again, whose
+	// format may be another.
+	void ReleaseTargets(bool encodesSrgb)
 	{
 		m_targets = {};
+		m_encodesSrgb = encodesSrgb;
 	}
 
 	// The device textures held, for the tests of a run.

@@ -40,6 +40,10 @@ class ImGuiRenderer
 	// which is how many sets of vertex buffers the backend cycles through.
 	void Init(GLFWwindow *window, VkFormat colorFormat, VkFormat stencilFormat, uint32_t frameCount);
 
+	// The Vulkan backend made again for attachments of another colour format, with the device idle.
+	// What ImGui has drawn of a frame is kept: its textures are uploaded again as it is recorded.
+	void SetColorFormat(VkFormat colorFormat, VkFormat stencilFormat, uint32_t frameCount);
+
 	// The size the UI's fonts are rasterised at, and the size the theme's spacing and radii are set
 	// against: the two have to agree, so one number is stated here and Theme.cpp says why 16 px.
 	static constexpr float kFontSize = 16.0f;
