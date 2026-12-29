@@ -451,5 +451,10 @@ tower --scene $CONTENT/scene/tower.yaml
 shafts --scene $CONTENT/scene/shafts.yaml --ray-shadows --ray-reflections --light-shafts on --after-frames 48
 shafts-high --scene $CONTENT/scene/shafts.yaml --ray-shadows --ray-reflections --light-shafts high --after-frames 48
 shafts-maps --scene $CONTENT/scene/shafts.yaml --no-ray-shadows --light-shafts on --after-frames 48
+# Fog placed by hand (scene/fog.yaml, J134c): mist along a corridor's floor and a leak at its wall, seen again in a mirror, and dust in a
+# beam in the bay past it; the same by the fogs' own colours, with light shafts off; and from inside the mist.
+fog --scene $CONTENT/scene/fog.yaml --ray-shadows --ray-reflections --light-shafts on --after-frames 48
+fog-plain --scene $CONTENT/scene/fog.yaml --ray-shadows --ray-reflections --after-frames 48
+fog-within --scene $CONTENT/scene/fog.yaml --ray-shadows --light-shafts on --after-frames 48 --run orbit|0.1|-0.42|2|middle
 # A figure that turns in a panel of the UI, as a camera of its own sees it (J146).
 panel --scene $CONTENT/scene/item.yaml --run camera|-|item|item-camera|306|408|0 --run document|ui/item.rml --ambient-occlusion

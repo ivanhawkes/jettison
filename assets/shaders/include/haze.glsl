@@ -16,7 +16,8 @@ struct Haze
 	vec4 light;
 	// A place's height over the base, in the heights the haze thins by e over: along xyz, from the camera's, w.
 	vec4 rise;
-	// x: 1 in a frame with something in a body's air; y: 1 for a haze that fills its box and no more.
+	// x: 1 in a frame with something in a body's air; y: 1 for a haze that fills its box and no more; z: how much of
+	// the sun's light the haze and the fogs are lit by.
 	vec4 air;
 	// rgb: the share of the sun's and the lamps' light it stops that it sends on; a: 1 in a view with a grid of that
 	// light (shafts.glsl), 0 in one that shows none of it.

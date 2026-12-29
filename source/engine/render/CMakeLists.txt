@@ -226,7 +226,7 @@ jettison_add_module(render
 	# The cases that draw whole frames, those of an effect with a history many of them.
 	TEST_PARTS
 		frames "Display state:*,Lights:*,Reflections:*,Screens:*,Views:*"
-		haze "Haze:*"
+		haze "Fog:*,Haze:*"
 		light_shafts "Light shafts:*"
 		glossy "Glossy reflections:*"
 		glossy_lights "Glossy reflections of a light:*"

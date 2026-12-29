@@ -1,0 +1,98 @@
+# Fog placed by hand (docs/rendering.md, "Fog placed by hand", J134c): a corridor with mist along its floor and a leak at its
+# right wall, a mirror across from it, and past its end a bay with dust in it that a floodlight shows. The leak is a jet,
+# thick at its source and torn away past a metre, the mist lies to the walls and the floor and thins upwards, and the dust is barely
+# there but for the beam, which the lamp's own `haze` has it seen by.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 4}
+  - id: sky
+    sky: {starLux: 0, stars: 0, seed: 11}
+  # The corridor, 3 m wide and 2.6 high, from z 4 to -8.
+  - id: floor
+    transform: {translation: [0, -0.1, -5], scale: [4.2, 0.1, 9.2]}
+    mesh: {shape: box, color: [0.3, 0.31, 0.33]}
+  - id: ceiling
+    transform: {translation: [0, 2.7, -2], scale: [1.7, 0.1, 6]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35]}
+  - id: left
+    transform: {translation: [-1.6, 1.3, -2], scale: [0.1, 1.5, 6]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35]}
+  - id: right
+    transform: {translation: [1.6, 1.3, -2], scale: [0.1, 1.5, 6]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35]}
+  - id: back
+    transform: {translation: [0, 1.3, 4.1], scale: [1.7, 1.5, 0.1]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35]}
+  - id: mirror
+    transform: {translation: [-1.49, 1.4, -2.6], scale: [0.01, 0.7, 0.8]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35], material: materials/debug/mirror.material.yaml}
+  - id: pipe
+    transform: {translation: [1.42, 1.1, -2], scale: [0.07, 0.07, 5.9]}
+    mesh: {shape: box, color: [0.5, 0.3, 0.12]}
+  - id: crate
+    transform: {translation: [-1.0, 0.25, -4.4], scale: [0.3, 0.25, 0.3]}
+    mesh: {shape: box, color: [0.7, 0.25, 0.1]}
+  - id: lamp-near
+    transform: {translation: [0, 2.35, 1]}
+    light: {color: [1, 0.86, 0.7], lumens: 1600, range: 9, castsShadows: true}
+  - id: lamp-far
+    transform: {translation: [0, 2.35, -5]}
+    light: {color: [1, 0.86, 0.7], lumens: 1600, range: 9, castsShadows: true}
+  # Sharp at the walls and the floor, so none of it is past them; its upper half is all edge.
+  - id: mist
+    transform: {translation: [0, 0.2, -2], scale: [1.5, 0.2, 6]}
+    fog: {color: [1.2, 1.2, 1.25], density: 0.6, edge: [0, 1, 0], edgeOpposite: [0, 0, 0], noise: 0.5, noiseSize: 1.4, drift: [0.05, 0, 0.12]}
+  # The leak, a jet by four balls end to end: a core some centimetres thick and all but solid, each after it wider, thinner, slower
+  # and more uneven, and the last of it torn to wisps a metre and a half off. They stop together, half of every five seconds.
+  - id: leak
+    transform: {translation: [1.161, 1.124, -2.6], rotation: [0, 0, -0.12], scale: [0.23, 0.034, 0.034]}
+    fog: {shape: ball, color: [2, 2, 2.10], density: 110, noise: 0.25, noiseSize: 0.14, drift: [-6, 0, 0], animation: {wave: Square, period: 5, phase: 0.5}}
+  - id: leak-jet
+    transform: {translation: [0.943, 1.150, -2.6], rotation: [0, 0, -0.12], scale: [0.38, 0.075, 0.075]}
+    fog: {shape: ball, color: [2, 2, 2.10], density: 30, noise: 0.6, noiseSize: 0.17, drift: [-5, 0, 0], animation: {wave: Square, period: 5, phase: 0.5}}
+  - id: leak-plume
+    transform: {translation: [0.665, 1.184, -2.6], rotation: [0, 0, -0.12], scale: [0.42, 0.16, 0.16]}
+    fog: {shape: ball, color: [1.8, 1.8, 1.89], density: 8, noise: 1, noiseSize: 0.22, drift: [-3, 0, 0], animation: {wave: Square, period: 5, phase: 0.5}}
+  - id: leak-torn
+    transform: {translation: [0.417, 1.214, -2.6], rotation: [0, 0, -0.12], scale: [0.42, 0.26, 0.26]}
+    fog: {shape: ball, color: [1.6, 1.6, 1.68], density: 2, noise: 1, noiseSize: 0.28, drift: [-1.6, 0, 0], animation: {wave: Square, period: 5, phase: 0.5}}
+  # The bay.
+  - id: bay-left
+    transform: {translation: [-4.1, 2, -11], scale: [0.1, 2.2, 3.2]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35]}
+  - id: bay-right
+    transform: {translation: [4.1, 2, -11], scale: [0.1, 2.2, 3.2]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35]}
+  - id: bay-back
+    transform: {translation: [0, 2, -14.1], scale: [4.2, 2.2, 0.1]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35]}
+  - id: bay-ceiling
+    transform: {translation: [0, 4.1, -11], scale: [4.2, 0.1, 3.2]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35]}
+  - id: bay-front-left
+    transform: {translation: [-2.95, 2, -7.9], scale: [1.25, 2.2, 0.1]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35]}
+  - id: bay-front-right
+    transform: {translation: [2.95, 2, -7.9], scale: [1.25, 2.2, 0.1]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35]}
+  - id: bay-front-over
+    transform: {translation: [0, 3.4, -7.9], scale: [1.7, 0.8, 0.1]}
+    mesh: {shape: box, color: [0.32, 0.33, 0.35]}
+  - id: drum
+    transform: {translation: [0.5, 0.5, -11.4], scale: [0.4, 0.5, 0.4]}
+    mesh: {shape: box, color: [0.15, 0.3, 0.42]}
+  - id: flood
+    transform: {translation: [-2.6, 3.9, -11.2], rotation: [-1.52, -0.81, 0]}
+    light: {type: spot, color: [0.78, 0.88, 1], lumens: 2600, range: 12, innerConeAngle: 0.2, outerConeAngle: 0.28, castsShadows: true, haze: 4}
+  - id: dust
+    transform: {translation: [0, 2, -11], scale: [4, 2, 3]}
+    fog: {color: [0.4, 0.4, 0.42], density: 0.004, edge: [0, 0, 0], noise: 0.6, noiseSize: 2.2, drift: [0.03, -0.02, 0]}
+  - id: middle
+    transform: {translation: [0.1, 1.05, -3.2]}
+  - id: camera
+    camera:
+      fov: 62
+      near: 0.05
+      active: true
+      orbit: {target: middle, distance: 4.6, yaw: 0.04, pitch: 0.06, minDistance: 0.5}

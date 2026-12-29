@@ -46,7 +46,8 @@ struct GpuHaze
 	// base.
 	alignas(16) glm::vec4 rise{0.0f};
 
-	// x: 1 in a frame with something in a body's air; y: 1 for a haze in a box.
+	// x: 1 in a frame with something in a body's air; y: 1 for a haze in a box; z: how much of the
+	// sun's light the haze and the fogs are lit by.
 	alignas(16) glm::vec4 air{0.0f};
 
 	// rgb: the share of the sun's and the lamps' light it stops that it sends on; a: 1 in a view with a
@@ -60,6 +61,37 @@ struct GpuHaze
 	alignas(16) std::array<glm::vec4, 3> toBox{};
 };
 static_assert(sizeof(GpuHaze) == 128);
+
+// The most volumes of fog a frame shows, fog.glsl's kMostFogs: those in view, then the nearest.
+inline constexpr std::size_t kMostFogs = 16;
+
+// fog.glsl's Fog: a volume placed by an artist, which PackFog (render/Haze.h) fills.
+struct GpuFog
+{
+	// Its axes, xyz: how many half sides a metre each way is along each, w: the camera's place.
+	alignas(16) std::array<glm::vec4, 3> toBox{};
+
+	// rgb: its light in nits, a: its density a metre at its thickest.
+	alignas(16) glm::vec4 light{0.0f};
+
+	// rgb: the share of the sun's and the lamps' light it stops that it sends on; a: 1 for a ball.
+	alignas(16) glm::vec4 albedo{0.0f};
+
+	// The shares of a box's half sides it thins over, xyz: to its +X, +Y and +Z faces; a: how uneven it
+	// is.
+	alignas(16) glm::vec4 edge{0.0f};
+
+	// xyz: to the faces opposite.
+	alignas(16) glm::vec4 edgeOpposite{0.0f};
+
+	// xyz: half a side along each axis, and how far the billows have drifted, in the billows' radians.
+	alignas(16) glm::vec4 billows{0.0f};
+	alignas(16) glm::vec4 drift{0.0f};
+
+	// The ball about it, xyz: its middle in render space, w: its radius.
+	alignas(16) glm::vec4 about{0.0f};
+};
+static_assert(sizeof(GpuFog) == 160);
 
 struct FrameUBO
 {
@@ -145,8 +177,12 @@ struct FrameUBO
 	// share is in; 0 for that view.
 	alignas(16) glm::vec4 toShared{0.0f};
 	alignas(16) GpuHaze haze{};
+
+	// The fogs placed in it, x: how many the view sees, which are the first, y: how many there are.
+	alignas(16) glm::uvec4 fogCount{0u};
+	alignas(16) std::array<GpuFog, kMostFogs> fogs{};
 };
-static_assert(sizeof(FrameUBO) == 2032);
+static_assert(sizeof(FrameUBO) == 4608);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorLux) == 144);
@@ -174,6 +210,7 @@ static_assert(offsetof(FrameUBO, canopyBeside) == 1840);
 static_assert(offsetof(FrameUBO, meshletAhead) == 1856);
 static_assert(offsetof(FrameUBO, probes) == 1872);
 static_assert(offsetof(FrameUBO, haze) == 1904);
+static_assert(offsetof(FrameUBO, fogs) == 2048);
 
 // exposure.glsl's kMeterBins, and the pixels across and down that one of is metered.
 inline constexpr std::uint32_t kMeterBins = 256;

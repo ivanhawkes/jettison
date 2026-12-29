@@ -1040,11 +1040,15 @@ class Renderer : private GradeTables
 	    FrameUBO &constants, const entt::registry &registry, const CameraView &camera,
 	    const std::vector<SceneDrawCommand> &draws);
 
+	// The fogs placed in the scene, those the view sees first, and the nearest where there are too
+	// many.
+	void PlanFogs(FrameUBO &constants, const entt::registry &registry, const CameraView &camera) const;
+
 	void RecordHaze(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
-	// RendererShafts.cpp: whether the scene has a haze to light, and the player has it lit; the view's
-	// grid made, or let go, as that says, which waits for the device; how it goes on from the last
-	// frame's, once the haze is planned and the rays chosen; and its pass.
+	// RendererShafts.cpp: whether the scene has a haze or a fog to light, and the player has it lit;
+	// the view's grid made, or let go, as that says, which waits for the device; how it goes on from
+	// the last frame's, once the haze is planned and the rays chosen; and its pass.
 	bool WantsShafts(const entt::registry &registry) const;
 
 	void PlaceShafts(const entt::registry &registry);

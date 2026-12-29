@@ -1109,6 +1109,19 @@ That and a body's air lie over everything that is seen through them (J134a, `Ren
 - **What it costs** at 2560 × 1440, roughly, beside other work (2026-12-29): 0.12 ms on an RTX 5060 Ti and 0.06 on a 5070 Ti with every pixel hazed, of which
   0.11 on the first is the blending's memory and next to none the arithmetic. A pixel with none before it is not blended: four towers on a planet, 0.09 and 0.05.
 
+- **How thick to have it.** At a density of ρ a metre one sees 3.9 / ρ metres, to where a fiftieth of a thing's contrast is left. A room's air is far thinner than one thinks of:
+  a beam in it is to be seen by the light's own [`haze`](#light-shafts), not by more haze. Rough figures:
+
+  | Looks like | `density` | One sees | Lost across a 10 m room |
+  | --- | --- | --- | --- |
+  | Clean air in a room | 0.0001 | 39 km | 0.1% |
+  | Dust in a sunbeam | 0.001 | 3.9 km | 1% |
+  | Mist out of doors | 0.003 | 1.3 km | 3% |
+  | A lived-in room, as pictures have it; a smoky bar | 0.01 | 390 m | 10% |
+  | A room where the beams are the point; fog out of doors | 0.02 | 195 m | 18% |
+  | Thick fog | 0.1 | 39 m | 63% |
+  | Steam where it leaves a pipe, a [fog placed by hand](#fog-placed-by-hand) | 5 | 0.8 m | all |
+
 - **In a box**, `boxed`, it fills the box of its entity's transform, half sides by its scale as a [probe volume's](#rooms-lit-by-probes), and there is none outside: a
   room's, whose window shows the stars.
 
@@ -1130,7 +1143,9 @@ that on: `--light-shafts` or `render.lightShafts`, off by default (J134b, `Shaft
   takes six places along its way from the cells, and where it is out of the view, the cell it starts in.
 - **What lights a cell** is the sun and its cluster's lamps, with their shapes, profiles and patterns, as they light a [particle](rendering-effects.md#particles). Two rays a cell at most, however many lamps: the sun's, and one
   to a lamp picked by its share of the light. A cell behind the surface seen there is lit as well, so that what a figure uncovers is steady at once, but gives nothing to those before it. Without rays the sun's shadow is the maps' and a lamp has none.
-- **A lamp's share** is its `haze`, from 0 to 1. A lamp that casts no shadow lights the haze behind a wall as well, and is to be given less.
+- **A light's share** is its `haze`, a lamp's and the sun's, from 0 to 16 and 1 unless given: how many times its light the haze is lit by, which its light on surfaces does not
+  follow. More than 1 has a beam seen in air as [thin](#haze) as a room's: ten times as thin and ten times the share is the same beam, with the room as clear. A lamp that casts no
+  shadow lights the haze behind a wall as well, and is to be given less.
 - **Steady, with no trail.** Each frame's rays start from another place in each cell, and are averaged with the last frames', a sixteenth new, from where the haze's own entity was then, so that a room in a ship that flies keeps its shafts.
   What is averaged is the share that is *not shadowed*, and never the light, which each frame works out anew: a lamp that swings or goes out leaves nothing. The history is held
   within one and a half deviations of the cells around, which a shadow that passes changes at once.
@@ -1148,6 +1163,51 @@ The mark was 1 ms for the everyday level on the RTX 5060 Ti. The grid takes 35 M
 
 What it does not do: the haze takes none of the light on its way to a cell, so a thick one is as bright deep inside as at its edge. A haze with no box leaks by up to a cell past a thin wall. What
 is narrower than a cell, 16 pixels at 1440p on the everyday level and 11 on the high, blurs. Lamps shine no further into the haze than their range. The light that bounces in a room does not light it, nor do glowing surfaces.
+
+### Fog placed by hand
+
+A scene may have fog where an artist puts it (`FogComponent`, J134c, `fog.glsl`): a leak, mist along a floor, dust in a bay. It is the box or the ball that a shape is, by its entity's
+transform, so it moves with the entity and hides with its layer.
+
+| Field | What it is | Unless given |
+| --- | --- | --- |
+| `shape` | `box` or `ball`. A ball is thickest in its middle and thins all the way out | `box` |
+| `density` | The share of the light it stops a metre at its thickest ([how thick](#haze)) | 0.5 |
+| `color` | What it glows with, or has from the light all round, in nits: seen where nothing shows through it | the haze's |
+| `albedo` | The share of the sun's and the lamps' light it sends on, with [light shafts](#light-shafts) on | 0.9 |
+| `edge` | A box's soft edges at its +X, +Y and +Z faces: 0 is sharp, and 1 thins all the way from the middle | 0.5 each |
+| `edgeOpposite` | The same at its -X, -Y and -Z faces | as `edge` |
+| `noise` | How uneven it is, from 0 to 1 | 0.5 |
+| `noiseSize` | The metres across its largest billows | 1 |
+| `drift` | The metres a second that they go by, along the entity's axes | none |
+| `animation` | Its density over time, as a [light's](#light-shapes) lumens are: a leak that starts and stops | none |
+
+**To place one**, have its box end inside the walls and the floor with sharp edges there, and soft ones where it ends in the open: none of it is past its faces, however thin the wall. A
+leak is a chain of balls stretched along its way and laid over each other: some centimetres thick and all but solid at the hole, a hundred a metre with little `noise` and a `drift` of metres a second, and each after it wider, thinner, slower and
+more uneven. One loose ball reads as a puff. A game has a vent open by `FogLevelComponent`, the share of its density that it is at.
+
+- **Its thickness is a closed form**, as the [haze's](#haze) is: a ball's exactly, and a box's by twelve places in its soft edges, within a thousandth of what is let through on the mean and 2% at the worst. So the surfaces, glass, smoke and
+  a mirror's rays each read it to their own depth, and its edge has no cells. The billows are eight waves, whose mean along a way is a formula too.
+- **Its light is the shafts' grid's**, where the player has them on: each cell holds the mean light of the haze and the fogs in it by how thick each is there. A cell just outside a fog holds its light
+  too, for what is read between the two. With them off, and past the grid's end, a fog is seen by its `color` alone.
+- **Several on one way** are taken one after another into one fog of all so far, and of any two each is seen through what of the other lies before its middle, the haze last. The order is that they were
+  made in and not how far off they are, so nothing jumps as a camera moves; but three or more thick ones in each other, each of its own colour, mix by that order too.
+- **A way that misses the ball about a volume** passes it by, which most do.
+- **Sixteen a frame**: those in view first, the nearest first. A mirror shows those out of view too.
+- **None, no cost.** The code is compiled in at the first.
+
+What volumes add to a frame at 1440p in the test content's `shafts` room, with rays and light shafts on: a frame of 4.0 ms on an RTX 5060 Ti and 2.1 on a 5070 Ti with a plain floor, and of 4.8 and 2.5 with its
+mirror for one. Medians of four runs with each card to itself but the processor busy (2026-12-30):
+
+| Volumes in view | 5060 Ti, plain floor | 5060 Ti, mirror floor | 5070 Ti, plain floor | 5070 Ti, mirror floor |
+| --- | --- | --- | --- | --- |
+| 8 | 0.19 ms | 0.33 ms | 0.11 ms | 0.21 ms |
+| 16 | 0.55 ms | 0.79 ms | 0.31 ms | 0.45 ms |
+
+A mirror's rays go through the fog again, each volume of it. Their billows and their light cost next to nothing there: only fewer volumes would.
+
+What it does not do: it casts no shadow, on itself or on a floor. The billows are flattened along a way through many of them, as real ones are, and are not in how the grid weighs its light. A particle has the fog of its
+middle.
 
 ### Materials and programs
 
@@ -3495,6 +3555,24 @@ A morning's mist, thickest where its entity is and thinner by e every 6 m up ([h
       color: [420, 450, 490]
       density: 0.02
       height: 6
+```
+
+Fog where it is put, mist that lies to a corridor's walls and floor and the start of a leak that comes for half of every six seconds ([fog placed by hand](#fog-placed-by-hand); a whole example is the
+test content's `scene/fog.yaml`):
+
+```yaml
+  - id: floor-mist
+    transform: {translation: [0, 0.2, -2], scale: [1.5, 0.2, 6]}
+    fog: {density: 0.6, edge: [0, 1, 0], edgeOpposite: [0, 0, 0], noise: 0.8, drift: [0.05, 0, 0.12]}
+  - id: leak
+    transform: {translation: [1.17, 1.1, -2.6], scale: [0.23, 0.034, 0.034]}
+    fog:
+      shape: ball
+      density: 110
+      noise: 0.25
+      noiseSize: 0.14
+      drift: [-6, 0, 0]
+      animation: {wave: Square, period: 6}
 ```
 
 An exposure that starts for a lit room and adapts between a dark passage and a sunlit window; `value` alone is a fixed one

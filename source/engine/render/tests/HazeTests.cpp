@@ -5,8 +5,10 @@
 
 #include <glm/gtc/color_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtx/component_wise.hpp>
 
 #include <cmath>
+#include <cstring>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -23,6 +25,7 @@ using namespace Jettison::Render;
 namespace HazeTestGlsl
 {
 using namespace glm;
+#include "fog.glsl"
 #include "haze.glsl"
 #include "shafts.glsl"
 } // namespace HazeTestGlsl
@@ -107,6 +110,14 @@ class HazeStage : public Stage
 	{
 		const entt::entity entity = scene.Registry().create();
 		scene.Registry().emplace<Scene::HazeComponent>(entity, haze);
+		scene.Registry().emplace<Scene::WorldTransformComponent>(entity).matrix = world;
+		return entity;
+	}
+
+	entt::entity Fog(const Scene::FogComponent &fog, const glm::dmat4 &world)
+	{
+		const entt::entity entity = scene.Registry().create();
+		scene.Registry().emplace<Scene::FogComponent>(entity, fog);
 		scene.Registry().emplace<Scene::WorldTransformComponent>(entity).matrix = world;
 		return entity;
 	}
@@ -523,7 +534,7 @@ TEST_CASE(
 	// From before the wall, which else would shadow the haze it is seen through.
 	constexpr float kLux = 10'000.0f;
 	const glm::dvec3 toSun = glm::normalize(glm::dvec3{0.5, 1.0, 0.6});
-	stage.Sun(toSun, kLux);
+	const entt::entity sun = stage.Sun(toSun, kLux);
 	const std::string pane = stage.Material(
 	    "pane", "mesh\nparameters:\n  - {name: baseColor, value: [0, 0, 0, 0.5]}\n"
 	            "  - {name: alphaBlend, value: [1, 0, 0, 0]}\n"
@@ -599,6 +610,11 @@ TEST_CASE(
 
 	// The sky, past the end of the grid.
 	CheckNear(HazeStage::LightAt(frame, 320, 10), over(320, 10, 1.0e6, 0.0, 0.0, 1.0e6));
+
+	// By none of the sun's light, what is left is the haze's own.
+	registry.get<Scene::SunComponent>(sun).haze = 0.0f;
+	const glm::vec3 unlit = HazeStage::LightAt(stage.Shot(), 320, 10);
+	CheckNear(unlit, mist.color / 1000.0f);
 }
 
 
@@ -647,6 +663,9 @@ TEST_CASE(
 	registry.get<Scene::LightComponent>(lamp).haze = 0.5f;
 	stage.Frames(1);
 	CHECK(linear(stage.Shot(), side) == doctest::Approx(0.5f * full).epsilon(0.05));
+	registry.get<Scene::LightComponent>(lamp).haze = 3.0f;
+	stage.Frames(1);
+	CHECK(linear(stage.Shot(), side) == doctest::Approx(3.0f * full).epsilon(0.05));
 	registry.get<Scene::LightComponent>(lamp).haze = 1.0f;
 
 	// A board stood to the right of the lamp has the haze past it dark, and that to the left as it was.
@@ -705,4 +724,342 @@ TEST_CASE("Light shafts: a lamp that swings leaves no trail, and a room that fli
 	const TextureData stood = stage.Shot();
 	CHECK(Difference(swung, still) > 60);
 	CHECK(Difference(swung, stood) < 8);
+}
+
+
+namespace
+{
+// How dense a volume is at a place in it, in half sides from its middle, of its densest.
+double FogAt(const Scene::FogComponent &fog, const glm::dvec3 &place)
+{
+	if (fog.shape == Scene::FogShape::Ball)
+	{
+		const double inside = std::max(1.0 - glm::dot(place, place), 0.0);
+		return inside * inside;
+	}
+	const glm::vec3 edge = fog.edge.value_or(glm::vec3{0.5f});
+	const glm::vec3 opposite = fog.edgeOpposite.value_or(edge);
+	double share = 1.0;
+	for (int axis = 0; axis < 3; ++axis)
+		for (const auto &[off, over] :
+		     {std::pair{1.0 - place[axis], double{edge[axis]}},
+		      std::pair{1.0 + place[axis], double{opposite[axis]}}})
+		{
+			const double in = over > 0.0 ? std::clamp(off / over, 0.0, 1.0) : (off >= 0.0 ? 1.0 : 0.0);
+			share *= in * in * (3.0 - 2.0 * in);
+		}
+	return share;
+}
+
+
+Glsl::Fog AsProgram(const GpuFog &packed)
+{
+	Glsl::Fog fog;
+	std::memcpy(&fog, &packed, sizeof(fog));
+	return fog;
+}
+} // namespace
+
+
+TEST_CASE("Fog: how thick a volume is along a way is what many small steps through it find")
+{
+	const glm::dvec3 camera{3.0e6, 40.0, -2.0e6};
+	const glm::dvec3 half{3.0, 0.8, 2.0};
+	const glm::dmat4 turned =
+	    glm::rotate(At(camera + glm::dvec3{1.0, 0.5, -4.0}), 0.4, {0.2, 1.0, 0.1});
+	const glm::dmat4 world = glm::scale(turned, half);
+	const glm::dmat4 toFog = glm::inverse(world);
+	using Scene::FogComponent;
+	using Scene::FogShape;
+	const std::vector<FogComponent> fogs{
+	    {.shape = FogShape::Ball, .noise = 0.0f},
+	    {.edge = glm::vec3{0.0f}, .noise = 0.0f},
+	    {.edge = glm::vec3{0.3f}, .noise = 0.0f},
+	    {.edge = glm::vec3{1.0f}, .noise = 0.0f},
+	    {.edge = glm::vec3{0.0f, 0.8f, 0.0f}, .edgeOpposite = glm::vec3{0.0f}, .noise = 0.0f}};
+	for (std::size_t index = 0; index < fogs.size(); ++index)
+	{
+		CAPTURE(index);
+		const GpuFog packed = PackFog(fogs[index], world, camera, 1.0f, 0.0);
+		double worst = 0.0;
+		for (int turn = 0; turn < 400; ++turn)
+		{
+			// Ways of all kinds by the golden angle, from in it and out of it, some cut short by a
+			// wall.
+			const double up = 1.0 - 2.0 * (turn + 0.5) / 400.0;
+			const double round = turn * 2.399963229728653;
+			const double level = std::sqrt(1.0 - up * up);
+			const glm::dvec3 way{level * std::cos(round), up, level * std::sin(round)};
+			const glm::dvec3 through =
+			    glm::dvec3{
+			        turned *
+			        glm::dvec4{
+			            half *
+			                glm::dvec3{
+			                    std::sin(turn * 1.1), std::sin(turn * 2.3), std::sin(turn * 3.7)} *
+			                0.9,
+			            1.0}} -
+			    camera;
+			const glm::dvec3 from = through - way * (turn % 3 == 0 ? 0.0 : 7.0);
+			const double distance = turn % 2 == 0 ? 7.4 : 20.0;
+			constexpr int kSteps = 4000;
+			double thickness = 0.0;
+			for (int step = 0; step < kSteps; ++step)
+			{
+				const glm::dvec3 at = from + way * (distance * (step + 0.5) / kSteps);
+				const glm::dvec3 place{toFog * glm::dvec4{camera + at, 1.0}};
+				if (glm::all(glm::lessThanEqual(glm::abs(place), glm::dvec3{1.0})))
+					thickness += FogAt(fogs[index], place) * distance / kSteps;
+			}
+			const double found =
+			    double{FogThickness(packed, glm::vec3{from}, glm::vec3{way}, float(distance))};
+			if (found > 0.0)
+				CHECK(
+				    Glsl::MeetsFog(
+				        AsProgram(packed), glm::vec3{from}, glm::vec3{way}, float(distance)));
+			worst = std::max(worst, std::abs(std::exp(-found) - std::exp(-thickness)));
+		}
+		CAPTURE(worst);
+
+		// Of what is let through; a ball's and a sharp box's are exact, but for the sum's own steps.
+		CHECK(worst < (index < 2 ? 0.003 : 0.02));
+	}
+
+	// Past its face, not a sixteenth of a millimetre of it, nor in one of no size.
+	const GpuFog box = PackFog(fogs[2], glm::scale(At({0.0, 0.0, -4.0}), half), {}, 1.0f, 0.0);
+	CHECK(FogThickness(box, {}, {0.0f, 0.0f, -1.0f}, 2.0f) == 0.0f);
+	CHECK(FogThickness(box, {0.0f, 0.801f, 0.0f}, {0.0f, 0.0f, -1.0f}, 20.0f) == 0.0f);
+	CHECK(FogThickness(box, {0.0f, 0.0f, -6.001f}, {0.0f, 0.0f, -1.0f}, 20.0f) == 0.0f);
+	CHECK(FogThickness(box, {}, {0.0f, 0.0f, -1.0f}, 20.0f) > 1.0f);
+	const GpuFog none = PackFog(fogs[2], glm::scale(At({}), {1.0, 0.0, 1.0}), {}, 1.0f, 0.0);
+	CHECK(FogThickness(none, {}, {0.0f, 0.0f, -1.0f}, 20.0f) == 0.0f);
+}
+
+
+TEST_CASE("Fog: its billows are as thick along a way as at each place of it, and drift with no jump")
+{
+	const Scene::FogComponent fog{
+	    .edge = glm::vec3{0.0f}, .noise = 0.25f, .noiseSize = 1.5f, .drift = {0.4f, 0.1f, 0.0f}};
+	const glm::dmat4 world = glm::scale(At({0.0, 0.0, -4.0}), {3.0, 1.0, 2.0});
+	const Glsl::Fog billows = AsProgram(PackFog(fog, world, {}, 1.0f, 12.0));
+	double least = 1.0e9;
+	double most = 0.0;
+	for (const glm::vec3 &towards :
+	     {glm::vec3{0.0f, 0.0f, -1.0f}, glm::vec3{0.3f, 0.1f, -1.0f}, glm::vec3{-0.5f, -0.1f, -1.0f}})
+	{
+		const glm::vec3 way = glm::normalize(towards);
+		const Glsl::FogSpan span = Glsl::FogAlong(billows, glm::vec3{0.0f}, way, 30.0f);
+		const glm::vec3 at = Glsl::FogPlace(billows, glm::vec3{0.0f});
+		const glm::vec3 goes = Glsl::FogWay(billows, way);
+		constexpr int kSteps = 4000;
+		double thickness = 0.0;
+		for (int step = 0; step < kSteps; ++step)
+		{
+			const float along =
+			    span.enters + (span.leaves - span.enters) * (float(step) + 0.5f) / kSteps;
+			const double here = double{Glsl::FogBillows(billows, at, goes, along, along)};
+			least = std::min(least, here);
+			most = std::max(most, here);
+			thickness += here * double{span.leaves - span.enters} / kSteps;
+		}
+		CHECK(double{span.thickness} == doctest::Approx(thickness).epsilon(1.0e-3));
+	}
+	CHECK(least < 0.8);
+	CHECK(most > 1.2);
+
+	// From inside a mist's soft top, a way a little under level has what one a little over it has.
+	const Scene::FogComponent mist{
+	    .edge = glm::vec3{0.0f, 1.0f, 0.0f},
+	    .edgeOpposite = glm::vec3{0.0f},
+	    .noise = 0.8f,
+	    .noiseSize = 1.4f};
+	const GpuFog low = PackFog(mist, glm::scale(At({0.3, -0.1, -4.0}), {1.5, 0.2, 6.0}), {}, 0.6f, 5.0);
+	const auto tilted = [&](int step)
+	{
+		return FogThickness(
+		    low, {}, glm::normalize(glm::vec3{0.1f, float(step) * 1.0e-4f, -1.0f}), 30.0f);
+	};
+	float sharpest = 0.0f;
+	for (int step = -200; step < 200; ++step)
+		sharpest =
+		    std::max(sharpest, std::abs(tilted(step + 1) - 2.0f * tilted(step) + tilted(step - 1)));
+	CHECK(sharpest < 0.02f);
+
+	// A day on, a sixtieth of a second moves them as little as at first.
+	const glm::vec3 across = glm::normalize(glm::vec3{0.2f, 0.05f, -1.0f});
+	const auto thick = [&](double time)
+	{ return FogThickness(PackFog(fog, world, {}, 1.0f, time), {}, across, 30.0f); };
+	for (const double time : {0.0, 86'400.0})
+		for (int frame = 0; frame < 600; ++frame)
+			CHECK(std::abs(thick(time + (frame + 1) / 60.0) - thick(time + frame / 60.0)) < 0.02f);
+	CHECK(std::abs(thick(3.0) - thick(0.0)) > 0.02f);
+}
+
+
+TEST_CASE(
+    "Fog: all that is seen through a volume is veiled to its own depth, with no cells at its edge, "
+    "shafts off and on")
+{
+	HazeStage stage;
+	if (!stage.pRenderer)
+		return;
+	constexpr float kLux = 10'000.0f;
+	const glm::dvec3 toSun = glm::normalize(glm::dvec3{0.5, 1.0, 0.6});
+	stage.Sun(toSun, kLux);
+	const std::string clear = stage.Material(
+	    "clear", "mesh\nparameters:\n  - {name: baseColor, value: [1, 1, 1, 1]}\n"
+	             "  - {name: metallicRoughness, value: [0, 0, 0, 0]}\n"
+	             "  - {name: ior, value: [1, 0, 0, 0]}\n"
+	             "  - {name: transmission, value: [1, 0, 0, 0]}\n");
+	stage.Box({0.0, 0.0, -12.0}, {14.0, 3.0, 0.01}, stage.Glow("wall", 300));
+	stage.Box({-1.5, 0.0, -2.0}, {0.4, 0.4, 0.01}, stage.Glow("board", 700));
+	stage.Box({1.5, 0.0, -2.0}, {0.4, 0.4, 0.01}, clear);
+	entt::registry &registry = stage.scene.Registry();
+	stage.Frames(Stage::kLoaded);
+	stage.Restart();
+	const TextureData clearDay = stage.Shot();
+
+	// From two metres before the boards to two past them, and narrower than the view.
+	const Scene::FogComponent bank{
+	    .color = {50.0f, 25.0f, 0.0f},
+	    .albedo = {0.9f, 0.6f, 0.3f},
+	    .edge = glm::vec3{0.4f},
+	    .noise = 0.3f};
+	const glm::dmat4 world = glm::scale(At({0.0, 0.0, -2.0}), {3.0, 1.2, 2.0});
+	const entt::entity fog = stage.Fog(bank, world);
+	const GpuFog packed = PackFog(bank, world, {0.0, 0.0, Stage::kCameraDistance}, bank.density, 0.0);
+	constexpr std::uint32_t kRow = 180;
+	for (const bool shafts : {false, true})
+	{
+		CAPTURE(shafts);
+		stage.pRenderer->SetLightShafts(shafts ? LightShafts::On : LightShafts::Off);
+		stage.Frames(shafts ? kSteadied : Stage::kLoaded);
+		stage.Restart();
+		stage.Frames(shafts ? kSteadied : 0);
+		const TextureData frame = stage.Shot();
+		const auto seen =
+		    [&](std::uint32_t x, std::uint32_t y, double ahead, double light, double share)
+		{
+			const glm::dvec3 way = HazeStage::WayOf(x, y);
+			const glm::vec3 along{glm::normalize(way)};
+			const glm::vec3 sent =
+			    bank.color +
+			    (shafts ? bank.albedo *
+			                  (kLux * Glsl::HazePhase(float(glm::dot(glm::normalize(way), toSun))))
+			            : glm::vec3{0.0f});
+			const auto through = [&](double to)
+			{ return std::exp(-FogThickness(packed, {}, along, float(glm::length(way) * to))); };
+			const float near = through(ahead);
+			const float far = through(19.99);
+			const glm::vec3 behind = sent * (1.0f - far) + 300.0f * far;
+			return (near * float(light) + sent * ((1.0f - near) * float(1.0 - share)) +
+			        behind * float(share)) /
+			       1000.0f;
+		};
+
+		// The wall right across the fog's edge at the left, pixel by pixel: every one its own way's.
+		int off = 0;
+		for (std::uint32_t x = 60; x < 220; ++x)
+		{
+			const glm::vec3 expected =
+			    255.0f * glm::convertLinearToSRGB(seen(x, 130, 19.99, 300.0, 0.0));
+			const glm::vec3 apart = glm::abs(HazeStage::LightAt(frame, x, 130) - expected);
+			off = std::max(off, int(std::ceil(std::max({apart.r, apart.g, apart.b}) - 0.5f)));
+		}
+		CHECK(off <= 2);
+		const std::uint32_t board = HazeStage::Column(-1.5, 10.0);
+		CheckNear(HazeStage::LightAt(frame, board, kRow), seen(board, kRow, 9.99, 700.0, 0.0));
+		const std::uint32_t glass = HazeStage::Column(1.5, 10.0);
+		CheckNear(HazeStage::LightAt(frame, glass, kRow), seen(glass, kRow, 9.99, 0.0, 1.0));
+	}
+
+	// A level of none is a clear day, to the bit.
+	stage.pRenderer->SetLightShafts(LightShafts::Off);
+	registry.emplace<Scene::FogLevelComponent>(fog, 0.0f);
+	stage.Frames(Stage::kLoaded);
+	stage.Restart();
+	CHECK(Difference(stage.Shot(), clearDay) == 0);
+}
+
+
+TEST_CASE("Fog: none of it comes through a wall, and of two the nearer hides the farther")
+{
+	HazeStage stage;
+	if (!stage.pRenderer)
+		return;
+	stage.Sun({0.5, 1.0, 0.6}, 10'000.0f);
+	stage.Box({0.0, 0.0, 0.0}, {14.0, 3.0, 0.01}, stage.Glow("wall", 300));
+	stage.pRenderer->SetLightShafts(LightShafts::On);
+	stage.Frames(Stage::kLoaded);
+	stage.Restart();
+	const TextureData bare = stage.Shot();
+	const Scene::FogComponent thick{
+	    .color = {900.0f, 0.0f, 0.0f},
+	    .density = 5.0f,
+	    .albedo = glm::vec3{0.0f},
+	    .edge = glm::vec3{0.0f},
+	    .noise = 0.0f};
+
+	// A bank that fills the room behind a wall two centimetres thick, to its far face.
+	const entt::entity behind = stage.Fog(thick, glm::scale(At({0.0, 0.0, -2.01}), {14.0, 3.0, 2.0}));
+	Scene::FogComponent lit = thick;
+	lit.albedo = glm::vec3{0.9f};
+	stage.scene.Registry().replace<Scene::FogComponent>(behind, lit);
+	stage.Frames(kSteadied);
+	for (std::uint32_t x = 20; x < 620; x += 5)
+		CHECK(HazeStage::LightAt(stage.Shot(), x, 180) == HazeStage::LightAt(bare, x, 180));
+
+	// Red before blue, and the other way about, whichever was placed first.
+	stage.pRenderer->SetLightShafts(LightShafts::Off);
+	Scene::FogComponent blue = thick;
+	blue.color = {0.0f, 0.0f, 900.0f};
+	const entt::entity other = stage.Fog(blue, glm::scale(At({0.0, 0.0, 6.0}), glm::dvec3{1.0}));
+	stage.scene.Registry().replace<Scene::FogComponent>(behind, thick);
+	stage.scene.Registry().get<Scene::WorldTransformComponent>(behind).matrix = At({0.0, 0.0, 3.0});
+	stage.Frames(Stage::kLoaded);
+	const glm::vec3 blueFirst = HazeStage::LightAt(stage.Shot(), 320, 180);
+	CHECK(blueFirst.b > 200.0f);
+	CHECK(blueFirst.r < 20.0f);
+	std::swap(
+	    stage.scene.Registry().get<Scene::WorldTransformComponent>(behind).matrix,
+	    stage.scene.Registry().get<Scene::WorldTransformComponent>(other).matrix);
+	stage.Frames(Stage::kLoaded);
+	const glm::vec3 redFirst = HazeStage::LightAt(stage.Shot(), 320, 180);
+	CHECK(redFirst.r > 200.0f);
+	CHECK(redFirst.b < 20.0f);
+}
+
+
+TEST_CASE("Fog: three that lie in each other do not jump where another of them comes to be the nearest")
+{
+	HazeStage stage;
+	if (!stage.pRenderer)
+		return;
+	stage.Box({0.0, 0.0, 0.0}, {14.0, 3.0, 0.01}, stage.Glow("wall", 0));
+	const auto glows = [&stage](const glm::vec3 &color, const glm::dvec3 &place, double radius)
+	{
+		return stage.Fog(
+		    {.shape = Scene::FogShape::Ball, .color = color, .density = 2.0f, .noise = 0.0f},
+		    glm::scale(At(place), glm::dvec3{radius}));
+	};
+
+	// The first two taken are the same either way about, so it is the second and the third that change.
+	glows({0.0f, 0.0f, 900.0f}, {0.0, 0.0, 3.0}, 2.0);
+	const entt::entity red = glows({900.0f, 0.0f, 0.0f}, {-0.3, 0.0, 3.0}, 1.0);
+	glows({0.0f, 900.0f, 0.0f}, {0.3, 0.0, 3.0}, 1.0);
+	glm::dmat4 &world = stage.scene.Registry().get<Scene::WorldTransformComponent>(red).matrix;
+	world[3].z = 3.0 - 1.0e-4;
+	stage.Frames(Stage::kLoaded);
+	const TextureData farther = stage.Shot();
+	world[3].z = 3.0 + 1.0e-4;
+	stage.Frames(1);
+	const TextureData nearer = stage.Shot();
+	CHECK(glm::compMin(HazeStage::LightAt(nearer, 320, 180)) > 10.0f);
+	float most = 0.0f;
+	for (std::uint32_t x = 200; x < 440; x += 4)
+		most = std::max(
+		    most,
+		    glm::compMax(
+		        glm::abs(HazeStage::LightAt(nearer, x, 180) - HazeStage::LightAt(farther, x, 180))));
+	CHECK(most <= 1.0f);
 }

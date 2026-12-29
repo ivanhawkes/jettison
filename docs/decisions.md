@@ -673,7 +673,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   cell, with the lamp picked by its light, so the cost does not grow with the lamps. Rejected: shadow maps for lamps, which there are none of; marching from each pixel, which every pane and particle
   would pay again. [Rendering](rendering.md#light-shafts)
 - **A haze says what it sends on, a lamp how much of its light the haze takes, and a haze may fill a box** (2026-12-29, J134b). `albedo` is 0 unless given, so a haze made before is what it was. The box is one, and
-  the scene's haze still one: several, and soft edges, are [J134c](kanban/01-to-do/rendering/p4-ft-j134c-fog-placed-by-artists.md)'s.
+  the scene's haze still one: several, and soft edges, are fog placed by hand.
+- **Fog placed by hand has its thickness in closed form too, and only its light in the grid** (2026-12-29, J134c). Its card proposed adding its density into the grid, which would show the cells at
+  its edge and let up to a cell of it through a wall. A box and a ball integrate as the haze does, so all that is seen through one reads it to its own depth and there is none past its faces. Its edges are given
+  face by face, since mist is soft above and sharp at the floor. The billows are waves, whose mean along a way is a formula, and not a texture of noise, which would have to be marched. With
+  light shafts off a volume is still drawn, by its own colour. Rejected: sorting the volumes by distance, which jumps where two that cross change places (by 30 of 255 in the test's three balls). [Rendering](rendering.md#fog-placed-by-hand)
+- **A lived-in room's haze is 0.01 a metre, and 0.02 is for a room where the beams are the point** (2026-12-29, the user's, from pictures of the lounge at 0.05, 0.02, 0.01 and 0.005: 0.05 "is quite a lot of fog
+  for a room"; then "0.1 is the right amount for the lounge scene, though the 0.02 shows the rays better in general", where 0.1 is read as 0.01, there having been no picture at 0.1). [Rendering](rendering.md#haze)
+- **A light may light the haze by up to sixteen times its light, the sun as a lamp** (2026-12-29, J134c, for the rays of 0.02 in the air of 0.01). The lounge at 0.01 with the sun's share at 2 has beams as bright as at 0.02
+  (124 against 122 of 255), and its shade is that of 0.01 (24.7; at 0.02 28.1). A beam's light is the density times the share, so a room is made as clear as it should be and the share gives the beam back. 16 is a best guess.
 - **The numbers of light shafts** (2026-12-29, J134b, best guesses, open to change): 160 × 90 × 64 cells for every day and 240 × 135 × 128 on the high level; 64 m; a sixteenth
   new each frame; 0.35 for how far forwards the light goes on; off unless asked for, as other costly effects are.
 - **A body's air is over what stands in it by the same function, with half the samples** (2026-12-29, J134a; 4 is a best guess from measurements, open to change).

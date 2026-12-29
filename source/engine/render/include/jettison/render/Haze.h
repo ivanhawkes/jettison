@@ -7,8 +7,9 @@
 
 namespace Jettison::Scene
 {
+struct FogComponent;
 struct HazeComponent;
-}
+} // namespace Jettison::Scene
 
 namespace Jettison::Render
 {
@@ -28,6 +29,18 @@ struct HazeSample
 };
 
 HazeSample HazeAlong(const GpuHaze &haze, const glm::vec3 &from, const glm::vec3 &way, float distance);
+
+// The ball about a volume of fog, in the world.
+Math::DSphere FogBounds(const Scene::FogComponent &fog, const glm::dmat4 &world);
+
+// A volume of fog of a density a metre, its billows where they have drifted to by a presentation time,
+// in seconds.
+GpuFog PackFog(
+    const Scene::FogComponent &fog, const glm::dmat4 &world, const glm::dvec3 &camera, float density,
+    double time);
+
+// How thick a volume is along a way of so many metres from a place: e to the less of it is let through.
+float FogThickness(const GpuFog &fog, const glm::vec3 &from, const glm::vec3 &way, float distance);
 
 // Whether a thing, in render space, may be seen through a body's air: the way to its far side comes
 // under the air's top.

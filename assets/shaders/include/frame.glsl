@@ -12,6 +12,7 @@
 #include "depth_pyramid.glsl"
 #include "exposure.glsl"
 #include "haze.glsl"
+#include "fog.glsl"
 #include "meshlet_cull.glsl"
 #include "sky.glsl"
 #include "wind.glsl"
@@ -93,6 +94,10 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	vec4 toShared;
 	// The scene's haze (hazed.glsl).
 	Haze haze;
+	// The fogs placed in it, those the view sees first, x: how many it sees, y: how many there are, for the ways of a
+	// mirror's rays.
+	uvec4 fogCount;
+	Fog fogs[kMostFogs];
 } frame;
 
 // The exposure, which exposure.comp makes before anything is lit, and meter.comp counts the finished frame's light

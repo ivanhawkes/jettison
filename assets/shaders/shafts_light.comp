@@ -54,16 +54,14 @@ float Share(uint value)
 	return float(value >> 8u) / 16777216.0;
 }
 
-// A place brought into the haze's box.
-vec3 InBox(vec3 place)
+// A place brought into a box, the haze's or a fog's.
+vec3 InBox(vec4 toBox[3], vec3 place)
 {
-	if (frame.haze.air.y == 0.0)
-		return place;
 	vec3 at = place;
 	for (uint axis = 0u; axis < 3u; ++axis)
 	{
-		vec3 row = frame.haze.toBox[axis].xyz;
-		float along = dot(row, at) + frame.haze.toBox[axis].w;
+		vec3 row = toBox[axis].xyz;
+		float along = dot(row, at) + toBox[axis].w;
 		place += row * ((clamp(along, -kInsideBox, kInsideBox) - along) / dot(row, row));
 	}
 	return place;
@@ -82,7 +80,30 @@ void main()
 	float farSide = ShaftsDepth(float(cell.z + 1) / cells.z) * metres;
 	imageStore(cellLight, cell, vec4(0.0));
 	imageStore(cellSample, cell, vec4(kNoSample));
-	if (HazeThicknessInBox(frame.haze, way * nearSide, way, farSide - nearSide) <= 0.0)
+
+	// The box that what is in the cell is in: the haze's, or a fog's that is thicker there, or is about it.
+	float thickest = HazeThicknessInBox(frame.haze, way * nearSide, way, farSide - nearSide);
+	bool filled = thickest > 0.0;
+	bool boxed = frame.haze.air.y != 0.0;
+	vec4 toBox[3] = frame.haze.toBox;
+	vec3 size = ShaftsPlaceInRender(vec3(cell) + 1.0) - ShaftsPlaceInRender(vec3(cell));
+	for (uint index = 0u; index < frame.fogCount.x; ++index)
+	{
+		if (!MayBeAboutFog(frame.fogs[index], middle, length(size)))
+			continue;
+		vec2 about = AboutFog(frame.fogs[index], way);
+		if (about.x >= farSide || about.y <= nearSide)
+			continue;
+		float thickness = FogAlong(frame.fogs[index], way * nearSide, way, farSide - nearSide).thickness;
+		if (!filled || thickness > thickest)
+		{
+			thickest = thickness;
+			boxed = true;
+			toBox = frame.fogs[index].toBox;
+		}
+		filled = true;
+	}
+	if (!filled)
 		return;
 
 	uvec3 random = Mixed(uvec3(cell));
@@ -98,15 +119,18 @@ void main()
 	bool hidden = share <= float(cell.z);
 	if (!hidden)
 		at.z = min(at.z, share);
-	vec3 place = InBox(ShaftsPlaceInRender(at));
-	middle = InBox(middle);
+	vec3 place = ShaftsPlaceInRender(at);
+	if (boxed)
+	{
+		place = InBox(toBox, place);
+		middle = InBox(toBox, middle);
+	}
 
 	float sun = 1.0;
 	if (frame.sunDirection.w != 0.0)
 		sun = SunShadow(place, frame.sunDirection.xyz, ViewDepth(place));
 
 	// A cell about a lamp has the mean of its light, and not what its middle has, which has no bound.
-	vec3 size = ShaftsPlaceInRender(vec3(cell) + 1.0) - ShaftsPlaceInRender(vec3(cell));
 	float breadthSquared = dot(size, size) / 12.0;
 	vec3 all = vec3(0.0);
 	float whole = 0.0;
@@ -154,7 +178,7 @@ void main()
 #endif
 		lamps = pickedLight * (whole / pickedWhole * reaches) / max(all, vec3(1.0e-20));
 	}
-	imageStore(cellLight, cell, vec4(min(all, vec3(kShaftsMostLight)), 0.0));
+	imageStore(cellLight, cell, vec4(min(all, vec3(kShaftsMostLight)), 1.0));
 	vec4 told = vec4(lamps, sun);
 	if (hidden)
 		told += vec4(greaterThanEqual(told, vec4(0.0))) * kHiddenSample;

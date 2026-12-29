@@ -1415,9 +1415,9 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Render,
 	     Access::Of<
 	         MeshComponent, Scene::StillThingsComponent, WorldTransformComponent, SkeletonComponent,
-	         CameraComponent, LightComponent, Scene::LightLevelComponent, Scene::OutlineComponent,
-	         Scene::MaskComponent, Scene::ScreensComponent, Scene::ScreenCameraComponent,
-	         Scene::HalfCameraComponent>(),
+	         CameraComponent, LightComponent, Scene::LightLevelComponent, Scene::FogComponent,
+	         Scene::FogLevelComponent, Scene::OutlineComponent, Scene::MaskComponent,
+	         Scene::ScreensComponent, Scene::ScreenCameraComponent, Scene::HalfCameraComponent>(),
 	     {},
 	     [this](entt::registry &registry, double deltaTime)
 	     {

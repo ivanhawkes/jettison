@@ -374,10 +374,11 @@ struct ViewState
 	bool frameAir{false};
 
 	// The grid its haze is lit in, null where none is (docs/rendering.md, "Light shafts"); whether the
-	// frame lights it; and, for the next frame to go on from, the way from the haze's own space to the
-	// clip space it was seen in.
+	// frame lights it; and, for the next frame to go on from, the way from the space it goes by to the
+	// clip space it was seen in, and whose space that is, null for the world's.
 	std::unique_ptr<ShaftGrid> pShafts;
 	bool frameShafts{false};
+	entt::entity shaftsGoBy{entt::null};
 	glm::dmat4 shaftsClip{1.0};
 	ShaftsPush shaftsPush;
 

@@ -5914,6 +5914,8 @@ bool Renderer::Render(
 		fits |= kFitsProbes;
 	for (const auto [entity, haze] : scene.Registry().view<const Scene::HazeComponent>().each())
 		fits |= haze.boxed ? kFitsHaze | kFitsHazeBox : kFitsHaze;
+	if (!scene.Registry().view<const Scene::FogComponent>().empty())
+		fits |= kFitsFogs;
 	if (m_seesAir)
 		fits |= kFitsAir;
 	if (WantsShafts(scene.Registry()))

@@ -50,6 +50,13 @@ float ShareAt(const LightAnimation &animation, double time)
 	        : Math::EvaluateWave(animation.wave, time / animation.period + animation.phase);
 	return animation.from + (animation.to - animation.from) * at;
 }
+
+
+float ShareAt(const LightAnimation &animation, const LightMoment &moment)
+{
+	const auto shareAt = [&](double time) { return ShareAt(animation, time); };
+	return moment.calm ? Math::Calmed(moment.time, shareAt) : shareAt(moment.time);
+}
 } // namespace
 
 
@@ -61,11 +68,15 @@ LightOutput LightOutputAt(
 		return output;
 	output.share = pLevel != nullptr ? pLevel->brightness : 1.0f;
 	if (light.animation)
-	{
-		const auto shareAt = [&](double time) { return ShareAt(*light.animation, time); };
-		output.share *= moment.calm ? Math::Calmed(moment.time, shareAt) : shareAt(moment.time);
-	}
+		output.share *= ShareAt(*light.animation, moment);
 	return output;
+}
+
+
+float FogDensityAt(const FogComponent &fog, const FogLevelComponent *pLevel, const LightMoment &moment)
+{
+	const float share = fog.animation ? ShareAt(*fog.animation, moment) : 1.0f;
+	return fog.density * share * (pLevel != nullptr ? pLevel->share : 1.0f);
 }
 
 

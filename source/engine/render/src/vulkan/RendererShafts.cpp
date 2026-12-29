@@ -4,6 +4,7 @@
 #include "vulkan/RayScene.h"
 #include "vulkan/ShaftGrid.h"
 
+#include <optional>
 #include <utility>
 
 #include <jettison/render/Camera.h>
@@ -14,12 +15,53 @@
 // The renderer's light shafts (docs/rendering.md, "Light shafts").
 namespace Jettison::Render
 {
+namespace
+{
+// What the grid's history goes by, so that a room's goes with what the room is in: an entity's space,
+// or the world's for null.
+struct Reference
+{
+	entt::entity entity{entt::null};
+	glm::dmat4 world{1.0};
+};
+
+
+// The lit haze's own; else what the first of the lit fogs is under, for a fog itself may drift and
+// swell among walls that stand still. None with nothing to light.
+std::optional<Reference> ReferenceOf(const entt::registry &registry)
+{
+	const auto hazes = registry.view<const Scene::HazeComponent, const Scene::WorldTransformComponent>(
+	    entt::exclude<Scene::HiddenComponent>);
+	for (const auto [entity, haze, world] : hazes.each())
+		if (haze.density > 0.0f && haze.albedo != glm::vec3{0.0f})
+			return Reference{entity, world.matrix};
+	entt::entity first = entt::null;
+	const auto fogs = registry.view<const Scene::FogComponent, const Scene::WorldTransformComponent>(
+	    entt::exclude<Scene::HiddenComponent>);
+	for (const auto [entity, fog, world] : fogs.each())
+		if (fog.density > 0.0f && fog.albedo != glm::vec3{0.0f} &&
+		    (first == entt::null || entity < first))
+			first = entity;
+	if (first == entt::null)
+		return std::nullopt;
+	entt::entity under = first;
+	while (const auto *pParent = registry.try_get<const Scene::ParentComponent>(under))
+		under = pParent->entity;
+	const auto *pWorld = registry.try_get<const Scene::WorldTransformComponent>(under);
+	return under == first || pWorld == nullptr ? Reference{} : Reference{under, pWorld->matrix};
+}
+} // namespace
+
+
 bool Renderer::WantsShafts(const entt::registry &registry) const
 {
 	if (m_lightShafts == LightShafts::Off)
 		return false;
 	for (const auto [entity, haze] : registry.view<const Scene::HazeComponent>().each())
 		if (haze.density > 0.0f && haze.albedo != glm::vec3{0.0f})
+			return true;
+	for (const auto [entity, fog] : registry.view<const Scene::FogComponent>().each())
+		if (fog.density > 0.0f && fog.albedo != glm::vec3{0.0f})
 			return true;
 	return false;
 }
@@ -51,33 +93,27 @@ void Renderer::PlanShafts(FrameUBO &constants, const entt::registry &registry)
 	const bool lastShafts = std::exchange(m_pView->frameShafts, false);
 	if (!m_pView->pShafts || !m_pView->frameHaze)
 		return;
-	for (const auto [entity, haze, world] :
-	     registry
-	         .view<const Scene::HazeComponent, const Scene::WorldTransformComponent>(
-	             entt::exclude<Scene::HiddenComponent>)
-	         .each())
-	{
-		if (haze.density <= 0.0f || haze.albedo == glm::vec3{0.0f})
-			continue;
-
-		// By the haze's own place, so that a room's goes with what the room is in.
-		glm::dmat4 toHaze{1.0};
-		if (glm::determinant(world.matrix) != 0.0)
-			toHaze = glm::inverse(world.matrix);
-		const CameraView &camera = m_pView->frameView.camera;
-		const glm::dmat4 render = glm::translate(glm::dmat4{1.0}, camera.position);
-		m_pView->shaftsPush = {
-		    glm::mat4{m_pView->shaftsClip * toHaze * render},
-		    glm::vec4{lastShafts && m_pView->frameHistory ? 1.0f : 0.0f}};
-		m_pView->shaftsClip = glm::dmat4{m_pView->frameView.projection} *
-		                      glm::dmat4{RenderViewMatrix(camera)} * glm::inverse(render) *
-		                      glm::inverse(toHaze);
-		constants.haze.albedo.a = 1.0f;
-		constants.haze.cells = glm::vec4{
-		    glm::vec3{m_pView->pShafts->Cells()},
-		    static_cast<float>(m_pView->jitterIndex % kShaftsTurns)};
-		m_pView->frameShafts = true;
-	}
+	for (const auto [entity, sun] : registry.view<const Scene::SunComponent>().each())
+		constants.haze.air.z = sun.haze;
+	const std::optional<Reference> reference = ReferenceOf(registry);
+	if (!reference)
+		return;
+	glm::dmat4 toReference{1.0};
+	if (glm::determinant(reference->world) != 0.0)
+		toReference = glm::inverse(reference->world);
+	const CameraView &camera = m_pView->frameView.camera;
+	const glm::dmat4 render = glm::translate(glm::dmat4{1.0}, camera.position);
+	const bool same = std::exchange(m_pView->shaftsGoBy, reference->entity) == reference->entity;
+	const bool goesOn = lastShafts && m_pView->frameHistory && same;
+	m_pView->shaftsPush = {
+	    glm::mat4{m_pView->shaftsClip * toReference * render}, glm::vec4{goesOn ? 1.0f : 0.0f}};
+	m_pView->shaftsClip = glm::dmat4{m_pView->frameView.projection} *
+	                      glm::dmat4{RenderViewMatrix(camera)} * glm::inverse(render) *
+	                      glm::inverse(toReference);
+	constants.haze.albedo.a = 1.0f;
+	constants.haze.cells = glm::vec4{
+	    glm::vec3{m_pView->pShafts->Cells()}, static_cast<float>(m_pView->jitterIndex % kShaftsTurns)};
+	m_pView->frameShafts = true;
 }
 
 

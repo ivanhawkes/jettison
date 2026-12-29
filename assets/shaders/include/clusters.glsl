@@ -45,8 +45,10 @@ const float kLightSpot = 1.0f;
 const float kLightCasts = 2.0f;
 const float kLightShapeStep = 4.0f;
 
-// And what is added for how much of its light the haze is not lit by, for all of it.
+// And what is added for how much of its light the haze is not lit by: for none of it, and the most it may be lit by,
+// Scene::kMostInHaze. A power of two, so that a share of 1 comes back as it is.
 const float kLightOutOfHaze = 0.5f;
+const float kLightMostInHaze = 16.0f;
 
 bool LightIsSpot(float type)
 {
@@ -66,7 +68,7 @@ uint LightShape(float type)
 // How much of a light's light the haze is lit by (Scene::LightComponent::haze).
 float LightInHaze(float type)
 {
-	return 1.0f - (type - floor(type)) / kLightOutOfHaze;
+	return kLightMostInHaze * (1.0f - (type - floor(type)) / kLightOutOfHaze);
 }
 
 // The count of a cluster whose lights did not fit in the index list: its surfaces are lit by every light

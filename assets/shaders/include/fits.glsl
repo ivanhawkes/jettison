@@ -1,6 +1,6 @@
 // What the pipeline knows of besides plain lights and clear air, nothing until a scene has any
 // (PipelineCache::FitLights): lights with a shape or a picture, probes, decals, the scene's haze, a body's air
-// over what stands in it, the haze's grid of light, and a haze in a box. The code for them takes registers from every pixel,
+// over what stands in it, the haze's grid of light, a haze in a box, and fog placed by hand. The code for them takes registers from every pixel,
 // and would have one a plain lamp
 // lights cost a third more.
 
@@ -14,7 +14,8 @@ const uint kFitsHaze = 1u << 3u;
 const uint kFitsAir = 1u << 4u;
 const uint kFitsShafts = 1u << 5u;
 const uint kFitsHazeBox = 1u << 6u;
+const uint kFitsFogs = 1u << 7u;
 layout(constant_id = 5) const uint kFitsLights =
-    kFitsShapes | kFitsProbes | kFitsDecals | kFitsHaze | kFitsAir | kFitsShafts | kFitsHazeBox;
+    kFitsShapes | kFitsProbes | kFitsDecals | kFitsHaze | kFitsAir | kFitsShafts | kFitsHazeBox | kFitsFogs;
 
 #endif

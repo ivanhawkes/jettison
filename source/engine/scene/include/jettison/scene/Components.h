@@ -227,6 +227,10 @@ inline constexpr float kBallSize = 0.1f;
 inline constexpr float kFittingLength = 1.2f;
 inline constexpr float kPanelWidth = 0.3f;
 
+// The most a lamp or the sun may light haze and fog by, in shares of its light: enough for a beam to be
+// seen in a sixteenth of the dust.
+inline constexpr float kMostInHaze = 16.0f;
+
 // A local light (docs/rendering.md): a point or a spot, shining from the
 // entity's position, with a finite range past which it lights nothing, so the cluster passes can
 // assign it to the clusters it reaches and no others. A spot points along the entity's -Z, and its
@@ -275,8 +279,9 @@ struct LightComponent
 	// housing wider than that has the light stand outside it.
 	bool castsShadows{false};
 
-	// How much of its light the scene's haze is lit by, from 0 to 1 (docs/rendering.md, "Light
-	// shafts"): less for one that casts no shadow, whose light is seen in the haze past a wall.
+	// How much of its light haze and fog are lit by, from 0 to kMostInHaze (docs/rendering.md, "Light
+	// shafts"): less for one that casts no shadow, whose light is seen in the haze past a wall, and
+	// more for a beam to be seen in air as thin as a room's.
 	float haze{1.0f};
 
 	// How wide the lamp is, in metres across: the edge of a shadow by it widens with that, where the
@@ -673,6 +678,9 @@ struct SunComponent
 {
 	glm::vec3 color{1.0f};
 	float lux{1000.0f};
+
+	// How much of its light haze and fog are lit by, as a lamp's (LightComponent::haze).
+	float haze{1.0f};
 };
 
 // The display's white in nits is 1.2 times two to the exposure value (render/Exposure.h), which this
@@ -749,6 +757,56 @@ struct HazeComponent
 
 	friend bool operator==(const HazeComponent &, const HazeComponent &) = default;
 };
+
+enum class FogShape
+{
+	Box,
+	Ball
+};
+
+// Fog where an artist puts it (docs/rendering.md, "Fog placed by hand"): the box or the ball a shape
+// is, by the entity's transform, which it moves and hides with. A scene may have many.
+struct FogComponent
+{
+	FogShape shape{FogShape::Box};
+
+	// What is seen where the fog lets nothing through, in nits by colour: the light that comes to it
+	// from all round, and its glow.
+	glm::vec3 color{300.0f, 330.0f, 370.0f};
+
+	// The share of the light through it that it stops a metre where it is thickest.
+	float density{0.5f};
+
+	// As HazeComponent::albedo: the sun's and the lamps' light in it, by colour.
+	glm::vec3 albedo{0.9f};
+
+	// A box's soft edges, from 0 for a sharp face to 1 for one that it thins to from the middle: at its
+	// +X, +Y and +Z faces, kFogEdge if not given; and at those opposite, the same if not given. A ball
+	// has none to give: it thins all the way out.
+	std::optional<glm::vec3> edge{};
+	std::optional<glm::vec3> edgeOpposite{};
+
+	// How uneven it is, from 0 to 1, the metres across the largest of its billows, and the metres a
+	// second they drift along the entity's axes.
+	float noise{0.5f};
+	float noiseSize{1.0f};
+	glm::vec3 drift{0.0f};
+
+	// Its density over time, as a light's lumens are animated: a leak that starts and stops.
+	std::optional<LightAnimation> animation{};
+};
+
+inline constexpr float kFogEdge = 0.5f;
+
+// Runtime: the share of its density a game has a fog at, over what the scene says: a vent that opens, a
+// bay that empties.
+struct FogLevelComponent
+{
+	float share{1.0f};
+};
+
+// What a fog's density is at a moment, its animation and its level together.
+float FogDensityAt(const FogComponent &fog, const FogLevelComponent *pLevel, const LightMoment &moment);
 
 // The scene's colour grade (render/ColourGrade.h): a .cube's table over the display's colours, after
 // the tonemap and under the UI, by a strength from 0 (none) to 1 (the table's grade). A scene has at

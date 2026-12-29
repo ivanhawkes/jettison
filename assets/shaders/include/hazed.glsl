@@ -10,7 +10,9 @@
 #include "shafts_light.glsl"
 
 // Whether there is any: what a program does for it, it does under this, to cost nothing where there is none.
-const bool kHazed = (kFitsLights & (kFitsHaze | kFitsAir)) != 0u;
+const bool kHazed = (kFitsLights & (kFitsHaze | kFitsAir | kFitsFogs)) != 0u;
+const bool kFogs = (kFitsLights & kFitsFogs) != 0u;
+const bool kSceneHaze = (kFitsLights & (kFitsHaze | kFitsFogs)) != 0u;
 
 // The least let through that what is behind is worked out from.
 const float kLeastVeilThrough = 1.0e-4;
@@ -56,11 +58,100 @@ vec3 LightBefore(vec3 place)
 	    lowShare.y);
 }
 
+// How thick the fogs the view sees are along a way from the camera, altogether.
+float FogsThickness(vec3 way, float distance)
+{
+	float thickness = 0.0;
+	if (kFogs)
+		for (uint index = 0u; index < frame.fogCount.x; ++index)
+			if (MeetsFog(frame.fogs[index], vec3(0.0), way, distance))
+				thickness += FogAlong(frame.fogs[index], vec3(0.0), way, distance).thickness;
+	return thickness;
+}
+
+// The light of a fog at a place in it: the cell's there, where a grid has it, and else its own.
+vec3 LightOfFog(uint index, vec3 place)
+{
+	if ((kFitsLights & kFitsShafts) != 0u && frame.haze.albedo.a != 0.0)
+	{
+		vec3 at = PlaceInShafts(place);
+		bool ahead = dot(place, vec3(frame.view[0][2], frame.view[1][2], frame.view[2][2])) < 0.0;
+		if (ahead && all(greaterThanEqual(at, vec3(0.0))) && all(lessThanEqual(at, vec3(1.0))))
+			return textureLod(shaftsLight, at, 0.0).rgb;
+	}
+	return frame.fogs[index].light.rgb;
+}
+
+// The haze's veil along a way with the first so many fogs in it. They are taken one after another into a fog of all so far,
+// and of any two each is seen through what of the other lies before its middle, by that one's share of the way. So nothing
+// is sorted, nothing jumps where one comes before another, and what they add up to is what the way stops altogether.
+Veil AmongFogs(Veil haze, uint count, vec3 from, vec3 way, float distance)
+{
+	FogSpan all = FogSpan(0.0, 0.0, 0.0);
+	float middle = 0.0;
+	vec3 light = vec3(0.0);
+	for (uint index = 0u; index < count; ++index)
+	{
+		if (!MeetsFog(frame.fogs[index], from, way, distance))
+			continue;
+		FogSpan one = FogAlong(frame.fogs[index], from, way, distance);
+		if (one.thickness <= 0.0)
+			continue;
+		float ownMiddle = 0.5 * (one.enters + one.leaves);
+		vec3 ownLight = LightOfFog(index, from + way * ownMiddle);
+		if (all.thickness <= 0.0)
+		{
+			all = one;
+			middle = ownMiddle;
+			light = ownLight;
+			continue;
+		}
+		float before = one.thickness * clamp((middle - one.enters) / (one.leaves - one.enters), 0.0, 1.0);
+		float ownBefore = all.thickness * clamp((ownMiddle - all.enters) / (all.leaves - all.enters), 0.0, 1.0);
+		float seen = (1.0 - exp(-all.thickness)) * exp(-before);
+		float ownSeen = (1.0 - exp(-one.thickness)) * exp(-ownBefore);
+		light = mix(light, ownLight, ownSeen / max(seen + ownSeen, 1.0e-20));
+		middle = mix(middle, ownMiddle, one.thickness / (all.thickness + one.thickness));
+		all = FogSpan(
+		    all.thickness + one.thickness, min(all.enters, one.enters), max(all.leaves, one.leaves));
+	}
+	if (all.thickness <= 0.0)
+		return haze;
+
+	// And the haze by how much of it is before them, which it has a formula for.
+	float before = HazeThicknessInBox(frame.haze, from, way, middle);
+	float whole = max(HazeThicknessInBox(frame.haze, from, way, distance), 1.0e-20);
+	float seen = (1.0 - exp(-all.thickness)) * exp(-before);
+	float hazeSeen = exp(-all.thickness * (1.0 - min(before / whole, 1.0)));
+	float through = haze.through.g * exp(-all.thickness);
+	return Veil(
+	    (light * seen + haze.light * hazeSeen) *
+	        ((1.0 - through) / max(seen + (1.0 - haze.through.g) * hazeSeen, 1.0e-20)),
+	    vec3(through));
+}
+
+// What the haze and the fogs past the end of the grid add, each by its own light and by how thick it is: from so far off
+// which is before which is not told.
+vec3 LightPastShafts(vec3 end, vec3 way, float distance)
+{
+	float whole = max(HazeThicknessInBox(frame.haze, end, way, distance), 1.0e-20);
+	vec3 light = LightBeyondShafts(way) * whole;
+	for (uint index = 0u; index < frame.fogCount.x; ++index)
+	{
+		if (!MeetsFog(frame.fogs[index], end, way, distance))
+			continue;
+		float thickness = FogAlong(frame.fogs[index], end, way, distance).thickness;
+		light += frame.fogs[index].light.rgb * thickness;
+		whole += thickness;
+	}
+	return light / whole;
+}
+
 // What the lit haze adds to the way from the camera, its share let through being the closed form's: to where the grid
 // ends by the grid, and past that as the grid's far end has it.
 Veil ShaftsFromEye(vec3 way, float distance)
 {
-	float through = exp(-HazeThicknessInBox(frame.haze, vec3(0.0), way, distance));
+	float through = exp(-HazeThicknessInBox(frame.haze, vec3(0.0), way, distance) - FogsThickness(way, distance));
 	float ahead = -(mat3(frame.view) * way).z;
 	float within = min(distance, kShaftsReach / max(ahead, 1.0e-6));
 	vec3 place = PlaceInShafts(way * within);
@@ -70,8 +161,9 @@ Veil ShaftsFromEye(vec3 way, float distance)
 	vec3 light = LightBefore(place);
 	if (within >= distance)
 		return Veil(light * (1.0 - through), vec3(through));
-	float left = exp(-HazeThicknessInBox(frame.haze, vec3(0.0), way, within));
-	return Veil(light * (1.0 - left) + LightBeyondShafts(way) * (left - through), vec3(through));
+	float left = exp(-HazeThicknessInBox(frame.haze, vec3(0.0), way, within) - FogsThickness(way, within));
+	vec3 past = kFogs ? LightPastShafts(way * within, way, distance - within) : LightBeyondShafts(way);
+	return Veil(light * (1.0 - left) + past * (left - through), vec3(through));
 }
 
 // The same of a way from elsewhere, a mirror's: by the cells it goes through, each part of it by how much it is seen, and
@@ -96,17 +188,26 @@ Veil ShaftsFrom(vec3 from, vec3 way, float distance)
 	return Veil(light + LightBeyondShafts(way) * (left - through), vec3(through));
 }
 
-// The scene's haze along a way, by the grid of its light in a view that has one.
-Veil SceneHazeAlong(vec3 from, vec3 way, float distance)
+// The scene's haze along a way with none of the fogs, which the grid has the light of too.
+Veil HazeAlone(vec3 from, vec3 way, float distance)
 {
-	if ((kFitsLights & kFitsShafts) != 0u && frame.haze.albedo.a != 0.0)
-		return from == vec3(0.0) ? ShaftsFromEye(way, distance) : ShaftsFrom(from, way, distance);
 	if ((kFitsLights & kFitsHazeBox) != 0u && frame.haze.air.y != 0.0)
 	{
 		float through = exp(-HazeThicknessInBox(frame.haze, from, way, distance));
 		return Veil(frame.haze.light.rgb * (1.0 - through), vec3(through));
 	}
 	return HazeVeil(frame.haze, from, way, distance);
+}
+
+// The scene's haze along a way and the fogs in it, by the grid of their light in a view that has one.
+Veil SceneHazeAlong(vec3 from, vec3 way, float distance)
+{
+	bool eye = from == vec3(0.0);
+	bool lit = (kFitsLights & kFitsShafts) != 0u && frame.haze.albedo.a != 0.0;
+	if (lit && eye)
+		return ShaftsFromEye(way, distance);
+	Veil haze = lit ? ShaftsFrom(from, way, distance) : HazeAlone(from, way, distance);
+	return kFogs ? AmongFogs(haze, eye ? frame.fogCount.x : frame.fogCount.y, from, way, distance) : haze;
 }
 
 // Along a way of so many metres, from a place in render space. What it leads to is of the draw with that object
@@ -126,7 +227,7 @@ Veil VeilAlong(vec3 from, vec3 way, float distance, float object)
 			veil = VeilBefore(
 			    Veil(ray.inscattered * frame.sunColorLux.rgb * frame.sunColorLux.a, ray.transmittance), veil);
 		}
-	if ((kFitsLights & kFitsHaze) != 0u)
+	if (kSceneHaze)
 		veil = VeilBefore(SceneHazeAlong(from, way, distance), veil);
 	return veil;
 }
@@ -141,7 +242,7 @@ Veil VeilTo(vec3 place)
 // A way that meets nothing, whose sky has the bodies' air in it.
 Veil VeilOfSky(vec3 from, vec3 way)
 {
-	if ((kFitsLights & kFitsHaze) == 0u)
+	if (!kSceneHaze)
 		return Veil(vec3(0.0), vec3(1.0));
 	return SceneHazeAlong(from, way, kHazeFarthest);
 }

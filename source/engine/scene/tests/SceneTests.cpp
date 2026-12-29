@@ -1005,7 +1005,49 @@ TEST_CASE("Scene: a haze is saved and loaded, one a scene, of a density and a he
 	CheckRefused(scene, "  - id: a\n    haze: {height: .inf}\n", "0 or more");
 	CheckRefused(scene, "  - id: a\n    haze: {color: [1, -1, 1]}\n", "0 or more");
 	CheckRefused(scene, "  - id: a\n    haze: {albedo: [1, 1.5, 1]}\n", "from 0 to 1");
-	CheckRefused(scene, "  - id: a\n    light: {range: 5, haze: 1.5}\n", "from 0 to 1");
+	CheckRefused(scene, "  - id: a\n    light: {range: 5, haze: 16.5}\n", "from 0 to 16");
+	CheckRefused(scene, "  - id: a\n    sun: {haze: -1}\n", "from 0 to 16");
+}
+
+
+TEST_CASE(
+    "Scene: fog is saved and loaded, many a scene, and its density goes by its animation and level")
+{
+	Scene scene;
+	scene.LoadText(
+	    "version: 3\nentities:\n  - id: leak\n    fog: {shape: ball, density: 2, drift: [0, 0.3, 0]}\n"
+	    "  - id: mist\n    transform: {scale: [3, 0.3, 4]}\n    fog:\n      color: [9, 10, 12]\n"
+	    "      density: 0.4\n      albedo: [0.9, 0.8, 0.7]\n      edge: [0, 0.9, 0]\n"
+	    "      edgeOpposite: [0, 0, 0]\n      noise: 0.6\n      noiseSize: 1.5\n"
+	    "      animation: {wave: Square, period: 4, from: 0.25, to: 1}\n");
+	const std::string saved = scene.SaveText();
+	scene.LoadText(saved);
+	CHECK(scene.SaveText() == saved);
+	CHECK(scene.Registry().view<const FogComponent>().size() == 2);
+	for (const auto [entity, fog] : scene.Registry().view<const FogComponent>().each())
+	{
+		if (fog.shape == FogShape::Ball)
+		{
+			CHECK(!fog.edge);
+			CHECK(fog.drift == glm::vec3{0.0f, 0.3f, 0.0f});
+			const FogLevelComponent half{0.5f};
+			CHECK(FogDensityAt(fog, &half, {}) == 1.0f);
+			continue;
+		}
+		CHECK(fog.edge == glm::vec3{0.0f, 0.9f, 0.0f});
+		CHECK(fog.edgeOpposite == glm::vec3{0.0f});
+		CHECK(FogDensityAt(fog, nullptr, {1.0}) != FogDensityAt(fog, nullptr, {3.0}));
+	}
+
+	CheckRefused(scene, "  - id: a\n    fog: {density: -1}\n", "0 or more");
+	CheckRefused(scene, "  - id: a\n    fog: {color: [1, .nan, 1]}\n", "0 or more");
+	CheckRefused(scene, "  - id: a\n    fog: {noise: 1.5}\n", "from 0 to 1");
+	CheckRefused(scene, "  - id: a\n    fog: {edge: [0, 2, 0]}\n", "from 0 to 1");
+	CheckRefused(scene, "  - id: a\n    fog: {shape: ball, edge: [0, 0, 0]}\n", "no edge to give");
+	CheckRefused(scene, "  - id: a\n    fog: {noiseSize: 0}\n", "above 0");
+	CheckRefused(scene, "  - id: a\n    fog: {drift: [.inf, 0, 0]}\n", "finite");
+	CheckRefused(scene, "  - id: a\n    fog: {animation: {period: 0}}\n", "above 0");
+	CheckRefused(scene, "  - id: a\n    transform: {scale: [1, 0, 1]}\n    fog: {}\n", "has no size");
 }
 
 

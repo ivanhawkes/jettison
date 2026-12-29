@@ -18,6 +18,10 @@ layout(set = SHAFTS_SET, binding = 4, rgba16f) uniform writeonly image3D lightBe
 // The thickness under which what it stops is as good as it: 1 less e to the less of it would lose itself in a float.
 const float kThinHaze = 1.0e-3;
 
+// What a cell about a fog counts for that has none of it, as a thickness: enough to say what light is at the fog's edge,
+// where a pixel in it reads the cells beside it, and nothing to what is there.
+const float kAboutFog = 1.0e-6;
+
 void main()
 {
 	ivec2 column = ivec2(gl_GlobalInvocationID.xy);
@@ -38,11 +42,33 @@ void main()
 		ivec3 cell = ivec3(column, slice);
 		float farSide = ShaftsDepth(float(slice + 1) / cells.z);
 		vec4 reach = imageLoad(cellReach, cell);
-		vec3 light = frame.haze.light.rgb +
-		             frame.haze.albedo.rgb * (imageLoad(cellLight, cell).rgb * reach.rgb + sunlight * reach.a);
-		light = min(mix(light, beyond, ShadowCascadeBlend(farSide, kShaftsReach)), vec3(kShaftsMostLight));
+		vec4 lamps = imageLoad(cellLight, cell);
+		vec3 comes = lamps.rgb * reach.rgb + sunlight * reach.a;
+		float fades = ShadowCascadeBlend(farSide, kShaftsReach);
+		vec3 light = frame.haze.light.rgb + frame.haze.albedo.rgb * comes;
+		light = min(mix(light, beyond, fades), vec3(kShaftsMostLight));
 		float thickness = HazeThicknessInBox(frame.haze, way * (nearSide * metres), way, (farSide - nearSide) * metres);
-		float seen = through * (thickness < kThinHaze ? thickness : 1.0 - exp(-thickness));
+
+		// The mean light of all that is in the cell, by how thick each is, the billows left to what is seen through them.
+		vec3 lights = light * thickness;
+		float faint = 0.0;
+		float deep = (farSide - nearSide) * metres;
+		for (uint index = 0u; index < frame.fogCount.x; ++index)
+		{
+			vec3 middle = way * (0.5 * (nearSide + farSide) * metres);
+			if (lamps.a == 0.0 || !MayBeAboutFog(frame.fogs[index], middle, 0.5 * deep))
+				continue;
+			Fog fog = frame.fogs[index];
+			fog.edge.a = 0.0;
+			float own = FogAlong(fog, way * (nearSide * metres), way, deep).thickness;
+			lights += min(fog.light.rgb + fog.albedo.rgb * comes * (1.0 - fades), vec3(kShaftsMostLight)) *
+			          (own + kAboutFog);
+			thickness += own;
+			faint += kAboutFog;
+		}
+		if (faint > 0.0)
+			light = lights / (thickness + faint);
+		float seen = through * ((thickness < kThinHaze ? thickness : 1.0 - exp(-thickness)) + faint);
 		sum += light * seen;
 		whole += seen;
 		through *= exp(-thickness);

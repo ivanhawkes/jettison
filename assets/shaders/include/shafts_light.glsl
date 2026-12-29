@@ -6,8 +6,8 @@
 // Of the sun's light, all that a haze that sent on all of it would send against a way, where nothing shadows it.
 vec3 SunInHaze(vec3 way)
 {
-	return frame.sunColorLux.rgb *
-	       (frame.sunColorLux.a * frame.sunDirection.w * HazePhase(dot(frame.sunDirection.xyz, way)));
+	return frame.sunColorLux.rgb * (frame.sunColorLux.a * frame.sunDirection.w * frame.haze.air.z *
+	                                HazePhase(dot(frame.sunDirection.xyz, way)));
 }
 
 // What the haze past the end of a view's grid sends against a way: its own light and the sun's, but for one in a box, a

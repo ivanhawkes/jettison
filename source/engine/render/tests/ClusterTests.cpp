@@ -78,7 +78,7 @@ bool Lights(const GpuLight &light, const glm::vec3 &point)
 	const float distance = glm::length(toPoint);
 	if (distance >= light.positionRange.w)
 		return false;
-	if (light.directionType.w == 0.0f || distance == 0.0f)
+	if (!ClusterGlsl::LightIsSpot(light.directionType.w) || distance == 0.0f)
 		return true;
 	return glm::dot(toPoint / distance, glm::vec3{light.directionType}) > light.cone.z;
 }
@@ -301,7 +301,8 @@ TEST_CASE(
 	CHECK(between > 0.0f);
 	CHECK(between < 1.0f);
 	CHECK(spot.cone.z == Approx(std::cos(0.5f)));
-	CHECK(spot.directionType.w == 1.0f);
+	CHECK(ClusterGlsl::LightIsSpot(spot.directionType.w));
+	CHECK(ClusterGlsl::LightInHaze(spot.directionType.w) == 1.0f);
 
 	// However narrow: the angles' cosines are a few roundings apart, or the same.
 	const GpuLight narrow = Spot({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, 10.0f, 0.01f, 0.02f);
@@ -317,7 +318,8 @@ TEST_CASE(
 	CHECK(SpotAttenuation(hard, at(0.301f)) == 0.0f);
 
 	const GpuLight point = Point({0.0f, 0.0f, 0.0f}, 10.0f);
-	CHECK(point.directionType.w == 0.0f);
+	CHECK_FALSE(ClusterGlsl::LightIsSpot(point.directionType.w));
+	CHECK(ClusterGlsl::LightInHaze(point.directionType.w) == 1.0f);
 	for (const float angle : {0.0f, 1.5f, 3.0f})
 		CHECK(SpotAttenuation(point, at(angle)) == 1.0f);
 }

@@ -66,6 +66,7 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `soundRanks` | `SoundRanksComponent`: the level's set of sound ranks, by name, in force where the game asks for no other | [audio](audio.md#which-set-is-in-force) |
 | `sun`, `sky` | `SunComponent`, `SkyComponent`: the scene's one directional light and its environment | [rendering](rendering.md) |
 | `haze` | `HazeComponent`: the scene's haze, by its light, its density at the entity's place and the metres it thins over; the share of the sun's and the lamps' light it sends on (`albedo`), and whether it fills only the box of the entity's transform (`boxed`) | [rendering](rendering.md#haze) |
+| `fog` | `FogComponent`: fog placed by hand, a box or a ball by the entity's transform, by its density, its light, its soft edges, its billows and their drift, optionally animated | [rendering](rendering.md#fog-placed-by-hand) |
 | `mesh` | `MeshComponent` (a model or a shape, a material, and a scale on its glow, `emissiveScale`), and `RigComponent` for a model | [rendering](rendering.md) |
 | `body`, `atmosphere`, `rings` | `BodyComponent`, `AtmosphereComponent`, `RingsComponent` | [rendering](rendering.md) |
 | `particles`, `forceField`, `outline`, `mask`, `grade` | `ParticleEmitterComponent`, `ForceFieldComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` | [effects](rendering-effects.md) |
@@ -89,6 +90,7 @@ check refuses, among others:
 - an atmosphere or rings without a mesh of a shape, or a body without a name;
 - a light with no positive range, cone angles on a point light, or both a `color` and a `flame`; a flame that is in no mount or gives no light;
 - a light with a side its [shape](rendering.md#light-shapes) has not, a tube or a panel that is a spot, a profile on any but a point or a ball, or a pattern on any but a spot;
+- fog with no size, or a ball of it with an `edge`;
 - a room with no size, no sound named, an edge that is no number of metres, or a mouth that is no side of it; a door with no size, or not open by 0 to 1;
 - probes with no size, a spacing that is no number of metres above 0, or a margin that is none from 0;
 - air that is not from -100 to 100 degrees, with a humidity that is not from 0 to 1, or a pressure that is not above 0 and to 1000 kilopascals.
