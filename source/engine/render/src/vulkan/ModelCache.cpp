@@ -279,7 +279,7 @@ const ModelSet *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 	if (mesh.shape)
 	{
 		const std::tuple key{
-		    *mesh.shape, mesh.color.r, mesh.color.g, mesh.color.b,
+		    std::string_view{Scene::ShapeName(*mesh.shape)}, mesh.color.r, mesh.color.g, mesh.color.b,
 		    *mesh.shape == Scene::Shape::Ring ? mesh.innerRadius : 0.0f};
 		auto found = m_shapes.find(key);
 		if (found == m_shapes.end())

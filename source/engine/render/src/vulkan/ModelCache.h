@@ -14,7 +14,6 @@
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/GeometryBudget.h>
 #include <jettison/resource/ResourceManager.h>
-#include <jettison/scene/Shape.h>
 
 #include "vulkan/DeviceContext.h"
 #include "vulkan/MeshletStreamer.h"
@@ -250,8 +249,9 @@ class ModelCache
 	// ResolveAll's file for each mesh, kept so the workers rather than the caller first write it.
 	std::vector<FileModel *> m_found;
 
-	// By shape, colour and, of a ring, inner radius: compared for every one drawn, each frame.
-	std::map<std::tuple<Scene::Shape, float, float, float, float>, ShapeModel> m_shapes;
+	// By shape, colour and, of a ring, inner radius: compared for every one drawn, each frame. By the
+	// shape's name, not its number: LoadLevels takes them in this order, which the probes' light shows.
+	std::map<std::tuple<std::string_view, float, float, float, float>, ShapeModel> m_shapes;
 	std::vector<Retired> m_retired;
 
 	// The models whose meshlets wait for room in the pool (Model::MeshletsWaiting), in upload order.
