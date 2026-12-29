@@ -2601,18 +2601,25 @@ void Scene::Destroy(entt::entity entity)
 
 void Scene::DestroyTree(entt::entity root)
 {
+	DestroyUnder({&root, 1});
+	Destroy(root);
+}
+
+
+void Scene::DestroyUnder(std::span<const entt::entity> parents)
+{
 	std::unordered_multimap<entt::entity, entt::entity> children;
 	for (const auto [entity, parent] : m_registry.view<const ParentComponent>().each())
 		children.emplace(parent.entity, entity);
-	std::vector<entt::entity> tree{root};
+	std::vector<entt::entity> tree{parents.begin(), parents.end()};
 	for (std::size_t index = 0; index < tree.size(); ++index)
 	{
 		const auto [first, last] = children.equal_range(tree[index]);
 		for (const auto &[parent, child] : std::ranges::subrange{first, last})
-			if (child != root)
+			if (std::ranges::find(parents, child) == parents.end())
 				tree.push_back(child);
 	}
-	for (const entt::entity entity : tree)
+	for (const entt::entity entity : std::span{tree}.subspan(parents.size()))
 		Destroy(entity);
 }
 

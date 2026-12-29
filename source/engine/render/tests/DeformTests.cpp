@@ -398,7 +398,7 @@ TEST_CASE("Deform: the compute pass poses every draw's vertices as a CPU calcula
 	const Cleanup cleanup{[&]
 	                      {
 		                      for (const std::unique_ptr<Model> &pModel : models)
-			                      ReleaseModel(*pModel);
+			                      ReleaseModel(*device.context, *pModel);
 	                      }};
 	std::array<Animation::MeshPose, 3> poses;
 	poses[0].jointMatrices = Pose(skins[0].joints, values);
@@ -565,7 +565,7 @@ TEST_CASE("Deform: shapes morph a draw's vertices before its skin, as a CPU calc
 	const Cleanup cleanup{[&]
 	                      {
 		                      for (const std::unique_ptr<Model> &pModel : models)
-			                      ReleaseModel(*pModel);
+			                      ReleaseModel(*device.context, *pModel);
 	                      }};
 
 	// The face's shapes move its vertices, so it is cooked at its finest level alone.
@@ -724,7 +724,7 @@ TEST_CASE("Deform: a joint that stretches a face keeps its normal square to the 
 	    Model::FromMeshes(std::move(levels), {1.0f, 1.0f, 1.0f}, "stretched");
 	model->m_skinJoints = 1;
 	model->Upload(*device.context, "deform-stretched");
-	const Cleanup cleanup{[&] { ReleaseModel(*model); }};
+	const Cleanup cleanup{[&] { ReleaseModel(*device.context, *model); }};
 	Animation::MeshPose pose;
 	pose.jointMatrices = {glm::scale(glm::mat4{1.0f}, {2.0f, 1.0f, 1.0f})};
 	std::vector<SceneDrawCommand> draws(1);

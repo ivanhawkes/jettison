@@ -936,10 +936,13 @@ void DeviceContext::EndSingleTimeCommands(Owned<VkCommandBuffer> commandBuffer)
 	if (const VkResult result = vkEndCommandBuffer(commandBuffer); result != VK_SUCCESS)
 		refuse("end", result);
 
+	const AheadCommands ahead = TakeAhead();
+	const std::array<VkCommandBuffer, 2> commandBuffers{ahead.commandBuffer, commandBuffer};
+	const bool alone = ahead.commandBuffer == VK_NULL_HANDLE;
 	VkSubmitInfo submitInfo{};
 	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-	submitInfo.commandBufferCount = 1;
-	submitInfo.pCommandBuffers = commandBuffer.Address();
+	submitInfo.commandBufferCount = alone ? 1 : 2;
+	submitInfo.pCommandBuffers = &commandBuffers[alone ? 1 : 0];
 	if (const VkResult result = vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
 	    result != VK_SUCCESS)
 		refuse("submit", result);
@@ -952,21 +955,52 @@ void DeviceContext::EndSingleTimeCommands(Owned<VkCommandBuffer> commandBuffer)
 }
 
 
+void DeviceContext::Finish()
+{
+	EndSingleTimeCommands(BeginSingleTimeCommands());
+}
+
+
+VkCommandBuffer DeviceContext::Ahead()
+{
+	if (m_ahead.commandBuffer == VK_NULL_HANDLE)
+		m_ahead.commandBuffer = BeginSingleTimeCommands();
+	return m_ahead.commandBuffer;
+}
+
+
+void DeviceContext::KeepAhead(Buffer buffer)
+{
+	m_ahead.bytes += buffer.size;
+	m_ahead.kept.push_back(std::move(buffer));
+	if (m_ahead.bytes > kMostAhead)
+		Finish();
+}
+
+
+DeviceContext::AheadCommands DeviceContext::TakeAhead()
+{
+	if (m_ahead.commandBuffer != VK_NULL_HANDLE)
+		RequireSuccess(vkEndCommandBuffer(m_ahead.commandBuffer), "ending the commands ahead");
+	return std::exchange(m_ahead, {});
+}
+
+
 void DeviceContext::CopyBuffer(
-    VkBuffer srcBuffer, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions)
+    Buffer staging, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions)
 {
 	std::vector<std::pair<VkBuffer, VkBufferCopy>> copies;
 	copies.reserve(regions.size());
 	for (const VkBufferCopy &region : regions)
 		copies.emplace_back(dstBuffer, region);
-	CopyBuffers(srcBuffer, copies);
+	CopyBuffers(std::move(staging), copies);
 }
 
 
 void DeviceContext::CopyBuffers(
-    VkBuffer srcBuffer, std::span<const std::pair<VkBuffer, VkBufferCopy>> copies)
+    Buffer staging, std::span<const std::pair<VkBuffer, VkBufferCopy>> copies)
 {
-	Owned<VkCommandBuffer> commandBuffer = BeginSingleTimeCommands();
+	const VkCommandBuffer commandBuffer = Ahead();
 
 	// After whatever was queued before it has read the destination: a meshlet page placed in a slot
 	// another was evicted from, which a frame in flight may still draw.
@@ -980,11 +1014,10 @@ void DeviceContext::CopyBuffers(
 	before.pMemoryBarriers = &read;
 	vkCmdPipelineBarrier2(commandBuffer, &before);
 	for (const auto &[dstBuffer, region] : copies)
-		vkCmdCopyBuffer(commandBuffer, srcBuffer, dstBuffer, 1, &region);
+		vkCmdCopyBuffer(commandBuffer, staging.handle, dstBuffer, 1, &region);
 
-	// The queue's wait finishes the copy but does not make its writes visible to what reads the
-	// buffer later (a vertex fetch, an index read, a shader through its address): this barrier
-	// does, for every command submitted after it.
+	// Visible to what reads the buffer later: a vertex fetch, an index read, a shader through its
+	// address.
 	VkMemoryBarrier2 written{};
 	written.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
 	written.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
@@ -996,8 +1029,7 @@ void DeviceContext::CopyBuffers(
 	dependency.memoryBarrierCount = 1;
 	dependency.pMemoryBarriers = &written;
 	vkCmdPipelineBarrier2(commandBuffer, &dependency);
-
-	EndSingleTimeCommands(std::move(commandBuffer));
+	KeepAhead(std::move(staging));
 }
 
 

@@ -99,9 +99,10 @@ TEST_CASE("ModelCache: a set whose upload throws partway frees every buffer its 
 		whole.meshes.push_back(Triangle("first"));
 		whole.meshes.push_back(Triangle("second"));
 		cache.Upload(whole);
+		device.context->Finish();
 		CHECK(device.context->LiveAllocations() == before + (2 * kBuffersAModel));
 		for (const std::unique_ptr<Model> &pModel : whole.meshes)
-			ReleaseModel(*pModel);
+			ReleaseModel(*device.context, *pModel);
 		CHECK(device.context->LiveAllocations() == before);
 	}
 
@@ -112,6 +113,7 @@ TEST_CASE("ModelCache: a set whose upload throws partway frees every buffer its 
 	broken.meshes.push_back(Triangle("second"));
 	broken.meshes.push_back(std::make_unique<Model>());
 	CHECK_THROWS(cache.Upload(broken));
+	device.context->Finish();
 	CHECK(device.context->LiveAllocations() == before);
 	for (const std::unique_ptr<Model> &pModel : broken.meshes)
 		CHECK(pModel->m_vertexBuffer.handle == VK_NULL_HANDLE);
@@ -142,6 +144,7 @@ TEST_CASE("ModelCache: idle models stay loaded until a new model needs their slo
 	const auto step = [&](std::span<const char *const> drawn)
 	{
 		++frame;
+		device.context->Finish();
 		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
 		manager.Update();
 		for (const char *path : drawn)
@@ -202,7 +205,7 @@ TEST_CASE("ModelCache: idle models stay loaded until a new model needs their slo
 }
 
 
-TEST_CASE("Model: a model's vertex, index and stream buffers are uploaded in one submission")
+TEST_CASE("Model: the models' vertex, index and stream buffers are all uploaded in one submission")
 {
 	const TestDevice device;
 	if (!device.context)
@@ -211,12 +214,16 @@ TEST_CASE("Model: a model's vertex, index and stream buffers are uploaded in one
 		return;
 	}
 	const std::unique_ptr<Model> pModel = Triangle("one-submission");
+	const std::unique_ptr<Model> pOther = Triangle("the-same-submission");
 	const std::uint32_t before = device.context->LiveAllocations();
 	const int submissions = begun;
 	pModel->Upload(*device.context, "one-submission");
+	pOther->Upload(*device.context, "the-same-submission");
 	CHECK(begun - submissions == 1);
-	CHECK(device.context->LiveAllocations() == before + kBuffersAModel);
-	ReleaseModel(*pModel);
+	device.context->Finish();
+	CHECK(device.context->LiveAllocations() == before + (2 * kBuffersAModel));
+	ReleaseModel(*device.context, *pModel);
+	ReleaseModel(*device.context, *pOther);
 	CHECK(device.context->LiveAllocations() == before);
 }
 
@@ -248,6 +255,7 @@ TEST_CASE(
 	const auto step = [&]
 	{
 		++frame;
+		device.context->Finish();
 		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
 		manager.Update();
 		return cache.Resolve(mesh);
@@ -309,6 +317,7 @@ TEST_CASE("ModelCache: a reload that fails keeps the model it would have replace
 	const auto step = [&]
 	{
 		++frame;
+		device.context->Finish();
 		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
 		manager.Update();
 		return cache.Resolve(mesh);
@@ -352,6 +361,7 @@ TEST_CASE("ModelCache: a model drawn in a pool another fills draws by meshlets o
 	const auto step = [&](const char *path)
 	{
 		++frame;
+		device.context->Finish();
 		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
 		manager.Update();
 		Scene::MeshComponent mesh;

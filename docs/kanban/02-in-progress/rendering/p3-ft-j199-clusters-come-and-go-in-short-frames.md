@@ -16,12 +16,6 @@ A traveller, and a film's cut, bring ground and groups in and let them go with n
 
 <!--more-->
 
-## What remains
-
-- **As a cluster goes,** all under it that is an entity is destroyed in one frame, after a walk of every parent in the scene for each of its tiles and groups: some 10 ms at 100,000 objects (roughly), not looked into.
-- **A tile's arrival:** its model placed in 4.1 ms, its ray structures 4.8, a plants texture 3.0.
-- **Frames of 8 to 10 ms** in which nothing arrives and the render alone is long: why is not known.
-
 ## The cut
 
 Built on 2026-12-29: ground is [made ready where a sequence cuts to, or a game says](../../../terrain.md#clusters), and a large group is [read on every core](../../../scene.md#groups) where a frame waits for it. The frame of the cut back in `stress-come` with 50,000 objects, on the RTX 5070 Ti at 1440p, one run each on a machine nearly quiet:
@@ -35,8 +29,28 @@ Built on 2026-12-29: ground is [made ready where a sequence cuts to, or a game s
 
 Where the 1.1 s of one cluster went, by a profile: 95 % was the YAML's, two thirds of the whole its parsing (yaml-cpp), a seventh the freeing of its nodes and another the records made of them. Checks, copies and the parting are the other 5 %, and half of what is left now.
 
-- **A fixed step still waits 0.7 s at the cut** for the models of the clusters it placed, as it waits for every load.
+- **A fixed step still waits 0.7 s at the cut** for the models of the clusters it placed, as it waits for every load. Asking for them sooner would save nothing: each frame of such a run waits for all that is loading, so the wait would only move to the frame that asked.
+- **A recording is whole at the cut:** of `--record` over the cut back in `stress-come` with 10,000 objects, the last picture before it and the first two after were looked at, and nothing is missing.
 - **Not at once drawn near:** the far models give way over `fade_in`'s time after a cut, as before.
+
+## The crossing
+
+Built on 2026-12-29. A tile's model and its ray structures were long because each waited for the queue, and so for the frame the device was drawing. Now [nothing brought in waits](../../../rendering.md#placing-models-and-ray-structures). The frames in which nothing arrives were the frame's own cost: the plants' patches a seventh of the main thread, then the sort of the textures, the measuring of ray structures and names made for shapes each frame. The patches are seen on every core, and the other three are kept from frame to frame.
+
+The 8 km crossed in 40 s, and `stress-come` with 50,000 objects, each after its first two seconds. The RTX 5070 Ti at 1440p, the second of two runs each, on a machine not wholly quiet, so rough:
+
+| CPU a frame, ms | Crossing before | After | Stress before | After |
+| --- | --- | --- | --- | --- |
+| Median | 4.5 | 3.0 | 4.9 | 3.9 |
+| 99th of 100 | 9.0 | 6.3 | 10 | 6.5 |
+| Worst | 15 | 12 | 19 | 13 |
+| Frames over 5 | 2,297 of 7,196 | 529 of 10,501 | 2,658 of 5,703 | 1,067 of 7,574 |
+| Models placed in one frame, at most | 6.8 | 1.5 | 4.3 | 4.1 |
+| Ray structures in one frame, at most | 6.5 | 3.3 | 5.8 | 6.3 |
+
+- **As clusters go,** all that left in a frame are let go in one walk of the scene's parents, not one for each tile and group, and 16 models' files at most are let go in a frame.
+- **Not built, as not worth its code:** a share a frame of ray structures. Only a cut has over a hundred to make, 144 in 3.3 ms and 185 in 6.3, and it would have to know what will be traced before it is drawn.
+- **5 ms at the worst is not reached.** In all but 3 of the 529 frames over it the largest part is the frame's own systems, the render nearly all of them, and in a profile of that nothing left is over some 6 %. Less would come of the frame's work as a whole, not of what arrives. A texture of 1.3 MiB placed is 3 to 6 ms in a few frames.
 
 ## Measured by
 

@@ -168,7 +168,8 @@ it the renderer's particles and fades, its sounds and the sequences that play.
 - `Scene::AddGroup(id, path, transform, parent)` places one. It is the game's, tagged `BuiltComponent` with its parts,
   so no file has it. One that cannot be placed throws, and adds nothing.
 - `Scene::DestroyTree(entity)` destroys any entity and all that is under it, what a game hung there included, and
-  releases its rigs. Its sounds stop at the audio's next update.
+  releases its rigs. Its sounds stop at the audio's next update. `Scene::DestroyUnder(parents)` does so for all that
+  is under several, in one walk of the scene.
 
 **A group too large for one frame** comes by `Scene::BeginGroup`, as those of a [terrain's clusters](terrain.md#clusters) do (J192). A thread of the
 scene's own reads, patches, parses and checks it, one group at a time in the order asked. `Scene::ContinueGroup` then makes its entities, as many a

@@ -394,7 +394,7 @@ TEST_CASE("Ray query: a ray hits the instance it should, from its front, mirrore
 
 	structures.Release();
 	CHECK(structures.Stats().Bytes() == 0);
-	ReleaseModel(*square);
+	ReleaseModel(*device.context, *square);
 }
 
 
@@ -451,8 +451,8 @@ TEST_CASE(
 	found = draw(1, -1.0f);
 	CHECK(structures.Stats().refits == 1);
 	CHECK(Hits(found[0], kDraw, kBack - 1.0f));
-	ReleaseModel(*whole);
-	ReleaseModel(*half);
+	ReleaseModel(*device.context, *whole);
+	ReleaseModel(*device.context, *half);
 }
 
 
@@ -530,7 +530,7 @@ TEST_CASE("Ray query: a ray goes through the hole in what is cut out and stops w
 	structures.BeginFrame(3);
 	structures.Plan(1, sources, holes, kPlenty, workers);
 	CHECK_FALSE(Misses(Trace(device, structures, rays, record)[2]));
-	ReleaseModel(*square);
+	ReleaseModel(*device.context, *square);
 }
 
 
@@ -572,7 +572,7 @@ TEST_CASE(
 	CHECK(is(found[0], kBack, 0, true));
 	CHECK(is(found[1], kBack + 1.0f, 1, false));
 	CHECK(is(found[2], kBack + 1.0f, 1, false));
-	ReleaseModel(*square);
+	ReleaseModel(*device.context, *square);
 }
 
 
@@ -646,7 +646,7 @@ TEST_CASE("Ray query: a micromap answers for what is cut out, and still does as 
 	}
 	CHECK(structures.Measure(sources[0], false).micromaps > 0);
 	structures.Release();
-	ReleaseModel(*square);
+	ReleaseModel(*device.context, *square);
 }
 
 

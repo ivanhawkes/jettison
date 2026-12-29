@@ -457,6 +457,30 @@ TEST_CASE("Groups: a group comes and its tree goes as the scene runs, and nothin
 }
 
 
+TEST_CASE("Scene: all that is under several entities goes at once, and they stay")
+{
+	Jettison::Scene::Scene scene;
+	entt::registry &registry = scene.Registry();
+	const auto under = [&](entt::entity parent)
+	{
+		const entt::entity entity = registry.create();
+		if (parent != entt::null)
+			registry.emplace<ParentComponent>(entity, parent);
+		return entity;
+	};
+	const std::array<entt::entity, 2> parents{under(entt::null), under(entt::null)};
+	const entt::entity apart = under(entt::null);
+	const std::array<entt::entity, 3> gone{
+	    under(parents[0]), under(parents[1]), under(under(parents[1]))};
+	const entt::entity kept = under(apart);
+	scene.DestroyUnder(parents);
+	for (const entt::entity entity : gone)
+		CHECK_FALSE(registry.valid(entity));
+	for (const entt::entity entity : {parents[0], parents[1], apart, kept})
+		CHECK(registry.valid(entity));
+}
+
+
 TEST_CASE("Groups: a tree taken away lets go of the rigs it held")
 {
 	Fixture fixture;

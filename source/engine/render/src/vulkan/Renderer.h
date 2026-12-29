@@ -549,6 +549,7 @@ class Renderer : private GradeTables
 	struct FrameData
 	{
 		Owned<VkCommandBuffer> commandBuffer;
+		DeviceContext::AheadCommands ahead;
 		Owned<VkFence> inFlight;
 		Owned<VkSemaphore> imageAvailable;
 		Buffer joints{};

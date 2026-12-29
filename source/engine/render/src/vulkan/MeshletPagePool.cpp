@@ -41,9 +41,7 @@ void MeshletPagePool::Write(
 	for (std::size_t index = 0; index < pages.size(); ++index)
 		m_pDeviceContext->WriteBuffer(
 		    staging, pages[index].data(), pages[index].size(), regions[index].srcOffset);
-
-	// CopyBuffer waits for the queue, so the staging buffer is free to go when it returns.
-	m_pDeviceContext->CopyBuffer(staging.handle, m_buffer.handle, regions);
+	m_pDeviceContext->CopyBuffer(std::move(staging), m_buffer.handle, regions);
 }
 
 

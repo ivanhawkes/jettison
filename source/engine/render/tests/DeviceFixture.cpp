@@ -72,8 +72,9 @@ std::unique_ptr<IRenderer> OffscreenRenderer(
 }
 
 
-void ReleaseModel(Model &model)
+void ReleaseModel(DeviceContext &context, Model &model)
 {
+	context.Finish();
 	Buffer vertices;
 	Buffer indices;
 	Buffer streams;

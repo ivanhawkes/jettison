@@ -115,7 +115,7 @@ std::optional<MeshletStreamer::Added> MeshletStreamer::Add(
 				    "meshlet-groups-staging");
 				m_pDeviceContext->WriteBuffer(staging, pTables->groups.data(), size);
 				const VkBufferCopy region{0, streamed.header.groupOffset, size};
-				m_pDeviceContext->CopyBuffer(staging.handle, streamed.buffer, std::span{&region, 1});
+				m_pDeviceContext->CopyBuffer(std::move(staging), streamed.buffer, {&region, 1});
 				streamed.pModel->m_meshletTables = std::move(pTables);
 			}
 		m_pool.Write(slots, written);

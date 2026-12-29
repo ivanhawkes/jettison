@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/profile/FrameEvents.h>
 #include <jettison/render/DisplayState.h>
 
@@ -211,6 +212,10 @@ class DeviceContext
 	// own image at once. Device choice requires a stage to reach as many in update-after-bind sets;
 	// lavapipe and the RTX 5060 Ti reach a million.
 	static constexpr uint32_t kTextureTableSize = 4096;
+
+	// The bytes that may wait for the next submission (KeepAhead), a best guess: many times what a
+	// frame that travels brings in.
+	static constexpr VkDeviceSize kMostAhead = 64 * Core::kMebibyte;
 
 	DeviceContext(std::shared_ptr<Window> pWindow) : m_pWindow{pWindow}
 	{
@@ -415,8 +420,8 @@ class DeviceContext
 	// have been made available to the host first: a barrier to the host stage, and a fence.
 	void ReadBuffer(const Buffer &buffer, void *data, VkDeviceSize size, VkDeviceSize offset = 0);
 
-	// A device-local buffer holding the bytes given, filled through a staging buffer that is gone
-	// by the time this returns; minAlignment as CreateBuffer's.
+	// A device-local buffer holding the bytes given, as CreateDeviceBuffers' are; minAlignment as
+	// CreateBuffer's.
 	Buffer CreateDeviceBuffer(
 	    const void *data, VkDeviceSize size, VkBufferUsageFlags usage, const std::string &name,
 	    VkDeviceSize minAlignment = 0);
@@ -431,25 +436,48 @@ class DeviceContext
 		VkDeviceSize minAlignment{0};
 	};
 
-	// Device-local buffers holding the bytes given, in order, filled through one staging buffer in one
-	// submission, so their uploads wait for the queue once; none is left made where any fails.
+	// Device-local buffers holding the bytes given, in order, once the next submission begins (Ahead),
+	// filled through one staging buffer; none is left made where any fails.
 	std::vector<Buffer> CreateDeviceBuffers(std::span<const DeviceBufferData> buffers);
 
 	// Where a buffer made with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT is on the device, for a
 	// shader that reads it by address.
 	VkDeviceAddress GetBufferAddress(const Buffer &buffer) const;
 
-	void CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions);
+	void CopyBuffer(Buffer staging, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions);
 
-	// Each region copied to its buffer after the work queued before it, the queue waited on, and the
-	// writes made visible to what reads the buffers after.
-	void CopyBuffers(VkBuffer srcBuffer, std::span<const std::pair<VkBuffer, VkBufferCopy>> copies);
+	// Each region of the staging buffer copied ahead of the next submission (Ahead) to its buffer,
+	// after the work queued before it, and the writes made visible to what reads the buffers after.
+	void CopyBuffers(Buffer staging, std::span<const std::pair<VkBuffer, VkBufferCopy>> copies);
+
+	// The commands to run ahead of the next submission, a frame's or EndSingleTimeCommands', to record
+	// into: nothing waits for them, nor are they a submission of their own, either of which holds up a
+	// frame that brings much in. What they name is freed no sooner than a frame submitted with them is
+	// done, or Finish has returned.
+	VkCommandBuffer Ahead();
+
+	// A buffer only they read, freed once they are done. Past kMostAhead of them all are submitted and
+	// waited for at once: a scene that loads whole would hold all of it a second time.
+	void KeepAhead(Buffer buffer);
+
+	// Those recorded, ended, for a frame to submit before its own and keep until it is done; none where
+	// nothing was.
+	struct AheadCommands
+	{
+		Owned<VkCommandBuffer> commandBuffer;
+		std::vector<Buffer> kept;
+		VkDeviceSize bytes{0};
+	};
+	AheadCommands TakeAhead();
 
 	// A command buffer for work done at once, freed when it goes: recorded, then given to
 	// EndSingleTimeCommands, which submits it and waits for the queue.
 	Owned<VkCommandBuffer> BeginSingleTimeCommands();
 
 	void EndSingleTimeCommands(Owned<VkCommandBuffer> commandBuffer);
+
+	// Submits what is ahead with no frame to go with, if anything is, and waits for the queue.
+	void Finish();
 
 	// A device-local 2D image. Attachments get memory of their own (VMA's dedicated allocation),
 	// as drivers prefer for render targets.
@@ -554,6 +582,7 @@ class DeviceContext
 	// leak fails the headless render test, which reads that stream.
 	Owned<VmaAllocator_T *> m_allocator;
 	Owned<VkCommandPool> m_commandPool;
+	AheadCommands m_ahead;
 
 	VkQueue m_graphicsQueue{VK_NULL_HANDLE};
 

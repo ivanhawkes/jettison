@@ -5191,7 +5191,7 @@ void Renderer::WriteMaterials(
 	m_pView->pPlants->Collect(
 	    m_pView->turn, m_plantDetail, registry, camera,
 	    double{static_cast<float>(extent.width) / static_cast<float>(std::max(extent.height, 1u))},
-	    time, m_materialParameters);
+	    time, m_materialParameters, m_workers);
 	m_pMaterials->PlanTextures();
 	if (m_materialParameters.size() > std::numeric_limits<uint32_t>::max())
 		throw std::runtime_error("The frame's material parameters exceed the Vulkan draw offset range");
@@ -5335,6 +5335,7 @@ bool Renderer::Render(
 		    vkWaitForFences(device, 1, frame.inFlight.Address(), VK_TRUE, UINT64_MAX),
 		    std::format("waiting for the last frame of slot {}", m_currentFrame));
 	}
+	frame.ahead = {};
 
 	// The slot's last frame is done, and with it everything retired long enough ago to free: frames up
 	// to this one less kFramesInFlight.
@@ -5566,8 +5567,11 @@ bool Renderer::Render(
 	submitInfo.waitSemaphoreCount = offscreen ? 0 : 1;
 	submitInfo.pWaitSemaphores = frame.imageAvailable.Address();
 	submitInfo.pWaitDstStageMask = &waitStage;
-	submitInfo.commandBufferCount = 1;
-	submitInfo.pCommandBuffers = frame.commandBuffer.Address();
+	frame.ahead = m_pDeviceContext->TakeAhead();
+	const std::array<VkCommandBuffer, 2> commandBuffers{frame.ahead.commandBuffer, frame.commandBuffer};
+	const bool alone = frame.ahead.commandBuffer == VK_NULL_HANDLE;
+	submitInfo.commandBufferCount = alone ? 1 : 2;
+	submitInfo.pCommandBuffers = &commandBuffers[alone ? 1 : 0];
 	submitInfo.signalSemaphoreCount = offscreen ? 0 : 1;
 	submitInfo.pSignalSemaphores = m_renderFinished[imageIndex].Address();
 

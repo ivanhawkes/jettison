@@ -365,22 +365,32 @@ std::vector<StructureSource> RayScene::SourcesOf(const Surface &surface, std::ui
 }
 
 
-StructureBytes RayScene::Measure(const Surface &surface, std::uint32_t lod, bool deformed)
+RayScene::Measured &RayScene::MeasuredOf(const Surface &surface, bool deformed)
 {
 	// By reference, so that a frame that has them all copies no list.
-	const auto key = std::tie(
-	    surface.model->m_serial, lod, deformed, surface.places, surface.cutOut, surface.cutOutBy);
+	const auto key =
+	    std::tie(surface.model->m_serial, deformed, surface.places, surface.cutOut, surface.cutOutBy);
 	if (const auto found = m_measured.find(key); found != m_measured.end())
 		return found->second;
-	StructureBytes &measured = m_measured[key];
+	return m_measured.try_emplace(key, surface.model->m_lods.size()).first->second;
+}
+
+
+const StructureBytes &RayScene::Measure(
+    Measured &measured, const Surface &surface, std::uint32_t lod, bool deformed) const
+{
+	std::optional<StructureBytes> &level = measured.at(lod);
+	if (level)
+		return *level;
+	StructureBytes sum;
 	for (const StructureSource &source : SourcesOf(surface, lod))
 	{
 		const StructureBytes bytes = m_structures.Measure(source, deformed);
-		measured.structure += bytes.structure;
-		measured.scratch += bytes.scratch;
-		measured.micromaps += bytes.micromaps;
+		sum.structure += bytes.structure;
+		sum.scratch += bytes.scratch;
+		sum.micromaps += bytes.micromaps;
 	}
-	return measured;
+	return level.emplace(sum);
 }
 
 
@@ -405,7 +415,8 @@ std::uint32_t RayScene::PlanLevels(std::span<const std::uint32_t> lods, std::uin
 			continue;
 		}
 		const Surface &surface = m_surfaces[candidate.surface];
-		const StructureBytes bytes = Measure(surface, lods[candidate.draw], true);
+		const StructureBytes bytes =
+		    Measure(MeasuredOf(surface, true), surface, lods[candidate.draw], true);
 		vertices += surface.model->DrawnVertices(lods[candidate.draw]);
 		structures += bytes.structure + bytes.scratch;
 		micromapped[{candidate.surface, lods[candidate.draw]}] = bytes.micromaps;
@@ -434,13 +445,14 @@ std::uint32_t RayScene::PlanLevels(std::span<const std::uint32_t> lods, std::uin
 		RayModelUse use;
 		use.wanted = levels - std::min(surface.model->m_rayLod, levels - 1);
 		const std::vector<std::uint64_t> &loaded = surface.model->LevelBytes();
+		Measured &measured = MeasuredOf(surface, false);
 		for (std::uint32_t level = 1; level <= use.wanted; ++level)
 			use.bytes.push_back(
-			    Measure(surface, levels - level, false).structure + loaded.at(level - 1) -
+			    Measure(measured, surface, levels - level, false).structure + loaded.at(level - 1) -
 			    loaded.front());
 		wanted += use.bytes.back();
 		micromapped[{index, levels - use.wanted}] =
-		    Measure(surface, levels - use.wanted, false).micromaps;
+		    Measure(measured, surface, levels - use.wanted, false).micromaps;
 		planned.push_back(index);
 		uses.push_back(std::move(use));
 	}
@@ -505,7 +517,8 @@ void RayScene::Write(
 	for (const Surface &surface : m_surfaces)
 	{
 		const StructureBytes bytes =
-		    surface.places.empty() ? StructureBytes{} : Measure(surface, surface.lod, false);
+		    surface.places.empty() ? StructureBytes{}
+		                           : Measure(MeasuredOf(surface, false), surface, surface.lod, false);
 		sharedBytes.push_back(bytes.structure + bytes.micromaps);
 	}
 
@@ -525,7 +538,8 @@ void RayScene::Write(
 			     surface.Instances()});
 			continue;
 		}
-		const StructureBytes bytes = Measure(surface, lods[candidate.draw], true);
+		const StructureBytes bytes =
+		    Measure(MeasuredOf(surface, true), surface, lods[candidate.draw], true);
 		candidates.push_back(
 		    {candidate.draw, candidate.distance,
 		     static_cast<std::uint32_t>(m_surfaces.size() + candidate.draw),

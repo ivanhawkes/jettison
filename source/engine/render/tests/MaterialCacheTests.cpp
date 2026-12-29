@@ -1420,6 +1420,7 @@ TEST_CASE("ModelCache: models binding a library material are drawn once its text
 		bool shown = false;
 		for (std::uint64_t frame = 1; frame <= 100 && !shown; ++frame)
 		{
+			device.context->Finish();
 			cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
 			manager.Update();
 			cache.ResolveAll(drawn, sets, workers);
@@ -1502,6 +1503,7 @@ TEST_CASE("MaterialCache: a model whose embedded base colour is refused loads, a
 	const ModelSet *pSet = nullptr;
 	for (std::uint64_t frame = 1; frame < 100 && pSet == nullptr; ++frame)
 	{
+		device.context->Finish();
 		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
 		manager.Update();
 		pSet = cache.Resolve(mesh);
@@ -1669,6 +1671,7 @@ TEST_CASE("ModelCache: a model stood in for is drawn whole or not at all, and le
 			{
 				++frame;
 				materials.BeginFrame(frame, parameters);
+				device.context->Finish();
 				cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
 				manager.Update();
 				sets = {};
@@ -1708,6 +1711,7 @@ TEST_CASE("ModelCache: a model stood in for is drawn whole or not at all, and le
 		{
 			++frame;
 			materials.BeginFrame(frame, parameters);
+			device.context->Finish();
 			cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
 			manager.Update();
 			settled = cache.Prefetch(meshes[1], true);
@@ -1717,6 +1721,68 @@ TEST_CASE("ModelCache: a model stood in for is drawn whole or not at all, and le
 		run(0, 0);
 		CHECK(cache.FixedBytes() == 0);
 	}
+}
+
+
+TEST_CASE("ModelCache: the models a cut leaves unused are let go a few a frame, until none is left")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const Test::Scratch scratch{"let-go"};
+	const std::filesystem::path &root = scratch.Directory();
+	WriteProbe(root);
+	const std::filesystem::path content{JETTISON_COOKED_CONTENT_DIR};
+	std::filesystem::create_directories(root / "models/probe");
+	std::array<Scene::MeshComponent, ModelCache::kFilesReleasedAFrame + 1> meshes;
+	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+	{
+		meshes[mesh].model = "models/probe/ball-" + std::to_string(mesh) + ".glb";
+		std::filesystem::copy_file(
+		    content / "models/props/material-ball.glb", root / meshes[mesh].model);
+	}
+	const ProbeLayouts layouts{device};
+	Vfs::FileSystem files;
+	files.AddMount({"base", content, false});
+	files.AddMount({"probe", root, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	Animation::RegisterRigLoader(manager);
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	layouts.Init(materials);
+	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+	cache.Init(false);
+	std::uint64_t frame = 0;
+	std::vector<glm::vec4> parameters;
+	const auto begin = [&]
+	{
+		++frame;
+		materials.BeginFrame(frame, parameters);
+		device.context->Finish();
+		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+		manager.Update();
+	};
+	for (int index = 0; index < 5; ++index)
+	{
+		begin();
+		for (const Scene::MeshComponent &mesh : meshes)
+			(void)cache.Prefetch(mesh, true);
+	}
+	const std::uint64_t all = cache.FixedBytes();
+	REQUIRE(all != 0);
+
+	// A frame without them, and the next lets go of what one may.
+	begin();
+	CHECK(cache.FixedBytes() == all);
+	begin();
+	CHECK(cache.FixedBytes() == all / meshes.size());
+	begin();
+	CHECK(cache.FixedBytes() == 0);
 }
 
 
@@ -1763,6 +1829,7 @@ TEST_CASE("CollectDraws: a stand-in and what it stands for change places, once a
 	// The dither's values each entity draws, none for one not drawn.
 	const auto collect = [&](float step)
 	{
+		device.context->Finish();
 		cache.BeginFrame(++frame, 0);
 		manager.Update();
 		CollectDraws(scene, glm::dvec3{0.0}, {}, step, cache, workers, collection);
@@ -1892,6 +1959,7 @@ TEST_CASE(
 	constexpr glm::dvec3 kCamera{1.0, 2.0, 30.0};
 	const auto collect = [&](const StillChoice &choice = {})
 	{
+		device.context->Finish();
 		cache.BeginFrame(++frame, 0);
 		CollectDraws(registry, kCamera, {}, 0.25f, cache, workers, collection, choice);
 	};

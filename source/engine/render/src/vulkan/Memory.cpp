@@ -208,8 +208,7 @@ std::vector<Buffer> DeviceContext::CreateDeviceBuffers(std::span<const DeviceBuf
 		copies[index].first = made.back().handle;
 	}
 
-	// CopyBuffers waits for the queue, so the staging buffer is free to go when it returns.
-	CopyBuffers(staging.handle, copies);
+	CopyBuffers(std::move(staging), copies);
 	return made;
 }
 

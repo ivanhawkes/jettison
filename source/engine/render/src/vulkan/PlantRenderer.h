@@ -19,6 +19,11 @@
 #include "vulkan/Owned.h"
 #include "vulkan/PipelineCache.h"
 
+namespace Jettison::Jobs
+{
+class WorkerPool;
+}
+
 namespace Jettison::Render
 {
 class MaterialCache;
@@ -62,7 +67,8 @@ class PlantRenderer
 	// their materials, and before the parameters are uploaded, which the plants' own are added to.
 	void Collect(
 	    std::uint32_t slot, PlantDetail detail, const entt::registry &registry,
-	    const CameraView &camera, double aspect, double seconds, std::vector<glm::vec4> &parameters);
+	    const CameraView &camera, double aspect, double seconds, std::vector<glm::vec4> &parameters,
+	    Jobs::WorkerPool &workers);
 
 	// How many times a kind's own distance it is drawn to in the frame, nought for none drawn: what the
 	// ground under them is darkened by (ground.glsl).
@@ -165,8 +171,8 @@ class PlantRenderer
 	std::vector<GpuTile> m_tiles;
 	std::vector<GpuPatch> m_patches;
 	std::vector<Run> m_runs;
-	std::vector<Seen> m_seen;
-	std::vector<SeenPatch> m_tileSeen;
+	// A model of a kind's each, kept for their room.
+	std::vector<std::vector<Seen>> m_seen;
 	bool m_tooMany{false};
 };
 } // namespace Jettison::Render

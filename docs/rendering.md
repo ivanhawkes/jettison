@@ -1814,6 +1814,14 @@ opaque pass's cost (measured 2026-11-11 and 2026-11-12, [decided](decisions.md#r
 Nothing a frame in flight may read is freed on the spot. A model, or a texture and its element of
 the table, that a reload replaced waits in a queue for `kFramesInFlight` frames.
 
+#### Placing models and ray structures
+
+What is copied or built once, a model's buffers, its pinned pages and its [ray structures](#ray-tracing), is recorded as it is made into one command buffer (`DeviceContext::Ahead`), and
+submitted in front of the next frame's own by the frame's one submission. Nothing waits for it, and what it read is freed with the frame. A wait for the queue is a wait for the frame the
+device is drawing, 1 to 4 ms then, and a submission for each model some 0.7 ms (J199). Only what is over 64 MiB together is submitted at once and waited for (`DeviceContext::kMostAhead`), which
+a scene that loads whole comes to and a camera that travels does not. Work that has to be done before the next line, a texture past the staging area or the sky's bake, has a
+submission of its own, which takes along what is ahead of it.
+
 #### Placing textures
 
 A camera that jumps can have hundreds of textures read at once. No texture waits for the queue, and a frame places only some of them (J174):
@@ -2580,7 +2588,7 @@ Every model's meshlet pages are in one buffer of slots (`MeshletPagePool`,
 set it lacks reads, and the 128 KiB a page decodes to at most. Which page is in which slot is
 `MeshletResidency`'s to say (`render/MeshletResidency.h`), on the CPU. A model's pinned pages are
 placed as its buffers are made, in the lowest free slots, or in evicted ones, through one staging
-copy that waits for the frames queued before it, and its meshlet buffer is made with its groups
+copy [ahead of the next frame](#placing-models-and-ray-structures), after those queued before it, and its meshlet buffer is made with its groups
 marked resident as those alone make them. Streamed pages give way to pinned ones, the least recently
 used first, in use or not, their models' group tables copied in before the slots are written, so
 every model draws its coarsest cut (`MeshletResidency::Add`). A model retired gives its slots back
@@ -2730,8 +2738,10 @@ on a device without the path (J42; `Render::RayScene`, `Render::AccelerationStru
   opaque but [what is cut out](#rays-through-cut-outs). A ray passes through back faces as the raster culls
   them, an ambient-occlusion ray excepted; a draw with a double-sided material is hit from both sides.
 - **The models' structures.** A draw at rest shares its model's bottom-level structure, a geometry a
-  primitive, built from the model's [ray-tracing level](#the-cooked-model) the first time it is traced
-  and compacted. A material that makes other primitives transparent has a structure of its own. The
+  primitive, built from the model's [ray-tracing level](#the-cooked-model) ahead of the first frame that
+  traces it. It is traced as it was built until that frame is done, which is when the device has said how
+  small it compacts, and the copy of that size takes its place: always as many frames after, so that a run's
+  frames are the same every time. A material that makes other primitives transparent has a structure of its own. The
   level's vertices and indices stay loaded, since a hit reads them. One no draw uses goes once its
   model has been idle as long as the model cache keeps one, or sooner where the budget is short.
 - **The deformed draws' structures.** A draw that [deforms](#the-deform-pass) has its own, at the level it

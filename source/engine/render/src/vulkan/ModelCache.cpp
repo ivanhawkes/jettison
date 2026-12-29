@@ -26,14 +26,14 @@ namespace Jettison::Render
 namespace
 {
 // One model per shape and colour, shared by every entity that asks for it, as a model file is.
-std::string ShapeKey(const Scene::MeshComponent &mesh)
+std::string ShapeName(const Scene::MeshComponent &mesh)
 {
-	std::string key = "procedural:" + std::string{Scene::ShapeName(*mesh.shape)} + ":" +
-	                  std::to_string(mesh.color.r) + "," + std::to_string(mesh.color.g) + "," +
-	                  std::to_string(mesh.color.b);
+	std::string name = "procedural:" + std::string{Scene::ShapeName(*mesh.shape)} + ":" +
+	                   std::to_string(mesh.color.r) + "," + std::to_string(mesh.color.g) + "," +
+	                   std::to_string(mesh.color.b);
 	if (*mesh.shape == Scene::Shape::Ring)
-		key += ":" + std::to_string(mesh.innerRadius);
-	return key;
+		name += ":" + std::to_string(mesh.innerRadius);
+	return name;
 }
 
 
@@ -159,7 +159,7 @@ void ModelCache::Upload(ModelSet &models, std::string_view path)
 	    std::ranges::any_of(
 	        m_retired, [](const Retired &retired) { return !retired.meshletSlots.empty(); }))
 	{
-		check_vk_result(m_pDeviceContext->WaitIdle());
+		m_pDeviceContext->Finish();
 		for (Retired &retired : m_retired)
 			Free(retired);
 		m_retired.clear();
@@ -176,6 +176,7 @@ void ModelCache::Upload(ModelSet &models, std::string_view path)
 	}
 	catch (...)
 	{
+		m_pDeviceContext->Finish();
 		for (const std::unique_ptr<Model> &pModel : models.meshes)
 		{
 			if (!pModel)
@@ -249,13 +250,16 @@ void ModelCache::ReleaseStoodInFor()
 					function(pModel->m_pictures);
 			}
 	};
-	const std::size_t released = std::erase_if(
+	std::size_t released = 0;
+	std::erase_if(
 	    m_files,
 	    [&](const auto &entry)
 	    {
 		    const FileModel &file = entry.second;
-		    if (!file.stoodInFor || file.resolvedFrame + 1 >= m_frame)
+		    if (!file.stoodInFor || file.resolvedFrame + 1 >= m_frame ||
+		        released == kFilesReleasedAFrame)
 			    return false;
+		    ++released;
 		    if (const ModelSet *pSet = m_resources.TryGet(file.handle.Handle()))
 			    eachMaterial(*pSet, [&](const std::string &path) { materials.insert(path); });
 		    return true;
@@ -274,7 +278,9 @@ const ModelSet *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 {
 	if (mesh.shape)
 	{
-		const std::string key = ShapeKey(mesh);
+		const std::tuple key{
+		    *mesh.shape, mesh.color.r, mesh.color.g, mesh.color.b,
+		    *mesh.shape == Scene::Shape::Ring ? mesh.innerRadius : 0.0f};
 		auto found = m_shapes.find(key);
 		if (found == m_shapes.end())
 		{
@@ -284,8 +290,9 @@ const ModelSet *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 				    {std::move(lod.mesh.vertices), std::move(lod.mesh.texCoords),
 				     std::move(lod.mesh.indices), lod.error});
 			auto pModels = std::make_unique<ModelSet>();
-			pModels->meshes.push_back(Model::FromMeshes(std::move(levels), mesh.color, key));
-			pModels->meshes.front()->Upload(*m_pDeviceContext, key);
+			const std::string name = ShapeName(mesh);
+			pModels->meshes.push_back(Model::FromMeshes(std::move(levels), mesh.color, name));
+			pModels->meshes.front()->Upload(*m_pDeviceContext, name);
 			found = m_shapes.emplace(key, ShapeModel{std::move(pModels), m_frame}).first;
 			m_levelsBusy = true;
 		}
@@ -687,7 +694,9 @@ void ModelCache::Retire(ModelSet &models)
 		m_levelUse.erase(pModel.get());
 		m_levelsHeld.erase(pModel.get());
 		std::erase(m_waiting, pModel.get());
-		Retired retired{m_frame};
+
+		// The next frame's, which its upload may still be ahead of.
+		Retired retired{m_frame + 1};
 		std::uint64_t stream = 0;
 		pModel->TakeBuffers(
 		    retired.vertexBuffer, retired.indexBuffer, retired.streamBuffer, retired.meshletBuffer,

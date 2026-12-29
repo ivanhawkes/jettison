@@ -325,8 +325,13 @@ class RayScene
 	// The surface's structures at a level: of what is cut out, and of the rest.
 	static std::vector<StructureSource> SourcesOf(const Surface &surface, std::uint32_t lod);
 
-	// The two together, by AccelerationStructures::Measure, kept.
-	StructureBytes Measure(const Surface &surface, std::uint32_t lod, bool deformed);
+	// The two together, by AccelerationStructures::Measure, kept: by level, those of a surface found
+	// once for all its levels.
+	using Measured = std::vector<std::optional<StructureBytes>>;
+	Measured &MeasuredOf(const Surface &surface, bool deformed);
+
+	const StructureBytes &Measure(
+	    Measured &measured, const Surface &surface, std::uint32_t lod, bool deformed) const;
 
 	// Logs each model newly traced at a coarser level than its cook's, or with other instances left
 	// out, for the budget, and each that no longer is.
@@ -377,9 +382,8 @@ class RayScene
 	std::vector<GpuRayInstance> m_records;
 	std::map<
 	    std::tuple<
-	        std::uint64_t, std::uint32_t, bool, std::vector<std::uint32_t>, std::uint32_t,
-	        std::vector<std::uint64_t>>,
-	    StructureBytes, std::less<>>
+	        std::uint64_t, bool, std::vector<std::uint32_t>, std::uint32_t, std::vector<std::uint64_t>>,
+	    Measured, std::less<>>
 	    m_measured;
 
 	// What gave way to the budget, by the model's name: the last frame's, and this one's levels until

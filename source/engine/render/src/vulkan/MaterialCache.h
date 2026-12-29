@@ -749,9 +749,10 @@ class MaterialCache
 		std::string error;
 	};
 
-	// The streamed textures, held weakly, so a texture released drops out; the reads in flight; and
-	// what the worker's completions read, shared, so a read that completes after the cache is gone has
-	// somewhere to go.
+	// The streamed textures by their paths, so that they are planned in the same order however they
+	// were loaded, and held weakly, so a texture released drops out; the reads in flight; and what the
+	// worker's completions read, shared, so a read that completes after the cache is gone has somewhere
+	// to go.
 	std::vector<std::weak_ptr<TextureStream>> m_streams;
 	std::uint32_t m_reading{0};
 	std::shared_ptr<std::deque<ReadLevels>> m_pRead{std::make_shared<std::deque<ReadLevels>>()};

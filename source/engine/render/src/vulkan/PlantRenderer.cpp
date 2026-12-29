@@ -14,6 +14,7 @@
 #include <entt/entt.hpp>
 
 #include <jettison/core/Log.h>
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Terrain.h>
 
@@ -131,7 +132,7 @@ void PlantRenderer::Init(const Layouts &layouts, const RenderState &prepass, con
 
 void PlantRenderer::Collect(
     std::uint32_t slot, PlantDetail detail, const entt::registry &registry, const CameraView &camera,
-    double aspect, double seconds, std::vector<glm::vec4> &parameters)
+    double aspect, double seconds, std::vector<glm::vec4> &parameters, Jobs::WorkerPool &workers)
 {
 	m_slot = slot;
 	m_detail = detail;
@@ -200,6 +201,17 @@ void PlantRenderer::Collect(
 				      static_cast<std::int32_t>(index.squares)}});
 			}
 
+		// What is to be drawn of each kind's models, and then what of it is seen, on every core.
+		struct Drawn
+		{
+			std::size_t kind;
+			std::size_t which;
+			std::array<const Model *, kPlantLevels> levels;
+			PlantGrid grid;
+			PlantStand stand;
+			float across;
+		};
+		std::vector<Drawn> all;
 		for (std::size_t kind = 0; kind < index.plants.size(); ++kind)
 		{
 			const Geometry::TerrainPlant &plant = index.plants[kind];
@@ -237,85 +249,104 @@ void PlantRenderer::Collect(
 				stand.reach = double{std::max(across * largest * kPlantBroadest, tall)};
 				stand.distance = double{plant.distance * reach.distance};
 				stand.levels = plant.levels;
-				m_seen.clear();
-				for (const Near &tile : near)
-				{
-					if ((tile.kinds & (1u << kind)) == 0)
-						continue;
-					stand.corner = tile.corner;
-					stand.lowest = double{tile.pCluster->lowest};
-					stand.highest = double{tile.pCluster->highest};
-					m_tileSeen.clear();
-					SeePatches(grid, stand, frustum, m_tileSeen);
-					for (const SeenPatch &patch : m_tileSeen)
-						m_seen.push_back({patch, tile.tile});
-				}
-				if (m_seen.empty())
-					continue;
-				std::ranges::sort(
-				    m_seen,
-				    [](const Seen &a, const Seen &b)
+				all.push_back({kind, which, levels, grid, stand, across});
+			}
+		}
+
+		m_seen.resize(std::max(m_seen.size(), all.size()));
+		workers.ParallelFor(
+		    all.size(), 1,
+		    [&](std::size_t begin, std::size_t end)
+		    {
+			    std::vector<SeenPatch> patches;
+			    for (std::size_t at = begin; at < end; ++at)
+			    {
+				    std::vector<Seen> &seen = m_seen[at];
+				    seen.clear();
+				    PlantStand stand = all[at].stand;
+				    for (const Near &tile : near)
 				    {
-					    return std::tuple{a.patch.away, a.tile, a.patch.cells} <
-					           std::tuple{b.patch.away, b.tile, b.patch.cells};
-				    });
-				const std::size_t left = kMostPatches - m_patches.size();
-				if (m_seen.size() > left)
-				{
-					if (!std::exchange(m_tooMany, true))
-						Core::Log(
-						    Core::Severity::Warning, kRender,
-						    "over {} patches of plants are in view: the furthest of '{}' are left out",
-						    kMostPatches, plant.name);
-					m_seen.resize(left);
-					if (left == 0)
-						continue;
-				}
+					    if ((tile.kinds & (1u << all[at].kind)) == 0)
+						    continue;
+					    stand.corner = tile.corner;
+					    stand.lowest = double{tile.pCluster->lowest};
+					    stand.highest = double{tile.pCluster->highest};
+					    patches.clear();
+					    SeePatches(all[at].grid, stand, frustum, patches);
+					    for (const SeenPatch &patch : patches)
+						    seen.push_back({patch, tile.tile});
+				    }
+				    std::ranges::sort(
+				        seen,
+				        [](const Seen &a, const Seen &b)
+				        {
+					        return std::tuple{a.patch.away, a.tile, a.patch.cells} <
+					               std::tuple{b.patch.away, b.tile, b.patch.cells};
+				        });
+			    }
+		    });
 
-				const auto modelIndex = static_cast<std::uint32_t>(m_gpuModels.size());
-				GpuModel &model = m_gpuModels.emplace_back();
-				model.size = {plant.scale, std::tan(glm::radians(plant.lean)), plant.clumps.y};
-				model.look = {plant.tint, plant.through, plant.sway, pModel->m_top};
-				model.reach = {plant.distance * reach.distance, reach.density, across, 0.0f};
-				model.grid = {
-				    PlantSeed(plant.name, which), grid.cells, grid.clumps,
-				    static_cast<std::uint32_t>(kind)};
-				model.dry = plant.dry;
-				model.vary = {plant.vary.y, plant.grouped ? 1.0f : 0.0f, 0.0f, 0.0f};
-				model.field = {
-				    PlantSeed(plant.name, kMostPlantModels),
-				    static_cast<std::uint32_t>(std::max(std::lround(side / double{plant.vary.x}), 1L)),
-				    0, 0};
+		for (std::size_t at = 0; at < all.size(); ++at)
+		{
+			const auto &[kind, which, levels, grid, stand, across] = all[at];
+			const Geometry::TerrainPlant &plant = index.plants[kind];
+			std::vector<Seen> &seen = m_seen[at];
+			if (seen.empty())
+				continue;
+			const std::size_t left = kMostPatches - m_patches.size();
+			if (seen.size() > left)
+			{
+				if (!std::exchange(m_tooMany, true))
+					Core::Log(
+					    Core::Severity::Warning, kRender,
+					    "over {} patches of plants are in view: the furthest of '{}' are left out",
+					    kMostPatches, plant.name);
+				seen.resize(left);
+				if (left == 0)
+					continue;
+			}
 
-				// The nearest first, and so by level: a run of the patches at each, its buffers its
-				// own.
-				for (std::uint32_t level = 0; level < kPlantLevels; ++level)
+			const auto modelIndex = static_cast<std::uint32_t>(m_gpuModels.size());
+			GpuModel &model = m_gpuModels.emplace_back();
+			model.size = {plant.scale, std::tan(glm::radians(plant.lean)), plant.clumps.y};
+			model.look = {plant.tint, plant.through, plant.sway, levels[0]->m_top};
+			model.reach = {plant.distance * reach.distance, reach.density, across, 0.0f};
+			model.grid = {
+			    PlantSeed(plant.name, which), grid.cells, grid.clumps,
+			    static_cast<std::uint32_t>(kind)};
+			model.dry = plant.dry;
+			model.vary = {plant.vary.y, plant.grouped ? 1.0f : 0.0f, 0.0f, 0.0f};
+			model.field = {
+			    PlantSeed(plant.name, kMostPlantModels),
+			    static_cast<std::uint32_t>(std::max(std::lround(side / double{plant.vary.x}), 1L)), 0,
+			    0};
+
+			// The nearest first, and so by level: a run of the patches at each, its buffers its own.
+			for (std::uint32_t level = 0; level < kPlantLevels; ++level)
+			{
+				const Model &drawn = *levels[level];
+				const auto first = static_cast<std::uint32_t>(m_patches.size());
+				for (const Seen &one : seen)
+					if (one.patch.level == level)
+						m_patches.push_back({one.tile, modelIndex, one.patch.cells, level});
+				const auto patches = static_cast<std::uint32_t>(m_patches.size()) - first;
+				if (patches == 0)
+					continue;
+				m_materials.EnsureModel(drawn, seconds, parameters, 0.0);
+				m_models.WantLevels(drawn, static_cast<std::uint32_t>(drawn.m_lods.size()));
+				const ModelLod &lod = drawn.m_lods[drawn.FinestLoaded()];
+				Run run{&drawn, first, patches, modelIndex};
+				run.parts = std::min<std::uint32_t>(lod.primitiveCount, std::uint32_t{kPlantParts});
+				for (std::uint32_t part = 0; part < run.parts; ++part)
 				{
-					const Model &drawn = *levels[level];
-					const auto first = static_cast<std::uint32_t>(m_patches.size());
-					for (const Seen &seen : m_seen)
-						if (seen.patch.level == level)
-							m_patches.push_back({seen.tile, modelIndex, seen.patch.cells, level});
-					const auto patches = static_cast<std::uint32_t>(m_patches.size()) - first;
-					if (patches == 0)
-						continue;
-					m_materials.EnsureModel(drawn, seconds, parameters, 0.0);
-					m_models.WantLevels(drawn, static_cast<std::uint32_t>(drawn.m_lods.size()));
-					const ModelLod &lod = drawn.m_lods[drawn.FinestLoaded()];
-					Run run{&drawn, first, patches, modelIndex};
-					run.parts = std::min<std::uint32_t>(lod.primitiveCount, std::uint32_t{kPlantParts});
-					for (std::uint32_t part = 0; part < run.parts; ++part)
-					{
-						const std::uint32_t primitive = lod.firstPrimitive + part;
-						run.materials[part] =
-						    m_materials.Ensure(drawn, drawn.MaterialPrimitive(primitive))
-						        .parameterOffset;
-						model.parts[(level * kPlantParts) + part] = {
-						    drawn.m_primitives[primitive].indexCount,
-						    drawn.m_primitives[primitive].firstIndex, 0, 0};
-					}
-					m_runs.push_back(run);
+					const std::uint32_t primitive = lod.firstPrimitive + part;
+					run.materials[part] =
+					    m_materials.Ensure(drawn, drawn.MaterialPrimitive(primitive)).parameterOffset;
+					model.parts[(level * kPlantParts) + part] = {
+					    drawn.m_primitives[primitive].indexCount,
+					    drawn.m_primitives[primitive].firstIndex, 0, 0};
 				}
+				m_runs.push_back(run);
 			}
 		}
 	}

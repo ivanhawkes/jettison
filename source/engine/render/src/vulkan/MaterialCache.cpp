@@ -305,7 +305,15 @@ void MaterialCache::RegisterLoaders()
 		            pStream ? pStream->image : texture.image, pStream ? pStream->view : texture.view);
 		        (pStream ? pStream->texture : texture.texture) = element;
 		        if (pStream)
-			        m_streams.push_back(texture.pStream);
+			        m_streams.insert(
+			            std::ranges::find_if(
+			                m_streams,
+			                [pStream](const std::weak_ptr<TextureStream> &pWeak)
+			                {
+				                const std::shared_ptr<TextureStream> pOther = pWeak.lock();
+				                return pOther && pOther->pSource->path > pStream->pSource->path;
+			                }),
+			            texture.pStream);
 
 		        // The device has its copy; the CPU one is a texture's worth of memory for nothing.
 		        std::vector<std::byte>{}.swap(texture.data.bytes);
@@ -1429,9 +1437,6 @@ void MaterialCache::PlanTextures()
 		if (std::shared_ptr<TextureStream> pStream = pWeak.lock();
 		    pStream && pStream->texture != kNoTexture)
 			streams.push_back(std::move(pStream));
-	std::ranges::sort(
-	    streams, {}, [](const std::shared_ptr<TextureStream> &pStream) -> const std::string &
-	    { return pStream->pSource->path; });
 
 	// What the textures hold, with each streamed texture counted by the levels it plans from: a read in
 	// flight's and a failed texture's held as they are.

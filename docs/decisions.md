@@ -724,6 +724,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   hashed there, and a material asked for as its scene loads is made by then; and graphics pipeline libraries, which link in a frame at the price of a slower
   pipeline until a whole one is made, and of a second way to make each. The threads are the cache's own, as a frame waits on the worker pool. They are half as
   many as the pool's, a best guess, open to change. [Rendering](rendering.md#pipelines-made-off-the-frame)
+- **Models and ray structures are submitted with the next frame, and nothing waits for them** (2026-12-29, J199), as textures were already. The compacted copy of a structure is made two frames later, by the count
+  of frames and not once the device has the size, so that a run's frames hang on no card's speed. Rejected: a submission and a fence for each, which cost 0.7 ms a model where hundreds come at once.
+  [Rendering](rendering.md#placing-models-and-ray-structures)
 - **Textures are copied in by the frame's own commands, and loads are finished for 4 ms a frame** (2026-12-28, J174). Each texture had been submitted by itself and the
   queue waited for. Where that cost more than reading a texture did, each frame placed more than the one before, until one placed all there were. Both parts are needed: with a limit alone,
   a jump on a machine where a texture costs 1.5 ms took twice as long to be whole, and with no wait alone, one frame still placed 270. The limit is in time, as a loaded machine
@@ -1488,7 +1491,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   took 0.17 s from a cold disk. It has 7,000 triangles and 512 of skirt, its edge raised until it is nowhere under the ground. [Terrain](terrain.md#clusters)
 - **A far model and its tiles change places as one draw's two halves** (2026-12-27, J136g): the renderer knows a stand-in by a component, and gives it the dither's values the others do not
   have. Two fades side by side would leave a quarter of the pixels with neither half-way through. [Rendering](rendering.md#a-stand-in-and-what-it-stands-for)
-- **Four models at most take finer levels in one frame** (2026-12-27, J136g, a best guess, open to change), since each copy waits for the device, and a cluster has sixteen come in at once.
+- **Four models at most take finer levels in one frame** (2026-12-27, J136g, a best guess, open to change), since each is packed and copied by the frame, and a cluster has sixteen come in at once.
 - **A terrain's index is a definition** (2026-12-27, J136a, a best guess, open to change), under `defs/terrain`: a server
   reads it, a client's content is checked against it, and a mod patches it, by the ways there are.
   [Terrain](terrain.md#the-files)

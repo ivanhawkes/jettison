@@ -192,12 +192,6 @@ TEST_CASE(
 	const std::uint32_t bytes = 64;
 	const std::vector<std::uint8_t> data(bytes, 7);
 
-	refuseSubmit = VK_ERROR_OUT_OF_DEVICE_MEMORY;
-	CHECK_THROWS_AS(
-	    context.CreateDeviceBuffer(data.data(), bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "refused"),
-	    std::runtime_error);
-	CHECK(context.LiveAllocations() == before);
-
 	refuseAllocate = VK_ERROR_OUT_OF_HOST_MEMORY;
 	CHECK_THROWS_AS(
 	    context.CreateDeviceBuffer(data.data(), bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "refused"),
@@ -218,10 +212,25 @@ TEST_CASE(
 	CHECK(view == VK_NULL_HANDLE);
 	CHECK(context.LiveAllocations() == before);
 
-	// Nothing is left refused: the next upload goes through.
-	Buffer buffer =
+	// Nothing is left refused: the next uploads go through, in the submission after them, which keeps
+	// their staging buffers until it is done.
+	submissions = 0;
+	const Buffer buffer =
 	    context.CreateDeviceBuffer(data.data(), bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "kept");
-	CHECK(buffer.handle != VK_NULL_HANDLE);
+	const Buffer other =
+	    context.CreateDeviceBuffer(data.data(), bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "other");
+	CHECK(submissions == 0);
+	CHECK(context.LiveAllocations() == before + 4);
+	context.Finish();
+	CHECK(submissions == 1);
+	CHECK(context.LiveAllocations() == before + 2);
+
+	// More than may be kept goes at once.
+	const std::vector<std::byte> much(DeviceContext::kMostAhead + 4);
+	const Buffer large = context.CreateDeviceBuffer(
+	    much.data(), much.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "large");
+	CHECK(submissions == 2);
+	CHECK(context.LiveAllocations() == before + 3);
 }
 
 
@@ -480,12 +489,15 @@ TEST_CASE("ModelCache: a level that will not upload leaves the model drawn as it
 	mesh.shape = Scene::Shape::Sphere;
 	std::uint64_t frame = 0;
 	const Model *pModel = nullptr;
-	const auto step = [&](std::uint32_t levels)
+	const auto step = [&](std::uint32_t levels, VkResult refused = VK_SUCCESS)
 	{
 		++frame;
+		device.context->Finish();
 		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+		refuseAllocate = refused;
 		pModel = cache.Resolve(mesh)->meshes.front().get();
 		cache.LoadLevels(0);
+		refuseAllocate = VK_SUCCESS;
 		cache.WantLevels(*pModel, levels);
 	};
 	for (int settled = 0; settled < 3; ++settled)
@@ -496,11 +508,7 @@ TEST_CASE("ModelCache: a level that will not upload leaves the model drawn as it
 	// Refused as often as it is asked for, which is once: a run that waits for the levels goes on.
 	const Test::LogCapture warnings{"render", Core::Severity::Warning};
 	for (int refused = 0; refused < 5; ++refused)
-	{
-		refuseSubmit = VK_ERROR_OUT_OF_DEVICE_MEMORY;
-		step(2);
-	}
-	refuseSubmit = VK_SUCCESS;
+		step(2, VK_ERROR_OUT_OF_DEVICE_MEMORY);
 	CHECK(pModel->LevelsLoaded() == 1);
 	CHECK_FALSE(cache.Streaming());
 	CHECK(warnings.Messages().size() == 1);
@@ -534,6 +542,7 @@ TEST_CASE("ModelCache: many models that want finer levels at once are given them
 	const auto step = [&](std::uint32_t levels)
 	{
 		++frame;
+		device.context->Finish();
 		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
 		std::vector<const Model *> models;
 		for (std::uint32_t index = 0; index < kModels; ++index)

@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/GeometryBudget.h>
 #include <jettison/resource/ResourceManager.h>
+#include <jettison/scene/Shape.h>
 
 #include "vulkan/DeviceContext.h"
 #include "vulkan/MeshletStreamer.h"
@@ -59,9 +61,12 @@ class ModelCache
 	// seconds at 60 frames a second, so a model drawn a moment ago is never what makes room.
 	static constexpr std::uint64_t kModelIdleFrames = 300;
 
-	// The models given finer levels in one frame, each copied while the frame waits: a cluster of
+	// The models given finer levels in one frame, each packed and copied by the frame: a cluster of
 	// ground comes in with sixteen models at once, and all of their levels together would make it late.
 	static constexpr std::uint32_t kModelsGrownAFrame = 4;
+
+	// The files stood in for that are let go in one frame, once unused: a cut leaves some hundreds.
+	static constexpr std::size_t kFilesReleasedAFrame = 16;
 
 	// The files are the resource manager's, which the loader reads each model's page file from
 	// beside its GLB (ReadModelMeshlets).
@@ -244,7 +249,9 @@ class ModelCache
 
 	// ResolveAll's file for each mesh, kept so the workers rather than the caller first write it.
 	std::vector<FileModel *> m_found;
-	std::map<std::string, ShapeModel> m_shapes;
+
+	// By shape, colour and, of a ring, inner radius: compared for every one drawn, each frame.
+	std::map<std::tuple<Scene::Shape, float, float, float, float>, ShapeModel> m_shapes;
 	std::vector<Retired> m_retired;
 
 	// The models whose meshlets wait for room in the pool (Model::MeshletsWaiting), in upload order.

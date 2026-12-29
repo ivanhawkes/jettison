@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -100,6 +101,10 @@ class Scene
 	// Destroys an entity and everything under it, whoever made it, as Destroy does each. Nothing else
 	// changes, the generation included: a sound of the tree's stops at the audio's next update.
 	void DestroyTree(entt::entity root);
+
+	// Destroys everything under the entities so, and not them: in one walk of the scene's parents,
+	// where a tree at a time would walk them all for each.
+	void DestroyUnder(std::span<const entt::entity> parents);
 
 	// Places the group at the virtual path in the scene as it runs, as an entity of that id with the
 	// group's parts under it, and returns it: the game's own (BuiltComponent), so it is never saved,

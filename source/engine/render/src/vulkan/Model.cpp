@@ -485,6 +485,8 @@ bool Model::PlaceMeshlets(DeviceContext &deviceContext, MeshletStreamer *pStream
 	}
 	catch (const std::exception &error)
 	{
+		if (m_meshletBuffer.handle != VK_NULL_HANDLE)
+			deviceContext.Finish();
 		m_meshletBuffer = {};
 
 		// No frame has drawn from its slots.

@@ -65,5 +65,5 @@ inline float ExposureShowing(float times)
 }
 
 // Frees the buffers a model's Upload made, as the model cache does once no frame reads them.
-void ReleaseModel(Model &model);
+void ReleaseModel(DeviceContext &context, Model &model);
 } // namespace Jettison::Render

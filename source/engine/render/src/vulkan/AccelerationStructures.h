@@ -6,9 +6,11 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -147,13 +149,10 @@ class AccelerationStructures
 	// What the top-level structure takes with as many instances, scratch and instance buffers included.
 	std::uint64_t MeasureTop(std::uint32_t instances) const;
 
-	// What the frame traces against. A source seen for the first time is built here, on the queue, and
-	// waited for; what the frame's own commands build is left for Record. The structures of sources no
-	// instance names stay while they fit in room bytes with the rest, for a while.
-	//
-	// shortcut: the frame a model is first traced on waits for its build, a hitch of its size; build
-	// them in the frame's own commands, compacted a frame later, when a scene streams models in as it
-	// plays with rays on.
+	// What the frame traces against. A source seen for the first time is built ahead of the frame
+	// (DeviceContext::Ahead), and compacted once that frame is done; what the frame's own commands
+	// build is left for Record. The structures of sources no instance names stay while they fit in room
+	// bytes with the rest, for a while.
 	void Plan(
 	    std::uint32_t slot, std::span<const StructureSource> sources,
 	    std::span<const TracedInstance> instances, std::uint64_t room, Jobs::WorkerPool &workers,
@@ -254,13 +253,17 @@ class AccelerationStructures
 
 	Structure Create(VkDeviceSize bytes, VkAccelerationStructureTypeKHR type, const std::string &name);
 
-	// Builds the sources' structures and compacts them, on the queue, waiting for it.
+	// Builds the sources' structures ahead of the frame, traced whole until Compact.
 	struct Unbuilt
 	{
 		const StructureSource *source{nullptr};
 		const Micromaps *micromaps{nullptr};
 	};
 	void BuildShared(std::span<const Unbuilt> sources);
+
+	// Those built frames ago, whose sizes the device has said by now, copied each into as much as it
+	// takes and that traced in its place: as many frames on every run, not as soon as the device can.
+	void Compact();
 
 	// The deformed draw's structure for the frame, made where it has none of its source, and its build
 	// planned, its scratch taken from scratch.
@@ -283,6 +286,21 @@ class AccelerationStructures
 	const std::uint32_t m_framesInFlight;
 	std::uint64_t m_frame{0};
 	std::map<SourceKey, Shared> m_shared;
+
+	// What one frame built, by the addresses, and the sizes they compact to.
+	struct Compacting
+	{
+		struct Built
+		{
+			SourceKey key;
+			VkDeviceAddress address{0};
+			std::string name;
+		};
+		std::uint64_t frame{0};
+		std::vector<Built> built;
+		Owned<VkQueryPool> sizes;
+	};
+	std::deque<Compacting> m_compacting;
 
 	// By the draw's key, and whether it is its cut-out part.
 	std::map<std::pair<std::uint64_t, bool>, Deformed> m_deformed;

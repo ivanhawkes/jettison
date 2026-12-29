@@ -84,6 +84,20 @@ void WaitForBuilds(VkCommandBuffer commandBuffer)
 }
 
 
+// Structures built or copied made visible to the frames' top-level builds, and to the rays that go
+// through those into them.
+void WaitForTracing(VkCommandBuffer commandBuffer)
+{
+	Wait(
+	    commandBuffer, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+	    VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+	    VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
+	        VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+	        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+	    VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+}
+
+
 VkAccelerationStructureBuildGeometryInfoKHR BuildInfo(
     VkAccelerationStructureTypeKHR type, VkBuildAccelerationStructureFlagsKHR flags,
     std::span<const VkAccelerationStructureGeometryKHR> geometries)
@@ -349,6 +363,7 @@ void AccelerationStructures::BuildShared(std::span<const Unbuilt> sources)
 	// Built whole, each beside the others in one scratch buffer.
 	std::vector<Geometries> described;
 	std::vector<Structure> whole;
+	std::vector<std::string> names;
 	std::vector<VkDeviceSize> scratchAt;
 	VkDeviceSize scratchBytes = 0;
 	for (const auto &[pSource, pMicromaps] : sources)
@@ -363,11 +378,11 @@ void AccelerationStructures::BuildShared(std::span<const Unbuilt> sources)
 		    described.back().counts);
 		whole.push_back(Create(
 		    sizes.accelerationStructureSize, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-		    "structure-uncompacted"));
+		    names.emplace_back(std::format("structure-{}-{}", pSource->model->Name(), pSource->lod))));
 		scratchAt.push_back(scratchBytes);
 		scratchBytes += AlignScratch(sizes.buildScratchSize);
 	}
-	const Buffer scratch = m_pDeviceContext->CreateBuffer(
+	Buffer scratch = m_pDeviceContext->CreateBuffer(
 	    std::max<VkDeviceSize>(scratchBytes, 1),
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
 	    MemoryUse::Device, "structure-build-scratch",
@@ -394,48 +409,67 @@ void AccelerationStructures::BuildShared(std::span<const Unbuilt> sources)
 	RequireSuccess(
 	    vkCreateQueryPool(device, &queryInfo, nullptr, &madePool),
 	    "making the compacted structures' query pool");
-	const Owned<VkQueryPool> pool{device, madePool};
-	Owned<VkCommandBuffer> build = m_pDeviceContext->BeginSingleTimeCommands();
+	Owned<VkQueryPool> pool{device, madePool};
+	const VkCommandBuffer build = m_pDeviceContext->Ahead();
 	vkCmdResetQueryPool(build, pool, 0, count);
 	WaitForUploads(build);
 	commands.build(build, count, infos.data(), ranges.data());
 	WaitForBuilds(build);
 	commands.writeProperties(
 	    build, count, handles.data(), VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, pool, 0);
-	m_pDeviceContext->EndSingleTimeCommands(std::move(build));
-	std::vector<VkDeviceSize> compacted(count);
-	RequireSuccess(
-	    vkGetQueryPoolResults(
-	        device, pool, 0, count, compacted.size() * sizeof(VkDeviceSize), compacted.data(),
-	        sizeof(VkDeviceSize), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT),
-	    "reading the compacted structures' sizes");
+	WaitForTracing(build);
+	m_pDeviceContext->KeepAhead(std::move(scratch));
 
-	Owned<VkCommandBuffer> compact = m_pDeviceContext->BeginSingleTimeCommands();
+	Compacting &waiting = m_compacting.emplace_back();
+	waiting.frame = m_frame;
+	waiting.sizes = std::move(pool);
 	for (std::size_t index = 0; index < sources.size(); ++index)
 	{
-		const StructureSource &source = *sources[index].source;
-		Shared &shared = m_shared[KeyOf(source)];
-		shared.structure = Create(
-		    compacted[index], VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-		    "structure-" + source.model->Name() + "-" + std::to_string(source.lod));
-		shared.structure.micromaps = *sources[index].micromaps;
-		VkCopyAccelerationStructureInfoKHR copy{};
-		copy.sType = VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR;
-		copy.src = whole[index].handle;
-		copy.dst = shared.structure.handle;
-		copy.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
-		commands.copy(compact, &copy);
+		waiting.built.push_back(
+		    {KeyOf(*sources[index].source), whole[index].address, std::move(names[index])});
+		whole[index].micromaps = *sources[index].micromaps;
+		m_shared[waiting.built.back().key].structure = std::move(whole[index]);
 	}
+}
 
-	// Visible to the frames' top-level builds, and to the rays that go through those into it.
-	Wait(
-	    compact, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-	    VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
-	    VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
-	        VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-	        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-	    VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
-	m_pDeviceContext->EndSingleTimeCommands(std::move(compact));
+
+void AccelerationStructures::Compact()
+{
+	const StructureCommands &commands = m_pDeviceContext->Structures();
+	while (!m_compacting.empty() && m_compacting.front().frame + m_framesInFlight <= m_frame)
+	{
+		const Compacting built = std::move(m_compacting.front());
+		m_compacting.pop_front();
+		const auto count = static_cast<std::uint32_t>(built.built.size());
+		std::vector<VkDeviceSize> sizes(count);
+		RequireSuccess(
+		    vkGetQueryPoolResults(
+		        m_pDeviceContext->GetLogicalDevice(), built.sizes, 0, count,
+		        sizes.size() * sizeof(VkDeviceSize), sizes.data(), sizeof(VkDeviceSize),
+		        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT),
+		    "reading the compacted structures' sizes");
+		const VkCommandBuffer compact = m_pDeviceContext->Ahead();
+		for (std::uint32_t index = 0; index < count; ++index)
+		{
+			// Let go since, or built again.
+			const auto &[key, address, name] = built.built[index];
+			const auto found = m_shared.find(key);
+			if (found == m_shared.end() || found->second.structure.address != address)
+				continue;
+			Structure &whole = found->second.structure;
+			Structure made =
+			    Create(sizes[index], VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, name);
+			made.micromaps = whole.micromaps;
+			VkCopyAccelerationStructureInfoKHR copy{};
+			copy.sType = VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR;
+			copy.src = whole.handle;
+			copy.dst = made.handle;
+			copy.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
+			commands.copy(compact, &copy);
+			Retire(std::exchange(whole, std::move(made)));
+		}
+		WaitForTracing(compact);
+	}
 }
 
 
@@ -522,6 +556,7 @@ void AccelerationStructures::Plan(
 			needed.at(like.like.source) = true;
 			count += like.count;
 		}
+	Compact();
 	const std::vector<Micromaps> micromaps = FindMicromaps(sources);
 	std::vector<Unbuilt> unbuilt;
 	std::set<SourceKey> queued;

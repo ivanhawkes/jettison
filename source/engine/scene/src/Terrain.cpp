@@ -6,6 +6,7 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -89,23 +90,21 @@ void Drop(Scene &scene, ComingCluster &cluster)
 }
 
 
-// All that is under it, or on its way there, and not the far model itself.
-void LetGo(Scene &scene, entt::entity entity)
+// All that is under them, or on its way there, and not the far models themselves.
+void LetGo(Scene &scene, std::span<const entt::entity> clusters)
 {
 	auto &coming = scene.Registry().ctx().emplace<ComingClusters>().clusters;
-	if (const auto found = std::ranges::find(coming, entity, &ComingCluster::entity);
-	    found != coming.end())
+	for (const entt::entity entity : clusters)
 	{
-		Drop(scene, *found);
-		coming.erase(found);
+		if (const auto found = std::ranges::find(coming, entity, &ComingCluster::entity);
+		    found != coming.end())
+		{
+			Drop(scene, *found);
+			coming.erase(found);
+		}
+		scene.Registry().get<TerrainClusterComponent>(entity).whole = false;
 	}
-	scene.Registry().get<TerrainClusterComponent>(entity).whole = false;
-	std::vector<entt::entity> under;
-	for (const auto [child, parent] : scene.Registry().view<const ParentComponent>().each())
-		if (parent.entity == entity)
-			under.push_back(child);
-	for (const entt::entity child : under)
-		scene.DestroyTree(child);
+	scene.DestroyUnder(clusters);
 }
 
 
@@ -116,7 +115,7 @@ void LeaveAsFar(
 	Core::Log(
 	    Core::Severity::Error, kTerrain, "{}: its cluster is left as its far model: {}", group,
 	    error.what());
-	LetGo(scene, entity);
+	LetGo(scene, {&entity, 1});
 }
 
 
@@ -165,7 +164,7 @@ void Finish(Scene &scene, Resource::ResourceManager &resources, entt::entity ent
 		for (; found->whole < found->groups.size(); ++found->whole)
 			if (!scene.ContinueGroup(*found->groups[found->whole], steps))
 			{
-				LetGo(scene, entity);
+				LetGo(scene, {&entity, 1});
 				Load(scene, resources, entity);
 				return;
 			}
@@ -316,8 +315,8 @@ void StreamTerrain(Scene &scene, Resource::ResourceManager &resources, const glm
 		if (!std::exchange(cluster.loaded, true) || (found != coming.end() && found->ahead && !ahead))
 			wanted.emplace_back(ahead, ahead ? nearest : distance, entity);
 	}
-	for (const entt::entity entity : left)
-		LetGo(scene, entity);
+	if (!left.empty())
+		LetGo(scene, left);
 	std::ranges::sort(wanted);
 	for (const auto &[ahead, distance, entity] : wanted)
 	{
