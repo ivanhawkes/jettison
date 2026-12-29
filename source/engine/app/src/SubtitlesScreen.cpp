@@ -74,6 +74,7 @@ void UpdateSubtitles(
 	std::vector<Ui::SubtitledSound> sounds;
 	const std::vector<Audio::WordedSound> worded =
 	    pAudio != nullptr ? pAudio->Worded() : std::vector<Audio::WordedSound>{};
+	sounds.reserve(worded.size());
 	for (const Audio::WordedSound &sound : worded)
 	{
 		const std::string &caption = sound.pWords->caption;
@@ -85,6 +86,7 @@ void UpdateSubtitles(
 	std::vector<Ui::SubtitledFilm> films;
 	const std::vector<Video::FollowedFilm> followed =
 	    pFilms != nullptr ? pFilms->Followed() : std::vector<Video::FollowedFilm>{};
+	films.reserve(followed.size());
 	for (const Video::FollowedFilm &film : followed)
 		films.push_back({IdOf(film.film), film.path, film.at, film.position});
 	const double extent = Render::TanHalfFov(camera);
