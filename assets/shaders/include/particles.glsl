@@ -97,7 +97,8 @@ struct Emitter
 	// of the frame's emitters its own leave particles in, 0 for none; w: where they do, kLeavesLanding or kLeavesDeath.
 	uvec4 pushed;
 	// Of a ribbon (ribbon.glsl), x: the most seconds between two it joins, y: those its picture covers, z: how much of a picture
-	// has gone by at the emitter, w: 1 where it reaches to the emitter.
+	// has gone by at the emitter, w: 1 where it reaches to the emitter. Of debris, x: how far over what it lies on its middle
+	// is, as a share of how far it is across.
 	vec4 form;
 };
 
@@ -126,6 +127,9 @@ const uint kLandingSticks = 4u;
 // Where a particle leaves another (Scene::ParticleLeaving, particle_pushed.glsl).
 const uint kLeavesLanding = 0u;
 const uint kLeavesDeath = 1u;
+
+// What picture.z is of an emitter whose particles are models (Render::DebrisChips).
+const uint kParticleDebris = 4u;
 
 // The key of a slot holding none: past any live particle's, so the empty slots come last.
 const float kParticleNoneKey = 3.0e38f;
@@ -348,6 +352,13 @@ ParticlePoint ParticleLookAt(Emitter emitter, float life)
 		at.look = mix(from, to, share);
 	}
 	return at;
+}
+
+// How far across a particle is so far through its life.
+float ParticleDiameter(Emitter emitter, float life)
+{
+	return emitter.picture.x != 0u ? ParticleLookAt(emitter, life).look.y
+	                               : mix(emitter.shape.x, emitter.shape.y, life);
 }
 
 #endif

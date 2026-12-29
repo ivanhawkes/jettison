@@ -858,6 +858,23 @@ struct ParticleRibbon
 	friend bool operator==(const ParticleRibbon &, const ParticleRibbon &) = default;
 };
 
+// An emitter's particles drawn as small models, lit and casting shadows as any model does
+// (docs/rendering-effects.md, "Debris").
+struct ParticleDebris
+{
+	// A virtual path to a model, whose meshes are shared out among the particles: each as it lies on a
+	// floor, Y up. A particle's size is how far across its mesh's bounds are.
+	std::string model;
+
+	// The most a particle turns as it flies, in radians a second.
+	float tumble{8.0f};
+
+	// The most of its size any is without, from 0 to 1: at random from none of it to that.
+	float sizeJitter{0.0f};
+
+	friend bool operator==(const ParticleDebris &, const ParticleDebris &) = default;
+};
+
 // A particle emitter (docs/rendering-effects.md, "Particles"): sprites simulated on the GPU, born about
 // the entity's position and sent along its -Z, as a spot shines, within a cone, then slowed by drag,
 // and drawn in the transparent pass as discs facing the camera that fade towards their edges. Each
@@ -947,6 +964,9 @@ struct ParticleEmitterComponent
 
 	// A strip through them in place of a dot each: its width at each is that one's size.
 	std::optional<ParticleRibbon> ribbon;
+
+	// A model each in place of a dot.
+	std::optional<ParticleDebris> debris;
 
 	// The picture each is drawn with, a material of the `particle` program (docs/rendering-effects.md,
 	// "Particles with pictures"); empty for a round dot.

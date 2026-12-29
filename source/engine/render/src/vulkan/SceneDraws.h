@@ -103,6 +103,10 @@ struct SceneDrawCommand
 	bool changesPlaces{false};
 	glm::vec2 dither{0.0f, 1.0f};
 
+	// A particle's (Renderer::AddDebris). It goes by its levels and not by meshlets, for the prepass it
+	// may wait for, and a room's bounced light does not follow it.
+	bool debris{false};
+
 	bool Skinned() const
 	{
 		return pose != nullptr && !pose->jointMatrices.empty();
@@ -269,6 +273,12 @@ void CollectDraws(
 // against the one the scene gives it, a: its share. As it is, for no light.
 glm::vec4 GlowWith(
     const entt::registry &registry, entt::entity entity, const Scene::LightMoment &moment);
+
+// The entity an emitter's particles are at rest in the frame of: the one it names, or its own when that
+// has gone or is not placed.
+entt::entity ParticleFrame(
+    const entt::registry &registry, entt::entity entity,
+    const Scene::ParticleEmitterComponent &emitter);
 
 // Whether an entity is under a stand-in (Scene::StandInComponent), and not one itself.
 bool StoodInFor(const entt::registry &registry, entt::entity entity);

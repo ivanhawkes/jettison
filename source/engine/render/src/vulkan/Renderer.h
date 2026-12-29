@@ -39,6 +39,7 @@
 #include <jettison/render/Clusters.h>
 #include <jettison/render/ColourGrade.h>
 #include <jettison/render/Culling.h>
+#include <jettison/render/Debris.h>
 #include <jettison/render/DebugDraw.h>
 #include <jettison/render/Decals.h>
 #include <jettison/render/DepthPyramid.h>
@@ -587,6 +588,11 @@ class Renderer : private GradeTables
 		// The fields that reach the particle emitters (GpuField).
 		Buffer fields{};
 
+		// The debris's slots as this slot's frame left them, one emitter's after another's, and whose
+		// they are, until they are read; none of a frame that was not drawn.
+		Buffer debrisReadback{};
+		std::optional<std::vector<DebrisRead>> debrisReads;
+
 		// The canopy, once there has been a tree, and which drawing of it that is (m_canopyVersion).
 		Buffer canopy{};
 		std::uint64_t canopyVersion{0};
@@ -727,6 +733,17 @@ class Renderer : private GradeTables
 
 	// The view's draws and their levels of detail among the authored ones, by its camera.
 	void CollectView(const entt::registry &registry);
+
+	// Debris (RendererDebris.cpp): which of the frame's emitters are to be read back, and how thick
+	// what each throws is; their slots copied out; the slot's last frame's read, once its fence is
+	// waited on; and each piece, as it was then, among the view's draws.
+	void PlanDebris(FrameData &frame);
+
+	void RecordDebrisReadback(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+
+	void ReadDebris(FrameData &frame);
+
+	void AddDebris(const entt::registry &registry);
 
 	void WriteFrameSet(ViewFrame &frame);
 
@@ -923,10 +940,18 @@ class Renderer : private GradeTables
 	void RecordShadows(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	// The prepass whole with no occlusion culling; with it, its early or its late phase, the late one
-	// loading what the early one left; or the plants over it, which load that too.
+	// loading what the early one left; or what goes over it, which loads that too.
+	enum class PrepassOver
+	{
+		None,
+		Plants,
+
+		// The batches that wait for the particles to land (BatchKey::late).
+		Debris,
+	};
 	void RecordDepthPrepass(
 	    const ViewFrame &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion,
-	    bool plants = false) const;
+	    PrepassOver over = PrepassOver::None) const;
 
 	void RecordDepthPyramid(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
@@ -960,7 +985,8 @@ class Renderer : private GradeTables
 	// batches alone.
 	void RecordDepthBatches(
 	    VkCommandBuffer commandBuffer, std::span<const DrawBatch> batches, std::uint32_t cascade,
-	    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view, MeshletOcclusion occlusion) const;
+	    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view, MeshletOcclusion occlusion,
+	    bool late = false) const;
 
 	// A meshlet batch's primitive: the task stage over its meshlets, a row of the dispatch for each of
 	// the batch's instances, in as many dispatches as every device takes, with the draw's material
@@ -1487,6 +1513,10 @@ class Renderer : private GradeTables
 	Buffer m_particles{};
 	ParticlePool m_particlePool{kParticleSlots};
 
+	// The particles that are models, as last read back.
+	DebrisChips m_debris;
+	std::vector<GpuParticle> m_debrisScratch;
+
 	// The sorted emitters' slots in their order (particles_sort.comp), shared by the frames in flight
 	// as the pool is, and by the views, each of which sorts them before it draws them.
 	Buffer m_particleOrder{};
@@ -1666,6 +1696,8 @@ class Renderer : private GradeTables
 	uint32_t m_clusterLightsPass{0};
 	uint32_t m_particlePass{0};
 	uint32_t m_landingParticlePass{0};
+	uint32_t m_debrisPrepassPass{0};
+	uint32_t m_debrisReadbackPass{0};
 	uint32_t m_opaquePass{0};
 	uint32_t m_opaqueCopyPass{0};
 	uint32_t m_transparentPass{0};

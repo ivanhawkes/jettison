@@ -25,7 +25,9 @@ bool KeyLess(const BatchKey &left, const BatchKey &right)
 		return left.primitives < right.primitives;
 	if (left.meshlets != right.meshlets)
 		return left.meshlets < right.meshlets;
-	return left.mirrored < right.mirrored;
+	if (left.mirrored != right.mirrored)
+		return left.mirrored < right.mirrored;
+	return left.late < right.late;
 }
 
 

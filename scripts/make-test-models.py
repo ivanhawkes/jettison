@@ -21,13 +21,15 @@
 # side, by a clip, hatch, each clip from the part stowed to it out; the parts' definition, whose seconds
 # are the clips' lengths and whose shapes are the legs, is written beside it. drawn.glb is no model but a
 # camera and its clip, a move round the lander with a lens that lengthens, for the ground sample's
-# sequence moves (docs/animation.md, "A camera from Blender"). Nothing is random: the same script makes
-# the same files.
+# sequence moves (docs/animation.md, "A camera from Blender"). shards.glb is six pieces of a broken
+# tile, each a mesh about its own middle, lying face up, for debris (docs/rendering-effects.md,
+# "Debris"). Its seed is fixed: the same script makes the same files.
 # Cooked, the models draw their library materials (source/test/content/materials), whose textures are
 # these images as files of their own (textures/props/crate, textures/characters/arm): a change to an
 # image here is written there too, as <material>-color.png.
 import math
 import os
+import random
 import shutil
 import bpy
 from mathutils import Matrix, Vector
@@ -38,6 +40,8 @@ OUT = os.path.join(ROOT, 'source', 'test', 'content', 'models')
 GROUND = os.path.join(ROOT, 'source', 'samples', 'ground', 'assets', 'models')
 LANDER_PARTS = os.path.join(GROUND, '..', 'defs', 'parts', 'lander.yaml')
 FPS = 24
+# The broken tile's pieces: how many, and how far their corners are from their middles at the most, and how thick they are.
+SHARDS, SHARD_REACH, SHARD_THICK = 6, 0.05, 0.012
 
 
 def clear():
@@ -865,6 +869,31 @@ def make_drawn_camera():
 	    export_animation_mode='ACTIONS', export_pointer_animation=True)
 
 
+def make_shards():
+	clear()
+	chance = random.Random(145)
+	for shard in range(SHARDS):
+		corners = chance.randint(4, 6)
+		turns = [(corner + chance.uniform(-0.3, 0.3)) / corners * 2 * math.pi for corner in range(corners)]
+		outline = [Vector((math.cos(turn), math.sin(turn))) * SHARD_REACH * chance.uniform(0.55, 1.0) for turn in turns]
+		middle = sum(outline, Vector((0.0, 0.0))) / corners
+
+		# The glazed face, the back, and between them the break, which slants.
+		face = [corner - middle for corner in outline]
+		back = [corner * chance.uniform(0.86, 1.06) for corner in face]
+		mesh = bpy.data.meshes.new(f'Shard.{shard + 1}')
+		mesh.from_pydata(
+		    [(*corner, SHARD_THICK / 2) for corner in face] + [(*corner, -SHARD_THICK / 2) for corner in back], [],
+		    [tuple(range(corners)), tuple(range(2 * corners - 1, corners - 1, -1))] +
+		    [(corner, corners + corner, corners + (corner + 1) % corners, (corner + 1) % corners) for corner in range(corners)])
+		mesh.materials.append(bpy.data.materials.get('tile-glaze') or bpy.data.materials.new('tile-glaze'))
+		mesh.materials.append(bpy.data.materials.get('tile-body') or bpy.data.materials.new('tile-body'))
+		for polygon in mesh.polygons:
+			polygon.material_index = 0 if polygon.index == 0 else 1
+		bpy.context.scene.collection.objects.link(bpy.data.objects.new(mesh.name, mesh))
+	export('shards.glb', export_animations=False)
+
+
 make_crate()
 make_wok()
 make_arm()
@@ -873,3 +902,4 @@ make_person()
 make_elbow()
 make_lander()
 make_drawn_camera()
+make_shards()

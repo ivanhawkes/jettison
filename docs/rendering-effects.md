@@ -455,6 +455,39 @@ particles:
 
 The `ribbons` reference view (`scene/ribbons.yaml`) has an exhaust round a ring, a lamp that turns back on itself, and smoke bent by an eddying air.
 
+#### Debris
+
+An emitter with `debris` throws small models in place of dots: chips, shards, splinters.
+
+```yaml
+particles:
+  debris: {model: models/shards.glb, tumble: 22, sizeJitter: 0.7}
+  frame: stage                 # upright, so that they fall
+  rate: 0
+  burst: 1000
+  burstOn: tile.break
+  pull: [0, -9.81, 0]
+  landing: bounce
+  lifetime: 5
+  speed: 5.5
+  spread: 0.95
+  size: [0.12, 0.12]           # how far across a piece is; or overLife, to shrink it away at its end
+  capacity: 1024
+```
+
+- **The model** is a file of one mesh or several, which are shared out among the pieces at random. Each is modelled about its own middle and lying as it would on a floor, Y up, and drawn
+  by its own materials. `tumble` is the most any turns as it flies, in radians a second, and `sizeJitter` the most of its size any is without. `color` and `opacity` say nothing of a model;
+  `material`, `ribbon`, `stretch`, `soft` and `albedo` are refused.
+- **They are draws like any other.** The GPU steps and lands them as it does every particle; their slots are then copied out, and read once that frame is done, two frames on (`DebrisChips`).
+  Each becomes one of the frame's draws, by its emitter and its serial number, so the culling, the levels of detail, the instancing, the prepass, the shadows, the motion temporal
+  anti-aliasing reads and the rays are the ones every model has. The price is that a piece is drawn two frames after a dot would be, everywhere alike.
+- **Landing.** A piece keeps its time as it lands, where a spark loses some of it. It stops as far over a surface as its first mesh is thick, and one that comes to lie turns onto the nearer of its flat sides. Pieces do not land on one another: in a frame
+  where particles land, debris is laid in the depth after they have (`debris-prepass`), or each would land on its own picture. One that slides goes on turning until it stops.
+- **What rays see:** every piece, as they see any draw within their reach. They have to: where the sun's shadows are by rays there are no maps, and a piece left out would cast none.
+- **What does not:** a room's bounced light does not follow them.
+
+The `debris` and `debris-rays` reference views (`scene/debris.yaml`) are a thousand pieces in the air, with their shadows by maps and by rays, and `debris-lying` the same once they are down.
+
 ### Temporal anti-aliasing
 
 The one anti-aliasing there is. The scene is drawn with one sample a pixel, at another place
@@ -1142,4 +1175,5 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 | `source/engine/scene/include/jettison/scene/Components.h` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` |
 | `source/engine/render/src/vulkan/Renderer.cpp` | The passes, their order and recording |
 | `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `particle_volume.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/particle_volume.glsl`, `include/particle_heat.glsl`, `include/puff_light.glsl`, `particle_ribbon.vert`/`.frag`, `include/ribbon.glsl` |
+| `source/engine/render/include/jettison/render/Debris.h` | `DebrisChips`, the pieces told apart and turned |
 | `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `ColourGradeTests`, `GradeBlendTests` |

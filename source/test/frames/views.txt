@@ -404,6 +404,11 @@ pushed --scene $CONTENT/scene/pushed.yaml --after-frames 120
 # Ribbons (scene/ribbons.yaml, J145b): a craft's exhaust round its ring, a lamp's trail that has just turned back on itself, and a
 # thread of smoke that an eddying air bends.
 ribbons --scene $CONTENT/scene/ribbons.yaml --after-frames 150
+# Debris (scene/debris.yaml, J145b): a thousand pieces of tile in the air, their shadows by maps and by rays, a lamp's with those; and
+# the same once they are down, each on a flat side.
+debris --scene $CONTENT/scene/debris.yaml --after-frames 40
+debris-rays --scene $CONTENT/scene/debris.yaml --after-frames 40 --ray-shadows
+debris-lying --scene $CONTENT/scene/debris.yaml --run orbit|0.3|0.4|3|stage --after-frames 170
 # A fire and its smoke from sheets of pictures (scene/fire.yaml, J145a) a second and a half in: the flames lit by nothing,
 # the smoke's puffs by the flickering lamp below them, the low sun and the sky, and fading where they meet the wall.
 fire --scene $CONTENT/scene/fire.yaml --after-frames 90

@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/render/Debris.h>
 #include <jettison/render/Fields.h>
 #include <jettison/render/Particles.h>
 #include <jettison/render/Plants.h>
@@ -2108,4 +2109,82 @@ TEST_CASE(
 						for (const glm::vec3 &side : {from.left, from.right})
 							CHECK(glm::distance(side, b) <= 0.5f * Glsl::kRibbonMitre + 1.0e-4f);
 					}
+}
+
+
+TEST_CASE("Debris: a piece tumbles as it flies and lies flat where it lands, until it has shrunk away")
+{
+	constexpr float kRest = 0.1f;
+	constexpr double kStep = 1.0 / 60.0;
+	g_seen = {{kDeck}, {0.0, 3.0, 8.0}};
+	ParticleEmitterComponent emitter = Sparks();
+	emitter.rate = 0.0f;
+	emitter.debris = {.model = "models/a.glb", .tumble = 12.0f, .sizeJitter = 0.5f};
+	emitter.overLife = {
+	    {.at = 0.0f, .size = 0.2f}, {.at = 0.8f, .size = 0.2f}, {.at = 1.0f, .size = 0.0f}};
+	ParticlePool pool{256};
+	std::vector<GpuParticle> slots(256);
+	DebrisChips debris;
+	std::vector<DebrisChip> last;
+	int turned = 0;
+	int lying = 0;
+	int shrunk = 0;
+	for (int frame = 0; frame < 300; ++frame)
+	{
+		EmitterInput input = At(1, emitter, {0.0, 1.0, 0.0});
+		input.frameKey = 2;
+		input.frame = glm::dmat4{1.0};
+		std::vector<EmitterDraw> draws;
+		pool.Update(std::vector{input}, g_seen.camera, kStep, draws);
+		std::vector<DebrisRead> reads;
+		for (EmitterDraw &draw : draws)
+		{
+			draw.gpu.form.x = kRest;
+			Dispatch(slots, draw.gpu);
+			reads.push_back({draw.key, draw.gpu, emitter.debris->tumble, emitter.debris->sizeJitter});
+		}
+		debris.Update(reads, slots);
+		const std::span<const DebrisChip> chips = debris.Of(1);
+		REQUIRE(chips.size() == (draws.empty() ? 0 : emitter.capacity));
+		for (std::size_t slot = 0; slot < chips.size(); ++slot)
+		{
+			const DebrisChip &chip = chips[slot];
+			const GpuParticle &particle = slots[slot];
+			CHECK(chip.alive == Alive(particle));
+			if (!chip.alive)
+				continue;
+			CHECK(chip.serial == slot);
+			CHECK(chip.position == glm::vec3{particle.positionAge});
+			CHECK(chip.size <= 0.2001f);
+			const float life = std::abs(particle.positionAge.w) / particle.velocityLifetime.w;
+			if (life < 0.8f)
+				CHECK(chip.size >= 0.0999f);
+			shrunk += chip.size < 0.05f ? 1 : 0;
+			if (particle.positionAge.w >= 0.0f)
+			{
+				if (last.empty())
+					continue;
+				const float by = glm::angle(glm::normalize(chip.turn * glm::inverse(last[slot].turn)));
+				const float least = std::min(by, 2.0f * glm::pi<float>() - by);
+				CHECK(least <= emitter.debris->tumble * static_cast<float>(kStep) + 1.0e-2f);
+				turned += least > 0.02f ? 1 : 0;
+				continue;
+			}
+
+			// It keeps the floor's way, and is laid as high as it is thick.
+			CHECK(glm::distance(chip.normal, glm::vec3{0.0f, 1.0f, 0.0f}) < 1.0e-3f);
+			CHECK(chip.position.y == Approx(chip.height).epsilon(0.02));
+			if (last[slot].settled > 0.999f)
+			{
+				++lying;
+				CHECK(std::abs((chip.turn * glm::vec3{0.0f, 1.0f, 0.0f}).y) > 0.999f);
+			}
+		}
+		last.assign(chips.begin(), chips.end());
+	}
+	CHECK(turned > 2000);
+	CHECK(lying > 2000);
+	CHECK(shrunk > 100);
+	debris.Update({}, {});
+	CHECK(debris.Of(1).empty());
 }

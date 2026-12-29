@@ -153,8 +153,9 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 8. **`particles`** (compute). Steps every live emitter's particles in place, then sorts each smoky
    emitter in view furthest first ([particles](rendering-effects.md#particles)). A frame with an emitter whose particles
    land runs **`particles-landing`** in its place, which reads the prepass's depth and normals
-   ([particles that land](rendering-effects.md#particles-that-land)). In a frame with [light shafts](#light-shafts), **`light-shafts`**
-   (compute) then lights the haze, in a grid of its own.
+   ([particles that land](rendering-effects.md#particles-that-land)), and then **`debris-prepass`** (graphics), which lays the depth of any
+   [debris](rendering-effects.md#debris). In a frame with [light shafts](#light-shafts), **`light-shafts`** (compute) then lights the haze, in a
+   grid of its own.
 9. **`canopy`** (transfer), in a frame with trees: [the leaves over each place](#light-under-trees) copied to their image. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
    each pixel, from the prepass's depth and normals, [by rays](rendering-effects.md#ambient-occlusion-by-rays)
    where the frame traces them. Where [soft shadows](#soft-shadows) are on, **`shadow-rays`** to **`shadow-blur`**
@@ -187,7 +188,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
     whose UI has layers draws the scene into a target of the overlay's instead, composites the
     layers there, and copies it into the swapchain image before the dev tools
     ([layers](ui.md#the-game-ui)).
-15. **`cluster-readback`** (transfer). Copies the grid out for the cluster check, when it is on.
+15. **`debris-readback`** (transfer) copies out where the [debris](rendering-effects.md#debris) is, in a frame with any.
+    **`cluster-readback`** (transfer). Copies the grid out for the cluster check, when it is on.
     **`screenshot`** (transfer) copies the swapchain image as the output pass left it, UI included,
     when one is asked for. It is written as a PNG through stb once that frame's fence is waited on,
     or as the renderer finishes (`Finish`), so a run can end on the next frame.

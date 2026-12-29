@@ -48,6 +48,10 @@ struct BatchKey
 	// face turned with it.
 	bool mirrored{false};
 
+	// Drawn in the depth prepass once the particles have landed on the rest (Renderer's debris
+	// prepass).
+	bool late{false};
+
 	// A member added here is compared by operator== and has to be by DrawBatches.cpp's KeyLess too,
 	// or keys equal to KeyLess but not to == break std::sort's order; the size is asserted below
 	// so that adding one stops the build until it is.

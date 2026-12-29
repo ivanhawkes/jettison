@@ -1703,6 +1703,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   lit as any emitter is, and adds one vertex shader. A list of places kept beside the pool was the other way, and would have had each of those again. The price is a strip no
   smoother than its `rate`: a fast turn needs more of them. Best guesses, open to change (`ribbon.glsl`, `Particles.cpp`): the inside of a turn takes 0.4 of the shorter part, the outside a
   square corner's length, and three births' time without one is a gap. [Ribbons](rendering-effects.md#ribbons)
+- **Debris is read back and drawn as any model is** (2026-12-29, J145b). The other way was for the GPU to write its instances, their motion and the rays' structures itself, as it does for
+  [still things](rendering.md#still-things-chosen-by-the-gpu): nothing read back, and a second path through each of those to keep right. A thousand pieces are 32 KiB, and the copy is two frames old, which is the
+  same in every pass and in every run. Rays see it for the same reason: left out of them, it casts no shadow where the sun's are traced. Best guesses, open to change (`Debris.cpp`): a piece is two
+  thirds of the way to lying flat in 0.05 s. [Debris](rendering-effects.md#debris)
 
 ## UI, input and localisation
 

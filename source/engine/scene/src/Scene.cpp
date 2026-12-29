@@ -233,6 +233,7 @@ struct ParticlesRecord
 	float opacity{ParticleEmitterComponent{}.opacity};
 	std::vector<ParticlePoint> overLife;
 	std::optional<ParticleRibbon> ribbon;
+	std::optional<ParticleDebris> debris;
 	std::string material;
 	glm::vec3 albedo{ParticleEmitterComponent{}.albedo};
 	float soft{ParticleEmitterComponent{}.soft};
@@ -488,6 +489,10 @@ void RegisterTypes()
 		    .Field<&ParticlePoint::opacity>("opacity", kSaved, kShare);
 		RegisterType<ParticleRibbon>("Scene.ParticleRibbon")
 		    .Field<&ParticleRibbon::repeat>("repeat", kSaved, kPositive);
+		RegisterType<ParticleDebris>("Scene.ParticleDebris")
+		    .Field<&ParticleDebris::model>("model", kFile)
+		    .Field<&ParticleDebris::tumble>("tumble", kSaved, kNotNegative)
+		    .Field<&ParticleDebris::sizeJitter>("sizeJitter", kSaved, kShare);
 		RegisterType<ForceFieldComponent>("Scene.ForceField")
 		    .Field<&ForceFieldComponent::kind>("kind", kSaved)
 		    .Field<&ForceFieldComponent::reach>("reach", kSaved, kPositive)
@@ -519,6 +524,7 @@ void RegisterTypes()
 		    .Field<&ParticlesRecord::opacity>("opacity", kSaved, kShare)
 		    .Field<&ParticlesRecord::overLife>("overLife", kSaved)
 		    .Field<&ParticlesRecord::ribbon>("ribbon", kSaved)
+		    .Field<&ParticlesRecord::debris>("debris", kSaved)
 		    .Field<&ParticlesRecord::material>("material", kFile)
 		    .Field<&ParticlesRecord::albedo>("albedo", kSaved, kNotNegative)
 		    .Field<&ParticlesRecord::soft>("soft", kSaved, kNotNegative)
@@ -874,6 +880,16 @@ void CheckParticles(const ParticlesRecord &particles, const std::string &id)
 	        particles.overLife, std::ranges::greater_equal{}, &ParticlePoint::at) !=
 	    particles.overLife.end())
 		Refuse("Particles' points over their life are each after the last: " + id);
+	if (particles.debris)
+	{
+		CheckVirtualPath(particles.debris->model, "debris's model", id);
+		if (particles.ribbon || !particles.material.empty() || particles.stretch != 0.0f ||
+		    particles.soft != 0.0f || particles.albedo != glm::vec3{0.0f})
+			Refuse(
+			    "Debris is drawn as its model is, so it has no ribbon, material, stretch, soft or "
+			    "albedo: " +
+			    id);
+	}
 	if (particles.ribbon)
 	{
 		if (particles.rate <= 0.0f || particles.burst != 0 || !particles.burstOn.empty())
@@ -1415,6 +1431,7 @@ ParticleEmitterComponent ToComponent(const ParticlesRecord &record)
 	emitter.opacity = record.opacity;
 	emitter.overLife = record.overLife;
 	emitter.ribbon = record.ribbon;
+	emitter.debris = record.debris;
 	emitter.material = record.material;
 	emitter.albedo = record.albedo;
 	emitter.soft = record.soft;
@@ -1455,6 +1472,7 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	record.opacity = emitter.opacity;
 	record.overLife = emitter.overLife;
 	record.ribbon = emitter.ribbon;
+	record.debris = emitter.debris;
 	record.material = emitter.material;
 	record.albedo = emitter.albedo;
 	record.soft = emitter.soft;

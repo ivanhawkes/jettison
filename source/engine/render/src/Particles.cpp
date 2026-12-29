@@ -31,6 +31,7 @@ static_assert(Glsl::kLandingDies == static_cast<std::uint32_t>(Scene::ParticleLa
 static_assert(Glsl::kLandingBounces == static_cast<std::uint32_t>(Scene::ParticleLanding::Bounce));
 static_assert(Glsl::kLandingSlides == static_cast<std::uint32_t>(Scene::ParticleLanding::Slide));
 static_assert(Glsl::kLandingSticks == static_cast<std::uint32_t>(Scene::ParticleLanding::Stick));
+static_assert(Glsl::kParticleDebris == kParticleDebris);
 static_assert(Glsl::kLeavesLanding == static_cast<std::uint32_t>(Scene::ParticleLeaving::Landing));
 static_assert(Glsl::kLeavesDeath == static_cast<std::uint32_t>(Scene::ParticleLeaving::Death));
 
@@ -345,6 +346,7 @@ void ParticlePool::Update(
 
 		EmitterDraw draw;
 		draw.emitter = &emitter;
+		draw.key = input.key;
 		GpuEmitter &gpu = draw.gpu;
 		glm::dmat4 toRender = frame;
 		toRender[3] = glm::dvec4{glm::dvec3{frame[3]} - camera, 1.0};
@@ -376,6 +378,12 @@ void ParticlePool::Update(
 			    emitter.rate > 0.0f ? kRibbonGap / emitter.rate : emitter.lifetime,
 			    emitter.ribbon->repeat, static_cast<float>(std::fmod(m_clock, repeat) / repeat),
 			    drawnTo ? 1.0f : 0.0f};
+		}
+		if (emitter.debris)
+		{
+			// As a ball lies, until its model says how thick it is.
+			gpu.picture.z = kParticleDebris;
+			gpu.form.x = 0.5f;
 		}
 		gpu.pushed.w = static_cast<std::uint32_t>(emitter.leavesAt);
 		const bool lit = emitter.albedo.x > 0.0f || emitter.albedo.y > 0.0f || emitter.albedo.z > 0.0f;

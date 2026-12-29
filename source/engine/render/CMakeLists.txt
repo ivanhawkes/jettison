@@ -69,6 +69,7 @@ jettison_add_module(render
 		src/GradeBlend.cpp
 		src/GradeBlend.h
 		src/Haze.cpp
+		src/Debris.cpp
 		src/MeshletCull.cpp
 		src/MeshletResidency.cpp
 		src/Overlay.cpp
@@ -133,6 +134,7 @@ jettison_add_module(render
 		src/vulkan/RayScene.cpp
 		src/vulkan/RayScene.h
 		src/vulkan/Renderer.cpp
+		src/vulkan/RendererDebris.cpp
 		src/vulkan/RendererDecals.cpp
 		src/vulkan/RendererHaze.cpp
 		src/vulkan/RendererProbes.cpp

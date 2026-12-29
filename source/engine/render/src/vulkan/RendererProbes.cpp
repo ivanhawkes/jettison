@@ -100,7 +100,8 @@ void Renderer::WatchProbes(
 	for (const SceneDrawCommand &draw : draws)
 	{
 		// A planet is watched by what the sky's capture has of it (UpdateEnvironment).
-		if (draw.model == nullptr || draw.occluderRadius > 0.0)
+		// Debris is too small and too soon gone.
+		if (draw.model == nullptr || draw.occluderRadius > 0.0 || draw.debris)
 			continue;
 		const ProbeVolume *pVolume = VolumeAbout(
 		    volumes, camera.position + draw.bounds.centre, draw.bounds.radius + kWatchReach);

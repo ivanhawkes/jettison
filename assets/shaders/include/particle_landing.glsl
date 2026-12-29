@@ -26,6 +26,9 @@ const float kBounceScatter = 0.35f;
 // The share of the life it had left that a particle keeps at each landing: it cools faster once it has touched something.
 const float kLandedLife = 0.6f;
 
+// The same of debris, which does not cool: a little, for the next landing's draws to be others.
+const float kLandedDebrisLife = 0.98f;
+
 // The hop, in seconds, too short to be seen as one: a particle that would make a shorter lies where it is.
 const float kShortestHop = 0.05f;
 
@@ -48,7 +51,9 @@ vec4 SurfaceInFrame(Emitter emitter, vec3 at)
 // How far a particle's edge is over a surface.
 float HeightOver(vec4 surface, Particle particle, Emitter emitter)
 {
-	float radius = 0.5f * mix(emitter.shape.x, emitter.shape.y, ParticleLife(particle));
+	float life = ParticleLife(particle);
+	float radius = emitter.picture.z == kParticleDebris ? emitter.form.x * ParticleDiameter(emitter, life)
+	                                                    : 0.5f * mix(emitter.shape.x, emitter.shape.y, life);
 	return dot(vec3(surface), vec3(particle.positionAge)) + surface.w - radius;
 }
 
@@ -59,17 +64,19 @@ Particle OnSurface(Particle particle, vec4 surface, float height)
 	return particle;
 }
 
-// A particle that stays where it is until it goes out: its age below 0 says so.
-Particle LyingParticle(Particle particle)
+// A particle that stays where it is until it goes out: its age below 0 says so. Debris keeps the way its surface faces in
+// place of a velocity, to lie flat on it (Render::DebrisChips).
+Particle LyingParticle(Emitter emitter, Particle particle, vec3 normal)
 {
 	particle.positionAge.w = -particle.positionAge.w;
-	particle.velocityLifetime = vec4(0.0f, 0.0f, 0.0f, particle.velocityLifetime.w);
+	vec3 faces = emitter.picture.z == kParticleDebris ? normal : vec3(0.0f);
+	particle.velocityLifetime = vec4(faces, particle.velocityLifetime.w);
 	return particle;
 }
 
 // One that has met a surface sent along it, less what the surface holds back by how hard it is pressed: each frame's pull
 // presses it anew, so it slows by the time it slides and not by the frames.
-Particle SlidingParticle(Particle particle, vec3 normal)
+Particle SlidingParticle(Emitter emitter, Particle particle, vec3 normal)
 {
 	vec3 velocity = vec3(particle.velocityLifetime);
 	float into = -dot(velocity, normal);
@@ -77,7 +84,7 @@ Particle SlidingParticle(Particle particle, vec3 normal)
 	float speed = length(along);
 	float kept = speed - kSlideGrip * into;
 	if (kept <= 0.0f)
-		return LyingParticle(particle);
+		return LyingParticle(emitter, particle, normal);
 	particle.velocityLifetime = vec4(along * (kept / speed), particle.velocityLifetime.w);
 	return particle;
 }
@@ -97,14 +104,15 @@ Particle BounceParticle(Emitter emitter, Particle particle, uint serial, vec3 no
 	vec3 along = (velocity + normal * into) * kBounceAlong + aside * (into * kBounceScatter);
 
 	// Its age and its lifetime both, so its colour goes on from where it was.
-	particle.positionAge.w *= kLandedLife;
-	float lifetime = particle.velocityLifetime.w * kLandedLife;
+	float kept = emitter.picture.z == kParticleDebris ? kLandedDebrisLife : kLandedLife;
+	particle.positionAge.w *= kept;
+	float lifetime = particle.velocityLifetime.w * kept;
 
 	particle.velocityLifetime = vec4(along + normal * up, lifetime);
 
 	// One that what pulls on it would have back at once lies there.
 	if (2.0f * up < -dot(vec3(emitter.pull), normal) * kShortestHop)
-		return LyingParticle(particle);
+		return LyingParticle(emitter, particle, normal);
 	return particle;
 }
 
@@ -154,7 +162,8 @@ Landing StepLandingParticle(Emitter emitter, Particle particle, float seconds, u
 	if (does == kLandingBounces)
 		landed = BounceParticle(emitter, landed, serial, vec3(surface));
 	else
-		landed = does == kLandingSlides ? SlidingParticle(landed, vec3(surface)) : LyingParticle(landed);
+		landed = does == kLandingSlides ? SlidingParticle(emitter, landed, vec3(surface))
+		                                : LyingParticle(emitter, landed, vec3(surface));
 
 	// The rest of the frame, in which a low hop may be over: it is then at the surface, and lands in the next.
 	if (landed.positionAge.w < 0.0f)

@@ -1,0 +1,66 @@
+# Debris (docs/rendering-effects.md, "Debris", J145b): a thousand pieces of tile thrown up from a heap in the sun.
+#
+#   - They tumble, light and dark by turns, throw their shadows on the deck, the steps and one another, and leave no trail behind them.
+#   - They skip off the deck and the steps, come to lie on a flat side, and shrink to nothing at the end of their time.
+#   - A lamp on the right throws their shadows the other way, where shadows are by rays.
+#
+# Each cue tile.break throws them again (`cue tile.break` in the console). The camera orbits them (W, A, S, D, Q, E, or drag with
+# the right mouse button). Timed by --benchmark (docs/rendering-effects.md, "Debris").
+version: 3
+entities:
+  - id: sun
+    transform: {translation: [-8.0e10, 8.0e10, 5.0e10]}
+    sun: {color: [1, 0.95, 0.88], lux: 3400}
+  - id: sky
+    sky: {starLux: 0.03, seed: 11, stars: 0}
+  # What the pieces are at rest in, upright, and what the camera looks at.
+  - id: stage
+    transform: {translation: [0, 0.75, 0]}
+  - id: deck
+    transform: {translation: [0, -0.1, 0], scale: [12, 0.1, 12]}
+    mesh: {shape: box, color: [0.42, 0.43, 0.46]}
+  - id: heap
+    transform: {translation: [0, 0.2, 0], rotation: [0, 0.4, 0], scale: [0.35, 0.2, 0.35]}
+    mesh: {shape: box, color: [0.4, 0.22, 0.15]}
+  - id: step-low
+    transform: {translation: [-2.3, 0.15, -0.6], rotation: [0, 0.3, 0], scale: [0.8, 0.15, 1.1]}
+    mesh: {shape: box, color: [0.3, 0.36, 0.42]}
+  - id: step-high
+    transform: {translation: [-2.6, 0.45, -0.6], rotation: [0, 0.3, 0], scale: [0.45, 0.15, 1.1]}
+    mesh: {shape: box, color: [0.3, 0.36, 0.42]}
+  - id: post
+    transform: {translation: [2.2, 0.7, -1.2], scale: [0.05, 0.7, 0.05]}
+    mesh: {shape: box, color: [0.2, 0.21, 0.23]}
+  - id: lamp
+    transform: {translation: [2.2, 1.5, -1.2]}
+    light: {type: point, color: [1, 0.6, 0.3], lumens: 60000, range: 12, castsShadows: true}
+  # Turned a quarter about X, so its -Z is up.
+  - id: break
+    transform: {translation: [0, 0.5, 0], rotation: [1.5707963, 0, 0]}
+    particles:
+      debris: {model: models/shards.glb, tumble: 22, sizeJitter: 0.7}
+      frame: stage
+      rate: 0
+      burst: 1000
+      burstOn: tile.break
+      pull: [0, -9.81, 0]
+      landing: bounce
+      lifetime: 5
+      lifetimeJitter: 0.3
+      speed: 5.5
+      speedJitter: 0.8
+      spread: 0.95
+      radius: 0.3
+      drag: 0.15
+      overLife:
+        - {at: 0, size: 0.12, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.9, size: 0.12, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 1, size: 0, color: [1, 1, 1, 0], opacity: 0}
+      capacity: 1024
+      seed: 5
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit: {target: stage, distance: 7.5, yaw: 0.3, pitch: 0.32, minDistance: 1}

@@ -474,8 +474,9 @@ void Renderer::Init()
 
 	// Never cleared: an emitter empties its own share of it before its first births.
 	m_particles = m_pDeviceContext->CreateBuffer(
-	    VkDeviceSize{kParticleSlots} * sizeof(GpuParticle), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-	    MemoryUse::Device, "particles");
+	    VkDeviceSize{kParticleSlots} * sizeof(GpuParticle),
+	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MemoryUse::Device,
+	    "particles");
 
 	// Each sorted emitter's slots in their order, a (key, slot) pair each, where its slots are in the
 	// pool; written whole by its sort each frame it is drawn, before anything reads it.
@@ -566,6 +567,7 @@ void Renderer::ReadSlot(std::uint32_t slot)
 	}
 	if (m_pRays)
 		m_pRays->ReadCheck(slot);
+	ReadDebris(frame);
 	if (std::exchange(frame.screenshotPending, false) && !frame.screenshotPaths.empty())
 		SaveScreenshot(frame);
 }
@@ -1086,15 +1088,6 @@ void Renderer::CreatePassList()
 	     {m_objectIdsResource, Usage::ColorAttachment},
 	     {m_motionResource, Usage::ColorAttachment}});
 
-	// The ray check, against what the prepass drew: in every ray plan of a run that has it on and in
-	// none of any other's, so the object IDs' last reads are the same in each plan of one run.
-	if (rays)
-		m_rayCheckPass = m_passes.AddPass(
-		    "ray-check", PassKind::Compute,
-		    {{m_depthResource, Usage::SampledCompute},
-		     {m_objectIdsResource, Usage::SampledCompute},
-		     {m_structuresResource, Usage::StructuresReadCompute}});
-
 	// The index list's allocator is zeroed by a fill, so the assignment can reserve from it with
 	// atomic adds; a fill is a transfer, and the plan orders it after the last frame's reads.
 	m_clusterResetPass = m_passes.AddPass(
@@ -1127,6 +1120,25 @@ void Renderer::CreatePassList()
 	particleUses.push_back({m_normalsResource, Usage::SampledCompute});
 	m_landingParticlePass =
 	    m_passes.AddPass("particles-landing", PassKind::Compute, std::move(particleUses));
+
+	// The debris over the rest of the prepass, once the particles have landed on that: before, each
+	// piece would land on its own picture and not on what is beneath it. In a frame with no landing it
+	// is drawn with the rest.
+	m_debrisPrepassPass = m_passes.AddPass(
+	    "debris-prepass", PassKind::Graphics,
+	    {{m_depthResource, Usage::DepthAttachment},
+	     {m_normalsResource, Usage::ColorAttachment},
+	     {m_objectIdsResource, Usage::ColorAttachment},
+	     {m_motionResource, Usage::ColorAttachment}});
+
+	// The ray check, against what the prepass drew: in every ray plan of a run that has it on and in
+	// none of any other's, so the object IDs' last reads are the same in each plan of one run.
+	if (rays)
+		m_rayCheckPass = m_passes.AddPass(
+		    "ray-check", PassKind::Compute,
+		    {{m_depthResource, Usage::SampledCompute},
+		     {m_objectIdsResource, Usage::SampledCompute},
+		     {m_structuresResource, Usage::StructuresReadCompute}});
 
 	// The light that the scene's haze scatters (docs/rendering.md, "Light shafts"), before anything is
 	// seen through it, a mirror's picture included. The grid's images are its own to order (ShaftGrid).
@@ -1511,6 +1523,10 @@ void Renderer::CreatePassList()
 	         {m_swapchainResource, Usage::ColorAttachment},
 	         {m_uiStencilResource, Usage::StencilAttachment}}));
 
+	// Where the debris is, for the CPU to draw it by once this frame is done.
+	m_debrisReadbackPass = m_passes.AddPass(
+	    "debris-readback", PassKind::Transfer, {{m_particlesResource, Usage::TransferRead}});
+
 	// The cluster check's copy. It is in every frame's plan, checked or not, and records its copies
 	// only when the check is on: the plan the gate's synchronization validation runs is then the
 	// plan every run has, and the barriers it costs an unchecked frame wait on work that is done.
@@ -1529,11 +1545,11 @@ void Renderer::CreatePassList()
 	    m_swapchainResource, m_pSwapchain->IsOffscreen() ? Usage::TransferRead : Usage::Present);
 	const auto compile = [&](std::span<const std::uint32_t> withoutRays)
 	{
-		const auto plans = [&](std::uint32_t otherParticles)
+		const auto plans = [&](std::vector<std::uint32_t> otherParticles)
 		{
 			const auto plan = [&](std::vector<std::uint32_t> without)
 			{
-				without.push_back(otherParticles);
+				without.insert(without.end(), otherParticles.begin(), otherParticles.end());
 				without.push_back(m_viewOutputPass);
 				without.insert(without.end(), withoutRays.begin(), withoutRays.end());
 				return m_passes.Compile(without);
@@ -1544,12 +1560,13 @@ void Renderer::CreatePassList()
 			         m_transparentPass}),
 			    plan({m_opaqueCopyPass, m_transparentPass}), plan({m_softTransparentPass})};
 		};
-		return std::array{plans(m_landingParticlePass), plans(m_particlePass)};
+		return std::array{plans({m_landingParticlePass, m_debrisPrepassPass}), plans({m_particlePass})};
 	};
-	m_sharedPasses = {
-	    m_screensPass, m_exposureReadbackPass, m_canopyPass,    m_deformPass,   m_structuresPass,
-	    m_probesPass,  m_landingParticlePass,  m_rayCheckPass,  m_raysViewPass, m_viewsPass,
-	    m_outputPass,  m_clusterReadbackPass,  m_screenshotPass};
+	m_sharedPasses = {m_screensPass,         m_exposureReadbackPass, m_canopyPass,
+	                  m_deformPass,          m_structuresPass,       m_probesPass,
+	                  m_landingParticlePass, m_rayCheckPass,         m_raysViewPass,
+	                  m_viewsPass,           m_outputPass,           m_clusterReadbackPass,
+	                  m_screenshotPass,      m_debrisPrepassPass,    m_debrisReadbackPass};
 	std::erase(m_sharedPasses, kNoPass);
 	const auto viewPlan = [&](std::initializer_list<std::uint32_t> without)
 	{ return m_passes.Compile(std::vector<std::uint32_t>{without}, m_sharedPasses); };
@@ -3766,12 +3783,7 @@ void Renderer::CollectEmitters(const entt::registry &sceneRegistry)
 	        entt::exclude<Scene::HiddenComponent>);
 	for (const auto [entity, emitter, world] : emitters.each())
 	{
-		// At rest in the frame of the entity it names, or in its own when that has gone or is not
-		// placed.
-		entt::entity frameEntity = entity;
-		if (sceneRegistry.valid(emitter.frame) &&
-		    sceneRegistry.all_of<Scene::WorldTransformComponent>(emitter.frame))
-			frameEntity = emitter.frame;
+		const entt::entity frameEntity = ParticleFrame(sceneRegistry, entity, emitter);
 		m_emitterInputs.push_back(
 		    {entt::to_integral(entity), &emitter, world.matrix, entt::to_integral(frameEntity),
 		     sceneRegistry.get<Scene::WorldTransformComponent>(frameEntity).matrix, std::nullopt});
@@ -3824,6 +3836,7 @@ void Renderer::WriteEmitters(
 
 	m_emitterScratch.clear();
 	m_frameLandings = false;
+	PlanDebris(m_frames[m_currentFrame]);
 	for (EmitterDraw &draw : m_pView->emitterDraws)
 	{
 		if (const auto picture = m_particlePictures.find(draw.emitter->material);
@@ -4172,7 +4185,7 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 	const auto byMeshlets = [&](std::size_t drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
-		if (!m_meshlets || draw.Deformed() || !draw.model->HasMeshlets())
+		if (!m_meshlets || draw.debris || draw.Deformed() || !draw.model->HasMeshlets())
 			return false;
 		if (const MaterialBinding *material = m_pView->drawMaterials[drawIndex]; material != nullptr)
 			return drawable(*material);
@@ -4449,10 +4462,11 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 				     nearest(draw.bounds)});
 				continue;
 			}
+			const bool late = draw.debris && m_frameLandings && IsWindowView();
 			inputs.push_back(
 			    {{draw.model, lodOf(drawIndex), material, stencil,
 			      split(passes, BatchPrimitives::Opaque), m_pView->drawMeshlets[drawIndex],
-			      draw.mirrored},
+			      draw.mirrored, late},
 			     static_cast<std::uint32_t>(drawIndex),
 			     nearest(draw.bounds)});
 
@@ -4461,7 +4475,7 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 			if (m_pView->drawFromLods[drawIndex] != kNoLevel && !m_pView->drawMeshlets[drawIndex])
 				inputs.push_back(
 				    {{draw.model, m_pView->drawFromLods[drawIndex], material, stencil,
-				      BatchPrimitives::All, false, draw.mirrored},
+				      BatchPrimitives::All, false, draw.mirrored, late},
 				     static_cast<std::uint32_t>(drawIndex) | kOutgoingLevel,
 				     nearest(draw.bounds)});
 		}
@@ -4515,7 +4529,7 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 	{
 		// One whose picture is still on the way, or failed, is stepped and not drawn.
 		const EmitterDraw &draw = m_pView->emitterDraws[emitter];
-		if (!draw.emitter->material.empty() && draw.gpu.picture.z == 0u)
+		if (draw.emitter->debris || (!draw.emitter->material.empty() && draw.gpu.picture.z == 0u))
 			continue;
 		const Math::DSphere &reach = draw.bounds;
 		if (!Intersects(m_pView->frameFrustum, reach) ||
@@ -5633,8 +5647,16 @@ bool Renderer::ModelsIn(const entt::registry &registry)
 			          settled;
 		}
 	for (const auto [entity, emitter] : registry.view<const Scene::ParticleEmitterComponent>().each())
+	{
 		if (!emitter.material.empty())
 			settled = m_pMaterials->Prefetch(emitter.material) && settled;
+		if (emitter.debris)
+		{
+			Scene::MeshComponent mesh;
+			mesh.model = emitter.debris->model;
+			settled = m_pModels->Prefetch(mesh) && settled;
+		}
+	}
 	for (const auto [entity, decal] : registry.view<const Scene::DecalComponent>().each())
 		settled = m_pMaterials->Prefetch(decal.material) && settled;
 	return settled;
@@ -5670,6 +5692,7 @@ void Renderer::CollectView(const entt::registry &registry)
 	    m_pView->drawCollection.draws, m_pView->frameLods, m_pView->lastGroupLevels,
 	    m_pView->groupLevels);
 	FinestDrawnLevels(m_pView->drawCollection.draws, m_pView->drawnLevels);
+	AddDebris(registry);
 }
 
 
@@ -5944,6 +5967,9 @@ bool Renderer::Render(
 	if (sceneReplaced)
 	{
 		m_particlePool.Clear();
+		m_debris.Clear();
+		for (FrameData &each : m_frames)
+			each.debrisReads.reset();
 		m_pView->entityLods.clear();
 		m_pView->groupLevels.clear();
 		m_pView->drawCollection.standIns.clear();
@@ -6422,7 +6448,8 @@ void Renderer::RecordPasses(
 		else if (planned.pass == m_plantPrepassPass)
 		{
 			if (m_pView->pPlants->Patches() != 0)
-				RecordDepthPrepass(viewFrame, commandBuffer, MeshletOcclusion::Late, true);
+				RecordDepthPrepass(
+				    viewFrame, commandBuffer, MeshletOcclusion::Off, PrepassOver::Plants);
 		}
 		else if (planned.pass == m_clusterResetPass)
 		{
@@ -6439,6 +6466,15 @@ void Renderer::RecordPasses(
 		}
 		else if (planned.pass == (window && m_frameLandings ? m_landingParticlePass : m_particlePass))
 			RecordParticles(viewFrame, commandBuffer);
+		else if (planned.pass == m_debrisPrepassPass)
+		{
+			if (std::ranges::any_of(
+			        m_pView->viewBatches, [](const DrawBatch &batch) { return batch.key.late; }))
+				RecordDepthPrepass(
+				    viewFrame, commandBuffer, MeshletOcclusion::Off, PrepassOver::Debris);
+		}
+		else if (planned.pass == m_debrisReadbackPass)
+			RecordDebrisReadback(frame, commandBuffer);
 		else if (planned.pass == m_ssaoPass)
 			RecordAmbientOcclusion(viewFrame, commandBuffer, false);
 		else if (planned.pass == m_ssaoBlurPass)
@@ -6592,13 +6628,14 @@ void Renderer::RecordViewOutput(const ViewFrame &frame, VkCommandBuffer commandB
 
 void Renderer::RecordDepthBatches(
     VkCommandBuffer commandBuffer, std::span<const DrawBatch> batches, std::uint32_t cascade,
-    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view, MeshletOcclusion occlusion) const
+    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view, MeshletOcclusion occlusion,
+    bool late) const
 {
 	VkPipeline boundPipeline = VK_NULL_HANDLE;
 	const Model *boundModel = nullptr;
 	for (const DrawBatch &batch : batches)
 	{
-		if (occlusion == MeshletOcclusion::Late && !batch.key.meshlets)
+		if ((occlusion == MeshletOcclusion::Late && !batch.key.meshlets) || batch.key.late != late)
 			continue;
 		const Model &model = *batch.key.model;
 		const ModelLod &lod = model.m_lods[batch.key.lod];
@@ -6780,10 +6817,11 @@ void Renderer::RecordShadows(const ViewFrame &frame, VkCommandBuffer commandBuff
 
 void Renderer::RecordDepthPrepass(
     const ViewFrame &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion,
-    bool plants) const
+    PrepassOver over) const
 {
-	const VkAttachmentLoadOp load =
-	    occlusion == MeshletOcclusion::Late ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+	const VkAttachmentLoadOp load = occlusion == MeshletOcclusion::Late || over != PrepassOver::None
+	                                    ? VK_ATTACHMENT_LOAD_OP_LOAD
+	                                    : VK_ATTACHMENT_LOAD_OP_CLEAR;
 
 	// The normals and IDs are kept for the passes that read them; where no surface is,
 	// the ID is 0, which names nothing.
@@ -6826,14 +6864,14 @@ void Renderer::RecordDepthPrepass(
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
-	if (plants)
+	if (over == PrepassOver::Plants)
 		m_pView->pPlants->RecordPrepass(commandBuffer);
 	else
 		RecordDepthBatches(
 		    commandBuffer, m_pView->viewBatches, 0, m_prepassPipeline, m_meshletPrepassPipeline, 0,
-		    occlusion);
+		    occlusion, over == PrepassOver::Debris);
 	vkCmdEndRendering(commandBuffer);
-	if (occlusion == MeshletOcclusion::Early || plants)
+	if (occlusion == MeshletOcclusion::Early || over != PrepassOver::None)
 		return;
 
 	// The outlined transparent parts' IDs over the opaque surfaces', furthest first, so where two
@@ -6935,6 +6973,25 @@ void Renderer::RecordExposureReadback(ViewFrame &frame, VkCommandBuffer commandB
 	vkCmdCopyBuffer(commandBuffer, m_pView->exposure.handle, frame.exposureReadback.handle, 1, &copy);
 	RecordHostRead(commandBuffer);
 	frame.exposurePending = true;
+}
+
+
+void Renderer::RecordDebrisReadback(const FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	if (!frame.debrisReads || frame.debrisReads->empty())
+		return;
+	std::vector<VkBufferCopy> copies;
+	VkDeviceSize into = 0;
+	for (const DebrisRead &read : *frame.debrisReads)
+	{
+		const VkDeviceSize bytes = read.gpu.slots.y * sizeof(GpuParticle);
+		copies.push_back({read.gpu.slots.x * sizeof(GpuParticle), into, bytes});
+		into += bytes;
+	}
+	vkCmdCopyBuffer(
+	    commandBuffer, m_particles.handle, frame.debrisReadback.handle,
+	    static_cast<std::uint32_t>(copies.size()), copies.data());
+	RecordHostRead(commandBuffer);
 }
 
 

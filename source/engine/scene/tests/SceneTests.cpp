@@ -1217,6 +1217,40 @@ entities:
 }
 
 
+TEST_CASE("Scene: debris loads, is saved as given, and is refused with what a model is not drawn by")
+{
+	Scene scene;
+	scene.LoadText(R"(version: 3
+entities:
+  - id: broken
+    particles: {burst: 20, debris: {model: models/shards.glb, tumble: 5, sizeJitter: 0.4}}
+)");
+	const auto emitters = scene.Registry().view<const ParticleEmitterComponent>();
+	REQUIRE(!emitters.empty());
+	const ParticleEmitterComponent &emitter =
+	    emitters.get<const ParticleEmitterComponent>(emitters.front());
+	REQUIRE(emitter.debris);
+	CHECK(*emitter.debris == ParticleDebris{"models/shards.glb", 5.0f, 0.4f});
+	const std::string saved = scene.SaveText();
+	Scene again;
+	again.LoadText(saved);
+	CHECK(again.SaveText() == saved);
+
+	const std::string model = "debris: {model: models/shards.glb}";
+	for (const auto &[fields, reason] :
+	     {std::pair{std::string{"debris: {}"}, "not a virtual path"},
+	      {"debris: {model: /shards.glb}", "not a virtual path"},
+	      {"debris: {model: models/shards.glb, tumble: -1}", "0 or more"},
+	      {"debris: {model: models/shards.glb, sizeJitter: 1.5}", "from 0 to 1"},
+	      {model + ", material: materials/a.material.yaml", "drawn as its model is"},
+	      {model + ", ribbon: {}, rate: 1", "drawn as its model is"},
+	      {model + ", stretch: 0.1", "drawn as its model is"},
+	      {model + ", soft: 0.1", "drawn as its model is"},
+	      {model + ", albedo: [1, 1, 1]", "drawn as its model is"}})
+		CheckRefused(scene, "  - id: a\n    particles: {" + fields + "}\n", reason);
+}
+
+
 TEST_CASE("Scene: an emitter loads with its frame found, and is saved as it was given")
 {
 	Scene scene;

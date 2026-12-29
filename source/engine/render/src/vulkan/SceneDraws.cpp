@@ -240,6 +240,16 @@ glm::vec4 GlowWith(
 }
 
 
+entt::entity ParticleFrame(
+    const entt::registry &registry, entt::entity entity, const Scene::ParticleEmitterComponent &emitter)
+{
+	return registry.valid(emitter.frame) &&
+	               registry.all_of<Scene::WorldTransformComponent>(emitter.frame)
+	           ? emitter.frame
+	           : entity;
+}
+
+
 bool StoodInFor(const entt::registry &registry, entt::entity entity)
 {
 	const entt::entity standIn = Nearest(
