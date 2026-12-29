@@ -14,6 +14,7 @@ jettison_add_module(audio
 		animation
 		sim
 		scene
+		time
 	HEADERS
 		include/jettison/audio/AudioSystem.h
 		include/jettison/audio/DrivenSounds.h
@@ -22,6 +23,7 @@ jettison_add_module(audio
 		include/jettison/audio/EventSounds.h
 		include/jettison/audio/LightSounds.h
 		include/jettison/audio/LiveInput.h
+		include/jettison/audio/MusicPieces.h
 		include/jettison/audio/Rooms.h
 		include/jettison/audio/SoundRanks.h
 		include/jettison/audio/SoundSources.h
@@ -29,6 +31,8 @@ jettison_add_module(audio
 		include/jettison/audio/SurfaceSounds.h
 	SOURCES
 		src/AudioSystem.cpp
+		src/ClockedMusic.cpp
+		src/ClockedMusic.h
 		src/Decibels.h
 		src/DrivenSounds.cpp
 		src/DuckNode.cpp
@@ -49,6 +53,7 @@ jettison_add_module(audio
 		src/ModesNode.cpp
 		src/ModesNode.h
 		src/MuffleFilter.h
+		src/MusicPieces.cpp
 		src/PitchResampler.cpp
 		src/PitchResampler.h
 		src/ReflectionNode.cpp
@@ -70,6 +75,7 @@ jettison_add_module(audio
 		tests/RankTests.cpp
 		tests/JackTests.cpp
 		tests/LiveInputTests.cpp
+		tests/MusicTests.cpp
 		tests/RoomTests.cpp
 	PUBLIC_LIBRARIES
 		EnTT::EnTT

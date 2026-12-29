@@ -1054,13 +1054,14 @@ build/clang-release/source/engine/net/jettison_net_tests --no-skip -tc='Records 
 ```
 
 And the ranks of sounds: an update of 1,000 that could all be heard, and 10 ms of their mix, with ranks and without, each the least of 1,000
-([audio](audio.md#the-sounds-that-matter-first)). And [the ways](audio.md#the-way-it-takes) of 64 sounds through a level of 30 rooms, the [first reflections](audio.md#first-reflections) of 40, and 40 of which some are fixed to a [structure](audio.md#structures), with a helmet on and off.
+([audio](audio.md#the-sounds-that-matter-first)). And [the ways](audio.md#the-way-it-takes) of 64 sounds through a level of 30 rooms, the [first reflections](audio.md#first-reflections) of 40, and 40 of which some are fixed to a [structure](audio.md#structures), with a helmet on and off. And [music by a clock](audio.md#music-by-a-clock), beside 40 sounds.
 
 ```bash
 build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Ranks benchmark*'
 build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Ways benchmark*'
 build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Walls benchmark*'
 build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Structures benchmark*'
+build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Music benchmark*'
 ```
 
 ## Profiling

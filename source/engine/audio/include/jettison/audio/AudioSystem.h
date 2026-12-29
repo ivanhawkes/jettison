@@ -26,6 +26,11 @@
 #include <jettison/audio/LiveInput.h>
 #include <jettison/core/Handle.h>
 
+namespace Jettison::Time
+{
+class MusicClock;
+}
+
 namespace Jettison::Vfs
 {
 class FileSystem;
@@ -137,6 +142,21 @@ struct SoundRanks
 
 // The sets of ranks there are, by name.
 using SoundRankSets = std::map<std::string, SoundRanks, std::less<>>;
+
+// A piece of music that says its tempo, and so can go by a clock (AudioSystem::SetMusicClock): a
+// definition (audio/MusicPieces.h).
+struct MusicPiece
+{
+	std::string sound;
+
+	// Crotchets a minute, the same all through; and how many seconds into the file the first is, which
+	// is place 0 of the clock's.
+	double tempo{0.0};
+	double firstBeat{0.0};
+};
+
+// Those there are, by their sounds.
+using MusicPieces = std::map<std::string, MusicPiece, std::less<>>;
 
 // What a level or a game asks for by name to have no ranks, whatever is in force.
 inline constexpr std::string_view kNoRanks = "none";
@@ -313,6 +333,9 @@ struct AudioOptions
 	// is, to the bit.
 	SoundRankSets soundRanks{};
 
+	// As MusicPiecesOf reads them. Music that none is of is played as it is and goes by no clock.
+	MusicPieces pieces{};
+
 	// By the surface's name, as SurfaceSoundsOf reads them.
 	std::map<std::string, SurfaceSound, std::less<>> surfaces{};
 
@@ -350,6 +373,10 @@ struct AudioCounters
 	// How far from its time a block of the device's comes, in seconds, on the mean of the last few
 	// seconds' as of the last Update: what PlayPositionAt's clock evens out. 0 with no device.
 	double clockSpread{0.0};
+
+	// How late the music that goes by a clock is by that, in seconds, less than 0 for early, as of the
+	// last Update: 0 for none (SetMusicClock).
+	double musicLate{0.0};
 
 	// Times JACK went on without the mixer, whose block, and what came in with it, was then lost, as of
 	// the last Update. As a card comes into use or its block changes there may be one or two.
@@ -537,11 +564,12 @@ class AudioSystem
 	    std::shared_ptr<StreamFeed> pFeed, Bus bus, const glm::dvec3 &position,
 	    const Falloff &falloff = {}, float volume = 1.0f);
 
-	// Music, streamed: decoded a little at a time as it plays, never whole, on the music bus with no
-	// position. One piece at a time: a second fades in over fadeSeconds while the first fades out over
-	// the same time and is then released; 0 cuts, and so does a negative or NaN duration. A fade is at
-	// most 2^32 - 1 frames, about 25 hours at 48 kHz. Ends a playlist. A piece that cannot be played
-	// leaves the music playing as it was.
+	// Music, streamed: decoded a little at a time as it plays, never whole but for a piece that says
+	// its tempo (AudioOptions::pieces), on the music bus with no position. One piece at a time: a
+	// second fades in over fadeSeconds while the first fades out over the same time and is then
+	// released; 0 cuts, and so does a negative or NaN duration. A fade is at most 2^32 - 1 frames,
+	// about 25 hours at 48 kHz. Ends a playlist. A piece that cannot be played leaves the music playing
+	// as it was.
 	SourceHandle PlayMusic(std::string_view virtualPath, bool loop = true, float fadeSeconds = 0.0f);
 
 	// The pieces one after another, in turn, the last followed by the first; each fades into the next
@@ -560,6 +588,18 @@ class AudioSystem
 	// stopped.
 	SourceHandle Music() const;
 
+	// The clock that music goes by from now on, whoever leads it: said once a frame, as what the clock
+	// says of the time to come may change. A piece PlayMusic was given that says its tempo
+	// (AudioOptions::pieces) is heard at the clock's place, OutputDelay counted, at the clock's tempo,
+	// its pitch going with its speed as a tape's does.
+	// It jumps, and falls silent, only as the clock does; what little it is off by it takes up. It is
+	// silent while the clock has no place or stands, and at less than a quarter of its own tempo or
+	// more than four times it. With null, as the system starts, it goes on from where it is at its own
+	// tempo. A playlist's pieces go by no clock.
+	//
+	// The clock is not one set from where the same piece is (PlayPositionAt): it would lead itself.
+	void SetMusicClock(const Time::MusicClock *pClock);
+
 	// All of these do nothing for a handle that names nothing. Stop cuts the sound, or fades it out
 	// over fadeSeconds and lets go of it then.
 	void Stop(SourceHandle source, float fadeSeconds = 0.0f);
@@ -571,7 +611,8 @@ class AudioSystem
 	void SetVolume(SourceHandle source, float volume);
 
 	// How fast it plays, and so its pitch: 1 as it was made, 2 an octave up; held to an eighth to
-	// eight. Doppler's shift is over it. A positioned sound's is heard from the next Update.
+	// eight. Doppler's shift is over it. A positioned sound's is heard from the next Update. Nothing to
+	// music that says its tempo.
 	void SetPitch(SourceHandle source, float pitch);
 
 	// How fast a positioned sound moves in the frame, in metres a second, for Doppler: its pitch is

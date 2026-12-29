@@ -84,6 +84,7 @@
 #include <jettison/app/Obstruction.h>
 #include <jettison/audio/DuckRules.h>
 #include <jettison/audio/LightSounds.h>
+#include <jettison/audio/MusicPieces.h>
 #include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundRanks.h>
 #include <jettison/audio/Structures.h>
@@ -226,6 +227,8 @@ void LoadSoundDefinitions(Sim::DefinitionRegistry &definitions)
 {
 	definitions.Load<Audio::DuckRule>(
 	    Audio::kDuckRuleDirectory, Serialise::FormatVersion{Audio::kDuckRuleVersion});
+	definitions.Load<Audio::MusicPiece>(
+	    Audio::kMusicPieceDirectory, Serialise::FormatVersion{Audio::kMusicPieceVersion});
 	definitions.Load<Audio::SoundRanks>(
 	    Audio::kSoundRanksDirectory, Serialise::FormatVersion{Audio::kSoundRanksVersion});
 	definitions.Load<Audio::HelmetSound>(
@@ -1860,6 +1863,7 @@ void Application::InitResources()
 	Host::RegisterWorldContentTypes();
 	Audio::RegisterTypes();
 	Audio::RegisterDuckRules();
+	Audio::RegisterMusicPieces();
 	Audio::RegisterSoundRanks();
 	Audio::RegisterSurfaceSounds();
 	Audio::RegisterRooms();
@@ -2046,6 +2050,7 @@ void Application::InitAudio()
 	m_soundDefinitions.emplace(m_assets);
 	LoadSoundDefinitions(*m_soundDefinitions);
 	options.duckRules = Audio::DuckRules(*m_soundDefinitions);
+	options.pieces = Audio::MusicPiecesOf(*m_soundDefinitions);
 	options.surfaces = Audio::SurfaceSoundsOf(*m_soundDefinitions);
 	options.soundRanks = Audio::SoundRankSetsOf(*m_soundDefinitions);
 	options.helmets = Audio::HelmetSoundsOf(*m_soundDefinitions);

@@ -79,6 +79,12 @@ class MixClock
 		return (Seconds(time) - m_start.load(std::memory_order_relaxed)) * m_rate;
 	}
 
+	Clock::time_point TimeOf(double frame) const
+	{
+		return Clock::time_point{std::chrono::round<Clock::duration>(
+		    std::chrono::duration<double>{m_start.load(std::memory_order_relaxed) + frame / m_rate})};
+	}
+
 	// How far a block has come from its time by the clock, in seconds, on the mean of the same blocks.
 	double Spread() const
 	{

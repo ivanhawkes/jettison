@@ -1934,6 +1934,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Tempo is a clock of its own, which whoever leads sets** (2026-12-30, J207; the user's, that the engine leads other gear or follows it). It is a list of when the
   tempo changed and in `time`, where neither `audio` nor `input` is needed: a player is judged by where the music was, and what is sent ahead by when
   it will be somewhere. A follower and a leader are then the same to all that go by it. [The time of a note](audio.md#the-time-of-a-note)
+- **Recorded music goes by a clock by being resampled, and is bent to it, not jumped** (2026-12-30, J207; that it goes by one whoever leads is the user's). [Music by a clock](audio.md#music-by-a-clock)
+  - **Resampled:** what is struck stays as sharp as it was and is where the clock has it within 0.01 ms, for a sixth of a millisecond of every 100 mixed. Its pitch moves, 17 cents for 1 %, which the few in a hundred that gear drifts by do not show, and a tempo a quarter off does.
+  - **Not stretched, by the engine.** Read of and tried on drums over a held chord, at 0.8 to 1.25 of their tempo. Cutting the sound into pieces laid closer or further apart is cheap, but put struck notes up to 15.6 ms off and
+    had a held chord warble, its noise up from -67 dB to between -10 and -46. A phase vocoder holds a chord and dulls what is struck, and costs some fifteen times the resampling. Which of these is wanted is one sort of game's to say.
+  - **Taken up over half a second and by 1 % at most**, since a jump clicks or repeats, and a bend of 17 cents for so short a time is not heard as one. Rejected: following each time told, which gives jitter as warble.
+  - **Decoded whole**, not streamed: a song position may be anywhere, and a page read then is late.
 - **JACK is a small client of our own, one for sound out and in, and is met only when it is asked for by name** (2026-12-30, J207). Read in the sources of miniaudio 0.11.26 and PipeWire 1.6.12, and tried
   against a server of our own with a dummy card. [By JACK](audio.md#by-jack)
   - **Not miniaudio's JACK.** It has one device, the default, and joins every port in order, so an input cannot be chosen; and it begins its duplex two blocks ahead, though JACK gives both sides in one call. Ours is fewer than twenty

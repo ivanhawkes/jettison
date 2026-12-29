@@ -1,5 +1,6 @@
 #include <jettison/audio/AudioSystem.h>
 
+#include "ClockedMusic.h"
 #include "Decibels.h"
 #include "DuckNode.h"
 #include "EchoNode.h"
@@ -21,6 +22,7 @@
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/time/MusicClock.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <miniaudio.h>
@@ -183,6 +185,12 @@ constexpr float kBesideHead = 0.4f;
 // what it is given, so a longer one would fade on a schedule its stop time does not share (about
 // 25 hours at 48 kHz).
 constexpr ma_uint64 kMaxFadeFrames = std::numeric_limits<std::uint32_t>::max();
+
+constexpr double kSecondsPerMinute = 60.0;
+
+// How far from where it was going a clock's place is another place, which music jumps to: 20 ms, more
+// than a clock that is followed corrects itself by, and less than its shortest step.
+constexpr double kLeapFrames = 0.02 * kMixRate;
 
 
 // The largest sound file played. The test content's music is 1.2 MB of FLAC, and the largest effect
@@ -1146,6 +1154,13 @@ struct Source
 	Stream pStream;
 	Feed pFeed;
 
+	// Music that goes by a clock, what it says of itself, and what it was last told, as of which of its
+	// frames.
+	std::shared_ptr<ClockedMusic> pClocked;
+	MusicPiece piece;
+	MusicCourse course;
+	double toldAt{0.0};
+
 	// A positioned sound's, between it and its bus.
 	Muffle pMuffle;
 	std::uint32_t generation{1};
@@ -1327,6 +1342,7 @@ class AudioState
 		m_device = device;
 		m_sampleRate = ma_engine_get_sample_rate(&m_engine);
 		m_rankSets = options.soundRanks;
+		m_pieces = options.pieces;
 		m_surfaces = options.surfaces;
 		m_helmets = options.helmets;
 
@@ -1555,12 +1571,127 @@ class AudioState
 	// every frame, before the sound is made: only a playlist's crossfade needs it.
 	SourceHandle StartMusic(std::string_view virtualPath, bool loop, ma_uint64 fadeFrames)
 	{
+		if (const auto piece = m_pieces.find(virtualPath); piece != m_pieces.end())
+			return FadeInto(StartClocked(piece->second, loop), fadeFrames);
 		return FadeInto(
 		    Start(
 		        virtualPath, Bus::Music,
 		        MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION | MA_SOUND_FLAG_UNKNOWN_LENGTH,
 		        loop),
 		    fadeFrames);
+	}
+
+
+	// A piece that says its tempo, decoded whole on the job thread as it plays, since a clock may send
+	// it anywhere at once, and for an MP3 that is to read all before it. Silent until it is told where
+	// it is, once there is a clock.
+	// shortcut: 23 MB of memory a minute, 32-bit; as 16-bit, or a page at a time, once a game's are
+	// long.
+	SourceHandle StartClocked(const MusicPiece &piece, bool loop)
+	{
+		auto pFile = std::make_unique<ma_resource_manager_data_source>();
+		ma_result result = ma_resource_manager_data_source_init(
+		    &m_resources, piece.sound.c_str(),
+		    MA_RESOURCE_MANAGER_DATA_SOURCE_FLAG_DECODE | MA_RESOURCE_MANAGER_DATA_SOURCE_FLAG_ASYNC |
+		        MA_RESOURCE_MANAGER_DATA_SOURCE_FLAG_WAIT_INIT,
+		    nullptr, pFile.get());
+		Stream pStream;
+		ma_uint32 channels = 0;
+		if (result == MA_SUCCESS)
+		{
+			pStream.reset(pFile.release());
+			result =
+			    ma_data_source_get_data_format(pStream.get(), nullptr, &channels, nullptr, nullptr, 0);
+		}
+		if (result == MA_SUCCESS && channels > kMixChannels)
+			result = MA_INVALID_ARGS;
+		if (result != MA_SUCCESS)
+		{
+			Refuse(piece.sound, result);
+			return {};
+		}
+		auto pClocked = std::make_shared<ClockedMusic>(*pStream, channels, loop);
+		const SourceHandle handle =
+		    StartFeed(pClocked, Bus::Music, MA_SOUND_FLAG_NO_SPATIALIZATION | MA_SOUND_FLAG_NO_PITCH);
+		Source *pSource = Find(handle);
+		if (pSource == nullptr)
+			return {};
+		pSource->path = piece.sound;
+		pSource->loops = loop;
+		pSource->pStream = std::move(pStream);
+		pSource->pClocked = std::move(pClocked);
+		pSource->piece = piece;
+		pSource->course = {.lines = {{{.speed = 1.0}}}, .count = 1};
+		if (m_hasClock)
+			pSource->course.count = 0;
+		pSource->pClocked->Go(pSource->course);
+		return handle;
+	}
+
+
+	// Tells music where to be from its next frame on, by the clock or, with none, by its own tempo.
+	void Lead(Source &source, const Time::MusicClock *pClock)
+	{
+		const auto [frame, mixed] = m_clock.Between(
+		    [&]
+		    {
+			    return std::pair{
+			        static_cast<double>(PlayedFrames(source)),
+			        static_cast<double>(ma_engine_get_time_in_pcm_frames(&m_engine))};
+		    });
+		MusicCourse course{.leaps = source.course.leaps};
+		const MusicLine *pWas = source.course.LineAt(frame);
+		const auto add = [&](const MusicLine &line) { course.lines[course.count++] = line; };
+		if (pClock == nullptr)
+			add({.from = frame, .at = pWas != nullptr ? pWas->At(frame) : 0.0, .speed = 1.0});
+		else
+		{
+			// Until the next change there is to be, and after it.
+			const MixClock::Clock::time_point heard = m_clock.TimeOf(mixed) + OutputDelay();
+			const auto from = [&](MixClock::Clock::time_point time)
+			{
+				if (const std::optional<double> place = pClock->PlaceAt(time))
+					add(
+					    {.from = frame + std::chrono::duration<double>{time - heard}.count() * kMixRate,
+					     .at = (source.piece.firstBeat +
+					            *place * kSecondsPerMinute / source.piece.tempo) *
+					           kMixRate,
+					     .speed = pClock->TempoAt(time) / source.piece.tempo});
+			};
+			from(heard);
+			if (const auto next = pClock->ChangeAfter(heard))
+				from(*next);
+		}
+
+		// Further than another tempo since it was last told would have it be, it is another place.
+		if (const MusicLine *pNow = course.LineAt(frame); pNow != nullptr && pWas != nullptr)
+		{
+			const double grown = std::abs(pNow->speed - pWas->speed) * (frame - source.toldAt);
+			if (std::abs(pNow->At(frame) - pWas->At(frame)) > kLeapFrames + grown)
+				++course.leaps;
+		}
+		source.course = course;
+		source.toldAt = frame;
+		source.pClocked->Go(course);
+	}
+
+
+	std::chrono::steady_clock::duration OutputDelay() const
+	{
+		return m_pJack ? m_pJack->OutputDelay() : std::chrono::steady_clock::duration{0};
+	}
+
+
+	// Whether music that goes by a clock is done: at its end, or its file found to be no good.
+	bool ClockedOver(const Source &source)
+	{
+		if (!source.pClocked)
+			return false;
+		const ma_result result = ma_resource_manager_data_source_result(source.pStream.get());
+		if (result == MA_SUCCESS || result == MA_BUSY)
+			return source.pClocked->Over();
+		Refuse(source.path, result);
+		return true;
 	}
 
 
@@ -1733,7 +1864,7 @@ class AudioState
 
 	// A sound fed as it plays, not yet started; an empty handle, logged and counted, for one that
 	// cannot be.
-	SourceHandle StartFeed(std::shared_ptr<StreamFeed> pFeed, Bus bus)
+	SourceHandle StartFeed(std::shared_ptr<StreamFeed> pFeed, Bus bus, ma_uint32 flags = 0)
 	{
 		const std::uint32_t channels = pFeed->Channels();
 		const std::uint32_t sampleRate = pFeed->SampleRate();
@@ -1752,7 +1883,7 @@ class AudioState
 		auto pSound = std::make_unique<ma_sound>();
 		if (result == MA_SUCCESS)
 			result = ma_sound_init_from_data_source(
-			    &m_engine, &pSource->base, 0, &m_buses[BusIndex(bus)], pSound.get());
+			    &m_engine, &pSource->base, flags, &m_buses[BusIndex(bus)], pSound.get());
 		if (result != MA_SUCCESS)
 		{
 			Refuse("a fed sound", result);
@@ -1817,6 +1948,7 @@ class AudioState
 		if (source.pSound)
 			ma_sound_uninit(source.pSound.get());
 		source.pSound.reset();
+		source.pClocked.reset();
 		source.pStream.reset();
 		source.pFeed.reset();
 	}
@@ -3108,6 +3240,8 @@ class AudioState
 	// LoudestOf's, by path, for as long as a sound that plays it holds them.
 	std::unordered_map<std::string, std::weak_ptr<const std::vector<float>>> m_loudest;
 	SourceHandle m_music;
+	MusicPieces m_pieces;
+	bool m_hasClock{false};
 
 	// Pieces fading out under a stop time, no longer the music: a cut must reach them too.
 	std::vector<SourceHandle> m_fadingOut;
@@ -3334,6 +3468,17 @@ void AudioSystem::StopMusic(float fadeSeconds)
 SourceHandle AudioSystem::Music() const
 {
 	return m_pState->m_music;
+}
+
+
+void AudioSystem::SetMusicClock(const Time::MusicClock *pClock)
+{
+	if (pClock == nullptr && !std::exchange(m_pState->m_hasClock, false))
+		return;
+	m_pState->m_hasClock = pClock != nullptr;
+	for (Detail::Source &source : m_pState->m_sources)
+		if (source.pClocked)
+			m_pState->Lead(source, pClock);
 }
 
 
@@ -3897,8 +4042,7 @@ void AudioSystem::FeedLive(std::span<const float> interleaved)
 
 std::chrono::steady_clock::duration AudioSystem::OutputDelay() const
 {
-	return m_pState->m_pJack ? m_pState->m_pJack->OutputDelay()
-	                         : std::chrono::steady_clock::duration{0};
+	return m_pState->OutputDelay();
 }
 
 
@@ -3926,7 +4070,8 @@ void AudioSystem::Update()
 		// faded out and stopped, is let go, so its handle names nothing.
 		if (source.resting ? Detail::AudioState::Over(source)
 		                   : ma_sound_at_end(source.pSound.get()) != MA_FALSE ||
-		                         ma_sound_is_playing(source.pSound.get()) == MA_FALSE)
+		                         ma_sound_is_playing(source.pSound.get()) == MA_FALSE ||
+		                         m_pState->ClockedOver(source))
 		{
 			m_pState->Release(index);
 			continue;
@@ -3938,6 +4083,9 @@ void AudioSystem::Update()
 	}
 	++m_pState->m_updates;
 	m_pState->m_counters.clockSpread = m_pState->m_clock.Spread();
+	const Detail::Source *pMusic = m_pState->Find(m_pState->m_music);
+	m_pState->m_counters.musicLate =
+	    pMusic != nullptr && pMusic->pClocked ? pMusic->pClocked->Late() : 0.0;
 	if (m_pState->m_pJack)
 	{
 		m_pState->m_pJack->Update();

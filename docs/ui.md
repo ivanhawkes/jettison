@@ -328,7 +328,7 @@ USB, their spread is 0.04 at the best, 1 in the middle and 5 at the worst. The k
 ### Following another's clock
 
 A drum machine or a sequencer leads by a MIDI clock: 24 ticks a crotchet, with start, stop, continue and song position. `Input::MidiFollower` (`input/MidiFollower.h`)
-makes of one port's a tempo and a place in the music, a [`Time::MusicClock`](audio.md#the-time-of-a-note), by which a note is judged or a sound given its time as by the game's own:
+makes of one port's a tempo and a place in the music, a [`Time::MusicClock`](audio.md#the-time-of-a-note), by which a note is judged, a sound given its time or [recorded music played](audio.md#music-by-a-clock) as by the game's own:
 
 ```cpp
 Input::MidiFollower follower{midi, "MidiSport 4x4 MIDI 2", Input::WhenLost::Stop};

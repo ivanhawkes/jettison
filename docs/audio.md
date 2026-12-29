@@ -19,6 +19,7 @@ sees it: it raises events, and presentation decides what the player hears
 | Flat sound | A sound with no position, heard alike wherever the listener is: the UI's (`PlayFlat`). |
 | Positioned sound | A sound at a point in the [frame](glossary.md#frame-coordinates), quieter with distance from the listener (`Play`). |
 | Music | A streamed piece on the music bus, one at a time (`PlayMusic`), or a playlist's pieces in turn (`PlayPlaylist`), each fading into the next. |
+| Music piece | A definition (`Audio::MusicPiece`, under `defs/music`): what tempo a piece is played at and where its first beat is, by which it can [go by a clock](#music-by-a-clock). |
 | Listener | Where the player hears from: the active camera. |
 | Falloff | How a positioned sound fades with distance (`Audio::Falloff`: `minDistance`, `maxDistance`, `rolloff`, in metres). |
 | Event sound | A [definition](glossary.md#definition) (`Audio::EventSound`, under `defs/sounds`) that says what a [cue](cues.md) sounds like, or a tag while it is held. |
@@ -649,7 +650,7 @@ const double place = audio.PlayPositionAt(music, struck - audio.OutputDelay());
 
 **Tempo** is `Time::MusicClock`: where the music is in crotchets at any time, how fast it goes, and when it will be at a place,
 which is what a note to be sent ahead needs. Whoever leads sets it, and whoever goes by it need not know who that is: a game playing a recording whose
-tempo it knows, from `PlayPositionAt`, or [another's clock that is followed](ui.md#following-anothers-clock).
+tempo it knows, from `PlayPositionAt`, or [another's clock that is followed](ui.md#following-anothers-clock). A recording can also [go by it](#music-by-a-clock).
 
 ```cpp
 Time::MusicClock clock;
@@ -659,6 +660,47 @@ clock.SetTempo(*clock.TimeOf(64.0), 96.0); // slower from the 64th crotchet, wit
 
 With no device the mixer begins with the clock, so a fed note's time is the seconds of output mixed since the clock's epoch,
 and a suite judges the same performance the same way each run.
+
+### Music by a clock
+
+A recording that says its tempo goes by a `Time::MusicClock`, whoever leads that: the engine's own, or [another's that is followed](ui.md#following-anothers-clock).
+
+```yaml
+# defs/music/march.yaml
+version: 1
+sound: audio/music/march.flac
+tempo: 96                      # crotchets a minute, as it was played
+firstBeat: 0.35                # seconds into the file, 0 when left out
+```
+
+```cpp
+audio.PlayMusic("audio/music/march.flac");
+audio.SetMusicClock(&clock);   // once a frame: a MusicClock of the game's, or follower.Music(); null for none
+```
+
+- **The clock's crotchet 0 is the piece's first beat.** Music that loops goes round as often as it takes. Before the clock has a place, where it stands, and slower than a quarter or faster than four times the piece's own tempo, it is silent.
+- **It is heard when the clock has it**, `OutputDelay` counted, so with [JACK](#by-jack) a beat leaves the card on the beat. What another output's device adds is not known, and it is that much late.
+- **It is resampled, so its pitch goes with its speed**: 17 cents for 1 %, a semitone for 6. At its own tempo it is its file, to the bit. [Why so](decisions.md#audio)
+- **Small errors are taken up slowly**, over half a second, by going at most 1 % faster or slower for it. It jumps only as the clock does, by a start, a stop, a continue or a song position, or where it is more than a tenth of a second off. What it leaves is faded out and what it comes to in, in 2.7 ms each.
+- **With no clock it goes on from where it is at its own tempo**, and music that says no tempo is played as ever, to the bit, clock or none. So are the pieces of a playlist, which fade by their own lengths.
+- **`SetPitch` does nothing to it**, and `PlayPositionAt` says how long it has played, not where in the file it is: the clock says that. So a clock is never set from the place of a piece that goes by it.
+- **It is decoded whole**, 23 MB for each minute of stereo, since the clock may ask for any of it at any time.
+
+How far its beats are from the clock's, in milliseconds, by the suite: a tick each crotchet, in 28 seconds that begin at 120 a minute, the change after four, and the clock told anew each frame (2026-12-30):
+
+| The clock | Mostly (root mean square) | At worst | At the end |
+| --- | --- | --- | --- |
+| Steady, at 0.8 to 1.25 of its tempo | 0.00 | 0.01 | 0.01 |
+| Each time out by 1, at random | 0.14 | 0.32 | 0.30 |
+| At once to 125 | 0.05 | 0.33 | 0.00 |
+| At once to 140 | 0.16 | 1.18 | 0.00 |
+| At once to 100 | 0.26 | 1.63 | 0.00 |
+| To 140 over 4 s | 0.72 | 2.02 | 0.00 |
+| To 100 over 16 s | 1.06 | 1.56 | 0.02 |
+
+What a followed clock is itself out by [comes on top](ui.md#following-anothers-clock). `AudioCounters::musicLate` says how late the music is by its clock now.
+
+A piece resampled costs the mixer 17 µs for each 10 ms, and 2 at its own tempo; 40 sounds beside it cost 55 (roughly, on a busy machine, 2026-12-30; [the benchmark](build-and-gates.md#benchmark)).
 
 ### Sounds on entities
 
@@ -1065,7 +1107,7 @@ for (const Audio::HeardSound &sound : shell.Audio()->Heard())
 
 ### In the shell
 
-The shell makes the audio system at start-up with the content's duck rules, sound ranks and surfaces, sets each bus and the rooms from the settings (`audio.master`,
+The shell makes the audio system at start-up with the content's duck rules, music pieces, sound ranks and surfaces, sets each bus and the rooms from the settings (`audio.master`,
 `audio.music`, ..., `audio.rooms` in the config's user layer, 1 when unset) and how many sounds the walls give back (`audio.reflections`, 8 when unset), puts on the [headphones](#headphones) if `audio.headphones` is `true`, and plays `audio/music/drift.flac`
 if the content has it, as the test content does. These console commands drive it:
 
@@ -1123,6 +1165,7 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 - A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - WAV, FLAC and MP3 only.
+- Music by a clock has one tempo from end to end: a recording that wanders is as far off the clock as it wandered. A piece of more than two channels cannot go by one.
 - By JACK the mixer runs in real time, where miniaudio's own locks, held for some instructions as a sound starts or stops, could have it wait for the game's thread. Not met yet.
 - Live input is JACK's alone, at 48 kHz, and nothing keeps a microphone from howling but that it starts unheard. The [sound lab](sample-game.md#the-sound-lab) cuts a howl by its level and its pitch, which a game may copy.
 - A loop held by several entities is one sound an entity, with no bound but the mixer's.
@@ -1152,6 +1195,7 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/include/jettison/audio/LiveInput.h`: what a game listens to and treats of [live input](#live-input); `src/LiveInputNode.h`, that in the mix; `src/JackClient.h`, the machine's JACK.
   `tests/FakeJack.cpp` is the suite's own JACK.
 - `source/engine/audio/src/MixClock.h`: the frame the mixer is at by the steady clock; `source/engine/time/include/jettison/time/MusicClock.h`, tempo and place in the music.
+- `source/engine/audio/include/jettison/audio/MusicPieces.h`: the pieces' definitions; `src/ClockedMusic.h`, a piece as it goes by the clock; `tests/MusicTests.cpp`, how far it is off.
 - `source/engine/audio/src/PitchResampler.h`: what the mixer pitches a sound with, miniaudio's own sums in less time.
 - `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions, their doors, and what is heard of them where the listener is;
   `src/RoomNode.h`, the three heard in the mix.

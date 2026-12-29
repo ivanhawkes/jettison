@@ -273,7 +273,7 @@ How: [UI, input and localisation](ui.md).
 | Dev tools and console | In | ImGui, with commands and console variables bound through reflection |
 | Input | In | Actions, stacked contexts, rebinding saved in settings, gamepads read a player each, joysticks named by device |
 | MIDI input | In | Notes, pedals and all else with their times, by the kernel's sequencer, or fed ([J207](kanban/02-in-progress/audio-and-animation/p1-ft-j207-instruments-by-jack-and-midi.md)) |
-| Following another's MIDI clock | In | Its tempo and place out of ticks that jitter, with start, stop, continue and song position ([UI](ui.md#following-anothers-clock)); recorded music that goes by it is open ([J207](kanban/02-in-progress/audio-and-animation/p1-ft-j207-instruments-by-jack-and-midi.md)) |
+| Following another's MIDI clock | In | Its tempo and place out of ticks that jitter, with start, stop, continue and song position ([UI](ui.md#following-anothers-clock)) |
 | MIDI output | In | Parts for instruments, and a clock for gear to follow, each at its own time by the kernel; no system exclusive ([UI](ui.md#midi-output)) |
 | Localisation | In | String tables per language through the VFS, with formatting and plurals; more is [J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md) |
 | Subtitles and captions | In | Speech, sounds and films in words, cut and timed by the engine and drawn by a game's document ([J150](kanban/03-done/ui-and-localisation/p3-ft-j150-subtitles.md)) |
@@ -294,6 +294,7 @@ How: [audio](audio.md).
 | Ducking | In | Music gives way to speech, by rules a game writes as data ([J147](kanban/03-done/audio-and-animation/p3-ft-j147-music-lowered-under-speech.md)) |
 | Reverb | In | By the [rooms](audio.md#rooms) the listener is in or hears through a [door](audio.md#doors), three at most, boxes in the scene or a model and how each sounds as data ([J148](kanban/03-done/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md), [J181](kanban/03-done/audio-and-animation/p4-ft-j181-a-room-heard-from-outside-it.md)); outdoors, air that dulls what is far and two echoes ([J184](kanban/03-done/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md)); reflections and headphones by [the epic after it](kanban/00-epics/audio-and-animation/p4-ep-j180-environmental-audio-of-our-own.md) |
 | Where the music was as a note was struck | In | [One clock](audio.md#the-time-of-a-note) for both, and a tempo that may change under it ([J207](kanban/02-in-progress/audio-and-animation/p1-ft-j207-instruments-by-jack-and-midi.md)) |
+| Recorded music at another tempo | In | [By a clock](audio.md#music-by-a-clock), the game's or other gear's, its pitch going with its speed (J207) |
 | Instruments and microphones, live | In | [By JACK](audio.md#live-input), on Linux: judged as they came, and heard with a game's effects in the block they came in. The effects are the game's (J207) |
 | Sounds for cues | In | A game maps events, clips' events and any cue of its own to sounds as data |
 
