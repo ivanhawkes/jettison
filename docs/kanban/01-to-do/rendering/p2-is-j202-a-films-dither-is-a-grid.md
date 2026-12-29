@@ -33,8 +33,22 @@ Since [J175](../../03-done/rendering/p4-ft-j175-the-last-rounding-dithered.md) a
 
 It takes 52 ms a picture at 3840 x 2160 for 27, beside x264's 165. A flat grey, of no grain at all, still gets a pattern two pixels wide, which x264 takes off. A test holds the grid under 0.05 on a wall's grain, where the ordered dither has 0.28, and J175's test that a slow gradient has no steps passes.
 
+**J175's dusk sky,** 2000 x 1200 of three pictures at 3840 x 2160, `--best`, eight samples, encoded as a film is (2026-12-30). Off is as [J175](../../03-done/rendering/p4-ft-j175-the-last-rounding-dithered.md) has it, in levels of 255 once blurred as an eye does, by a player that rounds to 8 bits and by one that
+dithers, but from the 10 bits the colour is changed by way of; the grid is as above. The size is of one second.
+
+| | Off | Worst | The grid | MB |
+| --- | --- | --- | --- | --- |
+| Before J175 | 0.389, 0.352 | 1.91, 1.55 | 0.020 | 1.7 |
+| Ordered, J175 | 0.186, 0.078 | 0.80, 0.77 | 0.279 | 3.2 |
+| **Scattered: now** | 0.197, 0.106 | 1.17, 1.07 | 0.037 | 3.2 |
+| The same, `-aq-strength` 1.5 | 0.177, 0.070 | 0.85, 0.68 | 0.036 | 4.4 |
+| `--bits 10` | 0.131, 0.067 | 0.79, 0.43 | 0.005 | 1.3 |
+
+It is not quite as smooth as with the grid, and far nearer that than what J175 mended: with the contrast blown up 14 times it has no steps, but a few blocks show faintly. Before the encoder the two are alike (0.166 and 0.171, 0.035 both): x264 smooths off more of what is scattered. More of its rate to what is
+flat, 1.5 for 1.3, makes the sky smoother than it ever was at 8 bits, and every film larger: a second of `moves` is 5.0 MB for 3.5. So it is left as it is, unless the user sees the blocks.
+
 ## What remains
 
-- **J175's dusk sky** measured again, at full size: only the test's gradient has been.
+- **The user's eye,** on a film's plain walls and on that sky.
 
 **Done when** the user finds a film's plain walls clean and that sky is as smooth as it was.
