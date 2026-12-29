@@ -315,7 +315,7 @@ output.Update(music);         // once a frame, a Time::MusicClock, or follower.M
 - **What has gone is told**, for a game to show or record, by `Tell`: each message, at the `Update` after its time.
 - **For a test**, `MidiOutput` made with a function gives that each message instead and touches nothing of the machine's.
 
-How late a tick is at 120 a minute, in milliseconds, over five minutes of each: a debug build on a busy machine, 60 frames a second and slower, to a port of the suite's own (2026-12-30). An instrument's cable and USB come after, and are not in it:
+How late a tick is at 120 a minute, in milliseconds, over five minutes of each, by [a benchmark](build-and-gates.md#benchmark), since it is the machine's to say and no suite's: a debug build on a busy machine, 60 frames a second and slower, to a port of the suite's own (2026-12-30). An instrument's cable and USB come after, and are not in it:
 
 | Clock | Late by: middle | Spread (root mean square) | Least to most | From one tick to the next out by: middle | 99 in 100 | Most |
 | --- | --- | --- | --- | --- | --- | --- |

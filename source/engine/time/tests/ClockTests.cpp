@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <thread>
 
 using namespace Jettison::Time;
 using namespace std::chrono_literals;
@@ -27,6 +28,22 @@ TEST_CASE("RealClock: a long frame is clamped, and an instant before the last is
 	// A breakpoint held for a minute.
 	CHECK(clock.Tick(start + 60s).count() == doctest::Approx(0.1));
 	CHECK(clock.Tick(start + 30s).count() == 0.0);
+}
+
+
+TEST_CASE("Another clock is read again where its reader was kept waiting between the two")
+{
+	int reading = 0;
+	const auto start = RealClock::Clock::now();
+	const auto [said, at] = ReadWithTime(
+	    [&]
+	    {
+		    if (++reading == 1)
+			    std::this_thread::sleep_for(20ms);
+		    return reading;
+	    });
+	CHECK(said > 1);
+	CHECK(at >= start + 20ms);
 }
 
 

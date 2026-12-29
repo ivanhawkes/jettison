@@ -2,9 +2,37 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
+#include <type_traits>
+#include <utility>
 
 namespace Jettison::Time
 {
+// What another clock says, and when by the steady clock it said so. The two are read one after the
+// other, and a thread that is kept waiting between them has them apart by as long: it reads them again
+// until they are as good as at once, or has the nearest of some.
+template <typename Read> auto ReadWithTime(Read read)
+{
+	using Clock = std::chrono::steady_clock;
+	constexpr int kMostReadings = 8;
+	constexpr std::chrono::microseconds kAtOnce{20};
+	std::optional<std::pair<std::invoke_result_t<Read &>, Clock::time_point>> nearest;
+	Clock::duration least = Clock::duration::max();
+	for (int reading = 0; reading < kMostReadings && least > kAtOnce; ++reading)
+	{
+		const Clock::time_point before = Clock::now();
+		auto said = read();
+		const Clock::duration took = Clock::now() - before;
+		if (took < least)
+		{
+			least = took;
+			nearest.emplace(std::move(said), before + took / 2);
+		}
+	}
+	return *nearest;
+}
+
+
 // Wall-clock time for presentation: frame deltas, UI animation, profiling. Never read by
 // simulation code. Monotonic (steady_clock, which is CLOCK_MONOTONIC on Linux), so a change to the
 // system time does not become a frame of minus an hour.

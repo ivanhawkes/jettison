@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -40,14 +41,24 @@ inline bool HasSequencer()
 }
 
 
+// What an instrument has as the time of what it is sent: when it came, or when it was to come, by the
+// clock of the queue that whoever sent it had the kernel send it by. That does not depend on how busy
+// the machine is.
+enum class Stamp : std::uint8_t
+{
+	Came,
+	Due
+};
+
+
 // An instrument of this process's own, plugged in for as long as it is: a client of the kernel's
 // sequencer with one port to play by and to hear by, which no other program is to route to or from, so
 // none shows it.
 class Instrument
 {
   public:
-	explicit Instrument(const std::string &name)
-	    : m_sequencer{::open("/dev/snd/seq", O_RDWR | O_NONBLOCK | O_CLOEXEC)}
+	explicit Instrument(const std::string &name, Stamp stamp = Stamp::Came)
+	    : m_sequencer{::open("/dev/snd/seq", O_RDWR | O_NONBLOCK | O_CLOEXEC)}, m_stamp{stamp}
 	{
 		REQUIRE(m_sequencer.Get() >= 0);
 		int client = 0;
@@ -77,14 +88,7 @@ class Instrument
 
 		// Once it has started, which waits for the interrupt of the timer that all clocks share.
 		std::this_thread::sleep_for(std::chrono::milliseconds{20});
-		for (int reading = 0; reading < 32; ++reading)
-		{
-			snd_seq_queue_status status{};
-			status.queue = m_queue;
-			REQUIRE(::ioctl(m_sequencer.Get(), SNDRV_SEQ_IOCTL_GET_QUEUE_STATUS, &status) == 0);
-			m_began = std::min(m_began, Clock::now() - DurationOf(status.time));
-			std::this_thread::sleep_for(std::chrono::microseconds{300});
-		}
+		m_began = Began(m_queue);
 		snd_seq_port_info port{};
 		port.addr.client = static_cast<unsigned char>(client);
 		std::strncpy(port.name, (name + " MIDI 1").c_str(), sizeof(port.name) - 1);
@@ -92,7 +96,8 @@ class Instrument
 		                  SNDRV_SEQ_PORT_CAP_WRITE | SNDRV_SEQ_PORT_CAP_SUBS_WRITE |
 		                  SNDRV_SEQ_PORT_CAP_NO_EXPORT;
 		port.type = SNDRV_SEQ_PORT_TYPE_MIDI_GENERIC;
-		port.flags = SNDRV_SEQ_PORT_FLG_TIMESTAMP | SNDRV_SEQ_PORT_FLG_TIME_REAL;
+		if (stamp == Stamp::Came)
+			port.flags = SNDRV_SEQ_PORT_FLG_TIMESTAMP | SNDRV_SEQ_PORT_FLG_TIME_REAL;
 		port.time_queue = static_cast<unsigned char>(m_queue);
 		REQUIRE(::ioctl(m_sequencer.Get(), SNDRV_SEQ_IOCTL_CREATE_PORT, &port) == 0);
 		m_own = port.addr;
@@ -120,6 +125,46 @@ class Instrument
 	}
 
 
+	// Has the kernel send one of a clock's at a time, whatever this process does then.
+	void Later(int type, Clock::time_point at) const
+	{
+		const auto time = std::chrono::nanoseconds{at - m_began};
+		const auto seconds = std::chrono::floor<std::chrono::seconds>(time);
+		snd_seq_event event{};
+		event.type = static_cast<snd_seq_event_type_t>(type);
+		event.flags = SNDRV_SEQ_TIME_STAMP_REAL | SNDRV_SEQ_TIME_MODE_ABS;
+		event.time.time = {
+		    static_cast<unsigned>(seconds.count()), static_cast<unsigned>((time - seconds).count())};
+		event.queue = static_cast<unsigned char>(m_queue);
+		Send(event);
+	}
+
+
+	// Has it hear what it plays as well: what the kernel then stamps for it and for whoever listens to
+	// it is of one moment.
+	void HearItself() const
+	{
+		snd_seq_port_subscribe own{};
+		own.sender = m_own;
+		own.dest = m_own;
+		REQUIRE(::ioctl(m_sequencer.Get(), SNDRV_SEQ_IOCTL_SUBSCRIBE_PORT, &own) == 0);
+	}
+
+
+	// How many messages more the kernel holds for the one who listens to it, until those are read.
+	int Room() const
+	{
+		snd_seq_query_subs listener{};
+		listener.root = m_own;
+		listener.type = SNDRV_SEQ_QUERY_SUBS_READ;
+		REQUIRE(::ioctl(m_sequencer.Get(), SNDRV_SEQ_IOCTL_QUERY_SUBS, &listener) == 0);
+		snd_seq_client_pool pool{};
+		pool.client = listener.addr.client;
+		REQUIRE(::ioctl(m_sequencer.Get(), SNDRV_SEQ_IOCTL_GET_CLIENT_POOL, &pool) == 0);
+		return pool.input_free;
+	}
+
+
 	void Exclusive(const std::vector<std::uint8_t> &piece) const
 	{
 		snd_seq_event event{};
@@ -130,8 +175,9 @@ class Instrument
 	}
 
 
-	// What was sent to it since the last call, each with its time by the kernel.
-	std::vector<MidiMessage> Heard() const
+	// What was sent to it since the last call, each with its time by the kernel: the epoch for what was
+	// due and was given to no queue. The sender is still to be there for one that has those.
+	std::vector<MidiMessage> Heard()
 	{
 		std::vector<MidiMessage> heard;
 		std::array<snd_seq_event, 256> events;
@@ -146,19 +192,45 @@ class Instrument
 			for (const snd_seq_event &event :
 			     std::span{events}.first(static_cast<std::size_t>(count) / sizeof(snd_seq_event)))
 				if (std::vector<std::uint8_t> bytes = BytesOf(event); !bytes.empty())
-					heard.push_back(
-					    {.at = m_began + DurationOf(event.time.time),
-					     .port = 0,
-					     .bytes = std::move(bytes)});
+					heard.push_back({.at = TimeOf(event), .port = 0, .bytes = std::move(bytes)});
 		}
 	}
 
   private:
+	// When a queue's clock began. It is never ahead, so the least of some readings is the nearest.
+	Clock::time_point Began(int queue) const
+	{
+		Clock::time_point began = Clock::time_point::max();
+		for (int reading = 0; reading < 32; ++reading)
+		{
+			snd_seq_queue_status status{};
+			status.queue = queue;
+			REQUIRE(::ioctl(m_sequencer.Get(), SNDRV_SEQ_IOCTL_GET_QUEUE_STATUS, &status) == 0);
+			began = std::min(began, Clock::now() - DurationOf(status.time));
+			std::this_thread::sleep_for(std::chrono::microseconds{300});
+		}
+		return began;
+	}
+
+
+	Clock::time_point TimeOf(const snd_seq_event &event)
+	{
+		if (m_stamp == Stamp::Came)
+			return m_began + DurationOf(event.time.time);
+		if (event.queue == SNDRV_SEQ_QUEUE_DIRECT)
+			return {};
+		if (!m_theirs.contains(event.queue))
+			m_theirs[event.queue] = Began(event.queue);
+		return m_theirs[event.queue] + DurationOf(event.time.time);
+	}
+
+
 	void Send(snd_seq_event event, const std::vector<std::uint8_t> &extra = {}) const
 	{
 		event.source = m_own;
 		event.dest = {SNDRV_SEQ_ADDRESS_SUBSCRIBERS, 0};
-		event.queue = SNDRV_SEQ_QUEUE_DIRECT;
+		if ((event.flags & SNDRV_SEQ_TIME_STAMP_MASK) != SNDRV_SEQ_TIME_STAMP_REAL)
+			event.queue = SNDRV_SEQ_QUEUE_DIRECT;
 		std::vector<std::uint8_t> bytes(sizeof(event) + extra.size());
 		std::memcpy(bytes.data(), &event, sizeof(event));
 		std::ranges::copy(extra, bytes.begin() + sizeof(event));
@@ -166,9 +238,13 @@ class Instrument
 	}
 
 	Core::UniqueDescriptor m_sequencer;
+	Stamp m_stamp;
 	snd_seq_addr m_own{};
 	int m_queue{0};
-	Clock::time_point m_began{Clock::time_point::max()};
+	Clock::time_point m_began;
+
+	// When the clocks began of the queues that it was sent by.
+	std::map<int, Clock::time_point> m_theirs;
 };
 
 

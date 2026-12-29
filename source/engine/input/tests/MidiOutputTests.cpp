@@ -421,6 +421,53 @@ TEST_CASE("MIDI output: gear is with the music through stops, jumps, tempos and 
 }
 
 
+TEST_CASE("MIDI output: gear is in time with another's clock that is followed, though that jitters")
+{
+	Played played;
+	played.output->SendClock(0, true);
+	MidiFollower follower{7};
+	const Clock::time_point start = kStart + 1s;
+	Time::MusicClock real;
+	real.Set(start, 0.0, 120.0);
+
+	// Its ticks as a computer sends them, 1 ms out, before it starts too, as most gear has it. They are
+	// heard a frame late.
+	std::mt19937_64 random{5};
+	std::normal_distribution<double> spread{0.0, 0.001};
+	std::vector<MidiMessage> given;
+	for (int tick = -48; tick < 960; ++tick)
+	{
+		if (tick == 0)
+			given.push_back({.at = start - 10ms, .port = 7, .bytes = {0xFA}});
+		given.push_back(
+		    {.at = start + std::chrono::round<Clock::duration>(
+		                       std::chrono::duration<double>{tick / 48.0 + spread(random)}),
+		     .port = 7,
+		     .bytes = {0xF8}});
+	}
+	std::size_t next = 0;
+	for (; next < given.size(); played.now += kFrame)
+	{
+		for (; next < given.size() && given[next].at <= played.now; ++next)
+			follower.Hear(given[next]);
+		played.output->Update(follower.Music(), played.now);
+	}
+	CHECK(played.Of(0xFA).size() == 1);
+	CHECK(played.Of(0xFC).empty());
+	const std::vector<MidiMessage> ticks = played.Of(0xF8);
+	REQUIRE(ticks.size() > 900);
+
+	// From two crotchets on the follower has the tempo.
+	double worst = 0.0;
+	for (std::size_t tick = 48; tick < ticks.size(); ++tick)
+		worst = std::max(
+		    worst, std::abs(Milliseconds(
+		               ticks[tick].at - real.TimeOf(static_cast<double>(tick) / 24.0).value())));
+	MESSAGE("at worst " << worst << " ms out");
+	CHECK(worst < 1.5);
+}
+
+
 TEST_CASE("MIDI output: a message of its own time goes then, whatever the music does, and is let go of")
 {
 	Played played;

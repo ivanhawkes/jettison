@@ -1186,9 +1186,12 @@ TEST_CASE("The lab: its clock that comes back is not followed, and none is sent 
 {
 	Played lab;
 	LabMidi &midi = lab.game.Midi();
+
+	// All of a time before the clock is turned off, however long the test takes.
+	const std::chrono::steady_clock::time_point came = std::chrono::steady_clock::now();
 	const auto tick = [&]
 	{
-		midi.Port().Feed({.at = std::chrono::steady_clock::now(), .port = 0, .bytes = {0xFA}});
+		midi.Port().Feed({.at = came, .port = 0, .bytes = {0xFA}});
 		midi.Update(nullptr);
 	};
 	midi.SetLed("fed");

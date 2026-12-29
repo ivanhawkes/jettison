@@ -6,15 +6,19 @@
 #include <sound/asequencer.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstddef>
 #include <optional>
 #include <string>
-#include <thread>
+#include <utility>
 #include <vector>
 
 #include <jettison/test/LogCapture.h>
 
 #include "Fixture.h"
+#include "MidiSequencer.h"
 
 using namespace Jettison;
 using namespace Jettison::Input;
@@ -29,6 +33,20 @@ std::vector<MidiMessage> TakeAll(MidiInput &midi, std::size_t count)
 	    [&]
 	    {
 		    for (MidiMessage &message : midi.Take())
+			    all.push_back(std::move(message));
+		    return all.size() >= count;
+	    }));
+	return all;
+}
+
+
+std::vector<MidiMessage> HearAll(Instrument &instrument, std::size_t count)
+{
+	std::vector<MidiMessage> all;
+	static_cast<void>(Within(
+	    [&]
+	    {
+		    for (MidiMessage &message : instrument.Heard())
 			    all.push_back(std::move(message));
 		    return all.size() >= count;
 	    }));
@@ -71,7 +89,7 @@ TEST_CASE("MIDI: what is fed is taken once, whole and in order, and is all there
 }
 
 
-TEST_CASE("MIDI: each message of an instrument comes as its bytes, with the time it was sent")
+TEST_CASE("MIDI: each message of an instrument comes as its bytes")
 {
 	if (!HasSequencer())
 	{
@@ -87,7 +105,6 @@ TEST_CASE("MIDI: each message of an instrument comes as its bytes, with the time
 	CHECK(midi.Open(name + " MIDI 1") == port);
 	CHECK(midi.Connected(port));
 
-	const Clock::time_point before = Clock::now();
 	piano.Note(true, 60, 90);
 	piano.Control(SNDRV_SEQ_EVENT_CONTROLLER, 64, 127);
 	piano.Control(SNDRV_SEQ_EVENT_PITCHBEND, 0, 0);
@@ -103,7 +120,6 @@ TEST_CASE("MIDI: each message of an instrument comes as its bytes, with the time
 	piano.Control(SNDRV_SEQ_EVENT_CLOCK, 0, 0);
 	piano.Exclusive({2, 3, 0xF7});
 	piano.Note(false, 60, 30);
-	const Clock::time_point after = Clock::now();
 
 	std::vector<std::uint8_t> exclusive = first;
 	exclusive.insert(exclusive.end(), {2, 3, 0xF7});
@@ -117,10 +133,47 @@ TEST_CASE("MIDI: each message of an instrument comes as its bytes, with the time
 		CAPTURE(index);
 		CHECK(came[index].bytes == sent[index]);
 		CHECK(came[index].port == port);
+	}
+}
 
-		// The clock the two are read by differs by an interrupt's lateness.
-		CHECK(came[index].at > before - 1ms);
-		CHECK(came[index].at < after + 1ms);
+
+TEST_CASE("MIDI: a message's time is the kernel's as it came, however late it is read")
+{
+	if (!HasSequencer())
+	{
+		MESSAGE("not checked: the machine has no MIDI sequencer");
+		return;
+	}
+	const std::string name = NameOf("late");
+	Instrument drums{name};
+	drums.HearItself();
+	std::atomic<bool> held{true};
+	std::atomic<std::size_t> count{0};
+	std::vector<MidiMessage> came;
+
+	// Whoever reads them is held up at the first until all of them have come.
+	MidiSequencer sequencer{[&](MidiMessage message)
+	                        {
+		                        static_cast<void>(Within([&] { return !held; }));
+		                        came.push_back(std::move(message));
+		                        ++count;
+	                        }};
+	sequencer.Listen(name + " MIDI 1", 0);
+	constexpr std::size_t kTicks = 30;
+	constexpr Clock::duration kApart = 10ms;
+	const Clock::time_point start = Clock::now() + 100ms;
+	for (std::size_t tick = 0; tick < kTicks; ++tick)
+		drums.Later(SNDRV_SEQ_EVENT_CLOCK, start + tick * kApart);
+	const std::vector<MidiMessage> stamped = HearAll(drums, kTicks);
+	held = false;
+	REQUIRE(stamped.size() == kTicks);
+	REQUIRE(Within([&] { return count == kTicks; }));
+
+	// Nearer to its own time than to the next one's.
+	for (std::size_t tick = 0; tick < kTicks; ++tick)
+	{
+		CAPTURE(tick);
+		CHECK(std::chrono::abs(came[tick].at - stamped[tick].at) < kApart / 2);
 	}
 }
 
@@ -140,12 +193,13 @@ TEST_CASE("MIDI: none is lost while nobody takes them, and their times never go 
 	std::vector<Clock::time_point> sent;
 	for (int index = 0; index < kCount; ++index)
 	{
+		// Far faster than a cable's 1000 a second, a burst at a time, and more in all than the kernel
+		// holds for a thread that is kept waiting.
+		constexpr int kBurst = 100;
+		if (index % kBurst == 0)
+			REQUIRE(Within([&] { return piano.Room() > kBurst; }));
 		sent.push_back(Clock::now());
 		piano.Note(index % 2 == 0, index % 128, index / 128 % 127 + 1);
-
-		// Far faster than a cable's 1000 a second, a burst at a time.
-		if (index % 100 == 99)
-			std::this_thread::sleep_for(2ms);
 	}
 	const std::vector<MidiMessage> came = TakeAll(midi, kCount);
 	REQUIRE(came.size() == kCount);
@@ -225,23 +279,27 @@ TEST_CASE("MIDI: a clock that comes by a port is followed")
 		return;
 	}
 	const std::string name = NameOf("drums");
-	const Instrument drums{name};
+	Instrument drums{name};
+	drums.HearItself();
 	MidiInput midi;
 	MidiFollower follower{midi, name + " MIDI 1"};
-	constexpr int kTicks = 96;
-	drums.Control(SNDRV_SEQ_EVENT_START, 0, 0);
-	const Clock::time_point start = Clock::now() + 1ms;
+	constexpr int kTicks = 48;
+	const Clock::time_point start = Clock::now() + 100ms;
+	drums.Later(SNDRV_SEQ_EVENT_START, start - 1ms);
 	for (int tick = 0; tick < kTicks; ++tick)
-	{
-		std::this_thread::sleep_until(start + tick * 5ms);
-		drums.Control(SNDRV_SEQ_EVENT_CLOCK, 0, 0);
-	}
-	for (const MidiMessage &message : TakeAll(midi, kTicks + 1))
+		drums.Later(SNDRV_SEQ_EVENT_CLOCK, start + tick * 10ms);
+
+	// As one follows it that is told of each by the kernel's own times.
+	MidiFollower told{0};
+	for (const MidiMessage &message : HearAll(drums, kTicks + 1))
+		told.Hear(message);
+	const std::vector<MidiMessage> came = TakeAll(midi, kTicks + 1);
+	REQUIRE(came.size() == kTicks + 1);
+	for (const MidiMessage &message : came)
 		follower.Hear(message);
 	CHECK(follower.Runs());
-	CHECK(follower.Locked());
-
-	// Roughly, for this process may have been kept waiting.
-	CHECK(follower.Tempo() == doctest::Approx(500.0).epsilon(0.1));
-	CHECK(follower.Music().PlaceAt(start + kTicks * 5ms).value() == doctest::Approx(4.0).epsilon(0.05));
+	REQUIRE(told.Tempo() > 0.0);
+	CHECK(follower.Tempo() == doctest::Approx(told.Tempo()).epsilon(0.01));
+	const Clock::time_point last = came.back().at;
+	CHECK(std::abs(follower.Music().PlaceAt(last).value() - told.Music().PlaceAt(last).value()) < 0.02);
 }

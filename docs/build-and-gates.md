@@ -1104,6 +1104,12 @@ build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Stru
 build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Music benchmark*'
 ```
 
+And how late the kernel sends [a MIDI clock's ticks](ui.md#midi-output), to a port of the suite's own: ten minutes, on a machine that is as busy as is asked about.
+
+```bash
+build/clang-debug/source/engine/input/jettison_input_tests --no-skip -tc='MIDI benchmark*'
+```
+
 ## Profiling
 
 A hitch, a frame now and then that takes far longer than the rest, is found without a profiler and in any build: `log frames debug` in the

@@ -10,6 +10,7 @@
 
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/core/Log.h>
+#include <jettison/time/Clock.h>
 
 namespace Jettison::Audio
 {
@@ -307,7 +308,6 @@ int JackClient::OnProcess(std::uint32_t frames, void *pSelf) noexcept
 	const Library &jack = Jack();
 	Block block{SamplesOf(self.m_left->m_pOwn, frames), SamplesOf(self.m_right->m_pOwn, frames), {}};
 
-	// The cycle's beginning by our clock, whichever JACK's own is.
 	block.at = Clock::now();
 	std::uint32_t frame = 0;
 	std::uint64_t began = 0;
@@ -315,7 +315,9 @@ int JackClient::OnProcess(std::uint32_t frames, void *pSelf) noexcept
 	float period = 0.0f;
 	if (jack.cycle(self.m_pClient, &frame, &began, &next, &period) == 0)
 	{
-		block.at -= std::chrono::microseconds{static_cast<std::int64_t>(jack.time() - began)};
+		// The cycle's beginning by our clock, whichever JACK's own is.
+		const auto [time, now] = Time::ReadWithTime([&] { return jack.time(); });
+		block.at = now - std::chrono::microseconds{static_cast<std::int64_t>(time - began)};
 		if (std::exchange(self.m_ran, true) && frame != self.m_next)
 			self.m_dropped.fetch_add(1, std::memory_order_relaxed);
 		self.m_next = frame + frames;

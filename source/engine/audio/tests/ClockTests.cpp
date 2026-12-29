@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -14,6 +15,7 @@
 #include <jettison/vfs/FileSystem.h>
 
 #include "../src/MixClock.h"
+#include "JackServer.h"
 
 using namespace Jettison;
 using namespace std::chrono_literals;
@@ -90,6 +92,24 @@ TEST_CASE("Mixer's clock: blocks asked for in bursts, late and by another crysta
 }
 
 
+TEST_CASE("Mixer's clock: what is read as a block goes by is read again")
+{
+	MixClock clock{Audio::kMixRate};
+	int reading = 0;
+	const int said = clock.Between(
+	    [&]
+	    {
+		    if (++reading == 1)
+		    {
+			    clock.Begin(0, Clock::time_point{1s});
+			    clock.End();
+		    }
+		    return reading;
+	    });
+	CHECK(said == 2);
+}
+
+
 TEST_CASE("Audio: where a sound was at a time is by that time, between blocks and ahead")
 {
 	const Vfs::FileSystem files = Sounds();
@@ -129,35 +149,38 @@ TEST_CASE("Audio: where a sound was at a time is by that time, between blocks an
 TEST_CASE("Audio: where a sound was at a time is the same whenever it is asked, as a device mixes")
 {
 	const Vfs::FileSystem files = Sounds();
-	AudioSystem audio(files, {.output = Audio::Output::Null});
+	JackServer server;
+	AudioSystem audio(files, {.output = Audio::Output::Jack});
+
+	// Blocks of 10 ms by the times that JACK says, which are even however late its thread is.
+	constexpr std::uint32_t kBlock = Audio::kMixRate / 100;
 	const SourceHandle first = audio.PlayFlat(kFilled, Bus::Effects, true);
-	std::this_thread::sleep_for(50ms);
+	server.Run(5, kBlock);
 	const SourceHandle second = audio.PlayFlat(kFilled, Bus::Effects, true);
-	std::this_thread::sleep_for(50ms);
-	const Clock::time_point struck = Clock::now();
-	const auto apart = [&]
-	{ return audio.PlayPositionAt(first, struck) - audio.PlayPositionAt(second, struck); };
-	const double were = apart();
-	CHECK(were > 0.02);
+	server.Run(5, kBlock);
+	const Clock::time_point struck = server.at;
+	const auto place = [&](SourceHandle sound) { return audio.PlayPositionAt(sound, struck); };
+	const double were = place(first);
+	CHECK(were == doctest::Approx(0.1).epsilon(0.01));
+	CHECK(place(second) == doctest::Approx(0.05).epsilon(0.01));
+
+	std::atomic<bool> done{false};
+	std::thread jack{[&]
+	                 {
+		                 server.Run(2000, kBlock);
+		                 done = true;
+	                 }};
 	int asked = 0;
 	int wrong = 0;
-	double least = audio.PlayPositionAt(first, struck);
-	double most = least;
-	while (Clock::now() < struck + 1s)
+	while (!done)
 	{
 		++asked;
 
-		// Out by half a block or more, where the two were read on either side of one.
-		wrong += std::abs(apart() - were) > 0.004 ? 1 : 0;
-		const double place = audio.PlayPositionAt(first, struck);
-		least = std::min(least, place);
-		most = std::max(most, place);
+		// Out by a block, were one mixed as it is read.
+		wrong += std::abs(place(first) - were) > 0.001 ? 1 : 0;
+		wrong += std::abs(place(second) - were + 0.05) > 0.001 ? 1 : 0;
 	}
-	audio.Update();
-	MESSAGE(
-	    asked << " asked; the place of one time went " << (most - least) * 1000.0
-	          << " ms, of blocks out by " << audio.Counters().clockSpread * 1000.0);
-
-	// One may fall where the device was held up, and its clock began anew.
-	CHECK(wrong <= 2);
+	jack.join();
+	MESSAGE(asked << " asked as it mixed");
+	CHECK(wrong == 0);
 }

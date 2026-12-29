@@ -105,7 +105,7 @@ void LabMidi::Follow(const Input::MidiMessage &message)
 		const std::uint8_t status = message.bytes.empty() ? std::uint8_t{0} : message.bytes.front();
 		if (status != kSongPosition && (status < kTick || status > kStop))
 			return;
-		if (PortName(message.port) == m_led && Clock::now() < m_ledUntil)
+		if (PortName(message.port) == m_led && message.at < m_ledUntil)
 			return;
 		clock = m_clocks
 		            .emplace(

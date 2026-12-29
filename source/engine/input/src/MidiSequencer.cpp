@@ -12,6 +12,7 @@
 #include <system_error>
 
 #include <jettison/core/Log.h>
+#include <jettison/time/Clock.h>
 
 namespace Jettison::Input
 {
@@ -132,17 +133,21 @@ void MidiSequencer::Receive(std::span<const std::byte> bytes)
 {
 	// How long ago each was stamped, by the queue's clock as it is now, is taken off the steady clock's
 	// now: the queue's has a start of its own, and an interrupt that comes late sets it back a little.
-	snd_seq_queue_status status{};
-	status.queue = m_client.Queue();
-	const Clock::time_point before = Clock::now();
-	if (::ioctl(m_client.Descriptor(), SNDRV_SEQ_IOCTL_GET_QUEUE_STATUS, &status) < 0)
+	int result = 0;
+	const auto [queueNow, now] = Time::ReadWithTime(
+	    [&]
+	    {
+		    snd_seq_queue_status status{};
+		    status.queue = m_client.Queue();
+		    result = ::ioctl(m_client.Descriptor(), SNDRV_SEQ_IOCTL_GET_QUEUE_STATUS, &status);
+		    return DurationOf(status.time);
+	    });
+	if (result < 0)
 	{
 		// Only for a queue that is not there, and ours is as long as we are.
 		Core::Log(Core::Severity::Error, kMidi, "MIDI has no clock: {}", Core::ErrnoText());
 		return;
 	}
-	const Clock::time_point now = before + (Clock::now() - before) / 2;
-	const Clock::duration queueNow = DurationOf(status.time);
 
 	while (bytes.size() >= sizeof(snd_seq_event))
 	{

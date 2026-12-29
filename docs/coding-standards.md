@@ -357,6 +357,10 @@ hold.
   `tests/Fixture.h` of its own (dock, physics, transit).
 - Serialisation has round-trip tests. Simulation has replay tests of the state hash
   ([simulation code](#simulation-code)).
+- A suite holds however busy the machine is. A time is given to what is tested, or judged by the stamps that a clock
+  other than the test's own thread gave (the kernel's, a frame's as told); nothing is judged by when a thread woke, and
+  what is waited for has a limit that only a hang reaches. How fast or how late something is, is a
+  [benchmark's](build-and-gates.md#benchmark), a case that is skipped and run by hand, with its figure in the docs.
 - GPU paths are covered by the headless [smoke test](glossary.md#smoke-test), judged on
   validation-layer output as well as exit status ([build and gates](build-and-gates.md)). An
   optional path is covered both on and forced off ([GPU code](#gpu-code)).

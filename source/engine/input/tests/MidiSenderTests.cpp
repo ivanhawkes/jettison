@@ -18,6 +18,7 @@
 #include <random>
 #include <ranges>
 #include <set>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -55,12 +56,46 @@ void Append(std::vector<MidiMessage> &to, std::vector<MidiMessage> from)
 // Updates it as a game does, for a while.
 void Frames(MidiOutput &output, const Time::MusicClock &music, Clock::duration duration)
 {
-	for (const Clock::time_point end = Clock::now() + duration; Clock::now() < end;)
+	const Clock::time_point end = Clock::now() + duration;
+	do
 	{
 		output.Update(music);
 		std::this_thread::sleep_for(8ms);
-	}
+	} while (Clock::now() < end);
 }
+
+
+// The same port twice, for a sender has each of a name: one says when each message came, and the other
+// when the kernel was to send it.
+struct Listened
+{
+	explicit Listened(const std::string &name) : cameTo{name}, dueTo{name, Stamp::Due}
+	{
+	}
+
+
+	// Whether so many come, with nothing done by whoever sent them meanwhile.
+	bool Hear(std::size_t count)
+	{
+		return Within(
+		    [&]
+		    {
+			    Append(came, cameTo.Heard());
+			    Append(due, dueTo.Heard());
+			    return came.size() >= count && due.size() >= count;
+		    });
+	}
+
+	Instrument cameTo;
+	Instrument dueTo;
+	std::vector<MidiMessage> came;
+	std::vector<MidiMessage> due;
+};
+
+
+// How far two of the kernel's clocks may be from the steady one, by an interrupt that is late: more
+// than that is another time. How late the kernel sends is the machine's, and the benchmark's to say.
+constexpr double kSameTime = 1.0;
 
 
 std::set<int> SoundingAfter(const std::vector<MidiMessage> &heard)
@@ -105,18 +140,18 @@ struct Out
 };
 
 
-Out Against(const std::vector<MidiMessage> &ticks, const Time::MusicClock &music)
+// Each against the nearest there is by the music.
+Out Against(std::span<const MidiMessage> ticks, const Time::MusicClock &music)
 {
 	Out out;
 	double before = 0.0;
-	for (std::size_t tick = 0; tick < ticks.size(); ++tick)
+	for (const MidiMessage &tick : ticks)
 	{
-		const std::optional<Clock::time_point> due = music.TimeOf(static_cast<double>(tick) / 24.0);
-		REQUIRE(due);
-		const double late = Milliseconds(ticks[tick].at - *due);
-		out.late.push_back(late);
-		if (tick > 0)
+		const double due = std::round(music.PlaceAt(tick.at).value() * 24.0) / 24.0;
+		const double late = Milliseconds(tick.at - music.TimeOf(due).value());
+		if (!out.late.empty())
 			out.steps.push_back(std::abs(late - before));
+		out.late.push_back(late);
 		before = late;
 	}
 	return out;
@@ -152,9 +187,9 @@ TEST_CASE("MIDI sent: each message comes as its bytes, at its time")
 		return;
 	}
 	const std::string name = NameOf("synth");
-	const Instrument synth{name};
+	Listened synth{name};
 	MidiOutput output;
-	CHECK(std::ranges::count(output.Ports(), name + " MIDI 1") == 1);
+	CHECK(std::ranges::count(output.Ports(), name + " MIDI 1") == 2);
 	for (const std::string &port : output.Ports())
 		CHECK_FALSE(port.starts_with("Jettison:"));
 	const std::uint32_t port = output.Open(name + " MIDI 1");
@@ -164,30 +199,25 @@ TEST_CASE("MIDI sent: each message comes as its bytes, at its time")
 	                              {0xE3, 1, 0},    {0xF1, 21},     {0xF2, 44, 2}, {0xF3, 7},
 	                              {0xF6},          {0xF8},         {0xFA},        {0xFB},
 	                              {0xFC},          {0xFE},         {0xFF}};
-	const Clock::time_point first = Clock::now() + 50ms;
+	const Clock::time_point first = Clock::now() + 500ms;
 	for (std::size_t index = 0; index < sent.size(); ++index)
 		output.Send({.at = first + index * 10ms, .port = port, .bytes = sent[index]});
-	std::vector<MidiMessage> heard;
-	CHECK(Within(
-	    [&]
-	    {
-		    Append(heard, synth.Heard());
-		    return heard.size() >= sent.size();
-	    }));
-	REQUIRE(heard.size() == sent.size());
+	CHECK(synth.Hear(sent.size()));
+	REQUIRE(synth.came.size() == sent.size());
+	REQUIRE(synth.due.size() == sent.size());
 	for (std::size_t index = 0; index < sent.size(); ++index)
 	{
 		CAPTURE(index);
-		CHECK(heard[index].bytes == sent[index]);
-		CHECK(Milliseconds(heard[index].at - first - index * 10ms) > -0.1);
-
-		// A busy machine may keep an interrupt waiting.
-		CHECK(Milliseconds(heard[index].at - first - index * 10ms) < 5.0);
+		CHECK(synth.came[index].bytes == sent[index]);
+		CHECK(synth.due[index].bytes == sent[index]);
+		CHECK(std::abs(Milliseconds(synth.due[index].at - first - index * 10ms)) < kSameTime);
+		CHECK(Milliseconds(synth.came[index].at - synth.due[index].at) > -kSameTime);
 	}
 }
 
 
-TEST_CASE("MIDI sent: how steady a clock is, led by the engine's and by another's that is followed")
+TEST_CASE(
+    "MIDI sent: a clock is on the beat by the kernel, which goes on while the program does nothing")
 {
 	if (!HasSequencer())
 	{
@@ -195,72 +225,90 @@ TEST_CASE("MIDI sent: how steady a clock is, led by the engine's and by another'
 		return;
 	}
 	const std::string name = NameOf("drums");
-	const Instrument drums{name};
+	Listened drums{name};
+	MidiOutput output;
+	output.SendClock(output.Open(name + " MIDI 1"), true);
+	Time::MusicClock music;
+	const Clock::time_point start = Clock::now() + 500ms;
+	music.Set(start, 0.0, 120.0);
+	Frames(output, music, 700ms);
+
+	// It has some two seconds more.
+	constexpr std::size_t kTicks = 72;
+	CHECK(drums.Hear(1 + kTicks));
+	REQUIRE(drums.due.size() > kTicks);
+	CHECK(drums.due[0].bytes == Bytes{0xFA});
+	CHECK(drums.due[0].at < start);
+	for (std::size_t tick = 0; tick < kTicks; ++tick)
+	{
+		CAPTURE(tick);
+		const MidiMessage &due = drums.due[1 + tick];
+		CHECK(due.bytes == Bytes{0xF8});
+		CHECK(
+		    std::abs(Milliseconds(due.at - music.TimeOf(static_cast<double>(tick) / 24.0).value())) <
+		    kSameTime);
+		CHECK(Milliseconds(drums.came[1 + tick].at - due.at) > -kSameTime);
+	}
+}
+
+
+// How late each comes depends on the machine and on what else it does, so that it is no suite's to
+// judge. Ten minutes, by hand (docs/ui.md, "MIDI output").
+TEST_CASE(
+    "MIDI benchmark: how late a clock's ticks come, led by the engine's and by another's that is "
+    "followed" *
+    doctest::skip())
+{
+	constexpr std::chrono::seconds kFor{300};
+	const std::string name = NameOf("drums");
+	Instrument drums{name};
+	const auto play = [&](const std::string &what, const Time::MusicClock &real, auto led)
 	{
 		MidiOutput output;
 		output.SendClock(output.Open(name + " MIDI 1"), true);
-		Time::MusicClock music;
-		music.Set(Clock::now() + 50ms, 0.0, 120.0);
-		Frames(output, music, 5s);
-		const std::vector<MidiMessage> ticks = OnlyTicks(drums.Heard());
-		CHECK(ticks.size() > 220);
-		Out out = Against(ticks, music);
-		out.Say("A clock led by the engine");
-		CHECK(out.late[out.late.size() / 2] < 1.0);
-	}
-	static_cast<void>(drums.Heard());
+		static_cast<void>(drums.Heard());
+		std::vector<MidiMessage> ticks;
+		for (const Clock::time_point end = Clock::now() + kFor; Clock::now() < end;)
+		{
+			output.Update(led());
+			std::this_thread::sleep_for(16ms);
+			Append(ticks, OnlyTicks(drums.Heard()));
+		}
+
+		// From two crotchets on a follower has the tempo.
+		constexpr std::size_t kSettled = 48;
+		REQUIRE(ticks.size() > kSettled);
+		Against(std::span{ticks}.subspan(kSettled), real).Say(what);
+	};
+	Time::MusicClock music;
+	music.Set(Clock::now() + 1s, 0.0, 120.0);
+	play("A clock led by the engine", music, [&]() -> const Time::MusicClock & { return music; });
 
 	// The other's ticks come as a computer sends them, 1 ms out, and are heard a frame late.
-	MidiOutput output;
-	output.SendClock(output.Open(name + " MIDI 1"), true);
 	MidiFollower follower{7};
-	Time::MusicClock real;
-	const Clock::time_point start = Clock::now() + 1100ms;
-	real.Set(start, 0.0, 120.0);
+	const Clock::time_point start = Clock::now() + 1s;
+	music.Set(start, 0.0, 120.0);
 	std::mt19937_64 random{5};
 	std::normal_distribution<double> spread{0.0, 0.001};
-	std::vector<MidiMessage> given;
-	for (int tick = -48; tick < 300; ++tick)
+	follower.Hear({.at = start - 10ms, .port = 7, .bytes = {0xFA}});
+	int next = 0;
+	const auto due = [&]
 	{
-		// It ticks before it starts, as most gear does.
-		if (tick == 0)
-			given.push_back({.at = start - 10ms, .port = 7, .bytes = {0xFA}});
-		const Clock::time_point at =
-		    start + std::chrono::round<Clock::duration>(
-		                std::chrono::duration<double>{tick / 48.0 + spread(random)});
-		given.push_back({.at = at, .port = 7, .bytes = {0xF8}});
-	}
-	std::size_t next = 0;
-	for (Clock::time_point now = Clock::now(); now < start + 5s; now = Clock::now())
-	{
-		for (; next < given.size() && given[next].at <= now; ++next)
-			follower.Hear(given[next]);
-		output.Update(follower.Music());
-		std::this_thread::sleep_for(8ms);
-	}
-	const std::vector<MidiMessage> heard = drums.Heard();
-	const std::vector<MidiMessage> ticks = OnlyTicks(heard);
-	CHECK(ticks.size() > 220);
-	CHECK(std::ranges::count(heard, Bytes{0xFA}, &MidiMessage::bytes) == 1);
-	CHECK(std::ranges::count(heard, Bytes{0xFC}, &MidiMessage::bytes) == 0);
-	Out all = Against(ticks, real);
-
-	// From two crotchets on the follower has the tempo.
-	Out out;
-	constexpr std::size_t kSettled = 48;
-	double before = 0.0;
-	for (std::size_t tick = kSettled; tick < ticks.size(); ++tick)
-	{
-		const double late =
-		    Milliseconds(ticks[tick].at - *real.TimeOf(static_cast<double>(tick) / 24.0));
-		out.late.push_back(late);
-		if (tick > kSettled)
-			out.steps.push_back(std::abs(late - before));
-		before = late;
-	}
-	out.Say("A clock led by another's, 1 ms out, from two crotchets on");
-	CHECK(out.late.back() < 8.0);
-	CHECK(all.late.size() == ticks.size());
+		return start + std::chrono::round<Clock::duration>(
+		                   std::chrono::duration<double>{next / 48.0 + spread(random)});
+	};
+	Clock::time_point at = due();
+	play(
+	    "A clock led by another's, 1 ms out", music,
+	    [&]() -> const Time::MusicClock &
+	    {
+		    for (; at <= Clock::now(); at = due())
+		    {
+			    follower.Hear({.at = at, .port = 7, .bytes = {0xF8}});
+			    ++next;
+		    }
+		    return follower.Music();
+	    });
 }
 
 
@@ -272,7 +320,7 @@ TEST_CASE("MIDI sent: what the kernel has is taken back, and nothing sounds once
 		return;
 	}
 	const std::string name = NameOf("organ");
-	const Instrument organ{name};
+	Instrument organ{name};
 	std::vector<MidiMessage> heard;
 	std::vector<MidiMessage> told;
 	{
@@ -290,10 +338,13 @@ TEST_CASE("MIDI sent: what the kernel has is taken back, and nothing sounds once
 		music.Set(Clock::now(), 0.0, 120.0);
 		Frames(output, music, 600ms);
 		music.SetTempo(Clock::now(), 0.0);
-		Frames(output, music, 100ms);
-		Append(heard, organ.Heard());
-		CHECK(heard.size() > 9);
-		CHECK(SoundingAfter(heard).empty());
+		CHECK(Within(
+		    [&]
+		    {
+			    output.Update(music);
+			    Append(heard, organ.Heard());
+			    return heard.size() > 9 && SoundingAfter(heard).empty() && IsStopped(heard);
+		    }));
 		const std::size_t stood = heard.size();
 		Frames(output, music, 500ms);
 		Append(heard, organ.Heard());
@@ -306,13 +357,15 @@ TEST_CASE("MIDI sent: what the kernel has is taken back, and nothing sounds once
 		    [&]
 		    {
 			    Append(heard, organ.Heard());
-			    return SoundingAfter(heard).contains(100);
+			    return SoundingAfter(heard).contains(100) && SoundingAfter(heard).size() > 3;
 		    }));
-		CHECK(SoundingAfter(heard).size() > 3);
 	}
-	Append(heard, organ.Heard());
-	CHECK(SoundingAfter(heard).empty());
-	CHECK(IsStopped(heard));
+	CHECK(Within(
+	    [&]
+	    {
+		    Append(heard, organ.Heard());
+		    return SoundingAfter(heard).empty() && IsStopped(heard);
+	    }));
 
 	// Whoever asked was told of the same.
 	CHECK(SoundingAfter(told).empty());
@@ -351,22 +404,32 @@ TEST_CASE(
 	{
 		CAPTURE(time);
 		std::optional<Instrument> left{std::in_place, name};
-		const Instrument right{name};
-		Frames(output, music, 700ms);
-		CHECK(output.Connected(port));
-		for (const Instrument *pOne : std::array<const Instrument *, 2>{&*left, &right})
+		Instrument right{name};
+		const auto play = [&](Instrument &one, std::size_t ticks)
 		{
-			const std::vector<MidiMessage> heard = pOne->Heard();
-			CHECK(OnlyTicks(heard).size() > 15);
+			std::vector<MidiMessage> heard;
+			CHECK(Within(
+			    [&]
+			    {
+				    output.Update(music);
+				    Append(heard, one.Heard());
+				    return OnlyTicks(heard).size() > ticks;
+			    }));
+			return heard;
+		};
+		for (Instrument *pOne : std::array<Instrument *, 2>{&*left, &right})
+		{
+			const std::vector<MidiMessage> heard = play(*pOne, 15);
+			CHECK(output.Connected(port));
 			CHECK(
 			    std::ranges::count_if(
 			        heard, [](const MidiMessage &message)
 			        { return message.bytes[0] == 0xFA || message.bytes[0] == 0xFB; }) == 1);
 		}
 		left.reset();
-		Frames(output, music, 300ms);
+		static_cast<void>(right.Heard());
+		static_cast<void>(play(right, 8));
 		CHECK(output.Connected(port));
-		CHECK(OnlyTicks(right.Heard()).size() > 8);
 	}
 	CHECK(Within(
 	    [&]
@@ -389,7 +452,7 @@ TEST_CASE("MIDI sent: no note is left by a program that a signal ends, but for S
 	{
 		CAPTURE(signal);
 		const std::string name = NameOf("held");
-		const Instrument held{name};
+		Instrument held{name};
 		const pid_t game = fork();
 		REQUIRE(game >= 0);
 		if (game == 0)
@@ -429,16 +492,21 @@ TEST_CASE("MIDI sent: no note is left by a program that a signal ends, but for S
 		waitpid(game, &status, 0);
 		CHECK(WIFSIGNALED(status));
 		CHECK(WTERMSIG(status) == signal);
-		Append(heard, held.Heard());
 		if (signal == SIGKILL)
 		{
+			Append(heard, held.Heard());
+
 			// What only another process, or the instrument itself, could let go.
 			CHECK(SoundingAfter(heard).size() > 5);
 			CHECK_FALSE(IsStopped(heard));
 			continue;
 		}
-		CHECK(SoundingAfter(heard).empty());
-		CHECK(IsStopped(heard));
+		CHECK(Within(
+		    [&]
+		    {
+			    Append(heard, held.Heard());
+			    return SoundingAfter(heard).empty() && IsStopped(heard);
+		    }));
 		MESSAGE(
 		    "signal " << signal << ": all let go " << Milliseconds(heard.back().at - killed)
 		              << " ms after it");
@@ -454,7 +522,7 @@ TEST_CASE("MIDI sent: a piano is heard and played to at once by its one port")
 		return;
 	}
 	const std::string name = NameOf("both");
-	const Instrument piano{name};
+	Instrument piano{name};
 	MidiInput input;
 	const std::uint32_t from = input.Open(name + " MIDI 1");
 	MidiOutput output;
@@ -469,7 +537,7 @@ TEST_CASE("MIDI sent: a piano is heard and played to at once by its one port")
 	part.push_back({1.9, {0xB0, 64, 0}});
 	output.SetPart(to, part);
 	Time::MusicClock music;
-	music.Set(Clock::now(), 0.0, 120.0);
+	music.Set(Clock::now() + 200ms, 0.0, 120.0);
 	std::vector<MidiMessage> heard;
 	for (int key = 60; key < 70; ++key)
 	{
@@ -480,13 +548,22 @@ TEST_CASE("MIDI sent: a piano is heard and played to at once by its one port")
 		Append(heard, piano.Heard());
 	}
 
+	std::vector<MidiMessage> played;
+	CHECK(Within(
+	    [&]
+	    {
+		    output.Update(music);
+		    Append(heard, piano.Heard());
+		    Append(played, input.Take());
+		    return heard.size() >= part.size() && played.size() >= 20;
+	    }));
+
 	// Each has the other's and not its own.
 	CHECK(heard.size() == part.size());
 	CHECK(
 	    std::ranges::all_of(
 	        heard, [](const MidiMessage &message)
 	        { return message.bytes[0] == 0xB0 || message.bytes[1] < 40; }));
-	const std::vector<MidiMessage> played = input.Take();
 	CHECK(played.size() == 20);
 	CHECK(
 	    std::ranges::all_of(
@@ -496,7 +573,7 @@ TEST_CASE("MIDI sent: a piano is heard and played to at once by its one port")
 	// One that sends back what it is sent is heard as if that were played: there is no telling.
 	piano.Note(true, 30, 70);
 	std::vector<MidiMessage> back;
-	CHECK(Within(
+	REQUIRE(Within(
 	    [&]
 	    {
 		    Append(back, input.Take());
