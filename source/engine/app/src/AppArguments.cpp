@@ -176,7 +176,7 @@ void PrintUsage(const char *argv0)
 	             "[--probe-updates <off | on | high>] "
 	             "[--light-shafts <off | on | high>] "
 	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
-	             " [--no-sound] "
+	             " [--no-sound] [--jack] "
 	             "[--screenshot <file.png> [--after-frames <n>]]"
 	             " [--frame-step <seconds | ratio>] [--record <from> <to> [--record-pictures <file>] "
 	             "[--record-sound <file.wav>] [--record-samples <n>] [--record-shutter <share>] "
@@ -351,6 +351,8 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.uiStencil = argv[++index];
 		else if (argument == "--no-sound")
 			arguments.noSound = true;
+		else if (argument == "--jack")
+			arguments.jack = true;
 		else if (argument == "--gpu" && index + 1 < argc)
 			arguments.gpu = argv[++index];
 		else if (argument == "--user-dir" && index + 1 < argc)

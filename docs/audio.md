@@ -757,6 +757,7 @@ The output is chosen when the system is made (`AudioOptions::output`):
 | Output | What it does | Who uses it |
 | --- | --- | --- |
 | `Device` | The machine's playback device. If none will open (no sound server, no sound card), the null backend instead, with a warning in the log. | The shell, by default. |
+| `Jack` | The machine's [JACK](#by-jack). Where there is none, or it runs at another rate than 48 kHz, `Device` instead, with a warning. | The shell with `--jack`, or the setting `audio.output: jack`. |
 | `Null` | miniaudio's null backend: a device that plays to nowhere at a sound card's pace. Sounds start and end as they would be heard, and no sound system is touched. | The shell with `--no-sound` or `--offscreen`, and always in the [smoke test](glossary.md#smoke-test). |
 | `None` | No device. Nothing is mixed until `Mix` asks, on the caller's thread, so the output is the same every run. | The audio suite, and the shell for `--no-sound`, `--offscreen` or the smoke test with `--frame-step`, which mixes each frame's time, so a voice is where the frame has it. A [recording](recording.md) writes that mix out. |
 
@@ -769,6 +770,16 @@ A start that fails part of the way throws `std::runtime_error`, naming the stage
 every stage it made: the device stops before the mixer it calls is freed, and a later start is
 clean. The suite fails each of miniaudio's allocations in a start in turn, through the private
 allocator table `src/MiniaudioAllocator.h`, and finds nothing left allocated after any of them.
+
+### By JACK
+
+`Output::Jack` plays by the machine's JACK, a `jackd`'s or PipeWire's own, asked for by name and by nothing else: with little delay, in the server's own block. The engine is one client of it (`src/JackClient.h`), which has miniaudio mix
+in JACK's callback and splits a block over 1024 frames into several ([why ours](decisions.md#audio)).
+
+- **It plays to the default card's first two ports**, by name, and to one twice where it has one. A card that goes and comes back is joined again. It does not follow a change of the default card, as other programs' sound does: that takes a new start,
+  or a patchbay, and what is parted or joined by hand is left so.
+- **The block is the server's.** The engine never asks for another, since it is every program's. PipeWire takes a wish by the environment: `PIPEWIRE_LATENCY=128/48000` before the program's name asks for 128 frames, 2.7 ms, for as long as it runs.
+- **A server that goes takes the sound with it** until the next start, said once in the log. What waits for a sound's end waits on, as it does through a stall of any device.
 
 ### Files and formats
 
@@ -1031,7 +1042,7 @@ music off              # fades the music out over a second; "music on" fades it 
 say guide audio/voice/hail.wav   # the scene's entity of that id says a line, its face moved by its clip
 ```
 
-`--no-sound` plays to the null backend, or with `--frame-step` to none; `--offscreen` implies it, and
+`--jack`, or `audio.output: jack` in the settings, plays [by JACK](#by-jack). `--no-sound` plays to the null backend, or with `--frame-step` to none; `--offscreen` implies it, and
 `scripts/capture.sh` passes it ([app shell](app-shell.md)).
 
 ## Limits and open work

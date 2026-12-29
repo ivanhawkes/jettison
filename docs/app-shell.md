@@ -241,6 +241,7 @@ and ends the program with failure.
 | `--check` | Tells all that is wrong with the text the program reads, and ends ([below](#a-check-of-what-is-written)) |
 | `--user-dir <directory>` | Settings in `<dir>/config`, saves and mods in `<dir>/data`, crash reports under `<dir>/state`, the driver's pipelines in `<dir>/cache` |
 | `--no-sound` | Plays to miniaudio's null backend: everything sounds as it would, unheard; with `--frame-step`, each frame mixes its own time ([output](audio.md#output-and-threads)) |
+| `--jack` | Plays by the machine's [JACK](audio.md#by-jack), as `audio.output: jack` in the settings has it for every run; with none, as without the flag, and a warning. `--no-sound` goes before it |
 | `--gpu <name>` | Draws with the GPU whose name contains it ("5060", "llvmpipe"); fails, listing the GPUs, if none |
 | `--no-meshlets`, `--no-ray-tracing`, `--no-opacity-micromaps`, `--no-mega-geometry` | Turns that optional render path off for the run, over the settings `render.meshlets`, `render.rayTracing`, `render.opacityMicromaps` and `render.megaGeometry` (false turns one off for every run) |
 | `--ray-shadows`, `--no-ray-shadows` | The [sun's shadows by rays](rendering.md#sun-shadows-by-rays) or by the cascades, and the [local lights'](rendering.md#local-shadows-by-rays) by rays or none, over the setting `render.rayShadows` and the renderer's choice for the device |

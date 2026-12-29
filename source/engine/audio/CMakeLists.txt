@@ -38,6 +38,8 @@ jettison_add_module(audio
 		src/EchoNode.h
 		src/EventSounds.cpp
 		src/Follow.h
+		src/JackClient.cpp
+		src/JackClient.h
 		src/LightSounds.cpp
 		src/Line.h
 		src/MixClock.h
@@ -63,6 +65,7 @@ jettison_add_module(audio
 		tests/EchoTests.cpp
 		tests/HeadphoneTests.cpp
 		tests/RankTests.cpp
+		tests/JackTests.cpp
 		tests/RoomTests.cpp
 	PUBLIC_LIBRARIES
 		EnTT::EnTT
@@ -81,4 +84,13 @@ if(TARGET jettison_audio_tests)
 	target_include_directories(jettison_audio_tests PRIVATE
 		"${PROJECT_SOURCE_DIR}/source/engine/animation/tests")
 	target_link_libraries(jettison_audio_tests PRIVATE miniaudio openriglogic_dna)
+
+	# JACK as the suite has it: a library of its name, loaded by its path before the engine asks for one.
+	add_library(jettison_fake_jack MODULE tests/FakeJack.cpp tests/FakeJack.h)
+	target_link_libraries(jettison_fake_jack PRIVATE jettison_warnings)
+	target_link_options(jettison_fake_jack PRIVATE "LINKER:-soname,libjack.so.0")
+	set_property(TARGET jettison_fake_jack PROPERTY FOLDER "Test")
+	add_dependencies(jettison_audio_tests jettison_fake_jack)
+	target_compile_definitions(jettison_audio_tests PRIVATE
+		JETTISON_FAKE_JACK="$<TARGET_FILE:jettison_fake_jack>")
 endif()

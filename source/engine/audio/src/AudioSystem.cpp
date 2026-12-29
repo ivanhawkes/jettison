@@ -3,6 +3,7 @@
 #include "Decibels.h"
 #include "DuckNode.h"
 #include "EchoNode.h"
+#include "JackClient.h"
 #include "MiniaudioAllocator.h"
 #include "MixClock.h"
 #include "ModesNode.h"
@@ -1270,6 +1271,22 @@ class AudioState
 		Check(ma_resource_manager_init(&resources, &m_resources), "the resource manager");
 		m_resourcesMade = true;
 
+		Output output = options.output;
+		if (output == Output::Jack)
+		{
+			try
+			{
+				m_pJack = std::make_unique<JackClient>();
+			}
+			catch (const std::runtime_error &error)
+			{
+				Core::Log(
+				    Core::Severity::Warning, kAudio,
+				    "No JACK ({}); playing to the machine's own device", error.what());
+				output = Output::Device;
+			}
+		}
+
 		ma_engine_config engine = ma_engine_config_init();
 		engine.allocationCallbacks = allocation;
 		engine.pResourceManager = &m_resources;
@@ -1277,20 +1294,20 @@ class AudioState
 		engine.channels = kMixChannels;
 		engine.sampleRate = kMixRate;
 		engine.listenerCount = 1;
-		engine.noDevice = device ? MA_FALSE : MA_TRUE;
+		engine.noDevice = device && !m_pJack ? MA_FALSE : MA_TRUE;
 		engine.defaultVolumeSmoothTimeInPCMFrames = kVolumeEaseFrames;
 		engine.pitchResampling = PitchResampler();
 		engine.dataCallback = OnDevice;
 		engine.pProcessUserData = &m_clock;
 		const ma_backend null = ma_backend_null;
-		if (options.output == Output::Null)
+		if (output == Output::Null)
 		{
 			Check(ma_context_init(&null, 1, nullptr, &m_context), "the null backend");
 			m_contextMade = true;
 			engine.pContext = &m_context;
 		}
 		ma_result result = ma_engine_init(&engine, &m_engine);
-		if (result != MA_SUCCESS && options.output == Output::Device)
+		if (result != MA_SUCCESS && output == Output::Device)
 		{
 			// A context whose backend loaded can still find no device to open (a session with no
 			// sound server, a runner with no sound card), and miniaudio does not try the next
@@ -1341,15 +1358,20 @@ class AudioState
 		if (m_device)
 			Core::Log(
 			    Core::Severity::Info, kAudio, "Playing through {} at {} Hz",
-			    ma_get_backend_name(ma_engine_get_device(&m_engine)->pContext->backend), m_sampleRate);
+			    m_pJack ? "JACK"
+			            : ma_get_backend_name(ma_engine_get_device(&m_engine)->pContext->backend),
+			    m_sampleRate);
 
 		// Slot 0 is the empty handle's.
 		m_sources.emplace_back();
+		if (m_pJack)
+			m_pJack->Play([this](const JackClient::Block &block) { OnJack(block); });
 	}
 
 
 	~AudioState()
 	{
+		m_pJack.reset();
 		for (Source &source : m_sources)
 			LetGo(source);
 		m_pNext.reset();
@@ -1382,6 +1404,24 @@ class AudioState
 		clock.Begin(ma_engine_get_time_in_pcm_frames(pEngine), MixClock::Clock::now());
 		ma_engine_read_pcm_frames(pEngine, pOut, frames, nullptr);
 		clock.End();
+	}
+
+
+	// The same for JACK's.
+	void OnJack(const JackClient::Block &block)
+	{
+		m_clock.Begin(ma_engine_get_time_in_pcm_frames(&m_engine), block.at);
+		for (std::size_t from = 0; from < block.left.size(); from += kMixChunkFrames)
+		{
+			const std::size_t frames = std::min(kMixChunkFrames, block.left.size() - from);
+			ma_engine_read_pcm_frames(&m_engine, m_chunk.data(), frames, nullptr);
+			for (std::size_t frame = 0; frame < frames; ++frame)
+			{
+				block.left[from + frame] = m_chunk[frame * kMixChannels];
+				block.right[from + frame] = m_chunk[frame * kMixChannels + 1];
+			}
+		}
+		m_clock.End();
 	}
 
 
@@ -2952,6 +2992,10 @@ class AudioState
 	ma_resource_manager m_resources{};
 	ma_context m_context{};
 	MixClock m_clock{kMixRate};
+
+	// The machine's JACK, where that is the output, and what it mixes to before the sides are parted.
+	std::unique_ptr<JackClient> m_pJack;
+	std::array<float, kMixChunkFrames * kMixChannels> m_chunk{};
 	ma_engine m_engine{};
 	Groups m_buses{};
 
@@ -3797,6 +3841,8 @@ void AudioSystem::Update()
 	}
 	++m_pState->m_updates;
 	m_pState->m_counters.clockSpread = m_pState->m_clock.Spread();
+	if (m_pState->m_pJack)
+		m_pState->m_pJack->Update();
 	m_pState->m_roomsChanged = false;
 	m_pState->AskObstructions();
 	if (!m_pState->m_playlist.empty())

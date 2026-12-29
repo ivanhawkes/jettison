@@ -47,6 +47,8 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
   these; a named pipe with its owner's security descriptor is the like. `scripts/console.py` and `ConsoleSocketTests.cpp` go with it.
 - **MIDI** (`input/src/MidiSequencer.cpp`): the kernel's sequencer by its own header, and an `eventfd`. `Midi.h` above it is portable. Windows has
   WinMM and Windows MIDI Services, or libremidi over them. The input suite's cases that plug an instrument in make it with the sequencer, and say so and check nothing where there is none.
+- **JACK** (`audio/src/JackClient.cpp`): `libjack.so.0` by `dlopen`. JACK is there for Windows too, as `libjack64.dll`, but few machines have it, so live input there wants WASAPI's own.
+  The audio suite's JACK (`tests/FakeJack.cpp`) stands in by its `soname`.
 - **The frame limit's sleep** (`app/src/Application.cpp`, `Tick`): portable code that relies on Linux waking
   a thread within a tenth of a millisecond or so. Windows' timer ticks every 15.6 ms unless a program asks for
   finer, which would hold a 144 a second limit to about 64: it wants a high-resolution waitable timer there.

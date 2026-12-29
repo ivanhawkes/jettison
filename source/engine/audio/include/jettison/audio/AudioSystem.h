@@ -77,6 +77,9 @@ enum class Output : std::uint8_t
 	// The machine's playback device; miniaudio's null backend when it has none (a session with no
 	// sound server, a runner with no sound card), which is said in the log.
 	Device,
+	// The machine's JACK, a jackd's or PipeWire's, as the default card's; Device where there is none,
+	// or it runs at another rate than kMixRate, which is said in the log.
+	Jack,
 	// miniaudio's null backend: a device that plays to nowhere, at the pace a sound card would, so
 	// sounds start and end as they would be heard. Headless runs use it, and touch no sound system.
 	Null,
@@ -465,7 +468,8 @@ class AudioState;
 // camera-relative, so a platform a hundred million kilometres from the primary is placed as precisely
 // as one beside it. miniaudio's listener is never changed, since its mix reads it unguarded.
 //
-// Main thread only; miniaudio mixes on a thread of its own and decodes streamed music on another.
+// Main thread only; miniaudio, or JACK, mixes on a thread of its own and miniaudio decodes streamed
+// music on another.
 // Its messages go to the log under the "audio" category, and the warnings and errors among them are
 // counted (Problems), which the smoke test holds at none.
 class AudioSystem

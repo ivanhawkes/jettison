@@ -140,7 +140,8 @@
     # clang-headless preset builds GLFW X11-only (JETTISON_GLFW_X11=ON), and without the
     # xorg list below the smoke test dies at "X11: Failed to load Xlib". miniaudio loads its
     # sound libraries at runtime too: without libpulse and libasound here it falls through to
-    # the system's PipeWire JACK library, whose clients leak at exit (34 allocations each).
+    # the system's PipeWire JACK library, whose clients leak at exit (34 allocations each). The
+    # engine's own JACK (--jack) loads that library too, and only when it is asked for.
     export LD_LIBRARY_PATH="${
       pkgs.lib.makeLibraryPath (
         [

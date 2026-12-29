@@ -227,6 +227,8 @@ TEST_CASE("a console line runs before the first frame, on a frame, or at a simul
 	CHECK(arguments->offscreen);
 	CHECK(arguments->noSound);
 	CHECK_FALSE(Parse({})->noSound);
+	CHECK_FALSE(Parse({})->jack);
+	CHECK(Parse({"--jack"})->jack);
 	CHECK(
 	    arguments->commands ==
 	    std::vector<RunCommand>{

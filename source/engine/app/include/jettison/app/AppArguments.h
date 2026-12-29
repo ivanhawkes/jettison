@@ -215,6 +215,10 @@ struct AppArguments
 	// test always plays so, and --offscreen sets it: a run nobody sees is one nobody expects to hear.
 	bool noSound{false};
 
+	// Sound out and in by the machine's JACK (--jack), as the setting audio.output has it for every
+	// run. No sound (noSound) goes before it.
+	bool jack{false};
+
 	// The world's systems run side by side where their declared access lets them (--parallel-systems,
 	// Sim::SimWorld::SetParallelSystems), for a profile of a step; one after another without.
 	bool parallelSystems{false};

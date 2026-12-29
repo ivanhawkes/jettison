@@ -302,6 +302,10 @@ constexpr std::string_view kReflectionsSetting = "audio.reflections";
 // Whether the player listens with headphones, off when unset.
 constexpr std::string_view kHeadphonesSetting = "audio.headphones";
 
+// What sound goes out by: the machine's device, unless it is kJackOutput.
+constexpr std::string_view kOutputSetting = "audio.output";
+constexpr std::string_view kJackOutput = "jack";
+
 
 // A bus's volume in the settings, or the rooms': audio.master, audio.music, ...
 std::string VolumeKey(std::string_view name)
@@ -2031,6 +2035,10 @@ void Application::InitAudio()
 	// that follows it, is where the frame has it however long the frame took to draw.
 	if (m_arguments.smokeTest || m_arguments.noSound)
 		options.output = m_arguments.frameStep > 0.0 ? Audio::Output::None : Audio::Output::Null;
+	else if (
+	    m_arguments.jack ||
+	    (m_settings && m_settings->Values().GetString(kOutputSetting) == kJackOutput))
+		options.output = Audio::Output::Jack;
 	m_mixesFrames = options.output == Audio::Output::None;
 
 	// After the world's session has registered every event type, in the resources stage: a definition
