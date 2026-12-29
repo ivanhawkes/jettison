@@ -2339,6 +2339,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   and FidelityFX 2 ships as binaries only; FidelityFX v1.1.4's MIT shader sources are the denoisers'
   starting point.
   [Coding standards](coding-standards.md#dependencies)
+- **A fault met in a library, a driver or a tool is listed with the test that fails without its mend** (2026-12-30, J206), so that a patch goes when its fault has.
+  [The faults of others](faults-of-others.md)
 
 ## Process
 

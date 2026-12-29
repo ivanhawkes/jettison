@@ -1110,6 +1110,56 @@ TEST_CASE("A data image's colour primaries are unspecified, in a model and loose
 }
 
 
+namespace
+{
+// Leaves words that differ, or that are all nought, on the stack below the caller's, for a call that
+// reads there what it has not written.
+[[gnu::noinline]] void LeaveOnTheStack(std::uint32_t step)
+{
+	std::array<volatile std::uint32_t, 65536> words;
+	for (std::uint32_t index = 0; index < words.size(); ++index)
+		words[index] = index * step;
+}
+} // namespace
+
+
+// The ktx-uastc-rdo-hash patch (docs/faults-of-others.md): the pass that looks for blocks alike read
+// four bytes of each key that nothing had written, and so missed some it held.
+TEST_CASE("An image is encoded to the same bytes whatever was on the stack before")
+{
+	constexpr int kSide = 64;
+	std::vector<unsigned char> pixels(std::size_t{kSide} * kSide * 3);
+	std::uint32_t state = 1;
+	for (std::size_t index = 0; index < pixels.size(); ++index)
+	{
+		state = state * 1664525U + 1013904223U;
+		const int gradient = static_cast<int>((index / 3) % kSide) * 247 / kSide;
+		pixels[index] = static_cast<unsigned char>(gradient + static_cast<int>(state >> 29));
+	}
+	const std::vector<unsigned char> png = PngBytes(pixels, kSide);
+	const auto encode = [&png](std::uint32_t step)
+	{
+		LeaveOnTheStack(step);
+		return Cook::EncodeTexture(
+		    std::as_bytes(std::span{png}), "same-color.png", Cook::ColourSpace::Srgb, {});
+	};
+	CHECK(encode(0) == encode(2654435761U));
+}
+
+
+// The ktx-short-header-leak patch (docs/faults-of-others.md), seen in the sanitised tree: libktx left
+// behind the stream of a file it could read no header from.
+TEST_CASE("A model's KTX 2 image cut short of its header is refused, naming it")
+{
+	constexpr std::array<unsigned char, 12> kIdentifier{0xab, 'K',  'T',  'X',  ' ',  '2',
+	                                                    '0',  0xbb, '\r', '\n', 0x1a, '\n'};
+	CHECK_THROWS_WITH_AS(
+	    Cook::CheckModelImage(
+	        std::as_bytes(std::span{kIdentifier}), "cut.ktx2", Cook::ColourSpace::Srgb),
+	    "cut.ktx2: it is not a KTX 2 file libktx reads", std::runtime_error);
+}
+
+
 TEST_CASE("Each texture setting changes the encoded file as it says")
 {
 	// A gradient under light noise: pure noise or a plain gradient leaves RDO nothing to trade.

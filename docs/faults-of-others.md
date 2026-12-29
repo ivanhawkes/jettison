@@ -1,0 +1,62 @@
+# The faults of others
+
+What the engine has met that was wrong in a library, a driver or a tool, what is done about each, and the
+test that fails without it. A fault is added here with the version it was met in. The patches are
+`source/external/patches`, and `source/external/CMakeLists.txt` says at length why each is there. How a
+driver that changed is noticed is in [the gate](build-and-gates.md#a-gate-runs-what-the-change-reaches).
+
+## Libraries, patched
+
+Each was seen to fail its test with the patch taken off, on 2026-12-30.
+
+| Library and patch | The fault | What fails without it |
+| --- | --- | --- |
+| RmlUi 6.3, `rmlui-null-glyphs` | A face that names no family was read through a null pointer | `ui`: "a font whose header or tables do not fit it…", a crash |
+| | So was a glyph FreeType gives a size and no picture | `ui`: "a glyph too large for FreeType to draw…", a crash |
+| RmlUi 6.3, `rmlui-render-managers` | A box shadow and a decorator made for one screen were given to another | `ui`: "one document on two screens…", for each of the two |
+| RmlUi 6.3, `rmlui-closed-views` | A closed document's data views ran once more | `ui`: "a closed document's views are not run again" |
+| KTX-Software 4.4.2, `ktx-uastc-rdo-hash` | Four bytes nothing wrote were hashed, so an image was encoded to other bytes from one run to the next ([reported](https://github.com/BinomialLLC/basis_universal/issues/494)) | `cook`: "encoded to the same bytes whatever was on the stack" |
+| KTX-Software 4.4.2, `ktx-writer-leak` | A file that names its writer leaked the entry. **Mended upstream** after 4.4.2: with a newer pin the patch must go, as it would free twice | `cook` in `clang-asan`: "each texture setting…", a leak |
+| KTX-Software 4.4.2, `ktx-short-header-leak` | A file shorter than a header leaked its stream | `cook` in `clang-asan`: "a model's KTX 2 image cut short of its header…", a leak |
+| KTX-Software 4.4.2, `ktx-etc1s-data` | Tables that do not decode were used all the same | `render`: "a file claiming more than it holds…", an assertion |
+| | A run longer than 32 bits asserted | the same test, an assertion |
+
+Two patches mend no fault, and go when upstream has the like:
+
+| Library and patch | What it adds | What fails without it |
+| --- | --- | --- |
+| WAMR 2.4.5, `fuel-left` | The fuel a call left can be read | `script` does not build |
+| miniaudio 0.11.26, `miniaudio-gains` | A gain for each of two channels as fast as one for both: 0.14 µs for 10 ms, not 0.54 | `audio` in Release: "Gains benchmark", skipped unless asked for |
+
+### When a pin moves
+
+Each patch of that library is tried without, and goes if its test then passes:
+
+```bash
+source=build/clang-debug/_deps/rmlui-src patch=$PWD/source/external/patches/rmlui-null-glyphs.patch
+git -C $source apply -R $patch        # --include='<path>' for one of a patch's files
+cmake --build --preset clang-debug --target jettison_ui_tests
+ctest --test-dir build/clang-debug -R '^ui$' --output-on-failure   # it is to fail
+git -C $source apply $patch
+```
+
+A leak is only seen in the sanitised tree: `ci.sh --asan`, or the suite of `clang-asan` alone.
+
+## Drivers and tools, gone round
+
+None of these can be patched here, so the code goes round them. NVIDIA's driver was 620.85.02 on 2026-12-30.
+
+| Where, and the version | The fault | The way round | What would show it again |
+| --- | --- | --- | --- |
+| NVIDIA 620.85.02, both cards | `probe_fill` never ended and the device was lost, with a posed mesh and shaped lamps that cast shadows (2026-12-29, J201). Why is not known | One loop with one call for a hit's lamps (`AddHitLights`) | The smoke test: [every kind of hit](build-and-gates.md#every-kind-of-hit) |
+| NVIDIA, an RTX 5070 Ti | A fragment shader that indexed a constant array of 4,096 hung (2026-12-29, J133c) | The table is data in the program (`LightLobes.h`) | None of its own |
+| NVIDIA 615.78.08, the card with the monitor | Frames drawn back to back through a long load kept the compositor out until the context was killed, Xid 109 (2026-12-06, J106) | An offscreen frame pauses while it loads (`kOffscreenLoadingPause`) | None: it was 20 runs of 20 by hand |
+| NVIDIA 615.71 | `vkCreateInstance` fails under AddressSanitizer | Sanitised runs are lavapipe's | None |
+| Lavapipe, Mesa 26.2.5 | Past a loop over a ray's candidates it fetches for lanes that are out of it, and crashed (J59c) | A hit's triangle is held to its geometry's (`HitVertices`) | The reference view `cutouts`, which crashes without it (2026-12-30) |
+| Lavapipe, Mesa 26.2.5 | An instance with no structure, or a mask of 0, among others: a ray reads what was not written, and crashes (J192) | A mask no ray has (`kUnmet`) | Nothing: `render`'s still things and the views `ground` and `ground-wood` pass without it (2026-12-30) |
+| Lavapipe, Mesa 26.2 | A pipeline that keeps one target by its write mask or blend loses its writes to the other (J25) | The outlined parts' IDs are a rendering of their own | The reference view `canopy`, by its making; not tried without |
+| Lavapipe, Mesa 26.2.5 | It crashes in `every-hit.yaml` ([J201](kanban/03-done/rendering/p3-ft-j201-a-ball-light-for-every-day.md)) | That scene is not drawn by it | None |
+| `glslc` 2026.1 | A constant made of specialisation constants is put after what is made of it | `DrawsFringe` is a function | The build, by the comment there; not tried without |
+
+What the sanitisers say of libraries that is no fault of ours is in `cmake/tsan-suppressions.txt`, and the loader's two
+messages that are not are in `scripts/lib/headless.sh`.

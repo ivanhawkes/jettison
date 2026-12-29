@@ -14,8 +14,10 @@
 #include <jettison/vfs/FileSystem.h>
 
 #include <doctest/doctest.h>
+#include <miniaudio.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1029,6 +1031,43 @@ TEST_CASE("Ranks: one that comes by a long way or through a wall counts as it is
 	first();
 	CHECK(audio.Counters().resting == 0);
 	CHECK(audio.IsPlaying(next));
+}
+
+
+// The miniaudio-gains patch (docs/faults-of-others.md): without it a gain for each of two channels
+// takes some seven times what one for both does, and with it not twice.
+TEST_CASE("Gains benchmark: miniaudio gives two channels their gains as fast as one" * doctest::skip())
+{
+	constexpr std::size_t kMixed = Audio::kMixRate / 100;
+	constexpr int kRuns = 10000;
+	constexpr double kMostTimes = 3.0;
+	const std::vector<float> in(kMixed * 2, 0.25f);
+	std::vector<float> out(in.size());
+	std::array<float, 2> gains{0.5f, 0.75f};
+	const auto least = [](auto &&apply)
+	{
+		using Clock = std::chrono::steady_clock;
+		Clock::duration best = Clock::duration::max();
+		for (int run = 0; run < kRuns; ++run)
+		{
+			const Clock::time_point begin = Clock::now();
+			apply();
+			best = std::min(best, Clock::now() - begin);
+		}
+		return std::chrono::duration<double, std::micro>{best}.count();
+	};
+	const double one =
+	    least([&] { ma_copy_and_apply_volume_factor_f32(out.data(), in.data(), in.size(), gains[0]); });
+	const double two = least(
+	    [&]
+	    {
+		    ma_copy_and_apply_volume_factor_per_channel_f32(
+		        out.data(), in.data(), kMixed, 2, gains.data());
+	    });
+	std::printf("one gain %.3f us, a gain a channel %.3f us\n", one, two);
+	CHECK(two < one * kMostTimes);
+	CHECK(out[0] == in[0] * gains[0]);
+	CHECK(out[1] == in[1] * gains[1]);
 }
 
 

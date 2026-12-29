@@ -54,6 +54,7 @@ its limits and the backlog items that would lift them.
 | [Coding standards](coding-standards.md) | Naming, comments, ownership, errors, determinism, dependencies, testing and commits |
 | [Module reviews](reviews/README.md) | What the weekly review of each module found, and suggests |
 | [Model policy](model-policy.md) | Which model and effort a task or a review gets, reviews in stages, and what each round cost |
+| [The faults of others](faults-of-others.md) | What was wrong in a library, a driver or a tool, the patch or the way round, the test that fails without it, and what to do when a pin moves |
 | [Build and gates](build-and-gates.md) | Dependencies, building, presets and options, consuming the engine, the gate, tidy, sanitisers, the smoke test, seeing the app, reference frames, the benchmark, profiling, cross-review and CI |
 
 ## Plans and records

@@ -397,6 +397,23 @@ TEST_CASE("Texture: a file claiming more than it holds is refused before its cla
 		    std::runtime_error);
 	}
 
+	// The same file's first level overwritten with noise in which a run's length goes on past 32 bits,
+	// for which Basis Universal asserted: the run is longer than the level, and is refused as that.
+	{
+		std::vector<std::byte> emissive = Core::ReadFile(Sample("panels-emissive.ktx2"));
+		const auto at = Core::LoadLittleEndian(std::span{emissive}.subspan(80), 8);
+		const auto length = Core::LoadLittleEndian(std::span{emissive}.subspan(88), 8);
+		std::uint32_t state = 1023;
+		for (std::byte &byte : std::span{emissive}.subspan(at, length))
+		{
+			state = state * 1664525U + 1013904223U;
+			byte = static_cast<std::byte>(state >> 24);
+		}
+		CHECK_THROWS_WITH_AS(
+		    DecodeKtx2(emissive, TranscodeTarget::Bc7, "run.ktx2"), doctest::Contains("run.ktx2"),
+		    std::runtime_error);
+	}
+
 	// The first level's length in the level index, which follows the 80-byte header and index.
 	CHECK_THROWS_WITH_AS(
 	    DecodeKtx2(put(panels, 80 + 8, std::uint64_t{1} << 40, 8), TranscodeTarget::Rgba8, "long.ktx2"),

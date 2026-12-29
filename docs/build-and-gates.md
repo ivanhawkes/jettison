@@ -25,7 +25,9 @@ for you; a checkout without LFS gives the render test 132-byte pointer files.
 
 There are no submodules. Every third-party library is pinned in `source/external/CMakeLists.txt` and
 downloaded by `FetchContent` on the first configure. Each pin's comment says why it is configured as
-it is, and why it is held back where it is older than upstream's newest release. Versions were last
+it is, and why it is held back where it is older than upstream's newest release. What was found wrong in one,
+its patch and the test that fails without it are in [the faults of others](faults-of-others.md), which also says
+how a patch is tried when its pin moves. Versions were last
 reviewed on 2026-11-10; ENet and libsodium were added on 2026-11-20, meshoptimizer on 2026-11-28,
 OpenRigLogic's DNA library on 2026-12-02 and RigLogic on 2026-12-03.
 

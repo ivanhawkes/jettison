@@ -243,7 +243,7 @@ class Words
 // A TrueType font of the suite's own, written here so it is generated and carries no one's licence:
 // the family "Fixture", whose one glyph, a square 800 units wide of a 1000-unit em, is mapped from 日
 // (U+65E5), which none of the engine's fonts has. Unnamed, it has no name table, so no family.
-std::string FixtureFont(bool named = true)
+std::string FixtureFont(bool named = true, std::uint32_t unitsPerEm = 1000)
 {
 	constexpr std::uint32_t kDay = 0x65e5;
 	std::vector<std::pair<std::string, std::string>> tables;
@@ -282,7 +282,7 @@ std::string FixtureFont(bool named = true)
 	    [&](Words &w)
 	    {
 		    w.U32(0x00010000), w.U32(0x00010000), w.U32(0), w.U32(0x5f0f3cf5);
-		    w.U16(0x000b), w.U16(1000);                       // flags, units per em
+		    w.U16(0x000b), w.U16(unitsPerEm);                 // flags, units per em
 		    w.U32(0), w.U32(0), w.U32(0), w.U32(0);           // created, modified
 		    w.U16(0), w.U16(0), w.U16(1000), w.U16(800);      // bounds
 		    w.U16(0), w.U16(8), w.U16(2), w.U16(0), w.U16(0); // style, smallest size, hint, short loca
@@ -1410,6 +1410,27 @@ TEST_CASE("Ui: a font whose header or tables do not fit it is refused before Fre
 	// A face that names no family, which RmlUi read a null name from, found by the font fuzz target.
 	scratch.Put("base/fonts/unnamed.ttf", FixtureFont(false));
 	CHECK(refusal("fonts/unnamed.ttf") == "UiSystem: the font 'fonts/unnamed.ttf' did not load");
+}
+
+
+// The rmlui-null-glyphs patch (docs/faults-of-others.md): FreeType gives such a glyph its size and no
+// bitmap, which RmlUi copied from.
+TEST_CASE("Ui: a glyph too large for FreeType to draw goes without a picture")
+{
+	// The least units to the em FreeType takes, and so a glyph of 40,000 pixels, past the 32,767 it
+	// draws.
+	constexpr std::uint32_t kLeastUnitsPerEm = 16;
+	Scratch scratch;
+	scratch.Put("base/fonts/huge.ttf", FixtureFont(true, kLeastUnitsPerEm));
+	scratch.Put(
+	    "base/ui/huge.rml", "<rml><head><style>body { font-family: Fixture; font-size: 800px; }</style>"
+	                        "</head><body><p>日</p></body></rml>");
+	Ui::UiSystem ui{scratch.Files(), 640, 480};
+	ui.LoadFont("fonts/huge.ttf");
+	const Ui::DocumentHandle document = ui.LoadDocument("ui/huge.rml");
+	ui.Show(document);
+	ui.Update(0.0);
+	CHECK(ui.IsShown(document));
 }
 
 
