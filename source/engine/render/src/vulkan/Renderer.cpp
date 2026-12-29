@@ -2973,6 +2973,7 @@ void Renderer::UpdateEnvironment(
 	m_bakedSky = sky;
 	m_bakedLight = std::move(light);
 	m_bakedFrame = m_frameNumber;
+	m_pProbes->Stir();
 
 	// The bake waited for the queue, so neither slot's set is read by a submission in flight.
 	for (ViewFrame &frame : m_pView->frames)
@@ -3074,12 +3075,16 @@ void Renderer::WriteFrame(
 		if (m_pProbes->Place(sceneRegistry, camera.position, m_sceneGeneration.value_or(0)))
 			for (ViewFrame &each : m_pView->frames)
 				WriteFrameSet(each);
-		m_frameFillsProbes =
-		    m_pRays && m_paths.rayTracing.enabled && m_pProbes->Wanting() && ModelsIn(sceneRegistry);
+		PlanProbes(sceneRegistry, draws, camera);
 	}
 	WriteLights(frame, sceneRegistry, camera);
 	if (window)
-		m_frameProbes = m_pProbes->Write(m_currentFrame, camera.position, m_frameFillsProbes);
+	{
+		m_frameProbes = m_pProbes->Write(
+		    m_currentFrame, camera.position, m_frameFillsProbes && m_probesReady,
+		    UpkeepOf(m_probeUpdates));
+		m_frameStats.probesTraced = m_pProbes->Traced();
+	}
 	constants.probes = {m_frameProbes, m_pView->mirroredLights.size(), 0u};
 	WriteDecals(frame, sceneRegistry, camera);
 	constants.counts.x = static_cast<uint32_t>(m_pView->lightScratch.size());
@@ -3106,7 +3111,7 @@ void Renderer::WriteFrame(
 	ChooseRays(draws, camera);
 	constants.sunDisc.w = m_pView->frameSoftShadows ? 1.0f : 0.0f;
 	constants.clusterDepth.z = m_pView->frameSoftLamps ? 1.0f : 0.0f;
-	if (m_pView->frameRayShadows || (m_frameFillsProbes && window))
+	if (m_pView->frameRayShadows || (m_frameTracesProbes && window))
 		constants.environment.z =
 		    pixelAngle * (m_meshlets ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels);
 	if (m_pView->frameShadows)
@@ -3655,7 +3660,7 @@ void Renderer::WriteRays(
 	m_pRays->Write(
 	    m_currentFrame, draws, m_pView->drawLods, whole, lifts, stillLift, m_pView->deformRanges,
 	    frame.deformed, m_pView->frameTowardsSun,
-	    m_pView->frameLightsCast || m_pView->frameRayReflections || m_frameFillsProbes ||
+	    m_pView->frameLightsCast || m_pView->frameRayReflections || m_frameTracesProbes ||
 	        !m_otherViews.empty(),
 	    m_rayRoom);
 	m_pRays->Report(m_frameStats);
@@ -4887,7 +4892,7 @@ void Renderer::WriteLights(
 		        m_pView->occluders,
 		        [&](const HorizonOccluder &occluder) { return Occludes(occluder, reach); });
 		const bool lightsMirrored = ((m_paths.rayReflections.enabled && m_pView->reflections) ||
-		                             (m_frameFillsProbes && IsWindowView())) &&
+		                             (m_frameTracesProbes && IsWindowView())) &&
 		                            reachesTraced;
 		if (!lightsView && !lightsMirrored)
 			continue;
@@ -5230,14 +5235,14 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	const bool shadows =
 	    traces && m_paths.rayShadows.enabled && (sun || m_pView->frameLightsCast || reflections);
 	const bool occlusion = window && !m_halves && m_paths.rayOcclusion.enabled && m_ambientOcclusion;
-	if (window && m_pRays && (viewed || shadows || occlusion || m_frameFillsProbes || forOthers))
+	if (window && m_pRays && (viewed || shadows || occlusion || m_frameTracesProbes || forOthers))
 		m_pRays->Gather(draws, m_pView->drawMaterials, m_pView->pStills->Traced());
 
 	m_pView->frameRayShadows = shadows && m_debugView != DebugView::ShadowCascades;
 	m_pView->frameRayReflections = m_pView->frameRayShadows && reflections;
 	m_pView->frameRayOcclusion = occlusion;
 	m_pView->frameRays = m_pRays && (viewed || m_pView->frameRayShadows || m_pView->frameRayOcclusion ||
-	                                 (window && m_frameFillsProbes) || forOthers);
+	                                 (window && m_frameTracesProbes) || forOthers);
 	m_pView->frameFirstMap = m_pView->frameRayShadows ? kCloseShadowMap : 0;
 	if (m_pView->frameRayShadows)
 		m_pView->frameShadows = sun && CloseMapReaches(draws, camera);
@@ -6310,7 +6315,7 @@ void Renderer::RecordPasses(
 		}
 		else if (planned.pass == m_probesPass)
 		{
-			if (m_frameFillsProbes)
+			if (m_frameTracesProbes)
 				m_pProbes->Record(
 				    commandBuffer, viewFrame.frameSet, m_pMaterials->GetTextureSet(),
 				    m_pRays->Set(m_currentFrame));

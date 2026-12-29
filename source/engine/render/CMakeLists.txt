@@ -133,6 +133,7 @@ jettison_add_module(render
 		src/vulkan/Renderer.cpp
 		src/vulkan/RendererDecals.cpp
 		src/vulkan/RendererHaze.cpp
+		src/vulkan/RendererProbes.cpp
 		src/vulkan/RendererRecording.cpp
 		src/vulkan/Renderer.h
 		src/vulkan/SceneDraws.cpp

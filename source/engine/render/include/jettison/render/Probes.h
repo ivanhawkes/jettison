@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <entt/entt.hpp>
@@ -35,6 +37,9 @@ struct ProbeVolume
 	// The metres from a place to the ball about its box, 0 within.
 	double Distance(const glm::dvec3 &place) const;
 
+	// How far outside its box a place is, by the side it is furthest past, in metres: under 0 within.
+	double Past(const glm::dvec3 &place) const;
+
 	// Whether another has its probes where this one's are, by the box, whose place may differ: it
 	// carries them as it moves.
 	bool HasProbesOf(const ProbeVolume &other) const;
@@ -63,6 +68,17 @@ static_assert(offsetof(GpuProbeVolume, grid) == 80);
 
 GpuProbeVolume PackProbes(const ProbeVolume &volume, const glm::dvec3 &camera);
 
+// What a round of rays is to do with a probe, as probe.glsl has it (kProbeFillsMoving and its like).
+enum class ProbeTask : std::uint32_t
+{
+	FillMoving,
+	Fill,
+	FillLast,
+	Follow,
+	AskBeside,
+	AskAnew
+};
+
 // probe_fill.comp's push constants.
 struct ProbeFillPush
 {
@@ -73,8 +89,21 @@ struct ProbeFillPush
 	std::uint32_t source{0};
 	std::uint32_t target{0};
 	float share{1.0f};
+	ProbeTask does{ProbeTask::Fill};
 };
-static_assert(sizeof(ProbeFillPush) == 40);
+static_assert(sizeof(ProbeFillPush) == 44);
+
+// Whether the probes follow what changes once they are filled, and how well (docs/rendering.md, "Rooms
+// lit by probes"), with the names on the command line and in the settings (--probe-updates,
+// render.probeUpdates): off, they stay as they were filled.
+enum class ProbeUpdates : std::uint8_t
+{
+	Off,
+	On,
+	High
+};
+inline constexpr std::array<std::pair<std::string_view, ProbeUpdates>, 3> kProbeUpdatesNames{
+    {{"high", ProbeUpdates::High}, {"on", ProbeUpdates::On}, {"off", ProbeUpdates::Off}}};
 
 // How far the filling of the probes has come. It goes by steps, each of which gives every probe rays
 // and reads what the last step left where they end, so each is a bounce more. The first are whole, for
@@ -85,6 +114,10 @@ class ProbeFill
 {
   public:
 	static constexpr std::uint32_t kLayers = 3;
+
+	// With what those kept up go by: the light's (probe.glsl, kProbeAskedLayer), and the distances'.
+	static constexpr std::uint32_t kLightLayers = 5;
+	static constexpr std::uint32_t kDistanceLayers = 4;
 
 	// In a white room each bounce has some seven tenths of the last; and the rays of so many steps come
 	// to 4,700 a probe.
@@ -140,5 +173,110 @@ class ProbeFill
 	std::uint32_t m_shown{0};
 	std::uint32_t m_step{0};
 	std::uint32_t m_first{0};
+};
+
+// What a level of ProbeUpdates spends on a frame: rounds, each of which goes on from what the last
+// left, so is a bounce more; the probes given rays in one; and of those of the last, one in how many is
+// asked new rays besides, for as long as something changes.
+struct ProbeUpkeep
+{
+	std::uint32_t rounds{0};
+	std::uint32_t probes{0};
+	std::uint32_t besides{1};
+};
+
+ProbeUpkeep UpkeepOf(ProbeUpdates level);
+
+// Which of the filled probes the rounds of a frame give rays, once something they are lit by changes:
+// those of the volume the camera is in or nearest first, and the rest in turn. A volume's are asked the
+// same rays over, whose light changes only where the room's does, until the change is well past; then
+// new ones, for a mean; and then rest, so a still room costs nothing and does not stir.
+class ProbeKeep
+{
+  public:
+	struct Part
+	{
+		// Its first volume is the list's.
+		ProbeFillPush push{};
+		std::uint32_t probes{0};
+
+		// The first of its probes in the atlases.
+		std::uint32_t stored{0};
+	};
+
+	// Something changed: every volume's begin again.
+	void Stir()
+	{
+		for (Kept &kept : m_volumes)
+		{
+			kept.passes = 0;
+			kept.resting = false;
+		}
+	}
+
+	// They are as they are to be, as just filled.
+	void Rest()
+	{
+		m_volumes.clear();
+	}
+
+	// The volumes that are read, before Next. One that is new is at rest.
+	void Take(const std::vector<ProbeVolume> &volumes);
+
+	bool Resting() const;
+
+	// The next round's, each a run of one volume's probes, the layers left to the caller. A frame's
+	// last has those asked new rays besides after all it follows: by the same light, before that is
+	// shown.
+	std::vector<Part> Next(
+	    const std::vector<ProbeVolume> &volumes, const glm::dvec3 &camera, const ProbeUpkeep &upkeep,
+	    bool last);
+
+  private:
+	struct Kept
+	{
+		entt::entity entity{entt::null};
+
+		// The first of its probes still to be given rays in the pass over them all that is under way,
+		// and how many of those are done since it was stirred.
+		std::uint32_t next{0};
+		std::uint32_t passes{0};
+		bool resting{true};
+	};
+
+	std::vector<Kept> m_volumes;
+
+	// The rounds, and whose turn it is after the nearest volume.
+	std::uint32_t m_round{0};
+	std::uint32_t m_turn{0};
+};
+
+// Something the probes' rays find or are lit by: which it is, where it stands and is turned by the axes
+// of the volume it is in, what it shines with, and all else of it, as a hash; and the furthest it may
+// have moved each way, in metres, for that to be no change.
+struct ProbeSight
+{
+	std::uint64_t which{0};
+	glm::mat4x3 stands{1.0f};
+	glm::vec3 shines{0.0f};
+	std::uint64_t looks{0};
+	float least{0.002f};
+};
+
+// Tells when any of those has changed since the last time one had, by more than would be seen.
+class ProbeWatch
+{
+  public:
+	void See(const ProbeSight &sight)
+	{
+		m_now.push_back(sight);
+	}
+
+	// Once a frame's are all seen, in the same order every frame.
+	bool Changed();
+
+  private:
+	std::vector<ProbeSight> m_now;
+	std::vector<ProbeSight> m_last;
 };
 } // namespace Jettison::Render

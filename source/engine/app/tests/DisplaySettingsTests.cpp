@@ -150,6 +150,16 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	set(kPlantsKey, "off");
 	CHECK(run.renderer.plants == Render::PlantDetail::Off);
 
+	// A room's bounced light follows its lamps until then, and at two levels.
+	CHECK(run.renderer.probeUpdates == Render::ProbeUpdates::On);
+	CHECK(run.Of(kProbeUpdatesKey).choices.size() == 3);
+	set(kProbeUpdatesKey, "high");
+	CHECK(run.renderer.probeUpdates == Render::ProbeUpdates::High);
+	CHECK_FALSE(run.Of(kProbeUpdatesKey).restart);
+	CHECK_THROWS_AS(run.display.Set(kProbeUpdatesKey, "true", run.renderer), std::invalid_argument);
+	set(kProbeUpdatesKey, "off");
+	CHECK(run.renderer.probeUpdates == Render::ProbeUpdates::Off);
+
 	// Flashing is as it is until the player asks, and held down at once.
 	CHECK(run.Of(kReduceFlashingKey).value == "false");
 	CHECK_FALSE(run.renderer.reduceFlashing);
@@ -175,6 +185,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(next.options.cinematicHair);
 	CHECK(next.options.fineSmoke);
 	CHECK(next.options.plants == Render::PlantDetail::Off);
+	CHECK(next.options.probeUpdates == Render::ProbeUpdates::Off);
 	CHECK(next.options.reduceFlashing);
 	CHECK(next.options.geometryBudget == std::uint64_t{512} << 20);
 	CHECK(next.options.textureBudget == std::uint64_t{4} << 30);

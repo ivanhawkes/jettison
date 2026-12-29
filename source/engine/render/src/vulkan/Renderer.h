@@ -427,6 +427,16 @@ class Renderer : private GradeTables
 	}
 
 	// IRenderer::SetPlants.
+	void SetProbeUpdates(ProbeUpdates level)
+	{
+		m_probeUpdates = level;
+	}
+
+	ProbeUpdates GetProbeUpdates() const
+	{
+		return m_probeUpdates;
+	}
+
 	void SetPlants(PlantDetail detail)
 	{
 		m_plantDetail = detail;
@@ -964,6 +974,16 @@ class Renderer : private GradeTables
 
 	void WriteDecals(ViewFrame &frame, const entt::registry &registry, const CameraView &camera);
 
+	// RendererProbes.cpp: whether the frame traces for the probes, and for which of the two; and what
+	// their rays meet and are lit by looked over, for whether any of it has changed.
+	void PlanProbes(
+	    const entt::registry &registry, const std::vector<SceneDrawCommand> &draws,
+	    const CameraView &camera);
+
+	void WatchProbes(
+	    const entt::registry &registry, const std::vector<SceneDrawCommand> &draws,
+	    const CameraView &camera);
+
 	void RecordClusterDecals(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	// RendererHaze.cpp: the scene's haze and whether anything stands in a body's air, once the bodies
@@ -1148,9 +1168,17 @@ class Renderer : private GradeTables
 	// Null where the ray-tracing path is off.
 	std::unique_ptr<RayScene> m_pRays;
 
-	// The rooms' probes, and whether this frame does a part of filling them.
+	// The rooms' probes; whether this frame is one of filling them, which a capture waits for, and
+	// whether it traces for them, for that or to keep them up. A filling begins once what its rays meet
+	// is as it is to be: after so many frames in a row that traced for it with nothing streaming in.
 	std::unique_ptr<ProbeField> m_pProbes;
 	bool m_frameFillsProbes{false};
+	bool m_frameTracesProbes{false};
+	bool m_probesReady{false};
+	std::uint32_t m_probesStill{0};
+	std::uint32_t m_probesWaited{0};
+	ProbeUpdates m_probeUpdates{ProbeUpdates::On};
+	ProbeWatch m_probeWatch;
 
 	// Which models' still things can be chosen by the GPU, asked once a frame each.
 	std::unordered_map<const ModelSet *, bool> m_stillModels;

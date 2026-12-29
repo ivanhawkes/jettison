@@ -33,7 +33,7 @@ Settled on 2026-12-29 from the code and from Majercik et al., "[Dynamic Diffuse 
 - **As a scene loads,** once its models are in, behind the fade that waits for them; and again by the console's `fill_probes`. What is shown stays till the new is whole.
 - **Between two volumes** the deeper has the place, and both have where the two are as deep to within the margin; past a box's edge its light gives way to the sky's over the margin.
 - **A device with no ray queries** keeps the sky, as today.
-- **One level.** It is read by every pixel at one cost, and filled once. The two levels are [J135b](../../01-to-do/rendering/p4-ft-j135b-probes-kept-up-by-rays.md)'s, by its rays a frame; it goes on from the last step where this stops.
+- **One level.** It is read by every pixel at one cost, and filled once. The two levels are [J135b](p4-ft-j135b-probes-kept-up-by-rays.md)'s, by its rays a frame; it goes on from the last step where this stops.
 
 ## What was built
 

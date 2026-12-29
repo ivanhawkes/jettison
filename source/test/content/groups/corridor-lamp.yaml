@@ -11,4 +11,4 @@ entities:
   - id: lens
     parent: fitting
     transform: {translation: [0, 0.005, 0], scale: [0.6, 0.005, 0.15]}
-    mesh: {shape: box, color: [1, 0.88, 0.76], material: materials/effects/fitting.material.yaml, emissiveScale: [1, 0.88, 0.76, 3183]}
+    mesh: {shape: box, color: [1, 0.88, 0.76], material: materials/effects/fitting.material.yaml, glowsWith: light, emissiveScale: [1, 0.88, 0.76, 3183]}

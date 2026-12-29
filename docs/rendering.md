@@ -132,7 +132,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    the frame's deformed vertices, which every pass after it draws ([the deform pass](#the-deform-pass)).
    In a frame that traces rays, as every frame with a sun does where [its shadows are
    traced](#sun-shadows-by-rays), **`acceleration-structures`** (compute) then builds what they are traced against
-   ([ray tracing](#ray-tracing)). **`probes`** (compute, `probe_fill`), in a frame that fills the rooms' probes, gives them a share of their rays ([rooms lit by probes](#rooms-lit-by-probes)).
+   ([ray tracing](#ray-tracing)). **`probes`** (compute, `probe_fill`), in a frame that fills the rooms' probes or keeps them up, gives them a share of their rays ([rooms lit by probes](#rooms-lit-by-probes)).
 3. **`sun-shadows`** (graphics). Each cascade renders its casters, depth only, into one layer of the
    shadow map ([sun shadows](#sun-shadows)). A scene with no sun only clears them, and a frame that
    traces the sun's shadows draws and clears nothing.
@@ -526,15 +526,15 @@ The method is Majercik et al.'s, from "[Dynamic Diffuse Global Illumination with
     probes: {spacing: 0.8, margin: 0.3}                               # metres; 1 and 0.3 when left out
 ```
 
-- **The grid** (`Render::PlaceProbes`) has whole cells as near the spacing as fit, with a probe in the middle of each, so none starts in the wall its box ends at. A volume moves and turns
+- **The grid** (`Render::PlaceProbes`) has whole cells as near the spacing as fit, with a probe about the middle of each, so none starts in the wall its box ends at. A volume moves and turns
   with its entity, light and all, for its light is kept by its own axes. 0.5 to 1 m suits a furnished room.
 - **A probe** (`probe.glsl`) is two square tiles in two atlases of half floats, each the sphere folded flat: the light over pi on a surface facing each way, 6 x 6 texels, and the mean and mean square of how far off
-  what it meets is, 14 x 14, each with an edge of a texel for filtered reads. There are three layers, one read and two worked in: 7.5 KiB a probe.
+  what it meets is, 14 x 14, each with an edge of a texel for filtered reads. There are three layers, one read and two worked in, and what [following](#probes-follow) goes by: 10.5 KiB a probe.
 - **A surface** (`probes.glsl`) reads the eight probes about it from a quarter of a step off itself, each by how near it is, whether it is before the surface, and how much of the place it sees by its distances. That last is what stops a lit
   room's probes from lighting the dark one next door.
 - **What the opaque pass shades is read for in a pass of its own**, `probe-light` (`probe_light.frag`): at half size, of one pixel in each two by two, the nearest and the furthest by turns, from the prepass's depth and normals. It leaves the light as a
   luminance that goes straight with the way a surface faces, true for the normal and where it mirrors, and one colour (`ProbeLightOf`), with the sky's light mixed in where the probes' is not all. A lit program takes two reads of it for its own normal
-  and mirror, from the four about it, or where one of those is another surface, from the nearest in depth. The two images are bloom's and depth of field's, which have no use until later. What is drawn see-through, and what a ray hits, reads the probes
+  and mirror, from the four about it, or where one of those is another surface, from the nearest in depth. The two images are bloom's and depth of field's, which have no use until later. What is drawn see-through, what a ray hits, and [a leaf](#light-through-a-leaf), whose back is not laid, reads the probes
   itself. The pass runs from the first scene that has a volume.
 - **One way in.** `SurroundingIrradiance` and `SurroundingRadiance` give the probes' light where a place has some, so everything lit takes it: surfaces and their coats, hair, skin, glass, particles and smoke, a mirror too rough to be traced, and what a
   reflection's ray hits. The probes know nothing sharper than what falls on a surface, so any lobe of a surface has the light on one that faces where its base mirrors.
@@ -545,10 +545,28 @@ The method is Majercik et al.'s, from "[Dynamic Diffuse Global Illumination with
 
 **They are filled by rays** (`Render::ProbeField`, `probe_fill.comp`), 128 a probe in each of 48 steps. A ray is lit where it ends as a [reflection's](#reflections-by-rays) hit is: by the lamps with their shapes, the sun, what glows, and the last
 step's probes, which is a bounce more. The first twelve steps each replace the last, and the rest are averaged. What glows within 2 cm of a lamp's shape is its own fitting, and brings nothing, or
-it would count twice. A probe that meets the backs of things with more than a quarter of its rays stands in a wall and is not read.
+it would count twice. What a ray meets is taken as rough at 0.6 or more: a lamp's highlight on something smooth is met by one ray in hundreds, and the probes were blotched by which. Its light is the same, spread wider.
 
-They are filled as a scene loads, once its models are in and behind the fade that waits for them; when a volume comes within 2 km of the camera or changes size; and by the console's `fill_probes`. What was shown stays till
-the new is whole. Nothing else moves them yet: a lamp put out leaves its light on the walls ([J135b](kanban/01-to-do/rendering/p4-ft-j135b-probes-kept-up-by-rays.md)).
+**Where a probe stands.** As they are filled, one that meets the backs of things with more than a quarter of its rays stands in a wall, and is moved out through the nearest; one nearer to a surface than a fifth of a step is moved off it. Neither
+goes further than 0.45 of a step (`BetterShift`). One that finds no way out, or that a door or a crate has swallowed since, is not read, and is again once it is free.
+
+They are filled as a scene loads, behind the fade that waits for them, once its models and textures are in and have been for three frames, so that the rays meet the same levels in every run; when a volume comes within 2 km of the camera or
+changes size; and by the console's `fill_probes`. What was shown stays till the new is whole.
+
+<a id="probes-follow"></a>**Then they follow what changes** (`Render::ProbeKeep`), and rest when nothing does:
+
+- **What counts as a change** (`WatchProbes`): a lamp whose range reaches a volume, the sun, or anything drawn within 2 m of one, that moves by 2 mm, turns by a hundredth, or shines or glows by a fiftieth more or less; one that comes, goes or takes
+  another material or colour; a joint of a figure that takes it 0.1 m; and the sky's own light. Not a screen's picture, a level of detail, a face, nor a plant that sways: the probes stand too far apart to tell, and a room with plants would never rest.
+- **The same rays are asked again.** A probe holds the mean of all its rays, and what the last 128 brought. Those are cast again, and only what they bring otherwise moves the mean (`ProbeFollowed`): more by as much, less by the same
+  share. So where nothing changed nothing stirs, however few the rays, and with every lamp out there is no light left. What is shown takes on 0.4 of that a frame, which is a bounce more each time.
+- **New rays are asked besides**, slowly, of a quarter of the probes a frame, for the mean to stand on more than those 128 while something goes on changing. How many it stands on is kept, so what has just changed by much takes them on sooner.
+- **It ends.** After 40 passes over a volume with no change, and 100 more of new rays for the mean, its probes rest and cost nothing until the next.
+- **Which first:** the volume the camera is in, or nearest to, has three quarters of a frame's rays while others wait.
+- **Two levels**, and off: `--probe-updates`, or the setting `render.probeUpdates`. `on`, the default, gives 896 probes their rays in a frame, and 224 new ones; `high`, which `--best` has, three rounds of 1,280 and as many new. It follows three
+  times as fast, and is sooner smooth after a great change. `off` keeps what was filled.
+
+In the lounge a lamp put out has left a wall at a twentieth of its light in 0.1 s and is gone in 0.3 (`sequence two-rooms-lamps` puts out both rooms' lamps). With a thing turning in the room without end, a patch of the picture goes no
+further from frame to frame than in a still one: 2.4 levels of 255 at the most, where plain averaging of new rays had 77.
 
 A device with no ray queries has the sky, as if there were no volumes. The code that reads probes is compiled in only once a scene has a volume, as for [light shapes](#light-shapes).
 
@@ -557,30 +575,35 @@ with it by parts:
 
 | Part, mean of the three colours | Of Cycles' light | Without ambient occlusion |
 | --- | --- | --- |
-| The red wall, the right wall, the middle of the far one | 1.01 | 1.01 to 1.02 |
-| The ceiling | 1.03 | 1.07 to 1.08 |
-| The far wall by the red one, and by the white one | 0.95, 0.97 | 1.05, 1.04 |
-| The front of the low box | 0.88 | 0.99 |
-| The floor in the tall box's shadow | 0.90 | 1.08 |
-| The far corner | 0.86 | 1.07 |
+| The red wall, the right wall, the middle of the far one | 1.01 to 1.02 | 1.02 |
+| The ceiling | 1.03 to 1.04 | 1.07 to 1.09 |
+| The far wall by the red one, and by the white one | 0.96, 0.98 | 1.06, 1.05 |
+| The front of the low box | 0.90 | 1.00 |
+| The floor in the tall box's shadow | 0.92 | 1.12 |
+| The far corner | 0.87 | 1.08 |
 
-A pixel is off by 6.5% in the mean, 4.2% without occlusion. The largest difference to the eye is the lamp's shadow, which a panel throws soft in Cycles and which here has a hard edge unless
+A pixel is off by 6.9% in the mean, 5.1% without occlusion. The largest difference to the eye is the lamp's shadow, which a panel throws soft in Cycles and which here has a hard edge unless
 [soft shadows](#soft-shadows-by-a-lamp) are on.
 
 **What it costs**, at 2560 x 1440 in the [two rooms](#two-rooms), rough figures taken beside other work (2026-12-29):
 
 | | 5060 Ti | 5070 Ti |
 | --- | --- | --- |
-| Reading them, the corridor | -0.07 ms | -0.01 ms |
-| The door between | -0.25 ms | -0.12 ms |
-| The lounge, whose floor and panes mirror | -0.07 ms | -0.02 ms |
-| Its window | 0.48 ms | 0.27 ms |
+| Reading them, the corridor | 0.26 ms | 0.16 ms |
+| The door between | 0.32 ms | 0.17 ms |
+| The lounge, whose floor and panes mirror | 0.43 ms | 0.25 ms |
+| Its window | 0.17 ms | 0.09 ms |
+| Following, the two rooms' 575 probes, `on` | 0.6 ms | 0.4 ms |
+| The same, `high` | 1.4 ms | 0.9 ms |
+| At rest | 0 | 0 |
 
-That is the `probe-light` pass, 0.14 ms on the first card, and the opaque pass over what it takes in the same rooms with no volume. It comes to less than nothing because the lit programs no longer read the sky's irradiance and the trees
-over a place, whose code took 0.5 to 0.7 ms of them, run or not. With the eight probes read in the lit programs themselves it was 0.44 to 1.08 ms. What is left at the window is the eight that each ray's hit reads: one in
-their place would save 0.33 ms, and show in the panes as steps from probe to probe. Leaving out the second volume, one of the two ways or the distances saves nothing. A scene with no volume costs what it did.
+Reading is the `probe-light` pass, 0.16 ms on the first card, and the opaque pass over what it takes in the same rooms with no volume. With the eight probes read in the lit programs themselves it was 0.44 to 1.08 ms.
+In the corridor all of it is there only since a ray's hit may be on [a leaf](#light-through-a-leaf): with that branch of `HitRadiance` left out, reading comes to nothing, and in the same rooms without a volume the branch costs 0.03 ms. Leaving out the
+leaf's own read of the probes there, or any other one part of a leaf's light that was tried, saves nothing. A scene with no volume costs what it did.
 
-Filling gives up to 2,048 probes their rays in a frame, so a room of up to that many takes 48 frames, 0.8 s at 60 a second. The two rooms' 575 took 0.21 ms of each on the 5060 Ti and 0.10 ms on the 5070 Ti, which by proportion is 0.75 ms for 2,048 on the first. They take 4.2 MiB.
+Following by proportion comes to 0.9 ms on the first card for as many probes as `on` gives rays in a frame, and 3.2 ms for `high`; more probes take more frames, not more time.
+
+Filling gives up to 2,048 probes their rays in a frame, so a room of up to that many takes 48 frames, 0.8 s at 60 a second. The two rooms' 575 took 0.21 ms of each on the 5060 Ti and 0.10 ms on the 5070 Ti, which by proportion is 0.75 ms for 2,048 on the first. They take 5.9 MiB.
 
 ### Two rooms
 
@@ -3035,7 +3058,8 @@ parameters:
   side the lamp is on. A soft shadow's mask is of what faces the lamp, so light from behind keeps the hard ray.
 - **The sun** has a rule of its own (`include/through.glsl`, which the ground's [plants](#plants) are by too): the leaf is lit on whichever side faces the sun, is brighter seen against it, and does not mirror it from behind. That is for a wood, whose light was
   matched to a path tracer's with it. The normal it turns to the sun is for the sun and the sky; lamps and probes have the leaf's own.
-- **Probes** (`SurroundingsAt`): a leaf in [a room with them](#rooms-lit-by-probes) is read for both its sides, the back's light by the same share. It takes the place of the read for what the surface mirrors, so it costs nothing more. The sky comes through
+- **Probes** (`SurroundingsAt`): a leaf in [a room with them](#rooms-lit-by-probes) is read for both its sides, the back's light by the same share. Other opaque surfaces have that light [laid](#rooms-lit-by-probes) for their front and their mirror, and a leaf reads the probes itself: 0.36 ms
+  at 2560 x 1440 on an RTX 5060 Ti where the planter fills the view, and nothing where no leaf is seen. The sky comes through
   [under trees](#light-under-trees) alone.
 - **What a ray hits** is lit by all of that, so a mirror shows a leaf glow, and light comes through leaves into the probes (`kHitLeaf`).
 - **A material without it** is not built with any of this. A ray's hit asks it of every surface it lights.

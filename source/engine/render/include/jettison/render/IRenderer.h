@@ -21,6 +21,7 @@
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/PathSettings.h>
 #include <jettison/render/Plants.h>
+#include <jettison/render/Probes.h>
 #include <jettison/render/RayTracing.h>
 #include <jettison/render/Screen.h>
 #include <jettison/render/Screenshot.h>
@@ -228,6 +229,9 @@ struct RendererOptions
 	// IRenderer::SetPlants, as the renderer starts.
 	PlantDetail plants{PlantDetail::On};
 
+	// IRenderer::SetProbeUpdates, as the renderer starts.
+	ProbeUpdates probeUpdates{ProbeUpdates::On};
+
 	// IRenderer::SetReduceFlashing, as the renderer starts.
 	bool reduceFlashing{false};
 
@@ -374,6 +378,13 @@ class IRenderer
 	virtual void SetPlants(PlantDetail detail) = 0;
 
 	virtual PlantDetail GetPlants() const = 0;
+
+	// Whether the light that bounces in a room follows its lamps and its doors (docs/rendering.md,
+	// "Rooms lit by probes"), and how well, from the next frame; off, it stays as it was filled
+	// (FillProbes).
+	virtual void SetProbeUpdates(ProbeUpdates level) = 0;
+
+	virtual ProbeUpdates GetProbeUpdates() const = 0;
 
 	// Flashing held down, for a player it would harm: the lights' animations and what glows by a wave
 	// are eased so that none turns from bright to dark and back more than three times a second

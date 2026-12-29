@@ -2620,6 +2620,7 @@ void Application::DrawRendererPanel()
 	    "Reflections %s", stats.glossyReflections ? "by rays, glossy"
 	                      : stats.rayReflections  ? "by rays"
 	                                              : "of the environment");
+	ImGui::Text("Probes given rays %u", stats.probesTraced);
 	ImGui::Text(
 	    "Lights %u, %u listed, %u casting shadows, %s", stats.lights, stats.listedLights,
 	    stats.castingLights,

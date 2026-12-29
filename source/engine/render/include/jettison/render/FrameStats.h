@@ -78,6 +78,10 @@ struct FrameStats
 	// (docs/rendering.md, "Glossy reflections").
 	bool glossyReflections{false};
 
+	// The rooms' probes given rays, to be filled or kept up, each time it was: none once they rest
+	// (docs/rendering.md, "Rooms lit by probes").
+	std::uint32_t probesTraced{0};
+
 	// The transparent draws in view, back to front: runs of mesh instances and emitters' particles.
 	std::uint32_t transparentBatches{0};
 

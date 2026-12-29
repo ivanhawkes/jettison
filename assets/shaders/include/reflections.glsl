@@ -30,6 +30,11 @@ float lobeBreadth = 0.0;
 const float kLeastLobeFacing = 0.02;
 #endif
 
+// The least rough what a ray meets is taken to be, where the program says no other.
+#ifndef LEAST_HIT_ROUGHNESS
+#define LEAST_HIT_ROUGHNESS 0.0
+#endif
+
 // How far what a ray meets is, in metres, where it is infinitely far: within a half float, in which the
 // frame's alpha has where it is seen (view.glsl's MirroredBehind).
 const float kMirroredFar = 60000.0;
@@ -318,7 +323,7 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	}
 	Surface surface = Surface(
 	    color.rgb, clamp(metallicRoughness.x * orm.b, 0.0, 1.0),
-	    clamp(metallicRoughness.y * orm.g, 0.0, 1.0));
+	    clamp(metallicRoughness.y * orm.g, LEAST_HIT_ROUGHNESS, 1.0));
 
 	// A double-sided draw's back face is lit from its own side.
 	if (squarely < 0.0)

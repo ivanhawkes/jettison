@@ -8,6 +8,7 @@
 
 #include <jettison/render/PathSettings.h>
 #include <jettison/render/Plants.h>
+#include <jettison/render/Probes.h>
 
 namespace Jettison::App
 {
@@ -145,6 +146,10 @@ struct AppArguments
 	// How much of a terrain's plants is drawn (--plants off, on or high), over the setting
 	// render.plants; empty for the setting's (Render::IRenderer::SetPlants).
 	std::optional<Render::PlantDetail> plants;
+
+	// How a room's bounced light follows what changes (--probe-updates off, on or high), over the
+	// setting render.probeUpdates; empty for the setting's (Render::IRenderer::SetProbeUpdates).
+	std::optional<Render::ProbeUpdates> probeUpdates;
 
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), for a run that draws a fallback
 	// the device would not choose (Render::PathSettings::uiStencil); empty for the renderer's

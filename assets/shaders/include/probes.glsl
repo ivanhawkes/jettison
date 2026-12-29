@@ -27,7 +27,7 @@ layout(std430, set = 0, binding = 41) readonly buffer ProbeVolumes
 
 // By a layer for each of what is shown and what is being filled: the light that arrives over pi, in whites, on a surface
 // that faces each way; and the mean and the mean square of how far off what a probe meets each way is, in metres, 0 for a
-// probe that is not read.
+// probe that is not read, with the probe's shift (ProbeShift) in every texel of its tile.
 layout(set = 0, binding = 39) uniform sampler2DArray probeLight;
 layout(set = 0, binding = 40) uniform sampler2DArray probeDistances;
 
@@ -118,10 +118,12 @@ float ProbesAlong(vec3 at, vec3 normal, vec3 ways[PROBE_WAYS], out vec3 light[PR
 				continue;
 			uvec3 cell = low + high;
 			uint probe = volume.grid.w + (cell.z * volume.grid.y + cell.y) * volume.grid.x + cell.x;
-			vec3 from = place + volume.halfSides.xyz - (vec3(cell) + 0.5) * volume.steps.xyz;
+			ivec2 own = ProbeTile(probe, kProbeDistanceSide);
+			vec3 shift = ProbeShift(texelFetch(probeDistances, ivec3(own, probesRead.z), 0).ba);
+			vec3 from = place + volume.halfSides.xyz - (vec3(cell) + 0.5 + shift) * volume.steps.xyz;
 			float away = max(length(from), 1.0e-4);
 			from /= away;
-			vec2 texel = vec2(ProbeTile(probe, kProbeDistanceSide)) + ProbeInTile(from, kProbeDistanceSide);
+			vec2 texel = vec2(own) + ProbeInTile(from, kProbeDistanceSide);
 			vec2 moments = textureLod(probeDistances, vec3(texel * distancesOver, layer), 0.0).rg;
 			counts *= ProbeCounts(-dot(from, outward), ProbeSees(moments, away));
 			vec2 tile = vec2(ProbeTile(probe, kProbeLightSide));

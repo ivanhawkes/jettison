@@ -1,0 +1,26 @@
+# The lamps of the two rooms put out and on again (scene/two-rooms.yaml), to see the light that bounces go with them
+# (docs/rendering.md, "Rooms lit by probes"): the lounge's from the camera's end of it, then the corridor's one by one.
+version: 1
+shots:
+  - duration: 10
+    rail: [[1.9, 1.62, -1.1]]
+    lookAt: [[-3.1, 0.95, -5.6]]
+    fov: [62]
+    exposure: 5.5
+  - duration: 10
+    rail: [[0.2, 1.62, 11.3]]
+    lookAt: [[-0.1, 1.25, 0]]
+    fov: [55]
+    exposure: 5.5
+lights:
+  - roles: [lounge-lamp-1/light, lounge-lamp-2/light, wall-tube-1/light, wall-tube-2/light, wall-tube-3/light, pendant/light, planter-lamp/light]
+    brightness:
+      - {time: 0, value: 1}
+      - {time: 3, value: 0, easing: step}
+      - {time: 6, value: 1, easing: step}
+  - roles: [corridor-lamp-3/light, corridor-lamp-2/light, corridor-lamp-1/light]
+    delay: 0.7
+    brightness:
+      - {time: 0, value: 1}
+      - {time: 12, value: 0, easing: step}
+      - {time: 16, value: 1, easing: step}

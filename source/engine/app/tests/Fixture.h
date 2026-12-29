@@ -174,6 +174,18 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetProbeUpdates(Render::ProbeUpdates level) override
+	{
+		probeUpdates = level;
+	}
+
+
+	Render::ProbeUpdates GetProbeUpdates() const override
+	{
+		return probeUpdates;
+	}
+
+
 	void SetReduceFlashing(bool enabled) override
 	{
 		reduceFlashing = enabled;
@@ -360,6 +372,7 @@ class QuietRenderer final : public Render::IRenderer
 		cinematicHair = options.cinematicHair;
 		fineSmoke = options.fineSmoke;
 		plants = options.plants;
+		probeUpdates = options.probeUpdates;
 		reduceFlashing = options.reduceFlashing;
 		if (options.geometryBudget != 0)
 			state.geometryBudget = options.geometryBudget;
@@ -459,6 +472,7 @@ class QuietRenderer final : public Render::IRenderer
 	bool cinematicHair{false};
 	bool fineSmoke{false};
 	Render::PlantDetail plants{Render::PlantDetail::Off};
+	Render::ProbeUpdates probeUpdates{Render::ProbeUpdates::Off};
 	bool reduceFlashing{false};
 	float exposure{0.0f};
 	float exposureShare{0.0f};

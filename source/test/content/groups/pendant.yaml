@@ -10,4 +10,4 @@ entities:
   - id: globe
     parent: fitting
     transform: {scale: [0.15, 0.15, 0.15]}
-    mesh: {shape: sphere, color: [1, 0.78, 0.57], material: materials/effects/fitting.material.yaml, emissiveScale: [1, 0.78, 0.57, 2252]}
+    mesh: {shape: sphere, color: [1, 0.78, 0.57], material: materials/effects/fitting.material.yaml, glowsWith: light, emissiveScale: [1, 0.78, 0.57, 2252]}

@@ -1285,15 +1285,23 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A light whose picture is loading is dark, and one whose picture failed shines without it** (2026-12-29, J133c). A blind that shone through whole for its first
   frames would flash; a lamp that never came on for a file's sake would be a dark room. [Light shapes](rendering.md#light-shapes)
 - **A room's probes are filled by rays as its scene loads, not by the cook** (2026-12-29, J135a). The rays light what they meet by the code reflections have, so lamps with shapes, glowing panels and the sun through a window
-  came with it, and [J135b](kanban/01-to-do/rendering/p4-ft-j135b-probes-kept-up-by-rays.md) goes on from the same step. The cook would serve a device with no ray queries too, which keeps the sky's light. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
-- **A probe volume's grid stands in the middles of its cells, and no probe is moved** (2026-12-29, J135a; open to change). A box goes from wall to wall as a room's does, so a probe on its edge would be in the wall. One in a table or a
-  wall is found by its rays and not read. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
+  came with it, and [J135b](kanban/03-done/rendering/p4-ft-j135b-probes-kept-up-by-rays.md) goes on from the same step. The cook would serve a device with no ray queries too, which keeps the sky's light. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
+- **A probe volume's grid stands in the middles of its cells, and a probe is moved only as it is filled** (2026-12-29, J135a, J135b). A box goes from wall to wall as a room's does, so a probe on its edge would be in the wall. One moved later would have
+  to be filled again, which would show; so one a crate is put down over is left out, by its rays, till it is free. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
+- **Probes follow a change by casting the same rays again, and rest when nothing changes** (2026-12-29, J135b). Averaging new rays, as the papers do, flickers by the rays' noise at any share that follows a lamp in half a second, and a share
+  that is still takes seconds; spotting a change by its size took the noise for one. What the same rays bring otherwise has no noise where nothing changed. New ones are asked slowly beside them, against the same light and before it is shown, or
+  the bounces still to come would be lost. [Rooms lit by probes](rendering.md#probes-follow)
+- **A leaf reads the probes itself, not the light laid at half size** (2026-12-29, J135b). Its back would want a third image, written in every room with a volume; read by the leaves alone it costs what they cover, 0.36 ms at 1440p on an RTX 5060 Ti with
+  a planter filling the view. [Light through a leaf](rendering.md#light-through-a-leaf)
+- **What changes is told by the scene, not by the rays** (2026-12-29, J135b): lamps, the sun and what is drawn near a volume are compared from frame to frame, so a room at rest casts no ray at all. What is not watched, a screen's picture and a level of
+  detail, does not wake it, nor does a pose that takes no joint 0.1 m, or a swaying plant would keep its room awake. [Rooms lit by probes](rendering.md#probes-follow)
+- **What a probe's ray meets is at least as rough as 0.6** (2026-12-29, J135b; a best guess). A lamp's highlight on polished metal, found by one ray in hundreds, was most of the probes' noise. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
 - **Occlusion counts by the surface's own colour where probes light it** (2026-12-29, J135a). Whole, it darkened a white room's corners a second time, to two thirds of a path tracer's; left out, small things lose the
   shade the probes are too far apart to hold. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
 - **Opaque surfaces take the probes' light, and the sky's with it, from a pass at half size** (2026-12-29, J135b). Light by probes varies over metres, and it is the reading that cost: 0.4 to 1.1 ms in the lit programs at 1440p on an RTX 5060 Ti, and under
   nothing so, for the sky's irradiance goes from them too. Which of the two a program reads is fixed when it is built, since a branch between them cost as much as both: so the pass goes on for a scene with no volume that is loaded after one that had some. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
-- **Reading probes is compiled in only once a scene has a volume, and has one level** (2026-12-29, J135a). Behind a branch it cost a room without any 0.3 ms at 1440p on an RTX 5060 Ti; so it is a bit of the constant that light shapes have.
-  The two levels are to be J135b's, by its rays a frame. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
+- **Reading probes is compiled in only once a scene has a volume, and has one level** (2026-12-29, J135a); the two levels are how they follow. Behind a branch it cost a room without any 0.3 ms at 1440p on an RTX 5060 Ti; so it is a bit of the constant that light shapes have.
+  [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
 - **The two rooms have no lamp that stands for bounced light** (2026-12-29, J133a), however dark that left them until their probes (J135a).
   Their lamps have the lumens of fittings that are sold. [Two rooms](rendering.md#two-rooms)
 - **A pot plant's leaves are triangles, not cut-outs** (2026-12-29, J133e). A few plants are seen from near and by the hundred thousand triangles at most, which their levels of detail thin with distance; a cut-out has no edge to

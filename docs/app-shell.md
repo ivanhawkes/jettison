@@ -247,6 +247,7 @@ and ends the program with failure.
 | `--glossy-reflections <off \| on \| high>` | [Glossy reflections](rendering.md#glossy-reflections), or rough surfaces that mirror the environment alone, over the setting `render.glossyReflections` |
 | `--cinematic-hair`, `--no-cinematic-hair` | [Hair at its best](rendering.md#two-qualities-of-hair) or everyday, over the setting `render.cinematicHair` |
 | `--fine-smoke`, `--no-fine-smoke` | The light on [particles with pictures](rendering-effects.md#particles-with-pictures) worked out at each pixel, or once for each, over the setting `render.fineSmoke` |
+| `--probe-updates <off \| on \| high>` | How the light that bounces in a room [follows](rendering.md#probes-follow) its lamps and doors, over the setting `render.probeUpdates` |
 | `--plants <off \| on \| high>` | How much of the ground's [plants](rendering.md#plants) is drawn, over the setting `render.plants` |
 | `--ui-stencil <s8 \| d24 \| d32>` | Forces the UI stencil's format (`S8_UINT`, `D24_UNORM_S8_UINT`, `D32_SFLOAT_S8_UINT`), so a run draws a fallback the device would not choose; fails if the device lacks it |
 | `--meshlet-pool <slots>` | The meshlet page pool's slots, in place of its share of the geometry budget ([the page pool](rendering.md#the-meshlet-page-pool)): a small pool shows the streaming give way |
@@ -312,7 +313,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `lod_threshold [pixels]` | Sets the pixels a level of detail's error may cover where it is drawn, or says it ([rendering](rendering.md#collecting-and-culling)) |
 | `occlusion_culling [on or off]` | Leaves out the meshlets hidden behind what the view draws, as by default, or draws them, or says which; the frame is the same ([occlusion culling](rendering.md#occlusion-culling)) |
 | `gpu_stills [on or off]` | Has the GPU choose the [still things](rendering.md#still-things-chosen-by-the-gpu) the view draws, as by default, or the CPU, or says which; the frame is the same but for a few pixels |
-| `fill_probes` | Works out the light of the scene's [probe volumes](rendering.md#rooms-lit-by-probes) again, by its lamps and doors as they are |
+| `fill_probes` | Works out the light of the scene's [probe volumes](rendering.md#rooms-lit-by-probes) again, from the start |
 | `cinematic_hair [on or off]` | Draws [hair at its best](rendering.md#two-qualities-of-hair), or everyday, or says which |
 | `exposure [value\|auto]` | Holds an [exposure value](rendering.md#exposure) over the scene's and any shot's, lets them have it again, or says what it is; the Renderer panel shows it |
 | `fade_in [seconds]` | Sets how long a model first drawn after its scene is shown takes to fade in, 0 for none, or says it ([fading in what loads late](rendering.md#fading-in-what-loads-late)) |
@@ -373,6 +374,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.glossyReflections` | `off`, `on`, `high` ([glossy reflections](rendering.md#glossy-reflections)), with ray-traced reflections | `off` | At once where the run started with it; from the next start where not |
 | `render.cinematicHair` | `true`, `false` ([two qualities of hair](rendering.md#two-qualities-of-hair)) | `false` | At once |
 | `render.fineSmoke` | `true`, `false` ([particles with pictures](rendering-effects.md#particles-with-pictures)) | `false` | At once |
+| `render.probeUpdates` | `off`, `on`, `high` ([how a room's bounced light follows](rendering.md#probes-follow)), where there are ray queries | `on` | At once |
 | `render.plants` | `off`, `on`, `high` ([plants](rendering.md#plants)) | `on` | At once |
 | `render.reduceFlashing` | `true`, `false` ([flashing held down](rendering.md#flashing-held-down)), for a player whom flashing harms | `false` | At once |
 | `render.meshlets` | `true`, `false` | `true` where the device can | From the next start |

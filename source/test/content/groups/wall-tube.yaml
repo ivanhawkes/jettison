@@ -10,4 +10,4 @@ entities:
   - id: glass
     parent: fitting
     transform: {rotation: [0, 0, 1.5707963], scale: [0.008, 0.6, 0.008]}
-    mesh: {shape: cylinder, color: [1, 0.76, 0.52], material: materials/effects/fitting.material.yaml, emissiveScale: [1, 0.76, 0.52, 7916]}
+    mesh: {shape: cylinder, color: [1, 0.76, 0.52], material: materials/effects/fitting.material.yaml, glowsWith: light, emissiveScale: [1, 0.76, 0.52, 7916]}

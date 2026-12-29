@@ -24,6 +24,15 @@ using namespace glm;
 #include "probe.glsl"
 } // namespace Glsl
 
+static_assert(Glsl::kProbeAskedLayer + 1 == ProbeFill::kLightLayers);
+static_assert(Glsl::kProbeMeanLayer + 1 == ProbeFill::kDistanceLayers);
+static_assert(Glsl::kProbeFillsMoving == static_cast<std::uint32_t>(ProbeTask::FillMoving));
+static_assert(Glsl::kProbeFills == static_cast<std::uint32_t>(ProbeTask::Fill));
+static_assert(Glsl::kProbeFillsLast == static_cast<std::uint32_t>(ProbeTask::FillLast));
+static_assert(Glsl::kProbeFollows == static_cast<std::uint32_t>(ProbeTask::Follow));
+static_assert(Glsl::kProbeAsksBeside == static_cast<std::uint32_t>(ProbeTask::AskBeside));
+static_assert(Glsl::kProbeAsksAnew == static_cast<std::uint32_t>(ProbeTask::AskAnew));
+
 namespace
 {
 // The one of four half floats every device can store to and filter: a distance's two are of no use.
@@ -33,7 +42,8 @@ constexpr VkDeviceSize kTexelBytes = 8;
 constexpr std::uint32_t kLightTile = Glsl::kProbeLightSide + 2 * Glsl::kProbeEdge;
 constexpr std::uint32_t kDistanceTile = Glsl::kProbeDistanceSide + 2 * Glsl::kProbeEdge;
 
-constexpr VkImageSubresourceRange kEveryLayer{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, ProbeFill::kLayers};
+constexpr VkImageSubresourceRange kEveryLayer{
+    VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, VK_REMAINING_ARRAY_LAYERS};
 
 // Where the probes are read: as the environment is, and by what fills them.
 constexpr VkPipelineStageFlags2 kReadBy = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
@@ -168,21 +178,21 @@ void ProbeField::AskFill(
 void ProbeField::Make(std::uint32_t probes)
 {
 	m_rows = Math::DivideUp(std::max(probes, 1u), static_cast<std::uint32_t>(Glsl::kProbesARow));
-	const auto atlas = [this](std::uint32_t tile, const std::string &name)
+	const auto atlas = [this](std::uint32_t tile, std::uint32_t layers, const std::string &name)
 	{
 		Atlas made;
 		made.image = m_pDeviceContext->CreateArrayImage(
-		    static_cast<std::uint32_t>(Glsl::kProbesARow) * tile, m_rows * tile, ProbeFill::kLayers,
-		    kFormat,
-		    VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+		    static_cast<std::uint32_t>(Glsl::kProbesARow) * tile, m_rows * tile, layers, kFormat,
+		    VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+		        VK_IMAGE_USAGE_TRANSFER_DST_BIT,
 		    name);
 		made.view = m_pDeviceContext->CreateImageView(
 		    made.image.handle, kFormat, VK_IMAGE_VIEW_TYPE_2D_ARRAY, kEveryLayer);
 		m_pDeviceContext->SetDebugName(made.view, name + "-view");
 		return made;
 	};
-	m_light = atlas(kLightTile, "probe-light");
-	m_distances = atlas(kDistanceTile, "probe-distances");
+	m_light = atlas(kLightTile, ProbeFill::kLightLayers, "probe-light");
+	m_distances = atlas(kDistanceTile, ProbeFill::kDistanceLayers, "probe-distances");
 	m_new = true;
 	if (m_set != VK_NULL_HANDLE)
 		WriteSet();
@@ -258,6 +268,7 @@ bool ProbeField::Place(const entt::registry &registry, const glm::dvec3 &camera,
 	m_coming = StandingNow(m_coming, m_placed);
 	if (m_coming.empty())
 		m_fill.Stop();
+	m_keep.Take(m_shown);
 	return made;
 }
 
@@ -269,9 +280,11 @@ bool ProbeField::Settled(const entt::registry &registry, std::uint64_t scene) co
 }
 
 
-glm::uvec2 ProbeField::Write(std::uint32_t slot, const glm::dvec3 &camera, bool fills)
+glm::uvec2 ProbeField::Write(
+    std::uint32_t slot, const glm::dvec3 &camera, bool fills, const ProbeUpkeep &upkeep)
 {
 	m_part.reset();
+	m_rounds.clear();
 	std::vector<GpuProbeVolume> volumes;
 	const auto list = [&](const std::vector<ProbeVolume> &listed)
 	{
@@ -283,18 +296,40 @@ glm::uvec2 ProbeField::Write(std::uint32_t slot, const glm::dvec3 &camera, bool 
 		const std::uint32_t probes = Count(m_coming);
 		m_part = m_fill.Next(probes);
 		++m_frames;
+		if (m_part->first)
+			m_stirred = false;
 		if (m_part->last)
 		{
 			m_shown = m_coming;
+			m_keep.Rest();
+			m_keep.Take(m_shown);
+			if (m_stirred)
+				m_keep.Stir();
 			Core::Log(
 			    Core::Severity::Info, kRender,
 			    "the probes: {} in {} volumes, filled over {} frames, in {:.1f} MiB", probes,
 			    m_shown.size(), m_frames,
 			    static_cast<double>(
-			        VkDeviceSize{Glsl::kProbesARow} * m_rows * ProbeFill::kLayers * kTexelBytes *
-			        (kLightTile * kLightTile + kDistanceTile * kDistanceTile)) /
+			        VkDeviceSize{Glsl::kProbesARow} * m_rows * kTexelBytes *
+			        (ProbeFill::kLightLayers * kLightTile * kLightTile +
+			         ProbeFill::kDistanceLayers * kDistanceTile * kDistanceTile)) /
 			        (1024.0 * 1024.0));
 		}
+	}
+	else if (m_pipeline.Made() && Keeping())
+	{
+		for (std::uint32_t round = 0; round < upkeep.rounds; ++round)
+			if (std::vector<ProbeKeep::Part> parts =
+			        m_keep.Next(m_shown, camera, upkeep, round + 1 == upkeep.rounds);
+			    !parts.empty())
+			{
+				for (ProbeKeep::Part &part : parts)
+				{
+					part.push.source = m_fill.Shown();
+					part.push.target = (m_fill.Shown() + 1) % ProbeFill::kLayers;
+				}
+				m_rounds.push_back(std::move(parts));
+			}
 	}
 	list(m_shown);
 	const auto shown = static_cast<std::uint32_t>(m_shown.size());
@@ -311,6 +346,16 @@ glm::uvec2 ProbeField::Write(std::uint32_t slot, const glm::dvec3 &camera, bool 
 }
 
 
+std::uint32_t ProbeField::Traced() const
+{
+	std::uint32_t traced = m_part ? m_part->probes : 0;
+	for (const std::vector<ProbeKeep::Part> &round : m_rounds)
+		for (const ProbeKeep::Part &part : round)
+			traced += part.probes;
+	return traced;
+}
+
+
 void ProbeField::RecordNew(VkCommandBuffer commandBuffer)
 {
 	if (!std::exchange(m_new, false))
@@ -323,23 +368,67 @@ void ProbeField::RecordNew(VkCommandBuffer commandBuffer)
 }
 
 
+void ProbeField::RecordRays(
+    VkCommandBuffer commandBuffer, const ProbeFillPush &push, std::uint32_t probes) const
+{
+	vkCmdPushConstants(commandBuffer, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+	vkCmdDispatch(commandBuffer, probes, 1, 1);
+}
+
+
+void ProbeField::RecordCopies(
+    VkCommandBuffer commandBuffer, const std::vector<ProbeKeep::Part> &round) const
+{
+	constexpr std::uint32_t kRow = Glsl::kProbesARow;
+	for (const auto &[image, tile] :
+	     {std::pair{m_light.image.handle, kLightTile},
+	      std::pair{m_distances.image.handle, kDistanceTile}})
+	{
+		std::vector<VkImageCopy> copies;
+		for (const ProbeKeep::Part &part : round)
+			for (std::uint32_t first = part.stored;
+			     part.push.does != ProbeTask::AskBeside && first < part.stored + part.probes;)
+			{
+				// The rest of a row, or as many whole ones as are left.
+				const std::uint32_t left = part.stored + part.probes - first;
+				const std::uint32_t across = std::min(left, kRow - first % kRow);
+				const std::uint32_t down = across == kRow ? left / kRow : 1;
+				VkImageCopy &copy = copies.emplace_back();
+				copy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, part.push.target, 1};
+				copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, part.push.source, 1};
+				copy.srcOffset = {
+				    static_cast<std::int32_t>(first % kRow * tile),
+				    static_cast<std::int32_t>(first / kRow * tile), 0};
+				copy.dstOffset = copy.srcOffset;
+				copy.extent = {across * tile, down * tile, 1};
+				first += across * down;
+			}
+		vkCmdCopyImage(
+		    commandBuffer, image, VK_IMAGE_LAYOUT_GENERAL, image, VK_IMAGE_LAYOUT_GENERAL,
+		    static_cast<std::uint32_t>(copies.size()), copies.data());
+	}
+}
+
+
 void ProbeField::Record(
     VkCommandBuffer commandBuffer, VkDescriptorSet frame, VkDescriptorSet textures,
     VkDescriptorSet rays) const
 {
-	if (!m_part)
+	if (!m_part && m_rounds.empty())
 		return;
-	const ProbeFill::Part &part = *m_part;
+
+	// After what the frame before wrote and read.
 	Order(
-	    commandBuffer, kReadBy, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+	    commandBuffer, kReadBy | VK_PIPELINE_STAGE_2_COPY_BIT,
+	    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
 	    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT,
 	    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
 	        VK_ACCESS_2_TRANSFER_WRITE_BIT);
-	if (part.first)
+	if (m_part && m_part->first)
 	{
 		// No light, and nothing seen: a hit adds what comes to it straight from the lamps alone.
 		constexpr VkClearColorValue kNothing{};
-		const VkImageSubresourceRange source{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, part.push.source, 1};
+		const VkImageSubresourceRange source{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, m_part->push.source, 1};
 		for (const VkImage image : {m_light.image.handle, m_distances.image.handle})
 			vkCmdClearColorImage(commandBuffer, image, VK_IMAGE_LAYOUT_GENERAL, &kNothing, 1, &source);
 		Order(
@@ -351,11 +440,38 @@ void ProbeField::Record(
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0,
 	    static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
-	vkCmdPushConstants(
-	    commandBuffer, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(part.push), &part.push);
-	vkCmdDispatch(commandBuffer, part.probes, 1, 1);
-	Order(
-	    commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-	    kReadBy, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+	if (m_part)
+	{
+		RecordRays(commandBuffer, m_part->push, m_part->probes);
+		Order(
+		    commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+		    kReadBy, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+		return;
+	}
+	for (const std::vector<ProbeKeep::Part> &round : m_rounds)
+	{
+		bool followed = false;
+		for (const ProbeKeep::Part &part : round)
+		{
+			// Those asked besides go on from what those followed left of the mean.
+			if (part.push.does == ProbeTask::AskBeside && !std::exchange(followed, true))
+				Order(
+				    commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+				    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+				    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+			RecordRays(commandBuffer, part.push, part.probes);
+		}
+		Order(
+		    commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+		    VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+		    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT |
+		        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+		RecordCopies(commandBuffer, round);
+
+		// The next round's rays read them too, and write where they were worked out.
+		Order(
+		    commandBuffer, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, kReadBy,
+		    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+	}
 }
 } // namespace Jettison::Render

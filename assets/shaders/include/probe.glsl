@@ -131,6 +131,64 @@ float ProbeCounts(float facing, float sees)
 	return counts;
 }
 
+// How far from its cell's middle a probe is moved at the most, in shares of the step each way; and how near a surface it may
+// stand, in shares of the least step, before it is moved off: nearer, all it sees that way is a patch.
+const float kProbeMostShift = 0.45f;
+const float kProbeClear = 0.2f;
+
+// A probe's shift is held in two half floats, each way one of so many steps either side of none.
+const float kProbeShiftSteps = 15.0f;
+
+vec2 ProbeShiftPacked(vec3 shift)
+{
+	vec3 at = round(clamp(shift / kProbeMostShift, vec3(-1.0f), vec3(1.0f)) * kProbeShiftSteps);
+	return vec2(at.x * 2.0f * (kProbeShiftSteps + 1.0f) + at.y, at.z);
+}
+
+vec3 ProbeShift(vec2 kept)
+{
+	float along = 2.0f * (kProbeShiftSteps + 1.0f);
+	float first = round(kept.x / along);
+	return vec3(first, kept.x - first * along, kept.y) * (kProbeMostShift / kProbeShiftSteps);
+}
+
+// The share of its rays that meet backs, past which a probe that was read is not, and under which one that was not is:
+// between the two it stays as it was, or one at the edge of it would come and go.
+bool ProbeStandsInWall(float backs, bool stood, bool afresh)
+{
+	const float kSlack = 0.05f;
+	return backs > kProbeInWall + (afresh ? 0.0f : stood ? -kSlack : kSlack);
+}
+
+// What a round of rays is to do with a probe (Render::ProbeTask): fill it from where it is better moved to, fill it, fill it for
+// the last time; ask the same rays as the last that were new, and take on what they bring otherwise; ask new ones beside those,
+// for the next to be asked; or ask new ones for the mean that is shown.
+const uint kProbeFillsMoving = 0u;
+const uint kProbeFills = 1u;
+const uint kProbeFillsLast = 2u;
+const uint kProbeFollows = 3u;
+const uint kProbeAsksBeside = 4u;
+const uint kProbeAsksAnew = 5u;
+
+// Past the layers that are read and filled, what a probe holds as its rays were last asked: the mean of all, with how many times
+// over it stands on, of the light; and what those rays brought, with their turn. The distances have the two in the one.
+const int kProbeMeanLayer = 3;
+const int kProbeAskedLayer = 4;
+
+// What the mean of many rays comes to, where some of them brought so much as it was taken and bring so much now: more by as
+// much, or less by the same share, so none where they bring none, and just what it was where nothing changed.
+float ProbeFollowed(float mean, float asked, float now)
+{
+	return now < asked ? now * mean / asked : mean + now - asked;
+}
+
+// How many times over the rays behind a mean were asked, once it has followed a change: what it followed stands on the last of
+// them alone.
+float ProbeAskings(float askings, float mean, float now)
+{
+	return max(askings * (1.0f - abs(now - mean) / max(max(now, mean), 1.0e-6f)), 1.0f);
+}
+
 // The light over pi by probes on what faces each way about a surface's normal, as a colour of one luminance that goes straight
 // with the way (probe_light.frag): the luminance on what faces no way, its slope along each axis, and red and blue over it.
 // Fitted to that on four ways: the normal itself, and three leaning from it a third of a turn apart, by this cosine, but the

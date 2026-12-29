@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <array>
 #include <cmath>
 #include <map>
 #include <string>
@@ -122,6 +123,13 @@ class Room : public Render::Stage
 		return options;
 	}
 };
+
+
+// The light of a frame's channel, as a share of its white.
+double LinearOf(int channel)
+{
+	return std::pow((channel / 255.0 + 0.055) / 1.055, 2.4);
+}
 } // namespace
 
 
@@ -329,7 +337,9 @@ TEST_CASE(
 	{ return static_cast<double>(ceiling(lit, x, 0)) / ceiling(lit, x, 1); };
 	CHECK(redness(100) > 1.03 * redness(220));
 
-	// The lamp put out leaves the room as it was, until it is asked for again.
+	// The lamp put out leaves the room as it was where nothing keeps it up, until it is asked for
+	// again.
+	room.pRenderer->SetProbeUpdates(Render::ProbeUpdates::Off);
 	room.scene.Registry().remove<Scene::LightComponent>(room.lamp);
 	room.Frames(2);
 	CHECK(ceiling(room.Shot(), 160, 1) > 30);
@@ -408,6 +418,220 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Probes: a shift is held as it is taken, and one at an edge neither comes nor goes")
+{
+	for (const glm::vec3 &shift :
+	     {glm::vec3{0.0f}, glm::vec3{0.45f, -0.45f, 0.45f}, glm::vec3{-0.45f, 0.45f, -0.06f},
+	      glm::vec3{0.12f, -0.09f, 0.3f}})
+		CHECK(glm::distance(Glsl::ProbeShift(Glsl::ProbeShiftPacked(shift)), shift) < 0.001f);
+	CHECK(Glsl::ProbeShift(glm::vec2{0.0f}) == glm::vec3{0.0f});
+
+	CHECK(Glsl::ProbeStandsInWall(0.26f, false, true));
+	CHECK_FALSE(Glsl::ProbeStandsInWall(0.27f, false, false));
+	CHECK(Glsl::ProbeStandsInWall(0.23f, true, false));
+	CHECK_FALSE(Glsl::ProbeStandsInWall(0.15f, true, false));
+}
+
+
+TEST_CASE("Probes: a mean of many rays follows by how what a few bring changed, and stands on those")
+{
+	// Nothing changed, it is what it was, however far off the few were; and with every lamp out, none.
+	CHECK(Glsl::ProbeFollowed(1.0f, 1.7f, 1.7f) == 1.0f);
+	CHECK(Glsl::ProbeFollowed(1.0f, 0.4f, 0.4f) == 1.0f);
+	CHECK(Glsl::ProbeFollowed(1.0f, 1.7f, 0.0f) == 0.0f);
+	CHECK(Glsl::ProbeFollowed(1.0f, 1.6f, 0.8f) == Approx(0.5f));
+
+	// More comes as so much more, in the dark too.
+	CHECK(Glsl::ProbeFollowed(1.0f, 0.4f, 0.9f) == Approx(1.5f));
+	CHECK(Glsl::ProbeFollowed(0.0f, 0.0f, 0.8f) == 0.8f);
+
+	CHECK(Glsl::ProbeAskings(40.0f, 1.0f, 1.0f) == 40.0f);
+	CHECK(Glsl::ProbeAskings(40.0f, 1.0f, 0.5f) == Approx(20.0f));
+	CHECK(Glsl::ProbeAskings(40.0f, 0.0f, 1.0f) == 1.0f);
+}
+
+
+TEST_CASE(
+    "Probes: what changed is followed until it is past, the nearest room's first, and then they rest")
+{
+	const auto volume = [](std::uint32_t entity, double x, const glm::uvec3 &grid, std::uint32_t first)
+	{
+		Render::ProbeVolume made;
+		made.entity = entt::entity{entity};
+		made.middle = {x, 0.0, 0.0};
+		made.halfSides = glm::dvec3{2.0};
+		made.grid = grid;
+		made.first = first;
+		return made;
+	};
+	const std::vector<Render::ProbeVolume> volumes{
+	    volume(1, 0.0, {10, 10, 10}, 0), volume(2, 10.0, {20, 10, 10}, 1000),
+	    volume(3, 20.0, {10, 10, 10}, 3000)};
+	const Render::ProbeUpkeep upkeep{.rounds = 2, .probes = 1200, .besides = 4};
+	const glm::dvec3 camera{10.0, 0.0, 0.0};
+	Render::ProbeKeep keep;
+	keep.Take(volumes);
+	CHECK(keep.Resting());
+	CHECK(keep.Next(volumes, camera, upkeep, true).empty());
+
+	using Render::ProbeTask;
+	keep.Stir();
+	std::map<std::pair<std::size_t, ProbeTask>, std::uint32_t> given;
+	std::array<int, 3> firstAt{-1, -1, -1};
+	int rounds = 0;
+	while (!keep.Resting())
+	{
+		REQUIRE(++rounds < 2000);
+		std::uint32_t probes = 0;
+		std::uint32_t besides = 0;
+		std::vector<Render::ProbeKeep::Part> followed;
+		for (const Render::ProbeKeep::Part &part : keep.Next(volumes, camera, upkeep, rounds % 2 == 0))
+		{
+			// The same probes by the list and by the atlases, whose order is the same here.
+			CHECK(part.push.firstProbe == part.stored);
+			CHECK(part.push.volumes == 3);
+			const std::size_t of = part.stored < 1000 ? 0 : part.stored < 3000 ? 1 : 2;
+			CHECK(part.stored + part.probes <= std::array{1000u, 3000u, 4000u}.at(of));
+			given[{of, part.push.does}] += part.probes;
+			if (firstAt.at(of) < 0)
+				firstAt.at(of) = rounds;
+			if (part.push.does != ProbeTask::AskBeside)
+			{
+				CHECK(besides == 0);
+				probes += part.probes;
+				followed.push_back(part);
+				continue;
+			}
+
+			// Only those that the round has followed are asked besides.
+			besides += part.probes;
+			CHECK(
+			    std::ranges::any_of(
+			        followed,
+			        [&](const Render::ProbeKeep::Part &other)
+			        {
+				        return other.push.does == ProbeTask::Follow && other.stored <= part.stored &&
+				               part.stored + part.probes <= other.stored + other.probes;
+			        }));
+		}
+		CHECK(probes <= upkeep.probes);
+		CHECK((besides == 0 || rounds % 2 == 0));
+		CHECK(besides <= upkeep.probes / 4 + 1);
+	}
+
+	// Every probe followed as often, and the camera's room begun at once, with most of the first round.
+	const std::uint32_t followed = given[{0, ProbeTask::Follow}];
+	CHECK(followed == 40 * 1000);
+	CHECK(given[{2, ProbeTask::Follow}] == followed);
+	CHECK(given[{1, ProbeTask::Follow}] == 2 * followed);
+	CHECK(given[{0, ProbeTask::AskAnew}] == 100 * 1000);
+	CHECK(given[{1, ProbeTask::AskBeside}] > followed / 5);
+	CHECK(firstAt[1] == 1);
+	CHECK(firstAt[0] < 5);
+	CHECK(firstAt[2] < 5);
+
+	// Stirred again as it asks for the mean, it goes back to following.
+	keep.Stir();
+	const std::vector<Render::ProbeVolume> room{volumes.front()};
+	keep.Take(room);
+	const auto first = [&]
+	{ return keep.Next(room, camera, {.rounds = 1, .probes = 1000}, true).front().push.does; };
+	for (int pass = 0; pass < 45; ++pass)
+		first();
+	CHECK(first() == ProbeTask::AskAnew);
+	keep.Stir();
+	CHECK(first() == ProbeTask::Follow);
+}
+
+
+TEST_CASE(
+    "Probes: a thing that moves, or a lamp that dims, is a change, and what no one would see is none")
+{
+	Render::ProbeWatch watch;
+	Render::ProbeSight door{.which = 1};
+	Render::ProbeSight lamp{.which = 2, .shines = glm::vec3{800.0f}};
+	const auto changed = [&]
+	{
+		watch.See(door);
+		watch.See(lamp);
+		return watch.Changed();
+	};
+	CHECK(changed());
+	CHECK_FALSE(changed());
+
+	// Creeping, it is one once it comes to enough.
+	int moves = 0;
+	for (int step = 0; step < 100; ++step)
+	{
+		door.stands[3].x += 0.0001f;
+		moves += changed() ? 1 : 0;
+	}
+	CHECK(moves >= 3);
+	CHECK(moves <= 5);
+
+	door.stands[0] = {0.99f, 0.0f, 0.14f};
+	CHECK(changed());
+	lamp.shines *= 0.99f;
+	CHECK_FALSE(changed());
+	lamp.shines *= 0.8f;
+	CHECK(changed());
+	lamp.shines = glm::vec3{0.0f};
+	CHECK(changed());
+	door.looks = 7;
+	CHECK(changed());
+	watch.See(door);
+	CHECK(watch.Changed());
+
+	// What sways, as a plant's joint, is none until it goes further than it may.
+	Render::ProbeSight leaf{.which = 3, .least = 0.1f};
+	watch.See(leaf);
+	CHECK(watch.Changed());
+	leaf.stands[3].y = 0.08f;
+	watch.See(leaf);
+	CHECK_FALSE(watch.Changed());
+	leaf.stands[3].y = 0.12f;
+	watch.See(leaf);
+	CHECK(watch.Changed());
+}
+
+
+TEST_CASE("Probes: a lamp put out darkens its room within half a second, and then nothing is traced")
+{
+	for (const Render::ProbeUpdates level : {Render::ProbeUpdates::On, Render::ProbeUpdates::High})
+	{
+		Room room;
+		if (!room.pRenderer)
+			return;
+		room.pRenderer->SetProbeUpdates(level);
+		room.Volume({0.0, 0.0, 0.0}, {2.0, 1.5, 2.0});
+		room.Frames(Room::kLoaded);
+		room.Fill();
+		const auto ceiling = [&] { return Render::Channel(room.Shot(), 160, 25, 1); };
+		const Render::TextureData lit = room.Shot();
+		CHECK(Render::Channel(lit, 160, 25, 1) > 40);
+
+		// Nothing has changed, so nothing is worked out again.
+		room.Frames(3);
+		const auto traced = [&] { return room.pRenderer->GetFrameStats().probesTraced; };
+		CHECK(traced() == 0);
+
+		auto &light = room.scene.Registry().get<Scene::LightComponent>(room.lamp);
+		light.active = false;
+		room.Frames(30);
+		CHECK(traced() > 0);
+		CHECK(LinearOf(ceiling()) < 0.06 * LinearOf(Render::Channel(lit, 160, 25, 1)));
+		light.active = true;
+		room.Frames(30);
+		CHECK(LinearOf(ceiling()) > 0.94 * LinearOf(Render::Channel(lit, 160, 25, 1)));
+
+		// At rest again soon after, on what it was filled with but for its rays' noise.
+		room.Frames(150);
+		CHECK(traced() == 0);
+		CHECK(std::abs(ceiling() - Render::Channel(lit, 160, 25, 1)) <= 1);
+	}
+}
+
+
 TEST_CASE("Probes: no light comes through a wall between two rooms, of two volumes or of one")
 {
 	// The camera's room is dark, and the lamp is in the next past its left wall.
@@ -442,5 +666,150 @@ TEST_CASE("Probes: no light comes through a wall between two rooms, of two volum
 		// The other is lit.
 		registry.get<Scene::CameraComponent>(room.camera).position.x = -4.1;
 		CHECK(Render::Channel(room.Shot(), 160, 25, 1) > 40);
+		registry.get<Scene::CameraComponent>(room.camera).position.x = 0.0;
+
+		// The wall between them drawn up as a door, the camera's is lit within half a second, and it
+		// is dark again once that is down.
+		auto &door = registry.get<Scene::WorldTransformComponent>(room.left).matrix;
+		door[3].y += 3.2;
+		room.Frames(30);
+		CHECK(Render::Channel(room.Shot(), 160, 25, 1) > 28);
+		door[3].y -= 3.2;
+		room.Frames(120);
+		CHECK(Render::Channel(room.Shot(), 160, 25, 1) <= 3);
 	}
+}
+
+
+TEST_CASE(
+    "Probes: a crate put down over a probe has it left out, and it is read again once that is gone")
+{
+	Room room;
+	if (!room.pRenderer)
+		return;
+	room.Volume({0.0, 0.0, 0.0}, {2.0, 1.5, 2.0});
+	room.Frames(Room::kLoaded);
+	room.Fill();
+	const auto most = [](const Render::TextureData &one, const Render::TextureData &other)
+	{
+		int apart = 0;
+		for (std::size_t at = 0; at < one.bytes.size(); ++at)
+			apart = std::max(
+			    apart,
+			    std::abs(std::to_integer<int>(one.bytes[at]) - std::to_integer<int>(other.bytes[at])));
+		return apart;
+	};
+	const auto settle = [&]
+	{
+		room.Frames(200);
+		CHECK(room.pRenderer->GetFrameStats().probesTraced == 0);
+		return room.Shot();
+	};
+	const Render::TextureData without = room.Shot();
+
+	// About the probe at (-1, -0.75, -1), and on the floor.
+	const entt::entity crate = room.Wall({-1.0, -0.95, -1.0}, {0.5, 0.55, 0.5});
+	const Render::TextureData kept = settle();
+	CHECK(most(kept, without) > 20);
+	room.scene.Registry().destroy(crate);
+	CHECK(most(settle(), without) <= 3);
+}
+
+
+TEST_CASE("Probes: a wall that takes another material or colour colours what is beside it")
+{
+	Room room;
+	if (!room.pRenderer)
+		return;
+	room.Put(
+	    "base/materials/red.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
+	                                        "  - {name: baseColor, value: [0.7, 0.02, 0.02, 1]}\n");
+	room.Volume({0.0, 0.0, 0.0}, {2.0, 1.5, 2.0});
+	room.Frames(Room::kLoaded);
+	room.Fill();
+	auto &wall = room.scene.Registry().get<Scene::MeshComponent>(room.left);
+	const auto redder = [&]
+	{
+		room.Frames(60);
+		const Render::TextureData shot = room.Shot();
+		return static_cast<double>(Render::Channel(shot, 100, 25, 0)) /
+		       Render::Channel(shot, 100, 25, 1);
+	};
+	const double white = redder();
+	wall.material = "materials/red.material.yaml";
+	CHECK(redder() > 1.03 * white);
+	wall.material.clear();
+	CHECK(redder() == Approx(white).epsilon(0.02));
+	wall.color = glm::vec3{0.7f, 0.02f, 0.02f};
+	CHECK(redder() > 1.03 * white);
+}
+
+
+TEST_CASE(
+    "Probes: another view of a room is lit by them, as they follow too: half the window, or a screen")
+{
+	Room room;
+	if (!room.pRenderer)
+		return;
+	entt::registry &registry = room.scene.Registry();
+	room.Volume({0.0, 0.0, 0.0}, {2.0, 1.5, 2.0});
+	const entt::entity other = registry.create();
+	registry.emplace<Scene::CameraComponent>(other, registry.get<Scene::CameraComponent>(room.camera));
+	registry.get<Scene::CameraComponent>(other).active = false;
+	registry.get<Scene::CameraComponent>(other).position = {0.6, 0.3, 1.5};
+	registry.emplace<Scene::HalfCameraComponent>(other);
+	room.Frames(Room::kLoaded);
+	room.Fill();
+	room.Frames(20);
+	const Render::TextureData lit = room.Shot();
+	CHECK(room.pRenderer->GetFrameStats().otherViews == 1);
+	CHECK(Render::Channel(lit, 240, 25, 1) > 40);
+
+	// What the right half shows is what the left does from there.
+	std::swap(
+	    registry.get<Scene::CameraComponent>(room.camera).position,
+	    registry.get<Scene::CameraComponent>(other).position);
+	room.Frames(20);
+	const Render::TextureData swapped = room.Shot();
+	int most = 0;
+	for (std::uint32_t y = 0; y < lit.height; ++y)
+		for (std::uint32_t x = 0; x < lit.width / 2; ++x)
+			most = std::max(
+			    most,
+			    std::abs(
+			        Render::Channel(lit, x + lit.width / 2, y, 1) - Render::Channel(swapped, x, y, 1)));
+	CHECK(most <= 2);
+
+	auto &light = registry.get<Scene::LightComponent>(room.lamp);
+	light.active = false;
+	room.Frames(30);
+	const Render::TextureData dark = room.Shot();
+	for (const std::uint32_t x : {80u, 240u})
+		CHECK(
+		    LinearOf(Render::Channel(dark, x, 25, 1)) <
+		    0.06 * LinearOf(Render::Channel(swapped, x, 25, 1)));
+
+	// On a screen in another place, before the window's camera there.
+	constexpr Scene::ScreenHandle kScreen{0, 1};
+	constexpr double kAway = 100.0;
+	room.Put(
+	    "base/materials/display.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
+	                                            "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
+	                                            "  - {name: emissive, value: [1, 1, 1, 1000]}\n"
+	                                            "textures:\n  - {slot: emissive, screen: face}\n");
+	const entt::entity display = room.Wall({kAway, 0.0, 0.0}, glm::dvec3{1.0});
+	registry.get<Scene::MeshComponent>(display).material = "materials/display.material.yaml";
+	registry.emplace<Scene::ScreensComponent>(display).places = {{"face", kScreen}};
+	room.screens = {{kScreen, 128, 128}};
+	registry.remove<Scene::HalfCameraComponent>(other);
+	registry.emplace<Scene::ScreenCameraComponent>(
+	    other, Scene::ScreenCameraComponent{.screen = kScreen, .rate = 0.0f});
+	registry.get<Scene::CameraComponent>(room.camera).position = {kAway, 0.0, 8.0};
+	room.Frames(Room::kSettled);
+	const auto shown = [&] { return Render::Channel(room.Shot(), 160, 30, 1); };
+	CHECK(shown() <= 8);
+	light.active = true;
+	room.Frames(30);
+	CHECK(room.pRenderer->GetFrameStats().otherViews == 1);
+	CHECK(shown() > 40);
 }

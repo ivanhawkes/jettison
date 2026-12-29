@@ -31,7 +31,7 @@ void Renderer::WriteDecals(ViewFrame &frame, const entt::registry &registry, con
 {
 	m_decalsSeen.clear();
 	// What light a probe's ray brings back is by the decals too, whether or not mirrors are by rays.
-	const bool hits = m_paths.rayReflections.enabled || m_frameFillsProbes;
+	const bool hits = m_paths.rayReflections.enabled || m_frameTracesProbes;
 	for (const auto [entity, decal, world] :
 	     registry
 	         .view<const Scene::DecalComponent, const Scene::WorldTransformComponent>(
@@ -49,7 +49,7 @@ void Renderer::WriteDecals(ViewFrame &frame, const entt::registry &registry, con
 		const Math::DSphere reach{glm::dvec3{world.matrix[3]} - camera.position, glm::length(lengths)};
 
 		// Nor is it seen in a flat mirror, to which and back is no shorter a way.
-		if (!m_frameFillsProbes &&
+		if (!m_frameTracesProbes &&
 		    TooSmallToSee(std::min(lengths.x, lengths.y), reach, m_pView->frameLods, kDetailPixels))
 			continue;
 		DecalSeen seen;

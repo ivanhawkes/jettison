@@ -9,6 +9,10 @@
 #define REFLECTIONS
 #define NO_PIXEL
 
+// What shines met by a ray in its thousands is a highlight that one ray in hundreds finds, and the probes would flicker by it:
+// it is taken as this rough, which spreads the same light over what more of them find.
+#define LEAST_HIT_ROUGHNESS 0.6
+
 #include "frame.glsl"
 #include "material.glsl"
 #include "normal_map.glsl"
@@ -16,10 +20,10 @@
 #include "rays.glsl"
 #include "lighting.glsl"
 
-// A step of filling the frame's probes (Render::ProbeField; docs/rendering.md, "Rooms lit by probes"), a workgroup a
-// probe: rays from it every way, each lit where it meets the scene as a reflection's hit is, and by what the last step
-// left in the probes, which is a bounce more; then the texels of its two tiles, each by the rays about its way, mixed into
-// the last step's.
+// A step of filling the frame's probes, or of keeping them up (Render::ProbeField; docs/rendering.md, "Rooms lit by
+// probes"), a workgroup a probe: rays from it every way, each lit where it meets the scene as a reflection's hit is, and by
+// what the last step left in the probes, which is a bounce more; then the texels of its two tiles, each by the rays about
+// its way, mixed into the last step's.
 layout(local_size_x = 64) in;
 
 layout(set = 3, binding = 0, rgba16f) uniform writeonly image2DArray lightOut;
@@ -28,20 +32,25 @@ layout(set = 3, binding = 1, rgba16f) uniform writeonly image2DArray distancesOu
 // Render::ProbeFillPush.
 layout(push_constant) uniform Fill
 {
-	// The step's turn of the rays, a unit quaternion.
+	// The step's turn of the rays, a unit quaternion, for those that are new.
 	vec4 turn;
 	// The volumes being filled in the list, the first and how many, and the first of the step's probes among theirs.
 	uint firstVolume;
 	uint volumes;
 	uint firstProbe;
-	// The layers read and written, and the share of what is written that is this step's.
+	// The layers read and written, and the share of what is written that is this step's: the least, of the rays asked anew.
 	uint source;
 	uint target;
 	float share;
+	// Of kProbeFills and its like.
+	uint does;
 } fill;
 
 // The light each ray brings, in whites, and how far off what it met is: under 0 for the back of something.
 shared vec4 brought[kProbeRays];
+
+// How many times over the rays behind each texel of its light were asked.
+shared float askings[kProbeGroup];
 
 // How far past a lamp's shape, in metres, what glows is still its fitting.
 const float kFittingReach = 0.02;
@@ -86,6 +95,38 @@ vec4 Bring(vec3 at, vec3 way, float farthest)
 	return vec4(min(light, vec3(kMostRadiance)), away);
 }
 
+// Where the probe is better moved to, as a shift from its cell's middle in metres: out through the back it is behind, or off
+// a surface it all but touches; else where it is.
+vec3 BetterShift(vec3 shift, vec3 steps, bool inWall, vec4 turn)
+{
+	float clear = kProbeClear * min(steps.x, min(steps.y, steps.z));
+	vec4 back = vec4(0.0, 0.0, 0.0, kFarthestRay);
+	vec4 front = back;
+	for (int ray = 0; ray < kProbeRays; ++ray)
+	{
+		vec4 met = vec4(ProbeTurned(turn, ProbeRayWay(ray, kProbeRays)), abs(brought[ray].a));
+		if (brought[ray].a < 0.0)
+			back = met.w < back.w ? met : back;
+		else
+			front = met.w < front.w ? met : front;
+	}
+	vec3 better = shift;
+	if (inWall)
+		better += back.xyz * (back.w + clear);
+	else if (front.w < clear)
+		better -= front.xyz * (clear - front.w);
+	return all(lessThanEqual(abs(better), kProbeMostShift * steps)) ? better : shift;
+}
+
+// The nearest the atlases can hold, half floats of ten bits, so that it is the same when it is read again: a store may cut
+// what is over, and a mean taken in many small steps would dim by it.
+vec3 InHalves(vec3 value)
+{
+	const float kLeastHalf = 6.2e-5;
+	vec3 last = exp2(floor(log2(max(abs(value), vec3(kLeastHalf)))) - 10.0);
+	return round(value / last) * last;
+}
+
 void main()
 {
 	// The group's volume, and its probe there.
@@ -100,41 +141,100 @@ void main()
 	ProbeVolume volume = probeVolumes[index];
 	uvec3 cell = uvec3(probe % grid.x, probe / grid.x % grid.y, probe / (grid.x * grid.y));
 	mat3 toRender = mat3(volume.toBox[0].xyz, volume.toBox[1].xyz, volume.toBox[2].xyz);
-	vec3 at = toRender * ((vec3(cell) + 0.5) * volume.steps.xyz - volume.halfSides.xyz -
+	uint stored = volume.grid.w + probe;
+	vec4 own = texelFetch(probeDistances, ivec3(ProbeTile(stored, kProbeDistanceSide), fill.source), 0);
+	vec3 shift = ProbeShift(own.ba);
+	bool stood = own.g <= 0.0;
+	vec3 at = toRender * ((vec3(cell) + 0.5 + shift) * volume.steps.xyz - volume.halfSides.xyz -
 	                      vec3(volume.toBox[0].w, volume.toBox[1].w, volume.toBox[2].w));
 	float farthest = kProbeFarthest * length(volume.steps.xyz);
 	probesRead = uvec3(fill.firstVolume, fill.volumes, fill.source);
 
-	int own = int(gl_LocalInvocationIndex);
+	// The rays asked: those of the last time, or new ones, turned as closely as that is kept.
+	bool follows = fill.does == kProbeFollows;
+	ivec2 lightTile = ProbeTile(stored, kProbeLightSide);
+	vec4 turn = vec4(InHalves(fill.turn.xyz), InHalves(fill.turn.www).x);
+	if (follows)
+		for (int part = 0; part < 4; ++part)
+			turn[part] = texelFetch(probeLight, ivec3(lightTile + ivec2(part, 0), kProbeAskedLayer), 0).a;
+
+	int group = int(gl_LocalInvocationIndex);
 	for (int each = 0; each < kProbeRaysEach; ++each)
 	{
-		int ray = own * kProbeRaysEach + each;
-		brought[ray] = Bring(at, toRender * ProbeTurned(fill.turn, ProbeRayWay(ray, kProbeRays)), farthest);
+		int ray = group * kProbeRaysEach + each;
+		brought[ray] = Bring(at, toRender * ProbeTurned(turn, ProbeRayWay(ray, kProbeRays)), farthest);
 	}
+	int lightSide = kProbeLightSide + 2 * kProbeEdge;
+	ivec2 texel = ivec2(group % lightSide, group / lightSide);
+	ivec2 texelAt = texel + lightTile;
+	vec4 last = texelFetch(probeLight, ivec3(texelAt, fill.source), 0);
+	vec4 mean = texelFetch(probeLight, ivec3(texelAt, kProbeMeanLayer), 0);
+	askings[group] = mean.a;
 	barrier();
 
-	uint stored = volume.grid.w + probe;
-	int lightSide = kProbeLightSide + 2 * kProbeEdge;
-	ivec2 texel = ivec2(own % lightSide, own / lightSide);
 	vec3 way = ProbeTexelWay(texel, kProbeLightSide);
 	vec3 light = vec3(0.0);
 	float whole = 0.0;
 	int backs = 0;
 	for (int ray = 0; ray < kProbeRays; ++ray)
 	{
-		float counts = max(dot(way, ProbeTurned(fill.turn, ProbeRayWay(ray, kProbeRays))), 0.0);
+		float counts = max(dot(way, ProbeTurned(turn, ProbeRayWay(ray, kProbeRays))), 0.0);
 		light += brought[ray].rgb * counts;
 		whole += counts;
 		backs += brought[ray].a < 0.0 ? 1 : 0;
 	}
-	texel += ProbeTile(stored, kProbeLightSide);
-	vec3 last = texelFetch(probeLight, ivec3(texel, fill.source), 0).rgb;
-	imageStore(
-	    lightOut, ivec3(texel, fill.target), vec4(mix(last, light / max(whole, 1.0e-6), fill.share), 1.0));
+	light = InHalves(light / max(whole, 1.0e-6));
 
-	bool inWall = float(backs) > kProbeInWall * float(kProbeRays);
+	// The share of the mean that is this round's, and of what is shown that the mean is.
+	bool anew = fill.does == kProbeAsksBeside || fill.does == kProbeAsksAnew;
+	float share = fill.share;
+	if (anew)
+	{
+		float all = 0.0;
+		for (int index = 0; index < kProbeGroup; ++index)
+			all += askings[index];
+		share = max(share, 1.0 / (all / float(kProbeGroup) + 1.0));
+	}
+	float shows = follows ? fill.share : 1.0;
+	float inBacks = mix(last.a, float(backs) / float(kProbeRays), share);
+	bool inWall = ProbeStandsInWall(inBacks, stood, share >= 1.0);
+
+	// One that was not read holds nothing to go on from.
+	if (stood)
+	{
+		share = 1.0;
+		shows = 1.0;
+		follows = false;
+	}
+	vec3 now = mix(anew ? mean.rgb : last.rgb, light, share);
+	float times = 1.0 / share;
+	if (follows)
+	{
+		vec3 asked = texelFetch(probeLight, ivec3(texelAt, kProbeAskedLayer), 0).rgb;
+		for (int part = 0; part < 3; ++part)
+			now[part] = ProbeFollowed(mean[part], asked[part], light[part]);
+		times = ProbeAskings(mean.a, dot(mean.rgb, kProbeLuminance), dot(now, kProbeLuminance));
+	}
+
+	// What fills is kept to be followed from the last time alone, for another layer is shown meanwhile; and what is asked
+	// beside is not shown, but followed next.
+	bool keeps = fill.does >= kProbeFillsLast;
+	bool shown = fill.does != kProbeAsksBeside;
+	if (shown)
+		imageStore(lightOut, ivec3(texelAt, fill.target), vec4(InHalves(mix(last.rgb, now, shows)), inBacks));
+	if (keeps)
+	{
+		imageStore(lightOut, ivec3(texelAt, kProbeMeanLayer), vec4(InHalves(now), times));
+		imageStore(
+		    lightOut, ivec3(texelAt, kProbeAskedLayer),
+		    vec4(light, texel.y == 0 && texel.x < 4 ? turn[texel.x] : 0.0));
+	}
+	vec2 shifted = own.ba;
+	if (fill.does == kProbeFillsMoving)
+		shifted = ProbeShiftPacked(BetterShift(shift * volume.steps.xyz, volume.steps.xyz, inWall, turn) / volume.steps.xyz);
+
 	int side = kProbeDistanceSide + 2 * kProbeEdge;
-	for (int each = own; each < side * side; each += kProbeGroup)
+	for (int each = group; each < side * side; each += kProbeGroup)
 	{
 		texel = ivec2(each % side, each / side);
 		way = ProbeTexelWay(texel, kProbeDistanceSide);
@@ -142,7 +242,7 @@ void main()
 		whole = 0.0;
 		for (int ray = 0; ray < kProbeRays; ++ray)
 		{
-			float near = max(dot(way, ProbeTurned(fill.turn, ProbeRayWay(ray, kProbeRays))), 0.0);
+			float near = max(dot(way, ProbeTurned(turn, ProbeRayWay(ray, kProbeRays))), 0.0);
 			float counts = pow(near, kProbeDistanceSharpness);
 			float away = brought[ray].a < 0.0 ? -brought[ray].a * kProbeBackNearer : brought[ray].a;
 			away = min(away, farthest);
@@ -150,8 +250,16 @@ void main()
 			whole += counts;
 		}
 		texel += ProbeTile(stored, kProbeDistanceSide);
+		moments = InHalves(vec3(moments / max(whole, 1.0e-6), 0.0)).xy;
 		vec2 before = texelFetch(probeDistances, ivec3(texel, fill.source), 0).rg;
-		moments = inWall ? vec2(0.0) : mix(before, moments / max(whole, 1.0e-6), fill.share);
-		imageStore(distancesOut, ivec3(texel, fill.target), vec4(moments, 0.0, 0.0));
+		vec4 kept = texelFetch(probeDistances, ivec3(texel, kProbeMeanLayer), 0);
+		vec2 taken = follows ? max(kept.rg + moments - kept.ba, vec2(0.0)) : mix(anew ? kept.rg : before, moments, share);
+		taken = InHalves(vec3(taken, 0.0)).xy;
+		if (shown)
+			imageStore(
+			    distancesOut, ivec3(texel, fill.target),
+			    vec4(inWall ? vec2(0.0) : InHalves(vec3(mix(before, taken, shows), 0.0)).xy, shifted));
+		if (keeps)
+			imageStore(distancesOut, ivec3(texel, kProbeMeanLayer), vec4(taken, moments));
 	}
 }

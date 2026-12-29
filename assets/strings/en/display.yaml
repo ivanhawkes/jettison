@@ -17,6 +17,7 @@ display:
     cinematic_hair: "Cinematic hair"
     fine_smoke: "Fine smoke"
     plants: "Plants"
+    probe_updates: "Bounced light in rooms"
     reduce_flashing: "Reduce flashing"
     meshlets: "Meshlet geometry"
     geometry_budget: "Geometry memory"

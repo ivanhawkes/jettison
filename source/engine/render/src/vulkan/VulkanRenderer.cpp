@@ -78,6 +78,7 @@ class VulkanRenderer final : public IRenderer
 		m_pRenderer->SetCinematicHair(m_options.cinematicHair);
 		m_pRenderer->SetFineSmoke(m_options.fineSmoke);
 		m_pRenderer->SetPlants(m_options.plants);
+		m_pRenderer->SetProbeUpdates(m_options.probeUpdates);
 		m_pRenderer->SetReduceFlashing(m_options.reduceFlashing);
 		m_pRenderer->SetBloom(m_options.bloom);
 		m_pRenderer->SetDrawEveryFrame(m_options.drawEveryFrame);
@@ -258,6 +259,18 @@ class VulkanRenderer final : public IRenderer
 	PlantDetail GetPlants() const override
 	{
 		return m_pRenderer->GetPlants();
+	}
+
+
+	void SetProbeUpdates(ProbeUpdates level) override
+	{
+		m_pRenderer->SetProbeUpdates(level);
+	}
+
+
+	ProbeUpdates GetProbeUpdates() const override
+	{
+		return m_pRenderer->GetProbeUpdates();
 	}
 
 
