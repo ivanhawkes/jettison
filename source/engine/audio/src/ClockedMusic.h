@@ -95,7 +95,7 @@ class ClockedMusic final : public StreamFeed
 
 	void Step(std::span<float> out);
 	const MusicLine *LineAt(double frame) const;
-	bool Begin(double at, double speed);
+	void Begin(double at, double speed);
 	void Smooth(double speed);
 	void Resample(double step, std::span<float> out);
 	void StartStretching();
@@ -116,10 +116,9 @@ class ClockedMusic final : public StreamFeed
 	std::atomic<double> m_late{0.0};
 	std::atomic<bool> m_over{false};
 
-	// The rest is the mix thread's. The file's frames, 0 for not known yet, and whether some that were
-	// asked for were not decoded; and the next frame it gives.
+	// The rest is the mix thread's. The file's frames, 0 until all are decoded, and it is silent till
+	// then; and the next frame it gives.
 	std::int64_t m_length{0};
-	bool m_lacks{false};
 	MusicCourse m_course;
 	std::uint64_t m_frame{0};
 

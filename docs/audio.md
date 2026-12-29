@@ -707,7 +707,7 @@ audio.SetMusicClock(&clock);   // once a frame: a MusicClock of the game's, or f
 - **Small errors are taken up slowly**, over half a second, by going at most 1 % faster or slower for it. It jumps only as the clock does, by a start, a stop, a continue or a song position, or where it is more than a tenth of a second off. What it leaves is faded out and what it comes to in, in 2.7 ms each.
 - **With no clock it goes on from where it is at its own tempo**, and music that says no tempo is played as ever, to the bit, clock or none. So are the pieces of a playlist, which fade by their own lengths.
 - **`SetPitch` does nothing to it**, and `PlayPositionAt` says how long it has played, not where in the file it is: the clock says that. So a clock is never set from the place of a piece that goes by it.
-- **It is decoded whole**, 23 MB for each minute of stereo, since the clock may ask for any of it at any time.
+- **It is decoded whole**, 23 MB for each minute of stereo, since the clock may ask for any of it at any time, and is silent until it has been. So a long piece is started some time before its first beat is due.
 
 How far its beats are from the clock's, in milliseconds, by the suite: a tick each crotchet, in 28 seconds that begin at 120 a minute, the change after four, and the clock told anew each frame (2026-12-30):
 

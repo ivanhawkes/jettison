@@ -119,8 +119,12 @@ void ClockedMusic::Read(std::span<float> interleaved)
 {
 	if (const std::unique_lock lock{m_telling, std::try_to_lock}; lock.owns_lock())
 		m_course = m_told;
-	if (ma_uint64 length = 0;
-	    m_length == 0 && ma_data_source_get_length_in_pcm_frames(m_pFile, &length) == MA_SUCCESS)
+
+	// Only once all of it is decoded: miniaudio says nothing of how far it is that another thread can
+	// go by, and gives silence for the rest.
+	if (ma_uint64 length = 0; m_length == 0 &&
+	                          ma_resource_manager_data_source_result(m_pFile) != MA_BUSY &&
+	                          ma_data_source_get_length_in_pcm_frames(m_pFile, &length) == MA_SUCCESS)
 		m_length = static_cast<std::int64_t>(length);
 	while (!interleaved.empty())
 	{
@@ -149,7 +153,9 @@ void ClockedMusic::Step(std::span<float> out)
 		m_over.store(true, std::memory_order_relaxed);
 		pLine = nullptr;
 	}
-	if (!m_sounds && (pLine == nullptr || !Begin(wanted, pLine->speed)))
+	if (!m_sounds && pLine != nullptr)
+		Begin(wanted, pLine->speed);
+	if (!m_sounds)
 	{
 		std::ranges::fill(out, 0.0f);
 		m_late.store(0.0, std::memory_order_relaxed);
@@ -203,16 +209,11 @@ const MusicLine *ClockedMusic::LineAt(double frame) const
 }
 
 
-// Has it sound from there in its file. Returns whether it does: not where that is not decoded yet.
-bool ClockedMusic::Begin(double at, double speed)
+// Has it sound from there in its file.
+void ClockedMusic::Begin(double at, double speed)
 {
 	std::array<float, kMixChannels> before{};
-	const auto first = static_cast<std::int64_t>(std::floor(at));
-	m_lacks = false;
-	Take(first, before);
-	Take(first - 1, before);
-	if (m_lacks)
-		return false;
+	Take(static_cast<std::int64_t>(std::floor(at)) - 1, before);
 	m_sounds = true;
 	m_leaps = m_course.leaps;
 	m_at = at;
@@ -221,7 +222,6 @@ bool ClockedMusic::Begin(double at, double speed)
 	m_stretches = false;
 	m_share = 0.0f;
 	m_level = std::abs(before[0]) + std::abs(before[1]) < kQuiet ? 1.0f : 0.0f;
-	return true;
 }
 
 
@@ -365,14 +365,13 @@ void ClockedMusic::Take(std::int64_t from, std::span<float> into)
 }
 
 
-// Silence for what is not decoded yet.
+// Silence for what cannot be read.
 void ClockedMusic::ReadFile(std::int64_t from, std::span<float> into)
 {
 	const std::size_t frames = into.size() / kMixChannels;
 	ma_uint64 read = 0;
 	if (ma_data_source_seek_to_pcm_frame(m_pFile, static_cast<ma_uint64>(from)) == MA_SUCCESS)
 		(void)ma_data_source_read_pcm_frames(m_pFile, into.data(), frames, &read);
-	m_lacks = m_lacks || read < frames;
 	std::ranges::fill(into.subspan(static_cast<std::size_t>(read) * m_channels), 0.0f);
 	if (m_channels == 1)
 		for (std::size_t frame = frames; frame-- > 0;)
