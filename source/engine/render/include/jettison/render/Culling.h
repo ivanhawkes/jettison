@@ -104,15 +104,16 @@ struct TexelView
 
 TexelView MakeTexelView(const CameraView &camera, double width, double height);
 
-// At the bounds' nearest depth, not nearer than the near plane, by the transform's largest scale, so a
-// unit along the axis it stretches most is counted at its most; 0 outside the view.
+// At the bounds' nearest depth, not nearer than the near plane, by its transform's largest scale, so a
+// unit along the axis that stretches most is counted at its most; 0 outside the view. Or least, where
+// that is more, which is found without testing the view.
 double TexelPixelsOf(
-    const TexelView &view, const Math::DSphere &bounds, const glm::dmat4 &renderTransform);
+    const TexelView &view, const Math::DSphere &bounds, double scale, double least = 0.0);
 
-// The pixels a unit of a model covers in a cascade's map, by the transform's largest scale. A cascade
+// The pixels a unit of a model covers in a cascade's map, by its transform's largest scale. A cascade
 // is orthographic, so it is the same at any distance along the sun's direction, and a caster far
 // sunwards of the map, which CastsInto keeps, is drawn into it as finely as one beside it.
-double CascadeTexelPixels(const ShadowCascade &cascade, const glm::dmat4 &renderTransform);
+double CascadeTexelPixels(const ShadowCascade &cascade, double scale);
 
 // Whether a draw is too small to see: its breadth (a model's radius times its transform's middle
 // scale, so a long thin stroke is as narrow as it is wide and a flat plate as wide as it is long),

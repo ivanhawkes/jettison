@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/Debris.h>
 #include <jettison/render/Fields.h>
 #include <jettison/render/Particles.h>
@@ -2141,9 +2142,11 @@ TEST_CASE("Debris: a piece tumbles as it flies and lies flat where it lands, unt
 	ParticlePool pool{256};
 	std::vector<GpuParticle> slots(256);
 	DebrisChips debris;
+	Jettison::Jobs::WorkerPool workers{2};
 	std::vector<DebrisChip> last;
 	int turned = 0;
 	int lying = 0;
+	int resting = 0;
 	int shrunk = 0;
 	for (int frame = 0; frame < 300; ++frame)
 	{
@@ -2159,7 +2162,7 @@ TEST_CASE("Debris: a piece tumbles as it flies and lies flat where it lands, unt
 			Dispatch(slots, draw.gpu);
 			reads.push_back({draw.key, draw.gpu, emitter.debris->tumble, emitter.debris->sizeJitter});
 		}
-		debris.Update(reads, slots);
+		debris.Update(reads, slots, workers);
 		const std::span<const DebrisChip> chips = debris.Of(1);
 		REQUIRE(chips.size() == (draws.empty() ? 0 : emitter.capacity));
 		for (std::size_t slot = 0; slot < chips.size(); ++slot)
@@ -2190,6 +2193,12 @@ TEST_CASE("Debris: a piece tumbles as it flies and lies flat where it lands, unt
 			// It keeps the floor's way, and is laid as high as it is thick.
 			CHECK(glm::distance(chip.normal, glm::vec3{0.0f, 1.0f, 0.0f}) < 1.0e-3f);
 			CHECK(chip.position.y == Approx(chip.height).epsilon(0.02));
+			if (last[slot].atRest)
+			{
+				++resting;
+				CHECK(chip.turn == last[slot].turn);
+				CHECK(chip.settled == last[slot].settled);
+			}
 			if (last[slot].settled > 0.999f)
 			{
 				++lying;
@@ -2200,7 +2209,8 @@ TEST_CASE("Debris: a piece tumbles as it flies and lies flat where it lands, unt
 	}
 	CHECK(turned > 2000);
 	CHECK(lying > 2000);
+	CHECK(resting > 1000);
 	CHECK(shrunk > 100);
-	debris.Update({}, {});
+	debris.Update({}, {}, workers);
 	CHECK(debris.Of(1).empty());
 }

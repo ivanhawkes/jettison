@@ -10,6 +10,11 @@
 
 #include <jettison/render/FrameData.h>
 
+namespace Jettison::Jobs
+{
+class WorkerPool;
+}
+
 namespace Jettison::Render
 {
 // Debris: particles that are small models (docs/rendering-effects.md, "Debris"). They are the GPU's,
@@ -36,6 +41,9 @@ struct DebrisChip
 	glm::vec3 normal{0.0f};
 	float height{0.0f};
 	float settled{0.0f};
+
+	// Whether the last step left it lying just as it was, as the next would.
+	bool atRest{false};
 };
 
 // An emitter whose slots were read back: as the GPU was told of it then, and what its particles are.
@@ -51,8 +59,10 @@ class DebrisChips
 {
   public:
 	// Moves the chips on to the emitters read, whose slots are one after another in particles. Those of
-	// an emitter that is not among them go.
-	void Update(std::span<const DebrisRead> reads, std::span<const GpuParticle> particles);
+	// an emitter that is not among them go. Each chip is moved on by itself, on the workers.
+	void Update(
+	    std::span<const DebrisRead> reads, std::span<const GpuParticle> particles,
+	    Jobs::WorkerPool &workers);
 
 	// An emitter's, one a slot.
 	std::span<const DebrisChip> Of(std::uint64_t key) const;

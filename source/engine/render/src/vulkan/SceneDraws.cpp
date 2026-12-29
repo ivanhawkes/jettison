@@ -263,7 +263,7 @@ bool StoodInFor(const entt::registry &registry, entt::entity entity)
 void CollectDraws(
     const entt::registry &registry, const glm::dvec3 &camera, const Scene::LightMoment &moment,
     float fadeStep, ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection,
-    const StillChoice &byGpu)
+    const StillChoice &byGpu, const DrawsAfter &after)
 {
 	using Scene::MeshComponent;
 	std::vector<SceneDrawCommand> &draws = collection.draws;
@@ -440,8 +440,9 @@ void CollectDraws(
 
 	// Each mesh's draws into its own slots, so the list is in the order above on any number of
 	// threads; the slots left empty are closed up after.
-	draws.resize(slots);
-	collection.made.resize(slots);
+	const std::size_t all = slots + after.count;
+	draws.resize(all);
+	collection.made.resize(all);
 	const auto place = [&](std::size_t slot, std::optional<SceneDrawCommand> draw)
 	{
 		collection.made[slot] = draw ? 1 : 0;
@@ -449,14 +450,19 @@ void CollectDraws(
 			draws[slot] = *draw;
 	};
 	workers.ParallelFor(
-	    slots, kSlotsAChunk,
+	    all, kSlotsAChunk,
 	    [&](std::size_t begin, std::size_t end)
 	    {
+		    for (std::size_t slot = std::max(begin, slots); slot < end; ++slot)
+			    place(slot, after.make(slot - slots));
+		    if (begin >= slots)
+			    return;
+
 		    // The mesh the first slot is of, the last to start at or before it.
 		    auto item =
 		        std::prev(std::ranges::upper_bound(drawn, begin, {}, &DrawCollection::Drawn::first));
 		    glm::vec4 glow = GlowWith(registry, item->mesh->glowsWith, moment);
-		    for (std::size_t slot = begin; slot < end; ++slot)
+		    for (std::size_t slot = begin; slot < std::min(end, slots); ++slot)
 		    {
 			    while (slot >= item->first + item->slots)
 			    {
@@ -510,7 +516,7 @@ void CollectDraws(
 		    }
 	    });
 	kept = 0;
-	for (std::size_t slot = 0; slot < slots; ++slot)
+	for (std::size_t slot = 0; slot < all; ++slot)
 		if (collection.made[slot] != 0)
 		{
 			if (kept != slot)
@@ -531,7 +537,8 @@ void SelectAuthoredLevels(
 	chosen.clear();
 	std::size_t kept = 0;
 	std::vector<std::size_t> picked;
-	for (std::size_t begin = 0; begin < draws.size();)
+	std::size_t begin = 0;
+	while (begin < draws.size() && !draws[begin].debris)
 	{
 		// One entity's draws are next to one another, as CollectDraws makes them, and one thing's.
 		std::size_t end = begin + 1;
@@ -591,7 +598,10 @@ void SelectAuthoredLevels(
 		}
 		begin = end;
 	}
-	draws.resize(kept);
+	if (kept != begin)
+		draws.erase(
+		    draws.begin() + static_cast<std::ptrdiff_t>(kept),
+		    draws.begin() + static_cast<std::ptrdiff_t>(begin));
 	std::ranges::sort(chosen, {}, &GroupLevel::key);
 }
 
@@ -603,6 +613,8 @@ void FinestDrawnLevels(std::span<const SceneDrawCommand> draws, std::vector<Enti
 	// One entity's draws are next to one another, as CollectDraws makes them.
 	for (const SceneDrawCommand &draw : draws)
 	{
+		if (draw.debris)
+			break;
 		if ((draw.part & kLevelGroupPart) == 0 || ThingOf(draw.part) != 0 || draw.model == nullptr)
 			continue;
 		const std::uint32_t level = draw.model->m_groupLevel;

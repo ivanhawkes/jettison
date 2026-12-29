@@ -29,7 +29,8 @@ The user judged the film and the stills on 2026-12-29: "ribbons and debris are l
 ## Left out
 
 - **Pieces that land on one another.** A heap is as flat as what it lies on.
-- **The processor's part, on a quiet machine:** a thousand pieces took about 1 ms of its time a frame beside other work. If that holds and a scene throws several thousand, placing them over the worker pool is the first thing to try.
+- **The processor's part under 0.3 ms.** A thousand pieces take about 0.6 ms of its time a frame, down by a quarter from the first build. The rest is what any thousand draws take; to have it back the GPU would choose the pieces, as it does still things
+  ([what that needs](../../../rendering-effects.md#what-ribbons-and-debris-cost)).
 
 ## Exit criterion, met
 

@@ -1,39 +1,76 @@
 #include <jettison/render/DrawBatches.h>
 
 #include <algorithm>
-#include <functional>
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <limits>
 #include <tuple>
+#include <utility>
 
 namespace Jettison::Render
 {
 namespace
 {
-// An order on keys, so equal keys sort together; which way round two keys go does not matter, but it
-// reads every member operator== does, or keys equal to it but unequal would break std::sort's order.
-bool KeyLess(const BatchKey &left, const BatchKey &right)
+std::size_t HashOf(const BatchKey &key)
 {
-	const std::less<const void *> pointerLess;
-	if (left.model != right.model)
-		return pointerLess(left.model, right.model);
-	if (left.lod != right.lod)
-		return left.lod < right.lod;
-	if (left.material != right.material)
-		return pointerLess(left.material, right.material);
-	if (left.stencil != right.stencil)
-		return left.stencil < right.stencil;
-	if (left.primitives != right.primitives)
-		return left.primitives < right.primitives;
-	if (left.meshlets != right.meshlets)
-		return left.meshlets < right.meshlets;
-	if (left.mirrored != right.mirrored)
-		return left.mirrored < right.mirrored;
-	return left.late < right.late;
+	// Whatever two keys share it, operator== tells them apart, so it need not read every member. An odd
+	// factor, whose product's high bits every bit below them moves.
+	constexpr std::uint64_t kSpread = 0x9e3779b97f4a7c15u;
+	constexpr int kHighBits = 32;
+	const std::uint64_t mixed = ((std::bit_cast<std::uintptr_t>(key.model) * kSpread) ^
+	                             std::bit_cast<std::uintptr_t>(key.material)) *
+	                                kSpread +
+	                            key.lod;
+	return static_cast<std::size_t>(mixed >> kHighBits) ^ static_cast<std::size_t>(mixed);
 }
 
 
-bool NearerFirst(const BatchInput &left, const BatchInput &right)
+// An input's place in the order its batch is drawn in: by its distance and then its draw.
+struct Place
 {
-	return std::tie(left.distance, left.draw) < std::tie(right.distance, right.draw);
+	double distance{0.0};
+	std::uint32_t draw{0};
+	std::uint32_t input{0};
+};
+
+
+// Sorts places nearest first: by their distances as floats, whose bits are in the order of the floats,
+// a digit at a time, which has no branch to guess wrong as comparing them would; and then what is as
+// far as a float tells by all there is.
+void SortPlaces(std::vector<Place> &places)
+{
+	constexpr std::uint32_t kDigitBits = 11;
+	constexpr std::uint32_t kDigits = 3;
+	constexpr std::uint32_t kValues = 1u << kDigitBits;
+	const auto bitsOf = [](const Place &place)
+	{ return std::bit_cast<std::uint32_t>(static_cast<float>(place.distance)); };
+	const auto digitOf = [&](const Place &place, std::uint32_t digit)
+	{ return (bitsOf(place) >> (digit * kDigitBits)) % kValues; };
+	std::array<std::array<std::uint32_t, kValues>, kDigits> counts{};
+	for (const Place &place : places)
+		for (std::uint32_t digit = 0; digit < kDigits; ++digit)
+			++counts[digit][digitOf(place, digit)];
+	std::vector<Place> sorted(places.size());
+	for (std::uint32_t digit = 0; digit < kDigits; ++digit)
+	{
+		std::uint32_t before = 0;
+		for (std::uint32_t &count : counts[digit])
+			before += std::exchange(count, before);
+		for (const Place &place : places)
+			sorted[counts[digit][digitOf(place, digit)]++] = place;
+		places.swap(sorted);
+	}
+	for (auto begin = places.begin(); begin != places.end();)
+	{
+		const auto end = std::find_if(
+		    begin, places.end(), [&](const Place &place) { return bitsOf(place) != bitsOf(*begin); });
+		if (end - begin > 1)
+			std::ranges::sort(
+			    begin, end, {},
+			    [](const Place &place) { return std::tuple{place.distance, place.draw, place.input}; });
+		begin = end;
+	}
 }
 } // namespace
 
@@ -42,45 +79,48 @@ void BuildBatches(
     std::span<const BatchInput> inputs, std::vector<DrawBatch> &batches,
     std::vector<std::uint32_t> &instances)
 {
-	std::vector<BatchInput> sorted{inputs.begin(), inputs.end()};
+	if (inputs.empty())
+		return;
+	std::vector<Place> places(inputs.size());
+	for (std::uint32_t index = 0; index < inputs.size(); ++index)
+		places[index] = {inputs[index].distance, inputs[index].draw, index};
+	SortPlaces(places);
 
-	// By key and then nearest first.
-	std::sort(
-	    sorted.begin(), sorted.end(),
-	    [](const BatchInput &left, const BatchInput &right)
-	    {
-		    if (!(left.key == right.key))
-			    return KeyLess(left.key, right.key);
-		    return NearerFirst(left, right);
-	    });
-
-	struct Group
+	// Each to its key's batch, nearest first, so a batch begins at its nearest and the batches come in
+	// that order too. The keys met are in a table of at least twice as many places, each in the first
+	// free from the one its hash picks.
+	constexpr std::uint32_t kFree = std::numeric_limits<std::uint32_t>::max();
+	std::vector<std::uint32_t> table(std::bit_ceil(places.size() * 2), kFree);
+	const std::size_t first = batches.size();
+	std::vector<std::uint32_t> batchOf(places.size());
+	for (std::size_t index = 0; index < places.size(); ++index)
 	{
-		std::size_t begin{0};
-		std::size_t end{0};
-	};
-	std::vector<Group> groups;
-	for (std::size_t index = 0; index < sorted.size(); ++index)
-	{
-		const bool joins = !groups.empty() && sorted[groups.back().begin].key == sorted[index].key;
-		if (joins)
-			groups.back().end = index + 1;
-		else
-			groups.push_back({index, index + 1});
+		const BatchKey &key = inputs[places[index].input].key;
+		std::size_t at = HashOf(key) % table.size();
+		while (table[at] != kFree && !(batches[table[at]].key == key))
+			at = (at + 1) % table.size();
+		if (table[at] == kFree)
+		{
+			table[at] = static_cast<std::uint32_t>(batches.size());
+			batches.push_back({key, 0, 0, places[index].distance});
+		}
+		batchOf[index] = table[at];
+		++batches[table[at]].instanceCount;
 	}
 
-	// Each group's first member is its nearest.
-	std::sort(
-	    groups.begin(), groups.end(), [&](const Group &left, const Group &right)
-	    { return NearerFirst(sorted[left.begin], sorted[right.begin]); });
-
-	for (const Group &group : groups)
+	// Each batch's instances after those of the one before it; its count is made again as they are put
+	// in.
+	std::size_t end = instances.size();
+	for (std::size_t index = first; index < batches.size(); ++index)
 	{
-		batches.push_back(
-		    {sorted[group.begin].key, static_cast<std::uint32_t>(instances.size()),
-		     static_cast<std::uint32_t>(group.end - group.begin), sorted[group.begin].distance});
-		for (std::size_t index = group.begin; index < group.end; ++index)
-			instances.push_back(sorted[index].draw);
+		batches[index].firstInstance = static_cast<std::uint32_t>(end);
+		end += std::exchange(batches[index].instanceCount, 0u);
+	}
+	instances.resize(end);
+	for (std::size_t index = 0; index < places.size(); ++index)
+	{
+		DrawBatch &batch = batches[batchOf[index]];
+		instances[batch.firstInstance + batch.instanceCount++] = places[index].draw;
 	}
 }
 

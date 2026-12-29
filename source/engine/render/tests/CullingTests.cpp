@@ -372,11 +372,15 @@ TEST_CASE("Culling: a draw's texels are wanted by its most stretched axis, and b
 	// at a scale of 1 does, where its smallest scale took it for the same.
 	const Jettison::Math::DSphere ahead{{0.0, 0.0, -10.0}, 1.0};
 	const glm::dmat4 unit{1.0};
-	const double plain = TexelPixelsOf(view, ahead, unit);
+	const double plain = TexelPixelsOf(view, ahead, MaxScale(unit));
 	CHECK(plain > 0.0);
 	CHECK(
-	    TexelPixelsOf(view, ahead, glm::scale(unit, glm::dvec3{64.0, 64.0, 1.0})) ==
+	    TexelPixelsOf(view, ahead, MaxScale(glm::scale(unit, glm::dvec3{64.0, 64.0, 1.0}))) ==
 	    doctest::Approx(64.0 * plain));
+
+	// Not below what is wanted already, in the view or out of it.
+	CHECK(TexelPixelsOf(view, ahead, 1.0, plain / 2.0) == plain);
+	CHECK(TexelPixelsOf(view, ahead, 1.0, plain * 2.0) == plain * 2.0);
 
 	// A card 10 km sunwards, behind the camera with the sun behind it: the view draws none of it, and
 	// the first cascade, which keeps it, draws it at its own texels, as finely as one beside the
@@ -386,11 +390,13 @@ TEST_CASE("Culling: a draw's texels are wanted by its most stretched axis, and b
 	    camera, static_cast<float>(1920.0 / 1080.0), glm::dvec3{0.0, 0.0, 1.0}, ShadowSettings{});
 	const ShadowCascade &first = shadows.cascades[0];
 	const Jettison::Math::DSphere card{{0.0, 0.0, 1.0e4}, 1.0};
-	CHECK(TexelPixelsOf(view, card, unit) == 0.0);
+	CHECK(TexelPixelsOf(view, card, MaxScale(unit)) == 0.0);
 	REQUIRE(CastsInto(first, card));
-	const double cast = CascadeTexelPixels(first, unit);
+	const double cast = CascadeTexelPixels(first, MaxScale(unit));
 	CHECK(cast == doctest::Approx(1.0 / first.texelSize));
-	CHECK(CascadeTexelPixels(first, glm::scale(unit, glm::dvec3{2.0})) == doctest::Approx(2.0 * cast));
+	CHECK(
+	    CascadeTexelPixels(first, MaxScale(glm::scale(unit, glm::dvec3{2.0}))) ==
+	    doctest::Approx(2.0 * cast));
 	CHECK(WantedTextureLevel(cast / 0.05, 2048, 2048, 12) <= 1);
 }
 

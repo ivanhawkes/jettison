@@ -103,8 +103,8 @@ struct SceneDrawCommand
 	bool changesPlaces{false};
 	glm::vec2 dither{0.0f, 1.0f};
 
-	// A particle's (Renderer::AddDebris). It goes by its levels and not by meshlets, for the prepass it
-	// may wait for, and a room's bounced light does not follow it.
+	// A particle's (Renderer::DebrisDraws). It goes by its levels and not by meshlets, for the prepass
+	// it may wait for, and a room's bounced light does not follow it.
 	bool debris{false};
 
 	bool Skinned() const
@@ -254,6 +254,14 @@ struct DrawCollection
 // null. What is inside an outline or a mask with its holder is the CPU's, and not asked about.
 using StillChoice = std::function<bool(const DrawCollection::Drawn &)>;
 
+// Draws that are no mesh's of the scene, after all those that are: how many, and each by its number,
+// which the workers ask for.
+struct DrawsAfter
+{
+	std::size_t count{0};
+	std::function<SceneDrawCommand(std::size_t)> make;
+};
+
 // Every mesh the scene draws this frame into collection.draws, made camera-relative against the
 // camera's position, with the model the cache has for it: a draw for each mesh node of a model file,
 // and one for a shape. A mesh whose model is still loading is left out, and so is a model file's mesh
@@ -263,11 +271,12 @@ using StillChoice = std::function<bool(const DrawCollection::Drawn &)>;
 // still things (Scene::StillThingsComponent), a holder's in their arrays' order, each drawn as an
 // entity of its model there, under the holder, would be. One that glows with a light does as that
 // shines at the moment given. Of a stand-in and what is under it, the one is drawn or the other, or
-// both by their shares of the dither, which move by at most fadeStep of it.
+// both by their shares of the dither, which move by at most fadeStep of it. The draws of `after` come
+// last.
 void CollectDraws(
     const entt::registry &registry, const glm::dvec3 &camera, const Scene::LightMoment &moment,
     float fadeStep, ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection,
-    const StillChoice &byGpu = {});
+    const StillChoice &byGpu = {}, const DrawsAfter &after = {});
 
 // What a mesh's glow, or a particle's, is scaled by for the light it goes with: rgb: the light's colour
 // against the one the scene gives it, a: its share. As it is, for no light.
@@ -300,7 +309,8 @@ struct GroupLevel
 // wanted last frame (last, sorted by key). Where that level's draw is missing, the nearest finer level
 // drawn is left, or where none is, the finest drawn. The draw left takes the group's part
 // (kLevelGroupPart); the others, which nothing then deforms or draws, are closed up, the rest kept in
-// order. chosen is what each group wanted, sorted by key.
+// order. Debris, the last of the draws, is of no entity's group. chosen is what each group wanted,
+// sorted by key.
 void SelectAuthoredLevels(
     std::vector<SceneDrawCommand> &draws, const LodSelection &selection,
     std::span<const GroupLevel> last, std::vector<GroupLevel> &chosen);

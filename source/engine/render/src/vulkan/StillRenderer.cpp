@@ -537,10 +537,9 @@ double StillRenderer::TexelPixels(const Run &run, const TexelView &view, double 
 			        Math::DSphere{glm::dvec3{held.world * stands} - m_camera, reach.thing}))
 				continue;
 			const glm::dmat4 relative = Relative(run, place);
-			pixels = std::max(
-			    pixels, TexelPixelsOf(
-			                view, TransformBounds(run.model->m_bounds, relative),
-			                glm::dmat4{glm::mat4{relative}}));
+			pixels = TexelPixelsOf(
+			    view, TransformBounds(run.model->m_bounds, relative),
+			    MaxScale(glm::dmat4{glm::mat4{relative}}), pixels);
 		}
 	}
 	return pixels;

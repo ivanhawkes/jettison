@@ -502,7 +502,12 @@ rough; the runs were within 0.013 ms of one another. The debris is in the air fo
 | A thousand pieces of `scene/debris.yaml`, the sun's shadows by rays | 0.29 ms | 0.12 opaque, 0.08 the rays' structure, 0.05 ambient occlusion, 0.03 prepass |
 | The same, the sun's shadows by maps | 0.22 ms | 0.08 the rays' structure, 0.055 ambient occlusion, 0.04 opaque, 0.03 prepass, 0.005 the maps |
 
-A thousand pieces are also a thousand more draws for the processor to place, cull and sort: about 1 ms of its time a frame (0.8 and 1.3 in two goes, by the whole run's processor time), to be taken again on a quiet machine.
+A thousand pieces are also a thousand more draws for the processor to place, cull, sort and write: about 0.6 ms of its time a frame on a 3900X, over the mark of 0.3. That is worked out and to be taken on a quiet machine: the first build took 3.1 million cycles a frame at its calmest,
+0.77 ms at 4 GHz, and this one takes a quarter less than it beside the same other work (3.05 million for 4.1, by ten runs of each in turn). No one thing takes it: some fifteen steps that every draw goes through take 30 to 250 cycles each. Nor does the
+worker pool shorten it at this size, where handing the memory between cores costs what the sharing saves.
+
+What would is for the GPU to choose the pieces, as it does [still things](rendering.md#still-things-chosen-by-the-gpu), ten thousand of which take the processor under 0.1 ms: it would only turn the pieces, about 0.05 ms, and send
+their places. That is a second path for debris, and not built. It needs places sent each frame, and the last frame's kept for the motion, where a still thing's are on the device once; a prepass of their own after the particles have landed; and models with meshlets, which is all that pass draws.
 
 ```bash
 # The debris to last the run: lifetime 200 and lifetimeJitter 0 in a copy of the scene; without it, active: false on the emitter.

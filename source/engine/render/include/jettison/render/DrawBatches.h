@@ -52,12 +52,8 @@ struct BatchKey
 	// prepass).
 	bool late{false};
 
-	// A member added here is compared by operator== and has to be by DrawBatches.cpp's KeyLess too,
-	// or keys equal to KeyLess but not to == break std::sort's order; the size is asserted below
-	// so that adding one stops the build until it is.
 	friend bool operator==(const BatchKey &, const BatchKey &) = default;
 };
-static_assert(sizeof(BatchKey) == 32, "a BatchKey member KeyLess does not order");
 
 struct BatchInput
 {

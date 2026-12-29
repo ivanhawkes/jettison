@@ -1082,6 +1082,24 @@ TEST_CASE("Model: an entity's authored levels draw one at a time, each at the di
 	CHECK(without(second * 1.1, 2) == 1);
 	CHECK(without(first * 0.9, 0) == 1);
 
+	// Debris, the last of the draws, is of no group whatever its model is, and closes up with the rest.
+	std::vector<SceneDrawCommand> thrown = drawsAt(first * 1.1);
+	for (const std::uint32_t serial : {7u, 8u})
+	{
+		SceneDrawCommand piece;
+		piece.model = set->Mesh(poses[0].mesh);
+		piece.entity = entt::entity{3};
+		piece.part = serial;
+		piece.debris = true;
+		thrown.push_back(piece);
+	}
+	SelectAuthoredLevels(thrown, selection, {}, chosen);
+	REQUIRE(thrown.size() == 5);
+	CHECK(chosen.size() == 1);
+	CHECK(thrown[2].entity == entt::entity{2});
+	CHECK(thrown[3].part == 7);
+	CHECK(thrown[4].part == 8);
+
 	// The level its control rigs take is the one drawn: here the group's, which is level 1.
 	std::vector<SceneDrawCommand> drawn = drawsAt(first * 1.1);
 	SelectAuthoredLevels(drawn, selection, {}, chosen);

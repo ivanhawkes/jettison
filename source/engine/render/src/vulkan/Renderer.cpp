@@ -255,6 +255,12 @@ GlossyQuality GlossyQualityOf(GlossyReflections level)
 // The models whose own materials a frame remembers placing, by address: a frame's draws share a few.
 constexpr std::size_t kPlacedModels = 64;
 
+
+std::size_t PlacedSlot(const Model *pModel)
+{
+	return (std::bit_cast<std::uintptr_t>(pModel) / alignof(Model)) % kPlacedModels;
+}
+
 // Bytes in a MiB, for the geometry budget's messages.
 
 // particles.comp's and particles_sort.comp's push constants: which of the frame's emitters a
@@ -4253,6 +4259,25 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 	    draws.size(), kDrawsAChunk,
 	    [&](std::size_t begin, std::size_t end)
 	    {
+		    // What passesOf said last of a model's own materials at a level, by its slot (PlacedSlot).
+		    struct Known
+		    {
+			    const Model *model{nullptr};
+			    std::uint32_t lod{0};
+			    Passes passes;
+		    };
+		    std::array<Known, kPlacedModels> known{};
+		    const auto knownPasses = [&](std::size_t drawIndex)
+		    {
+			    if (m_pView->drawMaterials[drawIndex] != nullptr)
+				    return passesOf(drawIndex);
+			    const Model *pModel = draws[drawIndex].model;
+			    const std::uint32_t lod = m_pView->drawLods[drawIndex];
+			    Known &last = known[PlacedSlot(pModel)];
+			    if (last.model != pModel || last.lod != lod)
+				    last = {pModel, lod, passesOf(drawIndex)};
+			    return last.passes;
+		    };
 		    for (std::size_t drawIndex = begin; drawIndex < end; ++drawIndex)
 		    {
 			    const SceneDrawCommand &draw = draws[drawIndex];
@@ -4261,7 +4286,7 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 
 			    meshlets[drawIndex] = byMeshlets(drawIndex) ? 1 : 0;
 			    twoSided[drawIndex] = meshlets[drawIndex] != 0 && bothFaces(drawIndex) ? 1 : 0;
-			    Passes passes = passesOf(drawIndex);
+			    Passes passes = knownPasses(drawIndex);
 
 			    // Past where a fringe fades out, by the depth its shader goes by, a draw with nothing
 			    // else to blend has no more to.
@@ -4308,6 +4333,7 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 	m_pView->drawBothFaces.assign(draws.size(), false);
 	m_pView->drawAhead.assign(draws.size(), false);
 	m_pView->drawCutFades.assign(draws.size(), 1.0f);
+	std::array<std::pair<const Model *, std::uint32_t>, kPlacedModels> wanted{};
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		m_pView->drawMeshlets[drawIndex] = meshlets[drawIndex] != 0;
@@ -4331,7 +4357,16 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 
 		// The levels a draw drawn indexed wants, once whether the view or a cascade draws it.
 		if (meshlets[drawIndex] == 0 && (seen[drawIndex] == Seen::Visible || casts[drawIndex] != 0))
-			m_pModels->WantLevels(*draws[drawIndex].model, m_pView->drawWants[drawIndex]);
+		{
+			// As one before it of its model has.
+			const std::pair wants{draws[drawIndex].model, m_pView->drawWants[drawIndex]};
+			auto &asked = wanted[PlacedSlot(wants.first)];
+			if (asked.first != wants.first || asked.second < wants.second)
+			{
+				asked = wants;
+				m_pModels->WantLevels(*wants.first, wants.second);
+			}
+		}
 	}
 	const auto lodOf = [&](std::size_t drawIndex)
 	{ return m_pView->drawMeshlets[drawIndex] ? 0u : m_pView->drawLods[drawIndex]; };
@@ -4412,9 +4447,11 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 				keepOutline(drawIndex);
 			const std::uint8_t transparentStencil =
 			    m_pView->drawOutlines[drawIndex] < kMaxOutlines ? kStencilOutlined : std::uint8_t{0};
-			const double distance = passes.transparent == passes.fringes
-			                            ? FringeDistance(draw.bounds, m_pView->emitterDraws)
-			                            : glm::length(draw.bounds.centre);
+			double distance = 0.0;
+			if (passes.transparent != 0)
+				distance = passes.transparent == passes.fringes
+				               ? FringeDistance(draw.bounds, m_pView->emitterDraws)
+				               : glm::length(draw.bounds.centre);
 			m_pView->frameFringes = m_pView->frameFringes || passes.fringes != 0;
 			if (passes.transparent != 0)
 				m_sortedScratch.push_back(
@@ -5369,29 +5406,56 @@ void Renderer::ResolveMaterials(double time)
 	const TexelView texelView = MakeTexelView(
 	    m_pView->cameraView, static_cast<double>(m_pView->targets.extent.width),
 	    static_cast<double>(m_pView->targets.extent.height));
+
+	// Those, or `least` where it is not less: a draw that cannot raise it is tested against nothing.
+	const auto pixelsOf = [&](const SceneDrawCommand &draw, TexelPixels least)
+	{
+		const double scale = MaxScale(glm::dmat4{draw.renderTransform});
+		least.view = TexelPixelsOf(texelView, draw.bounds, scale, least.view);
+
+		// The cascades it casts into, as the shadow pass picks them (WriteInstances).
+		if (m_pView->frameShadows)
+			for (const ShadowCascade &cascade : m_pView->frameCascades.cascades)
+				if (const double cast = CascadeTexelPixels(cascade, scale);
+				    cast > least.cast && (draw.Skinned() || CastsInto(cascade, draw.bounds)))
+					least.cast = cast;
+		return least;
+	};
 	m_pView->drawMaterials.assign(draws.size(), nullptr);
+
+	// Each model's entry, kept by the slot its address picks, as PlaceMaterials does.
+	std::array<std::pair<const Model *, TexelPixels *>, kPlacedModels> most{};
 	std::vector<std::size_t> coming;
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
 		if (draw.model == nullptr)
 			continue;
-		const glm::dmat4 transform{draw.renderTransform};
-		TexelPixels pixels{TexelPixelsOf(texelView, draw.bounds, transform), 0.0};
-
-		// The cascades it casts into, as the shadow pass picks them (WriteInstances).
-		if (m_pView->frameShadows)
-			for (const ShadowCascade &cascade : m_pView->frameCascades.cascades)
-				if (draw.Skinned() || CastsInto(cascade, draw.bounds))
-					pixels.cast = std::max(pixels.cast, CascadeTexelPixels(cascade, transform));
-		if (draw.material != nullptr && !draw.material->empty())
+		const bool named = draw.material != nullptr && !draw.material->empty();
+		const auto modelsOwn = [&]() -> TexelPixels &
+		{
+			auto &[pModel, pMost] = most[PlacedSlot(draw.model)];
+			if (pModel != draw.model)
+			{
+				pModel = draw.model;
+				pMost = &m_modelPixels[draw.model];
+			}
+			return *pMost;
+		};
+		if (!named && draw.screens == nullptr)
+		{
+			TexelPixels &pixels = modelsOwn();
+			pixels = pixelsOf(draw, pixels);
+			continue;
+		}
+		const TexelPixels pixels = pixelsOf(draw, {});
+		if (named)
 			m_pView->drawMaterials[drawIndex] = m_pMaterials->Resolve(
 			    *draw.material, *draw.model, time, m_materialParameters, pixels.view, pixels.cast);
 
 		// Not in a settled run, whose frames hang on no pipeline and so go on as they were recorded:
 		// there it draws with its model's own meanwhile.
-		if (!m_pPipelines->Settled() && m_pView->drawMaterials[drawIndex] == nullptr &&
-		    draw.material != nullptr && !draw.material->empty() &&
+		if (!m_pPipelines->Settled() && m_pView->drawMaterials[drawIndex] == nullptr && named &&
 		    !m_pMaterials->Prefetch(*draw.material))
 		{
 			coming.push_back(drawIndex);
@@ -5412,9 +5476,9 @@ void Renderer::ResolveMaterials(double time)
 		}
 		if (m_pView->drawMaterials[drawIndex] == nullptr)
 		{
-			TexelPixels &most = m_modelPixels[draw.model];
-			most.view = std::max(most.view, pixels.view);
-			most.cast = std::max(most.cast, pixels.cast);
+			TexelPixels &own = modelsOwn();
+			own.view = std::max(own.view, pixels.view);
+			own.cast = std::max(own.cast, pixels.cast);
 		}
 	}
 
@@ -5470,8 +5534,7 @@ void Renderer::PlaceMaterials(double time)
 	std::array<const Model *, kPlacedModels> placed{};
 	const auto place = [&](const Model *model)
 	{
-		const Model *&slot =
-		    placed[(std::bit_cast<std::uintptr_t>(model) / alignof(Model)) % kPlacedModels];
+		const Model *&slot = placed[PlacedSlot(model)];
 		if (slot == model)
 			return;
 		const TexelPixels &pixels = m_modelPixels[model];
@@ -5677,7 +5740,7 @@ void Renderer::CollectView(const entt::registry &registry)
 		    registry, camera.position, {m_presentationTime, m_reduceFlashing},
 		    whole || m_fadeInSeconds == 0.0f ? 1.0f
 		                                     : static_cast<float>(m_pView->seconds) / m_fadeInSeconds,
-		    *m_pModels, m_workers, m_pView->drawCollection, byGpu);
+		    *m_pModels, m_workers, m_pView->drawCollection, byGpu, DebrisDraws(registry));
 	}
 	m_pView->pStills->Collect(
 	    m_pView->drawCollection.things, camera.position, m_presentationTime,
@@ -5692,7 +5755,6 @@ void Renderer::CollectView(const entt::registry &registry)
 	    m_pView->drawCollection.draws, m_pView->frameLods, m_pView->lastGroupLevels,
 	    m_pView->groupLevels);
 	FinestDrawnLevels(m_pView->drawCollection.draws, m_pView->drawnLevels);
-	AddDebris(registry);
 }
 
 

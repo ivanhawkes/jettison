@@ -34,6 +34,34 @@ float RestOf(const Model &model)
 {
 	return (model.m_top - model.m_bounds.center.y) / (2.0f * model.m_bounds.radius);
 }
+
+
+// A piece's draw, in its emitter's frame, which is camera-relative.
+SceneDrawCommand DrawOf(const DebrisPiece &piece, const glm::dmat4 &frame)
+{
+	const DebrisChip &chip = *piece.chip;
+	const Model &model = *piece.model;
+
+	// Laid as high as the first of its models would be at the size it had then.
+	const float lift = (RestOf(model) * chip.size - chip.height) * chip.settled;
+	const float scale = chip.size / (2.0f * model.m_bounds.radius);
+	const glm::dvec3 centre{glm::translate(frame, glm::dvec3{chip.position + chip.normal * lift})[3]};
+	glm::dmat4 placed{(glm::dmat3{frame} * glm::dmat3{glm::mat3_cast(chip.turn)}) * double{scale}};
+	placed[3] = glm::dvec4{centre, 1.0};
+	SceneDrawCommand draw;
+	draw.model = &model;
+	draw.entity = piece.entity;
+	draw.part = kDebrisPart | (chip.serial & (kDebrisPart - 1));
+	draw.bounds = {centre, 0.5 * double{chip.size}};
+	draw.scale = scale;
+	draw.breadth = draw.bounds.radius;
+	draw.renderTransform = glm::mat4{glm::translate(placed, -glm::dvec3{model.m_bounds.center})};
+
+	// Whole from its first frame.
+	draw.changesPlaces = true;
+	draw.debris = true;
+	return draw;
+}
 } // namespace
 
 void Renderer::PlanDebris(FrameData &frame)
@@ -73,14 +101,15 @@ void Renderer::ReadDebris(FrameData &frame)
 	if (slots != 0)
 		m_pDeviceContext->ReadBuffer(
 		    frame.debrisReadback, m_debrisScratch.data(), slots * sizeof(GpuParticle));
-	m_debris.Update(reads, m_debrisScratch);
+	m_debris.Update(reads, m_debrisScratch, m_workers);
 }
 
 
-void Renderer::AddDebris(const entt::registry &registry)
+DrawsAfter Renderer::DebrisDraws(const entt::registry &registry)
 {
 	const glm::dvec3 &camera = m_pView->cameraView.position;
-	std::vector<SceneDrawCommand> &draws = m_pView->drawCollection.draws;
+	m_debrisPieces.clear();
+	m_debrisFrames.clear();
 	for (const auto [entity, emitter, world] :
 	     registry
 	         .view<const Scene::ParticleEmitterComponent, const Scene::WorldTransformComponent>(
@@ -100,33 +129,21 @@ void Renderer::AddDebris(const entt::registry &registry)
 		frame[3] -= glm::dvec4{camera, 0.0};
 		for (const DebrisChip &chip : m_debris.Of(entt::to_integral(entity)))
 		{
+			if (!chip.alive || !(chip.size > 0.0f))
+				continue;
 			const auto count = pSet->meshes.size();
 			const Model *pModel = pSet->Mesh(
 			    std::min(static_cast<std::size_t>(chip.which * static_cast<float>(count)), count - 1));
-			if (!chip.alive || !(chip.size > 0.0f) || pModel == nullptr || pModel->m_lods.empty())
-				continue;
-
-			// Laid as high as the first of its models would be at the size it had then.
-			const float lift = (RestOf(*pModel) * chip.size - chip.height) * chip.settled;
-			const float scale = chip.size / (2.0f * pModel->m_bounds.radius);
-			glm::dmat4 placed = glm::translate(frame, glm::dvec3{chip.position + chip.normal * lift}) *
-			                    glm::dmat4{glm::mat4_cast(chip.turn)};
-			SceneDrawCommand draw;
-			draw.model = pModel;
-			draw.entity = entity;
-			draw.part = kDebrisPart | (chip.serial & (kDebrisPart - 1));
-			draw.bounds = {glm::dvec3{placed[3]}, 0.5 * double{chip.size}};
-			draw.scale = scale;
-			draw.breadth = draw.bounds.radius;
-			placed = glm::translate(
-			    glm::scale(placed, glm::dvec3{double{scale}}), -glm::dvec3{pModel->m_bounds.center});
-			draw.renderTransform = glm::mat4{placed};
-
-			// Whole from its first frame.
-			draw.changesPlaces = true;
-			draw.debris = true;
-			draws.push_back(draw);
+			if (pModel != nullptr && !pModel->m_lods.empty())
+				m_debrisPieces.push_back({&chip, pModel, entity, m_debrisFrames.size()});
 		}
+		m_debrisFrames.push_back(frame);
 	}
+	return {
+	    m_debrisPieces.size(), [this](std::size_t index)
+	    {
+		    const DebrisPiece &piece = m_debrisPieces[index];
+		    return DrawOf(piece, m_debrisFrames[piece.frame]);
+	    }};
 }
 } // namespace Jettison::Render

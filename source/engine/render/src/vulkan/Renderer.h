@@ -99,6 +99,15 @@ inline constexpr std::uint32_t kSamplesWithoutHistory = 8;
 // brings in.
 inline constexpr float kRecordedPagesAhead = 0.1f;
 
+// A piece of debris to draw: its model, its emitter and the place of its emitter's frame.
+struct DebrisPiece
+{
+	const DebrisChip *chip{nullptr};
+	const Model *model{nullptr};
+	entt::entity entity{entt::null};
+	std::size_t frame{0};
+};
+
 // The frame, as the declared pass list docs/rendering.md describes ("The frame"): the sun's
 // shadow cascades, each a depth-only rendering of every draw into one layer of the shadow map; the
 // cluster passes (the index list's allocator zeroed, then the clusters' bounds and the lights
@@ -743,7 +752,8 @@ class Renderer : private GradeTables
 
 	void ReadDebris(FrameData &frame);
 
-	void AddDebris(const entt::registry &registry);
+	// The debris that is out, to be drawn in the view: until the next call.
+	DrawsAfter DebrisDraws(const entt::registry &registry);
 
 	void WriteFrameSet(ViewFrame &frame);
 
@@ -1516,6 +1526,8 @@ class Renderer : private GradeTables
 	// The particles that are models, as last read back.
 	DebrisChips m_debris;
 	std::vector<GpuParticle> m_debrisScratch;
+	std::vector<DebrisPiece> m_debrisPieces;
+	std::vector<glm::dmat4> m_debrisFrames;
 
 	// The sorted emitters' slots in their order (particles_sort.comp), shared by the frames in flight
 	// as the pool is, and by the views, each of which sorts them before it draws them.

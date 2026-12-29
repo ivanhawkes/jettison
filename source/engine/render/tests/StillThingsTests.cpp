@@ -492,7 +492,7 @@ TEST_CASE(
 			most = std::max(
 			    most, TexelPixelsOf(
 			              view, TransformBounds(rock.meshes.front()->m_bounds, relative),
-			              glm::dmat4{glm::mat4{relative}}));
+			              MaxScale(glm::dmat4{glm::mat4{relative}})));
 		}
 		CHECK(stills.TexelPixels(*stills.Runs().front(), view) == most);
 		CHECK(stills.TexelPixels(*stills.Runs().front(), view, most / 2.0) == most);
