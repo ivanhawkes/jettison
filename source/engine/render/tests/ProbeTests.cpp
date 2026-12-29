@@ -32,7 +32,7 @@ namespace Glsl = Render::Tests::Glsl;
 class Room : public Render::Stage
 {
   public:
-	Room() : Stage{Options(), 0}
+	explicit Room(bool mirrors = false) : Stage{Options(mirrors), 0}
 	{
 		if (!pRenderer)
 			return;
@@ -84,6 +84,21 @@ class Room : public Render::Stage
 	}
 
 
+	// A material of the program mesh laid over the whole of the ceiling, or the floor.
+	entt::entity Lay(const std::string &material, bool ceiling)
+	{
+		entt::registry &registry = scene.Registry();
+		const entt::entity decal = registry.create();
+		registry.emplace<Scene::DecalComponent>(decal, material);
+		registry.emplace<Scene::WorldTransformComponent>(decal).matrix = glm::scale(
+		    glm::rotate(
+		        glm::translate(glm::dmat4{1.0}, {0.0, ceiling ? 1.5 : -1.5, 0.0}),
+		        glm::radians(ceiling ? 90.0 : -90.0), {1.0, 0.0, 0.0}),
+		    {2.0, 2.0, 0.1});
+		return decal;
+	}
+
+
 	// Until its probes are filled, as the shell waits for them.
 	void Fill()
 	{
@@ -97,12 +112,13 @@ class Room : public Render::Stage
 	entt::entity lamp{entt::null};
 
   private:
-	static Render::RendererOptions Options()
+	static Render::RendererOptions Options(bool mirrors)
 	{
 		Render::RendererOptions options = Render::StageOptions();
 		options.windowWidth = 320;
 		options.windowHeight = 180;
 		options.paths.rayShadows = true;
+		options.paths.rayReflections = mirrors;
 		return options;
 	}
 };
@@ -297,6 +313,68 @@ TEST_CASE(
 	room.scene.Registry().destroy(volume);
 	room.Frames(2);
 	CHECK(ceiling(room.Shot(), 160, 1) == 0);
+}
+
+
+TEST_CASE(
+    "Probes: a decal has their light as what it lies on has, seen and mirrored, and they have its")
+{
+	for (const bool mirrors : {false, true})
+	{
+		Room room{mirrors};
+		if (!room.pRenderer)
+			return;
+		const auto paint = [&](const std::string &name, const std::string &parameters)
+		{
+			room.Put(
+			    "base/materials/" + name + ".material.yaml",
+			    "version: 1\nprogram: mesh\nparameters:\n" + parameters);
+			return "materials/" + name + ".material.yaml";
+		};
+		const std::string same = paint("same", "  - {name: baseColor, value: [0.7, 0.7, 0.7, 1]}\n");
+		const std::string black = paint("black", "  - {name: baseColor, value: [0, 0, 0, 1]}\n");
+		entt::registry &registry = room.scene.Registry();
+		registry.get<Scene::CameraComponent>(room.camera).verticalFovDegrees = 90.0f;
+		const entt::entity mirror = room.Wall({0.0, 1.2, -1.98}, {1.0, 0.28, 0.01});
+		registry.get<Scene::MeshComponent>(mirror).color = glm::vec3{1.0f};
+		registry.get<Scene::MeshComponent>(mirror).material =
+		    paint("mirror", "  - {name: metallicRoughness, value: [1, 0, 0, 0]}\n");
+		room.Volume({0.0, 0.0, 0.0}, {2.0, 1.5, 2.0});
+		room.Frames(Room::kLoaded);
+		room.Fill();
+
+		// The ceiling, which the lamp does not reach, and what the mirror shows of it.
+		const auto ceiling = [&](const Render::TextureData &frame, bool mirrored)
+		{ return Render::Channel(frame, 160, mirrored ? 62 : 10, 1); };
+		const auto after = [&](const std::string &material, bool above)
+		{
+			const entt::entity decal = room.Lay(material, above);
+			room.Frames(Room::kLoaded);
+			const Render::TextureData shot = room.Shot();
+			registry.destroy(decal);
+			return shot;
+		};
+		const Render::TextureData bare = room.Shot();
+		REQUIRE(ceiling(bare, false) > 40);
+		const Render::TextureData painted = after(same, true);
+		const Render::TextureData blacked = after(black, true);
+		CHECK(std::abs(ceiling(painted, false) - ceiling(bare, false)) <= 1);
+		CHECK(ceiling(blacked, false) < ceiling(bare, false) / 2);
+		if (mirrors)
+		{
+			REQUIRE(ceiling(bare, true) > 40);
+			CHECK(std::abs(ceiling(painted, true) - ceiling(bare, true)) <= 1);
+			CHECK(ceiling(blacked, true) < ceiling(bare, true) / 2);
+		}
+
+		// Filled again, what bounces is by the floor's decal, whether or not mirrors are by rays.
+		room.Lay(black, false);
+		room.Frames(Room::kLoaded);
+		room.pRenderer->FillProbes();
+		room.Frames(1);
+		room.Fill();
+		CHECK(ceiling(room.Shot(), false) < ceiling(bare, false) * 3 / 4);
+	}
 }
 
 

@@ -314,6 +314,12 @@ class MaterialCache
 	std::optional<ParticleMaterial> ResolvePicture(
 	    const std::string &virtualPath, double time, std::vector<glm::vec4> &parameters);
 
+	// Where in the frame's material buffer the block of a decal's material is, which the program mesh
+	// draws, placed at each call, its textures wanted whole: nothing while it or one of them is loading
+	// for the first time, and after it failed or was refused, which is logged once.
+	std::optional<std::uint32_t> ResolveDecal(
+	    const std::string &virtualPath, double time, std::vector<glm::vec4> &parameters);
+
 	// A draw's own binding, with a block of its own, where the material it draws names one of the
 	// places it shows a screen at: that of the named material, or with none of the one library material
 	// its model has. Null where it names none, and for a model of several materials, logged once if one
@@ -526,6 +532,9 @@ class MaterialCache
 		bool particles{false};
 		bool refusedByEmitter{false};
 
+		// That a decal which names a material of a program that lays none was logged.
+		bool refusedByDecal{false};
+
 		// What its definition cuts it out by (Geometry::CutOutOf), or 0.
 		std::uint64_t cutOut{0};
 
@@ -613,6 +622,9 @@ class MaterialCache
 	// Whether every one of a material's pipelines is made, waited for where the cache is settled;
 	// throws for one that could not be.
 	bool AllMade(std::span<const PipelineRef> asked) const;
+
+	// Has a material's textures wanted whole this frame.
+	void WantWhole(const NamedMaterial &material);
 
 	// Whether a particle's sheet divides a texture's sides into frames of whole texels.
 	static bool HoldsFrames(const Geometry::ResolvedMaterial &material, const TextureResource &texture);

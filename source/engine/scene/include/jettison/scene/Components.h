@@ -329,6 +329,31 @@ struct ProbeVolumeComponent
 	float margin{0.3f};
 };
 
+// A marking laid over whatever surfaces it falls on (docs/rendering.md, "Decals"): a box, which is
+// the entity's transform. Its picture lies across X and up Y, and is laid along Z on what faces +Z.
+struct DecalComponent
+{
+	// The material it lays, one of the program mesh, whose colour's alpha is how much it covers.
+	std::string material;
+
+	// Of two over one place, the one of the higher order lies over the other.
+	std::int32_t order{0};
+
+	// How many times its picture goes across the box and up it.
+	glm::vec2 repeats{1.0f};
+};
+
+// Runtime: a decal put down in play (Scene::LayDecal).
+struct LaidDecalComponent
+{
+	// Which it was: of two of one order the later lies over the earlier, and over the scene's own.
+	std::uint64_t number{0};
+
+	// How much of it shows, and whether that is on its way to nothing.
+	float shows{1.0f};
+	bool going{false};
+};
+
 // A door or any other opening, for what is heard through it: the box a shape of box is, by the entity's
 // transform, right through the wall, whose shortest side is the way through. It leads between the two
 // rooms its box meets, or from one to the open.

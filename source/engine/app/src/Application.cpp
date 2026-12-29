@@ -63,6 +63,7 @@
 #include <jettison/render/SceneView.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
+#include <jettison/scene/Decals.h>
 #include <jettison/scene/EventCue.h>
 #include <jettison/scene/Scene.h>
 #include <jettison/scene/SimProxies.h>
@@ -220,6 +221,10 @@ class ShellComposition final : public Host::Game
 
 // How far a pick reaches: past any platform a vehicle is flown by.
 constexpr double kPickDistance = 50000.0;
+
+// How deep a decal the console lays is, against its breadth: enough for a bulge, and not for what a
+// door it was laid on slides behind.
+constexpr float kLaidDecalDepth = 0.25f;
 
 // The names the console's view command takes, divided by the separator the usage shows.
 constexpr char kViewNameSeparator = '|';
@@ -923,6 +928,12 @@ Application::Application(
 	    [this](Console::Console &, std::span<const std::string> arguments)
 	    { SetLocomotion(arguments); });
 	m_console.RegisterCommand(
+	    "decal",
+	    "Lays a decal where something hits, half as many metres broad, on the scene's entity of that "
+	    "id or "
+	    "on nothing: decal <material> <half> <x> <y> <z> <normal x> <y> <z> [entity]",
+	    [this](Console::Console &, std::span<const std::string> arguments) { LayDecal(arguments); });
+	m_console.RegisterCommand(
 	    "value",
 	    "Sets a value the control file of the scene's entity of that id asks for, or takes it away: "
 	    "value <entity> <name> <number> | off",
@@ -1103,7 +1114,8 @@ void Application::RegisterFrameSystems()
 	             RotationAnimationComponent, AnimationPlayerComponent,
 	             Animation::AnimationLayersComponent, Animation::ControlRigComponent, RigComponent,
 	             SkeletonComponent, Scene::StillThingsComponent, Scene::ClipPlayerComponent,
-	             Scene::NodePoseComponent, WorldTransformComponent, Animation::SpeechComponent>(),
+	             Scene::NodePoseComponent, WorldTransformComponent, Animation::SpeechComponent,
+	             Scene::LaidDecalComponent>(),
 	     {"scene.reload"},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
@@ -3224,6 +3236,23 @@ void Application::SetReach(std::span<const std::string> arguments)
 		limbs.erase(arguments[1]);
 	else
 		limbs[arguments[1]].position = ParseVector(arguments.subspan(2));
+}
+
+
+void Application::LayDecal(std::span<const std::string> arguments)
+{
+	if (arguments.size() != 8 && arguments.size() != 9)
+		throw std::invalid_argument{
+		    "takes a material, a half size, a point, a normal and perhaps an entity"};
+	const std::optional<float> half = Core::ParseNumber<float>(arguments[1]);
+	const glm::vec3 normal = ParseVector(arguments.subspan(5, 3));
+	if (!half || !(*half > 0.0f) || glm::length(normal) == 0.0f)
+		throw std::invalid_argument{"takes a half size above 0 and a normal with a length"};
+	Scene::LayDecal(
+	    m_pScene->Registry(),
+	    arguments.size() == 9 ? SceneEntity(arguments[8]) : entt::entity{entt::null},
+	    {.material = arguments[0]}, glm::dvec3{ParseVector(arguments.subspan(2, 3))},
+	    glm::dvec3{normal}, glm::vec3{*half, *half, *half * kLaidDecalDepth});
 }
 
 

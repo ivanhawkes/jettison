@@ -1,0 +1,9 @@
+# A hazard stripe on a deck, laid as a decal (docs/rendering.md, "Decals"): worn enamel.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.5, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/decals/deck-stripe/deck-stripe-color.png

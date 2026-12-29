@@ -1,0 +1,13 @@
+# What a shot leaves, laid as a decal (docs/rendering.md, "Decals"): soot, and a pit of bare metal at its middle.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [1, 1, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/decals/scorch/scorch-color.png
+  - slot: orm
+    path: textures/decals/scorch/scorch-orm.png
+  - slot: normal
+    path: textures/decals/scorch/scorch-normal.png

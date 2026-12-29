@@ -38,6 +38,7 @@
 #include <jettison/render/ColourGrade.h>
 #include <jettison/render/Culling.h>
 #include <jettison/render/DebugDraw.h>
+#include <jettison/render/Decals.h>
 #include <jettison/render/DepthPyramid.h>
 #include <jettison/render/DrawBatches.h>
 #include <jettison/render/FrameData.h>
@@ -565,6 +566,11 @@ class Renderer : private GradeTables
 		Buffer stillLifts{};
 		VkBuffer lastDeformed{VK_NULL_HANDLE};
 		Buffer lights{};
+
+		// The decals, a GpuDecalHead first, and the slabs of those a mirror's rays may meet, a
+		// GpuDecalSlabs first.
+		Buffer decals{};
+		Buffer decalSlabs{};
 		Buffer lines{};
 		Buffer materials{};
 		Buffer instances{};
@@ -1045,6 +1051,15 @@ class Renderer : private GradeTables
 
 	void RecordClusterLights(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
+	// RendererDecals.cpp: the materials of the scene's decals placed in the frame's; the decals in
+	// view, in the order they are laid, and those a mirror's rays may meet, into the slot's list; and
+	// the first of these assigned to the clusters.
+	void ResolveDecals(const entt::registry &registry, double time);
+
+	void WriteDecals(FrameData &frame, const entt::registry &registry, const CameraView &camera);
+
+	void RecordClusterDecals(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+
 	void RecordClusterReadback(FrameData &frame, VkCommandBuffer commandBuffer) const;
 	void RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBuffer) const;
 
@@ -1406,6 +1421,7 @@ class Renderer : private GradeTables
 	PipelineRef m_lineOverlayPipeline;
 	PipelineRef m_clusterBoundsPipeline;
 	PipelineRef m_clusterLightsPipeline;
+	PipelineRef m_clusterDecalsPipeline;
 	PipelineRef m_shadowPipeline;
 	PipelineRef m_prepassPipeline;
 
@@ -1719,6 +1735,25 @@ class Renderer : private GradeTables
 	ClusterView m_frameClusterView{};
 	std::vector<GpuLight> m_lightScratch;
 
+	// Each cluster's decals (decals.glsl's DecalClusters), shared as the lights' are; this frame's of
+	// the scene, where the block of each one's material is, by its path, nothing for one still on the
+	// way or refused; and how many are in view.
+	struct DecalSeen
+	{
+		std::tuple<std::int32_t, std::uint64_t, std::uint32_t> order;
+		GpuDecal gpu;
+		DecalReach reach;
+		bool inView{false};
+		bool mirrored{false};
+	};
+	Buffer m_decalClusters{};
+	std::vector<DecalSeen> m_decalsSeen;
+	std::vector<GpuDecal> m_decalScratch;
+	std::vector<DecalReach> m_decalReaches;
+	std::vector<std::uint32_t> m_decalSlabBits;
+	std::unordered_map<std::string_view, std::optional<std::uint32_t>> m_decalMaterials;
+	std::uint32_t m_frameDecals{0};
+
 	// The lights a reflection's hits are lit by, in view or not, which follow the view's in the light
 	// list.
 	std::vector<GpuLight> m_mirroredLights;
@@ -1856,6 +1891,7 @@ class Renderer : private GradeTables
 	PassResource m_exposureResource;
 	PassResource m_canopyResource;
 	PassResource m_lightIndicesResource;
+	PassResource m_decalClustersResource;
 	PassResource m_particlesResource;
 	PassResource m_particleOrderResource;
 	PassResource m_deformedResource;

@@ -149,6 +149,11 @@ parameters:
     default: [0, 0, 0, 0]
     components: 1
     range: [0, 1]
+  # x: how much of a decal laid over it the surface takes, 0 for none (docs/rendering.md, "Decals").
+  - name: decals
+    default: [1, 0, 0, 0]
+    components: 1
+    range: [0, 1]
 textures:
   - name: baseColor
     fallback: White

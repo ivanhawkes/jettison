@@ -56,6 +56,9 @@ struct FrameStats
 	std::uint32_t castingLights{0};
 	bool rayLights{false};
 
+	// The decals in view.
+	std::uint32_t decals{0};
+
 	// And those of the lamps with a size as wide as it makes them (docs/rendering.md, "Soft shadows by
 	// a lamp").
 	bool softLights{false};

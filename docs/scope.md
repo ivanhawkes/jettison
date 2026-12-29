@@ -237,7 +237,7 @@ How: [rendering](rendering.md), and
 | Multiple texture coordinate sets | In | Up to eight a mesh, and eight colour sets, named by role and fetched by vertex pulling ([rendering](rendering.md#texture-coordinate-sets)) |
 | Light units, exposure | In | Lumens, lux and nits, and a scene's exposure value, fixed or adapting ([rendering](rendering.md#light-units)) |
 | Light shapes, beam profiles, patterns | In | Balls, tubes and panels, makers' IES files, and pictures thrown by a spot ([rendering](rendering.md#light-shapes)) |
-| Decals | Open | Boxes laid over surfaces, listed by cluster as the lights are ([J133d](kanban/01-to-do/rendering/p4-ft-j133d-decals.md)) |
+| Decals | In | Boxes that lay a material over the surfaces in them, authored or put down in play ([rendering](rendering.md#decals)) |
 | Sounds by surface type | In | A surface named on a shape or a part of it, and a step's sound by it ([surfaces](physics.md#surfaces), [J142](kanban/03-done/audio-and-animation/p4-ft-j142-footsteps-by-surface.md)) |
 | Terrain, foliage, water | Open | Terrain is [built](terrain.md), with [grass](terrain.md#plants) on it; the rest is for the games after Manifest ([J136](kanban/00-epics/rendering/p6-ep-j136-ground-plants-and-water.md)); a few pot plants first ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)) |
 | Skin and eyes | In | Pre-integrated skin ([skin](rendering.md#skin)); an eye material, for portraits ([J58b](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)) |

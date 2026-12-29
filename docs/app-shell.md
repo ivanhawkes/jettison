@@ -324,6 +324,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `helmet [<name> or off]` | Says which [helmet](audio.md#a-helmet) the listener hears through, or puts one on by its definition's name, or takes it off; it is not saved |
 | `value <entity> <name> <number>`, `value <entity> <name> off` | Sets a value the control file of the scene entity of that id asks for, or takes it away ([a character's moves](character-moves.md)) |
 | `animation <entity>` | Logs what the control file of the scene entity of that id has it doing and why it left what it did before, as the Animation panel shows for each ([seeing it work](character-moves.md#seeing-it-work)) |
+| `decal <material> <half> <x> <y> <z> <normal x> <y> <z> [entity]` | Lays a [decal](rendering.md#decals) as a hit would, at a point of a surface facing along the normal, half as many metres broad, on the scene entity of that id or on nothing |
 | `locomotion <entity> <x> <y> <z>`, `locomotion <entity> off` | Sets the velocity, on its model's axes, the blend spaces of the scene entity of that id play by, or takes it away ([blend spaces](animation.md#blend-spaces)) |
 | `look <entity> <x> <y> <z>`, `look <entity> off` | Turns the look of the scene entity of that id to a point in its model's space, or lets it go ([feet, hands and gaze](animation.md#feet-hands-and-gaze)) |
 | `reach <entity> <limb> <x> <y> <z>`, `reach <entity> <limb> off` | Sends a limb its control file names to a point in its model's space, or lets it go ([feet, hands and gaze](animation.md#feet-hands-and-gaze)) |

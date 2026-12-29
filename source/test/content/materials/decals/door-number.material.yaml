@@ -1,0 +1,9 @@
+# A door's number, laid as a decal (docs/rendering.md, "Decals").
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.45, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/decals/door-number/door-number-color.png

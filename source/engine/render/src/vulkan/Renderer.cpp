@@ -196,6 +196,13 @@ constexpr std::uint32_t kFieldsBinding = 38;
 constexpr std::uint32_t kProbeLightBinding = 39;
 constexpr std::uint32_t kProbeDistancesBinding = 40;
 constexpr std::uint32_t kProbeVolumesBinding = 41;
+constexpr std::uint32_t kDecalsBinding = 43;
+constexpr std::uint32_t kDecalClustersBinding = 44;
+constexpr std::uint32_t kDecalSlabsBinding = 45;
+
+// The room in the clusters' decals for each cluster, on the mean: what does not fit is found by every
+// surface of its cluster (decals.glsl). A best guess, a decal on every surface twice over.
+constexpr VkDeviceSize kDecalIndicesPerCluster = 4;
 
 // The instances and their motions, which the still things' pass writes by address (StillRenderer).
 constexpr VkBufferUsageFlags kInstanceUsage =
@@ -283,6 +290,7 @@ std::optional<PixelOrder> ScreenshotOrder(VkFormat format)
 
 // Room for this many lights before the first frame that has more grows the list.
 constexpr VkDeviceSize kInitialLights = 16;
+constexpr VkDeviceSize kInitialDecals = 16;
 
 // And for this many material parameters, which are vec4s.
 constexpr VkDeviceSize kInitialMaterialParameters = 64;
@@ -688,6 +696,9 @@ void Renderer::CreateLayouts()
 		frameBindings.push_back({binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kLit, nullptr});
 	frameBindings.push_back(
 	    {kProbeVolumesBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr});
+	for (const std::uint32_t binding : {kDecalsBinding, kDecalClustersBinding, kDecalSlabsBinding})
+		frameBindings.push_back(
+		    {binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr});
 	frameBindings.push_back(
 	    {kFieldsBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
@@ -940,6 +951,7 @@ void Renderer::CreatePassList()
 	m_clusterGridResource = m_passes.AddBuffer("cluster-grid");
 	m_exposureResource = m_passes.AddBuffer("exposure");
 	m_lightIndicesResource = m_passes.AddBuffer("light-indices");
+	m_decalClustersResource = m_passes.AddBuffer("decal-clusters");
 	m_particlesResource = m_passes.AddBuffer("particles");
 	m_particleOrderResource = m_passes.AddBuffer("particle-order");
 	m_deformedResource = m_passes.AddBuffer("deformed-vertices");
@@ -1055,7 +1067,9 @@ void Renderer::CreatePassList()
 	// The index list's allocator is zeroed by a fill, so the assignment can reserve from it with
 	// atomic adds; a fill is a transfer, and the plan orders it after the last frame's reads.
 	m_clusterResetPass = m_passes.AddPass(
-	    "cluster-reset", PassKind::Transfer, {{m_lightIndicesResource, Usage::TransferWrite}});
+	    "cluster-reset", PassKind::Transfer,
+	    {{m_lightIndicesResource, Usage::TransferWrite},
+	     {m_decalClustersResource, Usage::TransferWrite}});
 
 	// Recorded only when the bounds are stale; its barriers are recorded either way, and a buffer
 	// keeps its contents between frames (render/PassList.h).
@@ -1065,7 +1079,8 @@ void Renderer::CreatePassList()
 	    "cluster-lights", PassKind::Compute,
 	    {{m_clusterBoundsResource, Usage::StorageReadCompute},
 	     {m_clusterGridResource, Usage::StorageWriteCompute},
-	     {m_lightIndicesResource, Usage::StorageWriteCompute}});
+	     {m_lightIndicesResource, Usage::StorageWriteCompute},
+	     {m_decalClustersResource, Usage::StorageWriteCompute}});
 
 	// Every emitter's slots stepped and its births made, in place: the buffer keeps its contents from
 	// frame to frame, and this frame's reads wait on the last frame's draws. Then the sorted emitters
@@ -1181,6 +1196,7 @@ void Renderer::CreatePassList()
 	    {m_shadowMapResource, Usage::SampledFragment},
 	    {m_clusterGridResource, Usage::StorageReadFragment},
 	    {m_lightIndicesResource, Usage::StorageReadFragment},
+	    {m_decalClustersResource, Usage::StorageReadFragment},
 	    {m_exposureResource, Usage::StorageReadFragment},
 	    {m_particlesResource, Usage::StorageReadVertex},
 	    {m_particleOrderResource, Usage::StorageReadVertex},
@@ -1277,6 +1293,7 @@ void Renderer::CreatePassList()
 	    {m_shadowMapResource, Usage::SampledGraphics},
 	    {m_clusterGridResource, Usage::StorageReadGraphics},
 	    {m_lightIndicesResource, Usage::StorageReadGraphics},
+	    {m_decalClustersResource, Usage::StorageReadFragment},
 	    {m_exposureResource, Usage::StorageReadFragment},
 	    {m_particlesResource, Usage::StorageReadVertex},
 	    {m_particleOrderResource, Usage::StorageReadVertex},
@@ -1675,6 +1692,11 @@ void Renderer::CreateClusterBuffers()
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
 	        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 	    MemoryUse::Device, "light-indices");
+	m_decalClusters = m_pDeviceContext->CreateBuffer(
+	    sizeof(glm::uvec2) + VkDeviceSize{kClusterCount} *
+	                             (sizeof(glm::uvec2) + kDecalIndicesPerCluster * sizeof(uint32_t)),
+	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Device,
+	    "decal-clusters");
 	m_clusterBoundsView.reset();
 	m_exposure = m_pDeviceContext->CreateBuffer(
 	    sizeof(GpuExposure), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -1817,6 +1839,12 @@ void Renderer::CreateFrames()
 		frame.lights = m_pDeviceContext->CreateBuffer(
 		    kInitialLights * sizeof(GpuLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload,
 		    "light-list-" + slot);
+		frame.decals = m_pDeviceContext->CreateBuffer(
+		    sizeof(GpuDecalHead) + kInitialDecals * sizeof(GpuDecal),
+		    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload, "decals-" + slot);
+		frame.decalSlabs = m_pDeviceContext->CreateBuffer(
+		    sizeof(GpuDecalSlabs) + sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+		    MemoryUse::Upload, "decal-slabs-" + slot);
 		frame.materials = m_pDeviceContext->CreateBuffer(
 		    kInitialMaterialParameters * sizeof(glm::vec4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 		    MemoryUse::Upload, "material-parameters-" + slot);
@@ -2006,6 +2034,12 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	add(kExposureBinding, exposure);
 	const VkDescriptorBufferInfo stillLifts{frame.stillLifts.handle, 0, frame.stillLifts.size};
 	add(kStillLiftsBinding, stillLifts);
+	const VkDescriptorBufferInfo decals{frame.decals.handle, 0, frame.decals.size};
+	add(kDecalsBinding, decals);
+	const VkDescriptorBufferInfo decalClusters{m_decalClusters.handle, 0, m_decalClusters.size};
+	add(kDecalClustersBinding, decalClusters);
+	const VkDescriptorBufferInfo decalSlabs{frame.decalSlabs.handle, 0, frame.decalSlabs.size};
+	add(kDecalSlabsBinding, decalSlabs);
 	const VkDescriptorBufferInfo fields{frame.fields.handle, 0, frame.fields.size};
 	add(kFieldsBinding, fields);
 	const VkDescriptorBufferInfo probeVolumes = m_pProbes->Volumes(slot);
@@ -2439,6 +2473,7 @@ void Renderer::CreatePipelines()
 
 	m_clusterBoundsPipeline = m_pPipelines->AskCompute("cluster_bounds", m_clusterLayout);
 	m_clusterLightsPipeline = m_pPipelines->AskCompute("cluster_lights", m_clusterLayout);
+	m_clusterDecalsPipeline = m_pPipelines->AskCompute("cluster_decals", m_clusterLayout);
 
 	// The post passes: a full-screen triangle into one target, untested.
 	RenderState post;
@@ -2868,6 +2903,7 @@ void Renderer::WriteFrame(
 	constants.probes = {
 	    m_pProbes->Write(m_currentFrame, camera.position, m_frameFillsProbes), m_mirroredLights.size(),
 	    0u};
+	WriteDecals(frame, sceneRegistry, camera);
 	constants.counts.x = static_cast<uint32_t>(m_lightScratch.size());
 	constants.counts.y = static_cast<uint32_t>(m_debugView);
 	WriteBodies(frame, draws);
@@ -5067,6 +5103,7 @@ void Renderer::WriteMaterials(
 			m_particlePictures.emplace(
 			    emitter.material,
 			    m_pMaterials->ResolvePicture(emitter.material, time, m_materialParameters));
+	ResolveDecals(registry, time);
 	const VkExtent2D extent = m_pSwapchain->GetExtents();
 	m_pPlants->Collect(
 	    m_currentFrame, m_plantDetail, registry, camera,
@@ -5197,6 +5234,8 @@ bool Renderer::ModelsIn(const entt::registry &registry)
 	for (const auto [entity, emitter] : registry.view<const Scene::ParticleEmitterComponent>().each())
 		if (!emitter.material.empty())
 			settled = m_pMaterials->Prefetch(emitter.material) && settled;
+	for (const auto [entity, decal] : registry.view<const Scene::DecalComponent>().each())
+		settled = m_pMaterials->Prefetch(decal.material) && settled;
 	return settled;
 }
 
@@ -5220,7 +5259,7 @@ bool Renderer::Render(
 	    m_retired,
 	    [&](const Retired &retired) { return retired.frame + kFramesInFlight <= m_frameNumber; });
 	m_pPipelines->Take();
-	std::uint32_t fits = 0;
+	std::uint32_t fits = scene.Registry().view<const Scene::DecalComponent>().empty() ? 0 : kFitsDecals;
 	for (const auto [entity, light] : scene.Registry().view<const Scene::LightComponent>().each())
 		if (light.shape || !light.profile.empty() || !light.pattern.empty())
 		{
@@ -5595,6 +5634,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	bound[m_clusterGridResource.index] = {VK_NULL_HANDLE, 0, m_clusterGrid.handle};
 	bound[m_exposureResource.index] = {VK_NULL_HANDLE, 0, m_exposure.handle};
 	bound[m_lightIndicesResource.index] = {VK_NULL_HANDLE, 0, m_lightIndices.handle};
+	bound[m_decalClustersResource.index] = {VK_NULL_HANDLE, 0, m_decalClusters.handle};
 	bound[m_particlesResource.index] = {VK_NULL_HANDLE, 0, m_particles.handle};
 	bound[m_particleOrderResource.index] = {VK_NULL_HANDLE, 0, m_particleOrder.handle};
 	bound[m_deformedResource.index] = {VK_NULL_HANDLE, 0, frame.deformed.handle};
@@ -5713,11 +5753,18 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 				RecordDepthPrepass(frame, commandBuffer, MeshletOcclusion::Late, true);
 		}
 		else if (planned.pass == m_clusterResetPass)
+		{
 			vkCmdFillBuffer(commandBuffer, m_lightIndices.handle, 0, sizeof(uint32_t), 0);
+			if (m_frameDecals != 0)
+				vkCmdFillBuffer(commandBuffer, m_decalClusters.handle, 0, sizeof(uint32_t), 0);
+		}
 		else if (planned.pass == m_clusterBoundsPass)
 			RecordClusterBounds(frame, commandBuffer);
 		else if (planned.pass == m_clusterLightsPass)
+		{
 			RecordClusterLights(frame, commandBuffer);
+			RecordClusterDecals(frame, commandBuffer);
+		}
 		else if (planned.pass == (m_frameLandings ? m_landingParticlePass : m_particlePass))
 			RecordParticles(frame, commandBuffer);
 		else if (planned.pass == m_ssaoPass)

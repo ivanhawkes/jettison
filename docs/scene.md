@@ -59,6 +59,7 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `light` | `LightComponent`: a point or spot light with a range, optionally animated, of a [shape](rendering.md#light-shapes), with a maker's profile or a pattern; its colour its own, or a [flame's](rendering-effects.md#the-colour-of-fire) | [rendering](rendering.md) |
 | `room` | `RoomComponent`: the box of the entity's transform, in which what is heard rings, and its sides that stand open | [audio](audio.md#rooms) |
 | `probes` | `ProbeVolumeComponent`: the box of the entity's transform, which is lit by the light that bounces in it, and the metres between its probes | [rendering](rendering.md#rooms-lit-by-probes) |
+| `decal` | `DecalComponent`: a marking laid over what is in the box of the entity's transform, its material, its order over others and how often its picture repeats | [rendering](rendering.md#decals) |
 | `door` | `DoorComponent`: the box of the entity's transform, through which a room is heard from outside it, and how far open it is | [audio](audio.md#doors) |
 | `air` | `AirComponent`: how warm, damp and dense the scene's air is, by which far sounds are dulled; none is a vacuum, which [no sound crosses](audio.md#a-vacuum-outside) in a scene that has a structure | [audio](audio.md#outdoors) |
 | `structure` | `StructureComponent`: what carries the sounds fixed to it to its rooms, by the name of how it sounds | [audio](audio.md#structures) |

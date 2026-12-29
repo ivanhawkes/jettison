@@ -50,7 +50,7 @@ are simplified afresh, and the far images know the sky it hides. Without the roa
 **Left out:**
 
 - **Tunnels** need a hole in the ground: [J136i](p6-ft-j136i-cliffs-holes-and-caves.md).
-- **A crossing's own lines** are decals: [J133d](../../01-to-do/rendering/p4-ft-j133d-decals.md).
+- **A crossing's own lines** are decals: [J133d](p4-ft-j133d-decals.md).
 - **Piers** under a long bridge: a game's own model may have them.
 - **From beyond a kilometre** a bridge is not seen, for a cluster's far model is of the ground alone.
 

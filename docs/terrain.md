@@ -669,7 +669,7 @@ The curve is the source, and the ground follows from it, in the cook. CRYENGINE'
 [align the ground again](#s-cry-road) after each change, and repaint. Ours is worked out afresh, as
 Unreal's [layer for splines](#s-ue-spline) is, so moving a node puts the ground back where the road
 was. [J136m](kanban/03-done/rendering/p6-ft-j136m-roads-along-a-curve.md) built it ([as built](#roads-as-built)), and [J168](kanban/03-done/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) its bridges,
-kerbs and rings. Tunnels came with J136i's holes. A crossing's own lines wait for [J133d](kanban/01-to-do/rendering/p4-ft-j133d-decals.md)'s decals.
+kerbs and rings. Tunnels came with J136i's holes. A crossing's own lines are [decals](rendering.md#decals).
 
 | Part | How |
 | --- | --- |
@@ -677,7 +677,7 @@ kerbs and rings. Tunnels came with J136i's holes. A crossing's own lines wait fo
 | Heights | Across the width the ground is the road's. Between two nodes it climbs evenly by the distance travelled, eased at each, so only the nodes' heights count. Over the shoulder it falls smoothly to the ground there was. The cook warns of too steep a grade or bank, naming the node |
 | Paint | The road's material across the width and another over the shoulder, blended by relief as any |
 | Lines and ruts | A tile with a road has one more image: how far along and across each place is. The ground's program lays the road's own texture by it, at any level of detail, with nothing drawn twice (*ours*). A [variant](rendering.md#program-variants), so other tiles pay nothing. Kerbs are models along the curve |
-| Junctions | Roads that share a node agree there, and heights where two overlap are mixed by nearness. The crossing is plain road, its lines [decals](kanban/01-to-do/rendering/p4-ft-j133d-decals.md) |
+| Junctions | Roads that share a node agree there, and heights where two overlap are mixed by nearness. The crossing is plain road, its lines [decals](rendering.md#decals) |
 | Bridges, tunnels | A stretch may be marked so: the ground is left alone between its two nodes, and a model with its own collision goes there |
 | Drivers | The file is text a server reads too. Shared nodes make it a graph for the [path finding there is](ai.md#pathfinding), and the line and width a course to steer by. Walkers have their [navigation mesh](ai.md#navigation-meshes) |
 

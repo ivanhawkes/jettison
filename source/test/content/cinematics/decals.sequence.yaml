@@ -1,0 +1,19 @@
+# Down the corridor to the door that slides, and to the corner beside it (scene/decals.yaml): the stripe over its plates, the
+# number that goes with the leaf, the scorch over the corner. What hits it as it plays is the console's decal command's.
+version: 1
+shots:
+  - duration: 14
+    easing: linear
+    rail:
+      - {time: 0, at: [0.35, 1.62, 5.2]}
+      - {time: 4, at: [0.3, 1.5, 2.7]}
+      - {time: 7, at: [0.15, 1.45, 2.0]}
+      - {time: 10.5, at: [0.05, 1.42, 1.7]}
+      - {time: 14, at: [-0.35, 1.4, 1.45], easing: outQuad}
+    lookAt:
+      - {time: 0, at: [-0.15, 0.7, 0.3]}
+      - {time: 4, at: [-0.1, 1.05, 0.2]}
+      - {time: 7, at: [0, 1.25, 0.2]}
+      - {time: 11, at: [-0.05, 1.25, 0.2]}
+      - {time: 14, at: [-1.05, 1.32, 0.45]}
+    fov: [55]

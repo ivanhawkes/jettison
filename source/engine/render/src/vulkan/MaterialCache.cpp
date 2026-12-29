@@ -854,6 +854,38 @@ std::optional<ParticleMaterial> MaterialCache::ResolvePicture(
 			    material.program);
 		return std::nullopt;
 	}
+	WantWhole(material);
+	const auto offset = static_cast<std::uint32_t>(parameters.size());
+	AppendBlock(material.slots, {}, material.resolved, time, parameters);
+	parameters.insert(parameters.end(), material.resolved.heat.begin(), material.resolved.heat.end());
+	return ParticleMaterial{offset, material.resolved.parameters.at(Glsl::kParticleVolume).x > 0.0f};
+}
+
+
+std::optional<std::uint32_t> MaterialCache::ResolveDecal(
+    const std::string &virtualPath, double time, std::vector<glm::vec4> &parameters)
+{
+	NamedMaterial &material = Named(virtualPath);
+	if (!Refresh(virtualPath, material))
+		return std::nullopt;
+	if (material.program != kDefaultProgram)
+	{
+		if (!std::exchange(material.refusedByDecal, true))
+			Core::Log(
+			    Core::Severity::Warning, kRender,
+			    "material '{}' lays no decal: its program is '{}' and not '{}'", virtualPath,
+			    material.program, kDefaultProgram);
+		return std::nullopt;
+	}
+	WantWhole(material);
+	const auto offset = static_cast<std::uint32_t>(parameters.size());
+	AppendBlock(material.slots, {}, material.resolved, time, parameters);
+	return offset;
+}
+
+
+void MaterialCache::WantWhole(const NamedMaterial &material)
+{
 	for (const Resource::Held<TextureResource> &held : material.textures)
 		if (const TextureResource *pTexture =
 		        held.Handle().IsNull() ? nullptr : m_resources.TryGet(held.Handle());
@@ -862,10 +894,6 @@ std::optional<ParticleMaterial> MaterialCache::ResolvePicture(
 			pTexture->pStream->wanted = 0;
 			pTexture->pStream->lastWant = m_frame;
 		}
-	const auto offset = static_cast<std::uint32_t>(parameters.size());
-	AppendBlock(material.slots, {}, material.resolved, time, parameters);
-	parameters.insert(parameters.end(), material.resolved.heat.begin(), material.resolved.heat.end());
-	return ParticleMaterial{offset, material.resolved.parameters.at(Glsl::kParticleVolume).x > 0.0f};
 }
 
 

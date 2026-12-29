@@ -1,0 +1,45 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// The decals' assignment to the clusters, as cluster_lights.comp assigns the lights: recorded in a frame with a decal in
+// view alone.
+
+#define WRITES_DECAL_CLUSTERS
+#include "clusters.glsl"
+#include "decals.glsl"
+#include "frame.glsl"
+
+layout(local_size_x = kClusterGroupSize) in;
+
+layout(std430, set = 0, binding = 7) readonly buffer ClusterBoundsList
+{
+	vec4 clusterBounds[];
+};
+
+void main()
+{
+	uint cluster = gl_GlobalInvocationID.x;
+	if (cluster >= kClusterCount)
+		return;
+	vec3 least = clusterBounds[2u * cluster].xyz;
+	vec3 most = clusterBounds[2u * cluster + 1u].xyz;
+	mat3 view = mat3(frame.view);
+
+	uint count = 0u;
+	for (uint decal = 0u; decal < decalsInView; ++decal)
+		if (DecalReachesCluster(decals[decal], view, least, most))
+			++count;
+
+	uint offset = count > 0u ? atomicAdd(decalIndexCount, count) : 0u;
+	uint capacity = uint(decalIndices.length());
+	if (offset > capacity || count > capacity - offset)
+	{
+		clusterDecals[cluster] = uvec2(0u, kClusterAllLights);
+		return;
+	}
+	uint written = 0u;
+	for (uint decal = 0u; decal < decalsInView && written < count; ++decal)
+		if (DecalReachesCluster(decals[decal], view, least, most))
+			decalIndices[offset + written++] = decal;
+	clusterDecals[cluster] = uvec2(offset, count);
+}

@@ -1,0 +1,10 @@
+# A door's leaf that slides open into the wall on its left, waits and comes back (scene/decals.yaml).
+version: 1
+clips:
+  - name: slide
+    tracks:
+      - node: leaf
+        path: translation
+        times: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 9.0]
+        values: [[0, 0, 0.18], [0, 0, 0.18], [-0.16, 0, 0.18], [-0.5, 0, 0.18], [-0.84, 0, 0.18], [-1.0, 0, 0.18], [-1.0, 0, 0.18],
+                 [-0.84, 0, 0.18], [-0.5, 0, 0.18], [-0.16, 0, 0.18], [0, 0, 0.18], [0, 0, 0.18], [0, 0, 0.18]]

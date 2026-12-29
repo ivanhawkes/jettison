@@ -310,6 +310,9 @@ class Application final : private Shell
 	// is asked.
 	void WearHelmet(Console::Console &console, std::span<const std::string> arguments);
 
+	// The console's decal command (Scene::LayDecal). Throws, saying why, for what is not as it asks.
+	void LayDecal(std::span<const std::string> arguments);
+
 	// The console's locomotion command: the velocity, on its model's axes, the blend spaces of the
 	// scene's entity of that id play by (Animation::LocomotionComponent), or none by off. Throws,
 	// saying why, for an entity the scene lacks or a velocity that is not three numbers.

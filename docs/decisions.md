@@ -1245,6 +1245,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   as a game that has such lights has them again in the next one. [Light shapes](rendering.md#light-shapes)
 - **A shape has one level, not a costly one and an everyday one** (2026-12-29, J133c; open to change). At 0.31 ms a panel over a whole 1440p view on an RTX 5060 Ti, a room of a few is
   within a frame. What a cheaper level would do is light by a representative point, which gets wrong what the shape is there for. [Light shapes](rendering.md#light-shapes)
+- **A decal is a box and a material of the program `mesh`** (2026-12-29, J133d). No program or format of its own: what authors a surface authors a marking, and
+  a ray's hit reads both alike. [Decals](rendering.md#decals)
+- **A decal's relief is added to the surface's and its colour covers it** (2026-12-29, J133d; open to change), as paint and soot lie on plates whose joints still show. Replacing
+  the normal, the other choice, would fill every joint a stripe crosses. [Decals](rendering.md#decals)
+- **A surface refuses decals by its material** (2026-12-29, J133d), not by a flag on its entity, which every vertex of every frame would have to hand on. So a
+  figure's clothes say so in their file. [Decals](rendering.md#decals)
+- **What a ray hits shows the decals** (2026-12-29, J133d). To test all of a hundred at every hit cost 1.6 ms for a mirror over a whole 1440p view on an RTX 5070 Ti, and by the
+  slabs 0.22 ms. A second grid of clusters over the world was not needed: the slabs keep the decals' order, never overflow, and are made
+  on the CPU. [Decals](rendering.md#decals)
+- **Decals have one level, not a costly one and an everyday one** (2026-12-29, J133d; open to change). At 0.42 ms for one over the whole view on an RTX 5060 Ti there is little to
+  save, and what would go, their relief or their place in mirrors, would be seen to go. [Decals](rendering.md#decals)
 - **A light whose picture is loading is dark, and one whose picture failed shines without it** (2026-12-29, J133c). A blind that shone through whole for its first
   frames would flash; a lamp that never came on for a file's sake would be a dark room. [Light shapes](rendering.md#light-shapes)
 - **A room's probes are filled by rays as its scene loads, not by the cook** (2026-12-29, J135a). The rays light what they meet by the code reflections have, so lamps with shapes, glowing panels and the sun through a window

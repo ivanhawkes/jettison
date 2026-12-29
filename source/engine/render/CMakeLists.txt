@@ -22,6 +22,7 @@ jettison_add_module(render
 		include/jettison/render/ColourGrade.h
 		include/jettison/render/Culling.h
 		include/jettison/render/DebugDraw.h
+		include/jettison/render/Decals.h
 		include/jettison/render/DepthPyramid.h
 		include/jettison/render/DisplayState.h
 		include/jettison/render/DrawBatches.h
@@ -56,6 +57,7 @@ jettison_add_module(render
 		src/ColourGrade.cpp
 		src/Culling.cpp
 		src/DebugDraw.cpp
+		src/Decals.cpp
 		src/DepthPyramid.cpp
 		src/DrawBatches.cpp
 		src/Exposure.cpp
@@ -127,6 +129,7 @@ jettison_add_module(render
 		src/vulkan/RayScene.cpp
 		src/vulkan/RayScene.h
 		src/vulkan/Renderer.cpp
+		src/vulkan/RendererDecals.cpp
 		src/vulkan/RendererRecording.cpp
 		src/vulkan/Renderer.h
 		src/vulkan/SceneDraws.cpp
@@ -157,6 +160,7 @@ jettison_add_module(render
 		tests/ClusterTests.cpp
 		tests/ColourGradeTests.cpp
 		tests/CullingTests.cpp
+		tests/DecalTests.cpp
 		tests/DeformTests.cpp
 		tests/DebugDrawTests.cpp
 		tests/DebugViewTests.cpp

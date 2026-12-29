@@ -48,6 +48,7 @@ world transforms before `IRenderer::Render`. It draws these components:
 | `MeshComponent` | A model file or a procedural shape, with an optional material. |
 | `StillThingsComponent` | Many of a few models that stand still, with no entity for each ([still things](#still-things)). |
 | `LightComponent` | A point or spot light in the cluster grid. |
+| `DecalComponent` | A marking laid over what is in its box ([decals](#decals)). |
 | `SunComponent` | The directional light, in the frame constants. |
 | `SkyComponent` | The procedural sky, drawn behind the scene and captured into the environment. |
 | `BodyComponent`, `AtmosphereComponent`, `RingsComponent` | A body's occluding sphere, its air and its rings. |
@@ -144,7 +145,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 6. **`cluster-bounds`** (compute, `cluster_bounds`). Each cluster's view-space bounds, rebuilt only
    in a frame whose projection, viewport or cluster range changed; the buffer keeps its contents.
 7. **`cluster-lights`** (compute, `cluster_lights`). Assigns the lights to the clusters
-   ([clustered lights](#clustered-lights)).
+   ([clustered lights](#clustered-lights)), and in a frame with [decals](#decals) in view those (`cluster_decals`).
 8. **`particles`** (compute). Steps every live emitter's particles in place, then sorts each smoky
    emitter in view furthest first ([particles](rendering-effects.md#particles)). A frame with an emitter whose particles
    land runs **`particles-landing`** in its place, which reads the prepass's depth and normals
@@ -1563,6 +1564,60 @@ descriptor set's layout, which the texture table's is not. A screen may have a p
 The renderer says which screens its last frame saw (`IRenderer::SeenScreens`), so a film no one sees
 decodes no picture. The levels, the binding and the rest stand. The `screens` reference view shows the
 bench, made with the console's `display` ([the app shell](app-shell.md#the-console)).
+
+### Decals
+
+A decal is a marking laid over whatever surfaces it falls on: a stripe over several deck plates, a number on one door of many, what a shot
+leaves (J133d). A model's own markings stay in its mesh, by its `decal` [coordinate set](#texture-coordinate-sets).
+
+```yaml
+  - id: number
+    parent: leaf
+    transform: {translation: [0, 1.5, 0.034], scale: [0.36, 0.36, 0.02]}
+    decal: {material: materials/decals/door-number.material.yaml, order: 1}
+```
+
+- **Its box** is the entity's transform, as a [room's](audio.md#rooms) is: from -1 to 1 along each axis, so the scale is half its size. The picture lies across X
+  and up Y, and is laid on what faces +Z. It moves with its parent, so give the box of what is on a thing that moves only
+  the depth of that thing's surface.
+- **Its material** is one of the program `mesh`: base colour, whose alpha is how much it covers, normal map, `orm` and glow, animated or not. The
+  other lobes are not read. A material of another program is refused in the log.
+- `order` (0) puts one over another; `repeats` ([1, 1]) is how many times the picture goes across the box and up it.
+
+**How it is laid** (`decal_marks.glsl`). `mesh`, `mesh_triplanar` and `ground` mix it into the surface before any light is added, so it is lit, shadowed, occluded
+and mirrored as the surface is. The colour, roughness, metalness and glow go over to the decal's by its cover. Its normal map's slopes are
+added to the surface's, whose relief shows through paint. The decals in view are listed by cluster in the order they are laid
+(`cluster_decals.comp`), as the lights are, and a cluster whose list does not fit walks them all.
+
+- **No line shows round a box**, as the texture's level is found from the plane the surface lies in at the pixel and not from the pixels beside it. A box's sides are
+  smoothed over a pixel, and its two ends over the last 30% of its depth.
+- **What faces away takes none**: it goes from whole at 60° between the surface and the box's axis to none at 75°. So a box set at 45° to a corner marks both its sides, and one on a
+  deck does not smear down a step.
+- **What refuses them**: a material whose `decals` parameter is 0, as what walks over a marked deck should have, or by a share where it is less than 1. Skin, eyes, hair and what is
+  blended or lets light through never take any. Nor do `glass`, `planet`, `unlit`, plants and particles.
+- **What a ray hits shows them**, so a mirror has them too, and [probes](#rooms-lit-by-probes) are filled with what bounces off them. The clusters hold the view alone, so a hit finds them by slabs: the box about them all is cut into 128
+  across each axis, each with a bit a decal, and a place's are those in all three of its slabs (`SlabDecals`).
+
+**Put down in play:** `Scene::LayDecal` lays one on a point of a surface, on the entity that was hit, which it then goes with. Past the most (256 unless the
+call says otherwise) the oldest fades over 3 s and is gone. They are no part of the scene's file. The console's `decal` does it by hand.
+A material used only in play is loaded as it is first laid, and that decal shows once it is in.
+
+**What it costs**, on the opaque pass at 2560 x 1440, as the scenes of `scripts/make-decal-benchmark.py` have it. Rough figures, taken beside other work (2026-12-29):
+
+| | RTX 5060 Ti | RTX 5070 Ti |
+| --- | --- | --- |
+| a hundred in view, over half of it | 0.38 ms | 0.20 ms |
+| one over the whole view, with all three maps | 0.42 ms | 0.22 ms |
+| none in view, once the scene has had one | 0.10 ms | 0.05 ms |
+| a mirror as large as the view, a hundred in it | 0.39 ms | 0.22 ms |
+
+**A scene with none pays nothing**: the code is compiled in at the first decal, as that for the [lights' shapes](#light-shapes) is (`PipelineCache::FitLights`), and stays for the rest of the run.
+
+**Limits.** The [ambient occlusion](rendering-effects.md#ambient-occlusion) reads the vertices' normals, so not a decal's. A decal's textures are held whole while it is in the scene
+and not [streamed](#streaming-textures) by its size. It marks all that is in its box, whatever it is on, but for what refuses it.
+
+The `decals` reference view has a stripe over the decks of a corridor, a number on a door that slides and a scorch over a corner (`source/test/content/scene/decals.yaml`,
+its pictures `scripts/make-decal-textures.py`'s).
 
 ### Models and textures
 

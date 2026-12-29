@@ -38,6 +38,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/bloom_down.frag
 	shaders/bloom_up.frag
 	shaders/cluster_bounds.comp
+	shaders/cluster_decals.comp
 	shaders/cluster_lights.comp
 	shaders/deform.comp
 	shaders/depth_pyramid.comp

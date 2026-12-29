@@ -412,6 +412,9 @@ fires --scene $CONTENT/scene/fires.yaml --after-frames 100
 # Lights with a shape, a profile and a pattern (scene/light-shapes.yaml, J133c), over a floor that is polished on the left and
 # rough on the right: the panel, the tube and the ball mirrored as what they are, the downlight's scallop and the blind.
 light-shapes --scene $CONTENT/scene/light-shapes.yaml --ray-shadows --ray-reflections --soft-shadows --after-frames 48
+# Decals (scene/decals.yaml, J133d): a stripe over the joints of a corridor's decks, with a scorch over that; a number that
+# goes with the door's leaf as it slides; and a scorch over both sides of the corner beside it.
+decals --scene $CONTENT/scene/decals.yaml --ray-shadows --ray-reflections --ambient-occlusion --after-frames 48
 # A white room with one red wall (scene/red-wall.yaml, J135a), one lamp and what bounces of its light by its probes, with
 # red on the white beside the red; and a lit room and a dark one that share a wall (scene/lit-and-dark.yaml), the dark one
 # black.

@@ -253,6 +253,7 @@ struct EntityRecord
 	std::optional<RoomComponent> room;
 	std::optional<ProbeVolumeComponent> probes;
 	std::optional<DoorComponent> door;
+	std::optional<DecalComponent> decal;
 	std::optional<AirComponent> air;
 	std::optional<std::string> soundRanks;
 	std::optional<std::string> structure;
@@ -415,6 +416,10 @@ void RegisterTypes()
 		    .Field<&AirComponent::humidity>("humidity", kSaved)
 		    .Field<&AirComponent::kilopascals>("kilopascals", kSaved);
 		RegisterType<DoorComponent>("Scene.Door").Field<&DoorComponent::open>("open", kSaved);
+		RegisterType<DecalComponent>("Scene.Decal")
+		    .Field<&DecalComponent::material>("material", kSaved)
+		    .Field<&DecalComponent::order>("order", kSaved)
+		    .Field<&DecalComponent::repeats>("repeats", kSaved);
 		RegisterFlicker();
 		RegisterType<LightAnimation>("Scene.LightAnimation")
 		    .Field<&LightAnimation::wave>("wave", kSaved)
@@ -517,6 +522,7 @@ void RegisterTypes()
 		    .Field<&EntityRecord::room>("room", kSaved)
 		    .Field<&EntityRecord::probes>("probes", kSaved)
 		    .Field<&EntityRecord::door>("door", kSaved)
+		    .Field<&EntityRecord::decal>("decal", kSaved)
 		    .Field<&EntityRecord::air>("air", kSaved)
 		    .Field<&EntityRecord::soundRanks>("soundRanks", kSaved)
 		    .Field<&EntityRecord::structure>("structure", kSaved)
@@ -698,6 +704,16 @@ void CheckProbes(const ProbeVolumeComponent &probes, const glm::vec3 &scale, con
 		Refuse(
 		    "Probes '" + id +
 		    "' have no size: their box is their transform's scale, each side above 0");
+}
+
+
+void CheckDecal(const DecalComponent &decal, const glm::vec3 &scale, const std::string &id)
+{
+	CheckVirtualPath(decal.material, "a decal's material", id);
+	if (!Math::IsFinite(decal.repeats) || glm::any(glm::lessThanEqual(decal.repeats, glm::vec2{0.0f})))
+		Refuse("Decal '" + id + "' repeats its picture by a number that is not above 0");
+	if (!HasSize(scale))
+		Refuse("Decal '" + id + "' has no size: its box is its transform's scale, each side above 0");
 }
 
 
@@ -1006,6 +1022,8 @@ void Validate(const SceneDocument &document)
 			Refuse("'" + id + "' is a structure of no sound: '" + *entity.structure + "'");
 		if (entity.door)
 			CheckDoor(*entity.door, entity.transform.scale, id);
+		if (entity.decal)
+			CheckDecal(*entity.decal, entity.transform.scale, id);
 		if (entity.outline)
 			CheckOutline(*entity.outline, id);
 		if (entity.mask && entity.mask->game > 31)
@@ -1680,9 +1698,9 @@ bool IsPlain(const EntityRecord &record)
 	       scale.x * scale.y * scale.z > 0.0f && !record.layer && !record.camera && !record.sun &&
 	       !record.sky && !record.grade && !record.exposure && !record.body && !record.atmosphere &&
 	       !record.rings && !record.light && !record.room && !record.probes && !record.door &&
-	       !record.air && !record.soundRanks && !record.structure && !record.outline && !record.mask &&
-	       !record.particles && !record.forceField && !record.transformAnimation && !record.animation &&
-	       !record.clip && !record.control && !record.group && !record.changes;
+	       !record.decal && !record.air && !record.soundRanks && !record.structure && !record.outline &&
+	       !record.mask && !record.particles && !record.forceField && !record.transformAnimation &&
+	       !record.animation && !record.clip && !record.control && !record.group && !record.changes;
 }
 
 
@@ -1745,10 +1763,10 @@ void StripAuthored(entt::registry &registry, entt::entity entity)
 {
 	registry.remove<
 	    SceneEntityId, TransformComponent, LayerComponent, CameraComponent, OrbitCameraComponent,
-	    LightComponent, RoomComponent, ProbeVolumeComponent, DoorComponent, AirComponent,
-	    SoundRanksComponent, StructureComponent, OutlineComponent, MaskComponent, SunComponent,
-	    SkyComponent, ColourGradeComponent, BodyComponent, AtmosphereComponent, RingsComponent,
-	    RigComponent, MeshComponent, ParticleEmitterComponent, ForceFieldComponent,
+	    LightComponent, RoomComponent, ProbeVolumeComponent, DoorComponent, DecalComponent,
+	    AirComponent, SoundRanksComponent, StructureComponent, OutlineComponent, MaskComponent,
+	    SunComponent, SkyComponent, ColourGradeComponent, BodyComponent, AtmosphereComponent,
+	    RingsComponent, RigComponent, MeshComponent, ParticleEmitterComponent, ForceFieldComponent,
 	    RotationAnimationComponent, AnimationPlayerComponent, Animation::AnimationControlComponent,
 	    ClipPlayerComponent, ParentComponent, Animation::SkeletonComponent,
 	    Animation::ControlRigComponent>(entity);
@@ -2019,6 +2037,8 @@ bool Scene::Make(File &file, std::size_t &steps)
 				m_registry.emplace<ProbeVolumeComponent>(entity, *record.probes);
 			if (record.door)
 				m_registry.emplace<DoorComponent>(entity, *record.door);
+			if (record.decal)
+				m_registry.emplace<DecalComponent>(entity, *record.decal);
 			if (record.air)
 				m_registry.emplace<AirComponent>(entity, *record.air);
 			if (record.soundRanks)
@@ -2480,6 +2500,8 @@ Scene::File Scene::Records() const
 			record.probes = *probes;
 		if (const auto *door = m_registry.try_get<DoorComponent>(entity))
 			record.door = *door;
+		if (const auto *decal = m_registry.try_get<DecalComponent>(entity))
+			record.decal = *decal;
 		if (const auto *air = m_registry.try_get<AirComponent>(entity))
 			record.air = *air;
 		if (const auto *ranks = m_registry.try_get<SoundRanksComponent>(entity))

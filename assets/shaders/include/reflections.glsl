@@ -11,6 +11,7 @@
 
 // glossy.glsl, whose names this shares, comes with lighting.glsl.
 #include "ground.glsl"
+#include "decal_marks.glsl"
 
 // What the program sets of its surface before it is lit (Mirror): the roughness it traces to, 0 for none;
 // the share of the light the material's own occlusion map lets in, which a ray does not see the cavities
@@ -65,6 +66,10 @@ const uint kHitNormalScale = 3u;
 const uint kHitNormalTexture = 3u;
 const uint kHitEmissiveStrength = 4u;
 const uint kHitTriplanarParameter = 3u;
+
+// How much of a decal over it it takes.
+const uint kHitTakesDecals = 27u;
+const uint kHitTriplanarTakesDecals = 5u;
 
 // A surface is taken as seen at least this squarely by the breadth of what a ray takes in of it, or a
 // texture seen edge on would be one colour.
@@ -303,6 +308,25 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 		face = -face;
 		bulge = -bulge;
 	}
+	vec3 glow = emissive.rgb * emissive.a;
+	if ((kFitsLights & kFitsDecals) != 0u && sets.w != kHitPlain)
+	{
+		float takes = 1.0;
+		if (sets.w != kHitGround)
+			takes = MaterialParameterOf(
+			            point.material, sets.w == kHitTriplanar ? kHitTriplanarTakesDecals : kHitTakesDecals)
+			            .x;
+		if (takes > 0.0)
+		{
+			Marked marked =
+			    Marked(surface.baseColor, surface.metallic, surface.roughness, orm.r, normalize(normal), glow);
+			LayDecalsOnHit(at, smoothNormal, point.breadth, takes, marked);
+			surface = Surface(marked.colour, marked.metallic, marked.roughness);
+			orm.r = marked.occlusion;
+			normal = marked.normal;
+			glow = marked.glow;
+		}
+	}
 	vec3 toViewer = -direction;
 	normal = FacingNormal(normalize(normal), toViewer);
 	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
@@ -313,7 +337,7 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	vec3 reflected = reflect(direction, normal);
 	Surroundings around = SurroundingsAt(at, normal, normal, reflected, false);
 	vec3 radiance =
-	    emissive.rgb * emissive.a +
+	    glow +
 	    EnvironmentBase(
 	        surface, lobes, SurroundingIrradiance(around, normal, 0.0),
 	        SurroundingRadiance(around, reflected, surface.roughness), scaleBias, orm.r,

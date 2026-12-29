@@ -19,6 +19,7 @@ jettison_add_module(scene
 	HEADERS
 		include/jettison/scene/CameraRigs.h
 		include/jettison/scene/Components.h
+		include/jettison/scene/Decals.h
 		include/jettison/scene/EventCue.h
 		include/jettison/scene/Scene.h
 		include/jettison/scene/SceneSystems.h
@@ -28,6 +29,7 @@ jettison_add_module(scene
 		include/jettison/scene/Terrain.h
 	SOURCES
 		src/CameraRigs.cpp
+		src/Decals.cpp
 		src/EventCue.cpp
 		src/FlickerFile.h
 		src/Light.cpp
@@ -40,6 +42,7 @@ jettison_add_module(scene
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/CameraRigTests.cpp
+		tests/DecalTests.cpp
 		tests/EventCueTests.cpp
 		tests/GroupTests.cpp
 		tests/SceneTests.cpp

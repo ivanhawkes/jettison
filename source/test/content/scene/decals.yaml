@@ -1,0 +1,89 @@
+# Decals on what a station is made of (docs/rendering.md, "Decals"): the two rooms' corridor, with a hazard stripe down the decks
+# of its six bays, a number on a door that slides (animations/door-slide.clip.yaml), and a scorch over the corner beside it.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 6.0}
+  - id: sky
+    sky: {seed: 11, stars: 4000, starLux: 0.01}
+  - id: hull-1
+    transform: {translation: [0, 1.15, 3.36], scale: [1.25, 1.25, 1]}
+    mesh: {model: models/station/station-corridor.glb}
+  - id: hull-2
+    transform: {translation: [0, 1.15, 9.36], scale: [1.25, 1.25, 1]}
+    mesh: {model: models/station/station-corridor.glb}
+  - id: bay-1
+    transform: {translation: [0, 0, 1.36]}
+    mesh: {model: models/rooms/corridor-bay.glb}
+  - id: bay-2
+    transform: {translation: [0, 0, 3.36]}
+    mesh: {model: models/rooms/corridor-bay-service.glb}
+  - id: bay-3
+    transform: {translation: [0, 0, 5.36]}
+    mesh: {model: models/rooms/corridor-bay.glb}
+  - id: bay-4
+    transform: {translation: [0, 0, 7.36]}
+    mesh: {model: models/rooms/corridor-bay.glb}
+  - id: bay-5
+    transform: {translation: [0, 0, 9.36]}
+    mesh: {model: models/rooms/corridor-bay-service.glb}
+  - id: bay-6
+    transform: {translation: [0, 0, 11.36]}
+    mesh: {model: models/rooms/corridor-bay.glb}
+  - id: corridor-end
+    transform: {translation: [0, 0, 12.36]}
+    mesh: {model: models/rooms/corridor-end.glb}
+  - id: corridor-lamp-1
+    transform: {translation: [0, 2.283, 1.48], rotation: [0, 1.5707963, 0]}
+    group: groups/corridor-lamp.yaml
+  - id: corridor-lamp-2
+    transform: {translation: [0, 2.283, 5.48], rotation: [0, 1.5707963, 0]}
+    group: groups/corridor-lamp.yaml
+  - id: corridor-lamp-3
+    transform: {translation: [0, 2.283, 9.48], rotation: [0, 1.5707963, 0]}
+    group: groups/corridor-lamp.yaml
+  - id: doorway
+    mesh: {model: models/rooms/doorway.glb}
+  - id: lounge
+    mesh: {model: models/rooms/lounge.glb}
+  - id: lounge-lamp-1
+    transform: {translation: [0.9, 3.187, -2.0]}
+    group: groups/lounge-lamp.yaml
+  # The door's leaf, which the clip slides, and the number that goes with it.
+  - id: leaf
+    transform: {translation: [0, 0, 0.18]}
+    clip:
+      file: animations/door-slide.clip.yaml
+      name: slide
+      loop: true
+      nodes:
+        - {node: leaf, entity: leaf}
+  - id: leaf-slab
+    parent: leaf
+    transform: {translation: [0, 1.055, 0], scale: [0.56, 1.055, 0.03]}
+    mesh: {shape: box, material: materials/rooms/room-cream.material.yaml}
+  - id: leaf-foot
+    parent: leaf
+    transform: {translation: [0, 0.55, 0], scale: [0.42, 0.37, 0.036]}
+    mesh: {shape: box, material: materials/rooms/room-grey.material.yaml}
+  - id: leaf-head
+    parent: leaf
+    transform: {translation: [0, 1.51, 0], scale: [0.42, 0.41, 0.036]}
+    mesh: {shape: box, material: materials/rooms/room-grey.material.yaml}
+  - id: number
+    parent: leaf
+    transform: {translation: [0, 1.5, 0.034], scale: [0.36, 0.36, 0.02]}
+    decal: {material: materials/decals/door-number.material.yaml}
+  # Along the deck, its picture once in 0.4 m.
+  - id: stripe
+    transform: {translation: [-0.42, 0, 6.4], rotation: [-1.5707963, 0, 1.5707963], scale: [5.8, 0.1, 0.04]}
+    decal: {material: materials/decals/deck-stripe.material.yaml, repeats: [29, 1]}
+  # Out of the corner at half a right angle, so that it lies on both its sides.
+  - id: corner-scorch
+    transform: {translation: [-1.1, 1.35, 0.5], rotation: [0, 0.7853982, 0], scale: [0.45, 0.45, 0.45]}
+    decal: {material: materials/decals/scorch.material.yaml, order: 1}
+  - id: deck-scorch
+    transform: {translation: [-0.3, 0, 1.15], rotation: [-1.5707963, 0, 0.6], scale: [0.4, 0.4, 0.05]}
+    decal: {material: materials/decals/scorch.material.yaml, order: 1}
+  - id: camera
+    camera: {position: [0.15, 1.62, 3.4], rotation: [-0.24, 0, 0], fov: 60, near: 0.05, active: true}

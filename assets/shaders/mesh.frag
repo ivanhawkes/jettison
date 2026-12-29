@@ -20,6 +20,7 @@
 #include "rays.glsl"
 #endif
 #include "lighting.glsl"
+#include "decal_marks.glsl"
 #include "mesh_tex_coords.glsl"
 #include "through.glsl"
 #include "wrinkles.glsl"
@@ -106,6 +107,8 @@ const uint kReflectionRoughness = 23u;
 const uint kSkySeen = 25u;
 // x: the share of the sun's light that comes through the surface (through.glsl).
 const uint kThrough = 26u;
+// x: how much of a decal over it it takes.
+const uint kTakesDecals = 27u;
 
 // Where the iris's centre is in the eyeball's base colour map, as MetaHuman paints it.
 const vec2 kIrisCentre = vec2(0.5);
@@ -148,6 +151,8 @@ layout(constant_id = 1) const bool kDepthLaid = false;
 const uint kTriplanar = 3u;
 // x: the roughness its reflections are traced up to (reflections.glsl).
 const uint kReflectionRoughness = kTriplanar + 1u;
+// x: how much of a decal over it it takes.
+const uint kTakesDecals = kReflectionRoughness + 1u;
 #endif
 
 layout(location = 0) in vec4 fragColor;
@@ -575,6 +580,36 @@ void main()
 	// side: its normals turned over, the mapped one and the lobes' own alike.
 	if (!gl_FrontFacing)
 		normal = -normal;
+#ifdef GROUND
+	vec3 glow = vec3(0.0);
+#else
+	vec3 glow = emissiveTexel * emissive.rgb * emissive.a;
+#endif
+
+	// What is laid over it, before any light is added. What light goes into or through takes none, and is built without.
+	bool hasDecals = (kFitsLights & kFitsDecals) != 0u;
+#ifndef TRIPLANAR
+	hasDecals = hasDecals && (kVariants & (kLobeTransmission | kLobeSkin | kLobeHair | kVariantEye |
+	                                       kVariantAlphaBlend)) == 0u;
+#endif
+	if (hasDecals)
+	{
+#ifdef GROUND
+		const float takes = 1.0;
+#else
+		float takes = MaterialParameter(kTakesDecals).x;
+#endif
+		if (takes > 0.0)
+		{
+			Marked marked = Marked(
+			    surface.baseColor, surface.metallic, surface.roughness, surfaceTexel.r, normal, glow);
+			LayDecals(renderPosition, normalize(gl_FrontFacing ? fragNormal : -fragNormal), takes, marked);
+			surface = Surface(marked.colour, marked.metallic, marked.roughness);
+			surfaceTexel.r = marked.occlusion;
+			normal = marked.normal;
+			glow = marked.glow;
+		}
+	}
 #ifdef RAY_QUERY
 	LeaveSurface(renderPosition, fragNormal, fragRayLeave);
 	readsShadowMasks = true;
@@ -655,9 +690,9 @@ void main()
 		lit = ShadeSurfaceSunlit(
 		    surface, lobes, normal, renderPosition, sunlight, access * surfaceTexel.r);
 #ifdef GROUND
-	vec3 colour = lit;
+	vec3 colour = hasDecals ? lit + Exposed(glow) : lit;
 #else
-	vec3 colour = lit + Exposed(emissiveTexel * emissive.rgb * emissive.a);
+	vec3 colour = lit + Exposed(glow);
 #endif
 	// Once the colour is made, so every derivative it took was taken with the whole quad.
 	if ((!kDepthLaid || DrawsFringe()) && FadedOut(fragFade))
