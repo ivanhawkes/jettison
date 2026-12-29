@@ -1,0 +1,7 @@
+# Of a program that says nothing of what a ray that hits it reads (scene/every-hit.yaml), so a matt surface of its first
+# slot's colour.
+version: 1
+program: slots
+textures:
+  - slot: slot0
+    path: textures/debug/floor-grid/floor-grid-color.ktx2

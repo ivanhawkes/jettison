@@ -1,0 +1,110 @@
+# Every kind of surface a ray's hit is lit as, by every shape of lamp, in every program that lights one (docs/rendering.md,
+# "Reflections by rays"): a check of drivers and not a picture, which the smoke test draws (docs/build-and-gates.md). There
+# is a box that stands still and a posed leaf of each kind (Geometry::ProgramHit), and over them each shape of lamp twice,
+# casting shadows and not. Behind them a ball of each program that mirrors has them all in it: sharp, glossy, and glass.
+# Probes fill the room.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 6}
+  - id: sun
+    transform: {translation: [6.0e10, 9.0e10, 7.0e10]}
+    sun: {color: [1, 0.95, 0.88], lux: 400}
+  - id: middle
+    transform: {translation: [0, 0.35, -0.3]}
+  - id: room
+    transform: {translation: [0, 0.6, 0], scale: [1.4, 0.6, 1]}
+    probes: {spacing: 0.4, margin: 0.1}
+  - id: floor
+    transform: {translation: [0, -0.02, 0], scale: [1.5, 0.02, 1.1]}
+    mesh: {shape: box, color: [0.6, 0.6, 0.6]}
+  - id: wall
+    transform: {translation: [0, 0.6, -1.12], scale: [1.5, 0.62, 0.02]}
+    mesh: {shape: box, color: [0.6, 0.6, 0.6]}
+  - id: mesh-sharp
+    transform: {translation: [0, 0.36, -0.55], scale: [0.22, 0.22, 0.22]}
+    mesh: {shape: sphere, color: [0.9, 0.9, 0.9], material: materials/debug/mirror.material.yaml}
+  - id: triplanar-sharp
+    transform: {translation: [0.48, 0.36, -0.55], scale: [0.22, 0.22, 0.22]}
+    mesh: {shape: sphere, color: [0.9, 0.9, 0.9], material: materials/debug/triplanar-mirror.material.yaml}
+  - id: glass
+    transform: {translation: [-0.48, 0.36, -0.55], scale: [0.22, 0.22, 0.22]}
+    mesh: {shape: sphere, color: [0.9, 0.9, 0.9], material: materials/effects/glass.material.yaml}
+  - id: mesh-glossy
+    transform: {translation: [-0.96, 0.36, -0.55], scale: [0.22, 0.22, 0.22]}
+    mesh: {shape: sphere, color: [0.9, 0.9, 0.9], material: materials/debug/glossy.material.yaml}
+  - id: triplanar-glossy
+    transform: {translation: [0.96, 0.36, -0.55], scale: [0.22, 0.22, 0.22]}
+    mesh: {shape: sphere, color: [0.9, 0.9, 0.9], material: materials/debug/triplanar-glossy.material.yaml}
+  - id: still-plain
+    transform: {translation: [-0.6, 0.1, -0.15], rotation: [0, 0.5, 0], scale: [0.1, 0.1, 0.1]}
+    mesh: {shape: box, color: [0.8, 0.8, 0.8], material: materials/debug/plain.material.yaml}
+  - id: posed-plain
+    transform: {translation: [-0.6, 0, 0.2], rotation: [0, 3.6, 0]}
+    mesh: {model: models/rooms/pot-leaf.glb, material: materials/debug/plain.material.yaml}
+    animation: {clip: Sway, loop: true, playing: true}
+  - id: still-surface
+    transform: {translation: [0.6, 0.1, -0.15], rotation: [0, 0.5, 0], scale: [0.1, 0.1, 0.1]}
+    mesh: {shape: box, color: [0.8, 0.8, 0.8], material: materials/debug/leaf-opaque.material.yaml}
+  - id: posed-surface
+    transform: {translation: [0.6, 0, 0.2], rotation: [0, 3.6, 0]}
+    mesh: {model: models/rooms/pot-leaf.glb, material: materials/debug/leaf-opaque.material.yaml}
+    animation: {clip: Sway, loop: true, playing: true}
+  - id: still-triplanar
+    transform: {translation: [1.0, 0.1, -0.15], rotation: [0, 0.5, 0], scale: [0.1, 0.1, 0.1]}
+    mesh: {shape: box, color: [0.8, 0.8, 0.8], material: materials/trims/deck.material.yaml}
+  - id: posed-triplanar
+    transform: {translation: [1.0, 0, 0.2], rotation: [0, 3.6, 0]}
+    mesh: {model: models/rooms/pot-leaf.glb, material: materials/trims/deck.material.yaml}
+    animation: {clip: Sway, loop: true, playing: true}
+  - id: still-glow
+    transform: {translation: [-1.0, 0.1, -0.15], rotation: [0, 0.5, 0], scale: [0.1, 0.1, 0.1]}
+    mesh: {shape: box, color: [0.8, 0.8, 0.8], material: materials/effects/fitting.material.yaml, emissiveScale: [1, 1, 1, 300]}
+  - id: posed-glow
+    transform: {translation: [-1.0, 0, 0.2], rotation: [0, 3.6, 0]}
+    mesh: {model: models/rooms/pot-leaf.glb, material: materials/effects/fitting.material.yaml, emissiveScale: [1, 1, 1, 300]}
+    animation: {clip: Sway, loop: true, playing: true}
+  - id: still-ground
+    transform: {translation: [0.2, 0.1, -0.15], rotation: [0, 0.5, 0], scale: [0.1, 0.1, 0.1]}
+    mesh: {shape: box, color: [0.8, 0.8, 0.8], material: materials/debug/ground.material.yaml}
+  - id: posed-ground
+    transform: {translation: [0.2, 0, 0.2], rotation: [0, 3.6, 0]}
+    mesh: {model: models/rooms/pot-leaf.glb, material: materials/debug/ground.material.yaml}
+    animation: {clip: Sway, loop: true, playing: true}
+  - id: still-leaf
+    transform: {translation: [-0.2, 0.1, -0.15], rotation: [0, 0.5, 0], scale: [0.1, 0.1, 0.1]}
+    mesh: {shape: box, color: [0.8, 0.8, 0.8], material: materials/rooms/pot-lily.material.yaml}
+  - id: posed-leaf
+    transform: {translation: [-0.2, 0, 0.2], rotation: [0, 3.6, 0]}
+    mesh: {model: models/rooms/pot-leaf.glb, material: materials/rooms/pot-lily.material.yaml}
+    animation: {clip: Sway, loop: true, playing: true}
+  - id: point-casting
+    transform: {translation: [-0.45, 1.1, -0.3]}
+    light: {type: point, color: [1, 0.9, 0.8], lumens: 300, range: 5, castsShadows: true}
+  - id: point-bare
+    transform: {translation: [-0.60, 1.1, 0.4]}
+    light: {type: point, color: [1, 0.9, 0.8], lumens: 300, range: 5, castsShadows: false}
+  - id: ball-casting
+    transform: {translation: [-0.15, 1.1, -0.3]}
+    light: {shape: ball, size: 0.1, color: [1, 0.9, 0.8], lumens: 300, range: 5, castsShadows: true}
+  - id: ball-bare
+    transform: {translation: [-0.30, 1.1, 0.4]}
+    light: {shape: ball, size: 0.1, color: [1, 0.9, 0.8], lumens: 300, range: 5, castsShadows: false}
+  - id: tube-casting
+    transform: {translation: [0.15, 1.1, -0.3]}
+    light: {shape: tube, size: 0.03, length: 0.3, color: [1, 0.9, 0.8], lumens: 300, range: 5, castsShadows: true}
+  - id: tube-bare
+    transform: {translation: [0.00, 1.1, 0.4]}
+    light: {shape: tube, size: 0.03, length: 0.3, color: [1, 0.9, 0.8], lumens: 300, range: 5, castsShadows: false}
+  - id: panel-casting
+    transform: {translation: [0.45, 1.1, -0.3], rotation: [-1.5707963, 0, 0]}
+    light: {shape: panel, length: 0.3, width: 0.2, color: [1, 0.9, 0.8], lumens: 300, range: 5, castsShadows: true}
+  - id: panel-bare
+    transform: {translation: [0.30, 1.1, 0.4], rotation: [-1.5707963, 0, 0]}
+    light: {shape: panel, length: 0.3, width: 0.2, color: [1, 0.9, 0.8], lumens: 300, range: 5, castsShadows: false}
+  - id: camera
+    camera:
+      fov: 60
+      near: 0.05
+      active: true
+      orbit: {target: middle, distance: 1.7, yaw: 0, pitch: 0.35, minDistance: 0.3}

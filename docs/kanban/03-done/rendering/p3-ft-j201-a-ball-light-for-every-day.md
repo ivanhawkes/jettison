@@ -48,6 +48,13 @@ With this change the two rooms lost the device on both cards (driver 620.85.02, 
 - **By trial**, a program or a part of the scene at a time: `probe_fill` alone hangs, and not with this card's shaders put back, no posed mesh, every lamp a point, or none casting shadows. It is not the leaves.
 - **Proved** by five runs of the two rooms on an RTX 5070 Ti without a loss. Twenty-one reference views that rays light were the same to the byte with the mend and without.
 - **For a report to NVIDIA**, should one be wanted: the program that hangs, one that hangs with every loop held to a constant, one that runs, and the edit between them, on the workstation in
-  `/tmp/claude-1000/s/894111612725/scratchpad/nvidia-probe-fill`, which a restart may clear. Nothing was sent.
+  `~/projects/jettison/build/reports/nvidia-probe-fill`. Nothing was sent.
+- **The guard** is a scene of every pair of a kind of hit and a shape of lamp, which the smoke test draws on real cards ([its runs](../../../build-and-gates.md#every-kind-of-hit)). It hangs on this card's
+  commit and not on the mend. That each pair is reached was counted, by a print from each place a hit is lit: all 84 for each level of the ball with sharp reflections, and all 105 with glossy
+  ones. The first layout had flat mirrors, whose pane was seen to meet two kinds of the six; a ball for each program meets them all. The commits before this card's, 16cc455d and 0d24074a, passed
+  a first layout of the scene, once each.
+- **Lavapipe crashes on that scene** (Mesa 26.2.5), older than the mend and in its own compiled code: a sharp mirror of the triplanar program beside another, with a textured
+  triplanar box seen in them, whose three texture reads are by an index that is not uniform. With a constant index it runs. The program is valid, and GPU-assisted validation of the
+  scene on an RTX 5070 Ti says nothing. The least case is in `~/projects/jettison/build/reports/lavapipe-every-hit`.
 
 **Feature doc:** [light shapes](../../../rendering.md#light-shapes).

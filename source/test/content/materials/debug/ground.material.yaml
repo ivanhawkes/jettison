@@ -1,0 +1,3 @@
+# The ground's program by its defaults, one white matt material (scene/every-hit.yaml): what a ray hits is read as a tile's.
+version: 1
+program: ground

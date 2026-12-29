@@ -10,7 +10,8 @@ GPU_FREE_PERCENT=40
 # The GPUs to draw the offscreen smoke test with, a name a line, each one render_test --gpu takes. On
 # lythir, every NVIDIA card driving a display (the 5060 Ti), and every other with at least
 # GPU_FREE_PERCENT of its memory free (the 5070 Ti, unless the local AI holds it); the 5060 Ti alone
-# where nvidia-smi cannot say. Elsewhere none, and the renderer chooses.
+# where nvidia-smi cannot say. A card with a display is last, so that what hangs a card is met on the
+# other first. Elsewhere none, and the renderer chooses.
 usable_gpus() {
 	[ "$(uname -n)" = lythir ] || return 0
 	local cards
@@ -19,14 +20,17 @@ usable_gpus() {
 		echo "5060"
 		return 0
 	fi
-	local name total free display
+	local name total free display last=""
 	while IFS=',' read -r name total free display; do
 		name="${name#"${name%%[![:space:]]*}"}"
 		total="${total//[[:space:]]/}"
 		free="${free//[[:space:]]/}"
 		display="${display//[[:space:]]/}"
-		if [ "$display" = Enabled ] || [ $((free * 100)) -ge $((total * GPU_FREE_PERCENT)) ]; then
+		if [ "$display" = Enabled ]; then
+			last+="$name"$'\n'
+		elif [ $((free * 100)) -ge $((total * GPU_FREE_PERCENT)) ]; then
 			echo "$name"
 		fi
 	done <<<"$cards"
+	printf '%s' "$last"
 }

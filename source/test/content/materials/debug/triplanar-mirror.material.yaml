@@ -1,0 +1,6 @@
+# The triplanar program as a mirror (scene/every-hit.yaml).
+version: 1
+program: mesh_triplanar
+parameters:
+  - name: metallicRoughness
+    value: [1, 0, 0, 0]

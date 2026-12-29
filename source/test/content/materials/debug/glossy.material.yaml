@@ -1,0 +1,6 @@
+# Metal too rough for one sharp ray (scene/every-hit.yaml).
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [1, 0.3, 0, 0]

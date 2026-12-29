@@ -715,7 +715,7 @@ on a non-zero exit, any validation error or warning, or a stage that did not hap
 but it leaves out what shaders read and write through descriptors unless `VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC=true` is set. With it set, a barrier too weak for a compute shader
 showed in the render suite's material sample test, and not in a flight of the ground sample, whose shaders read by [the texture table](rendering.md#the-texture-table) (2026-12-28).
 
-It makes seven runs:
+It makes these runs:
 
 1. `render_test --smoke-test` over the test content's `scene/main.yaml` (glTF models, a skinned
    clip, a point light, debug lines; no sun, so the shadow pass clears and draws nothing).
@@ -739,8 +739,14 @@ It makes seven runs:
    renderer logs the frame it makes the [opaque copy](rendering-effects.md#refraction) at, and the
    test fails unless this run alone made it, once, at its balls' frame or after (the renderer's frame
    29, counted from 0): made at the start, or in a scene with no refractive draw, it fails.
+7. <a id="every-kind-of-hit"></a>`render_test` over `scene/every-hit.yaml`, offscreen on a real card alone and last: every kind of surface a
+   [ray's hit](rendering.md#reflections-by-rays) is lit as, by every shape of [lamp](rendering.md#light-shapes), in every program that lights one. Each kind is there posed
+   and still, and each lamp casting shadows and not. Four runs cover the settings: ball lights at their two levels, by reflections sharp and glossy. A program that never
+   ends, as a driver made of one of these (J201), loses the device or meets the limit of 180 s; the test fails and names the run and the card. It is no test of
+   lavapipe, which crashes in this scene by a fault of its own. It adds some 15 to 20 s a card, and a minute to a
+   minute and a half where the driver has none of its programs kept.
 
-Each other run is in a [geometry budget](rendering.md#the-geometry-budget) of 6 MiB with a page pool of 8
+Each run but the sound lab's and the last four is in a [geometry budget](rendering.md#the-geometry-budget) of 6 MiB with a page pool of 8
 slots (`--geometry-budget 6 --meshlet-pool 8`): the field's view wants 10, so pages are evicted,
 and the orbit scene gives up finer levels. Where the meshlet path is on, a run that evicted no page
 fails, and so does one where a model fell back to the indexed path or [occlusion
@@ -769,6 +775,7 @@ cleanly, with no validation error.
 | `--screen WxHxD` | Xvfb's screen (default `1280x720x24`; software rendering is fill-rate bound) |
 | `--offscreen` | `render_test --offscreen`: no display, Xvfb or window ([offscreen](#offscreen)) |
 | `--gpu NAME` | Part of the name of the device to draw with |
+| `--no-every-hit` | Leave out the runs over `scene/every-hit.yaml` |
 | `--packed` | Run from `assets.pack` and `content.pack`, as a shipped build has them |
 
 Environment: `VK_SMOKE_VERBOSE` says so when validation reported nothing; `JETTISON_LAVAPIPE_ICD`
@@ -782,7 +789,8 @@ plain smoke test runs so. On the user's workstation (`uname -n` is `lythir`) the
 `--gpu 5060`, the card with the monitor, unless `--gpu` names another; elsewhere the renderer
 chooses. The gate runs it there on each card `scripts/lib/gpus.sh` finds free: the 5060 Ti, which
 drives a display, always, and the 5070 Ti when at least 40% of its memory is free. The 5070 Ti runs
-the user's local AI, and is left alone while it does.
+the user's local AI, and is left alone while it does. The card with the display comes last, and only if the other passed, since what hangs a card takes the
+desktop with it for some seconds; where it is the only one free, the gate leaves out [every kind of hit](#every-kind-of-hit) and says so.
 
 Where there is no `/dev/dri` the gate falls back to lavapipe under Xvfb. Claude Code's sandbox is
 such a place: its bubblewrap call mounts a fresh `/dev`, so no setting gives it a GPU's device

@@ -328,10 +328,16 @@ elif [ "$smoke" -eq 1 ]; then
 		mapfile -t gpus < <(usable_gpus)
 		[ ${#gpus[@]} -gt 0 ] || gpus=("")
 		build_smoke=--build
+		# The runs that may hang a card are for the one with the monitor only once the other has passed them.
+		every_hit=()
+		if [ ${#gpus[@]} -eq 1 ] && [ -n "${gpus[0]}" ]; then
+			every_hit=(--no-every-hit)
+			skip "every kind of hit by every lamp" "only the monitor's card is free"
+		fi
 		for gpu in "${gpus[@]}"; do
 			stage "smoke test: $headless_preset (offscreen, ${gpu:-GPU}, packed)"
 			./scripts/smoke-test.sh --preset "$headless_preset" "$build_smoke" --offscreen --packed \
-				${gpu:+--gpu "$gpu"} ${werror[@]+--werror}
+				${gpu:+--gpu "$gpu"} ${every_hit[@]+"${every_hit[@]}"} ${werror[@]+--werror}
 			build_smoke=--no-build
 		done
 	else

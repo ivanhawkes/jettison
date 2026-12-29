@@ -23,7 +23,8 @@ the driver's compiler does cannot be read, only tried. It is not the first: the 
 
 ## What to build
 
-- **Every pair of ray hit and lamp,** six by five, in every program that lights a hit, on each real card, in the smoke test. Being built with the hang's mend.
+- **Every pair of ray hit and lamp,** six by five, in every program that lights a hit, on each real card, in the smoke test. Built with the hang's mend
+  ([every kind of hit](../../../build-and-gates.md#every-kind-of-hit)): it fails with `e6212e5c`'s programs, and the card that drives the monitor is tried last, for these runs only after the other passed.
 - **Every scene of the test content on each real card,** a few frames each, with validation on: a lost device, a message or a hang fails, naming the scene and the settings. In the gate if it takes under two minutes a card, else in the
   weekly run and whenever a shader or the driver changed.
 - **A driver or a library that changed is tried whole.** The gate runs only what a change reaches; a new driver, Mesa or pinned library reaches everything it draws. It keeps the versions of the last gate that passed, and one that
