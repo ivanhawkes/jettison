@@ -1002,16 +1002,18 @@ void DeviceContext::CopyBuffers(
 {
 	const VkCommandBuffer commandBuffer = Ahead();
 
-	// After whatever was queued before it has read the destination: a meshlet page placed in a slot
-	// another was evicted from, which a frame in flight may still draw.
-	VkMemoryBarrier2 read{};
-	read.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-	read.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-	read.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+	// After whatever was queued before it has read the destination, or written it: a meshlet page
+	// placed in a slot another was evicted from, which a frame in flight may still draw, or a group
+	// table that frame copied in. A write waits for a write only where the access is named.
+	VkMemoryBarrier2 earlier{};
+	earlier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	earlier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+	earlier.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+	earlier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
 	VkDependencyInfo before{};
 	before.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
 	before.memoryBarrierCount = 1;
-	before.pMemoryBarriers = &read;
+	before.pMemoryBarriers = &earlier;
 	vkCmdPipelineBarrier2(commandBuffer, &before);
 	for (const auto &[dstBuffer, region] : copies)
 		vkCmdCopyBuffer(commandBuffer, staging.handle, dstBuffer, 1, &region);

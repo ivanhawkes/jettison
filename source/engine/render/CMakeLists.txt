@@ -163,6 +163,7 @@ jettison_add_module(render
 		tests/CanopyTests.cpp
 		tests/ClusterTests.cpp
 		tests/ColourGradeTests.cpp
+		tests/CopyBufferTests.cpp
 		tests/CullingTests.cpp
 		tests/DecalTests.cpp
 		tests/DeformTests.cpp
