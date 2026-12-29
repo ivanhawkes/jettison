@@ -2349,9 +2349,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   them owed to the next, and does not take the driver as tried. [Tried on the cards](build-and-gates.md#tried-on-the-cards)
 - **A fault met in a library, a driver or a tool is listed with the test that fails without its mend** (2026-12-30, J206), so that a patch goes when its fault has.
   [The faults of others](faults-of-others.md)
+- **Every compiled program is checked by `spirv-val` in the build** (2026-12-30, J16), since `glslc` wrote one that is not valid and said nothing. It costs some 4 s
+  of a whole build. [What the build produces](build-and-gates.md#what-the-build-produces)
 - **A fault under Vulkan is put in by the test's own function in front of the loader's** (2026-12-30, J16), found by the linker with nothing in the engine for it.
   Rejected: a Vulkan layer, a library and a manifest to build and find; and function pointers in the engine that only a test would change. A swapchain is
   tested on `VK_EXT_headless_surface`, which needs no X server, so it is in the suite. [Unit tests](build-and-gates.md#unit-tests)
+- **What may hang a card is run by hand alone** (2026-12-30, J16), when its user says so: no gate runs `driver-probe.sh`, though it knows a new driver by itself.
+  [A probe that may hang a card](faults-of-others.md#a-probe-that-may-hang-a-card)
 
 ## Process
 

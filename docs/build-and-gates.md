@@ -59,7 +59,7 @@ OpenRigLogic's DNA library on 2026-12-02 and RigLogic on 2026-12-03.
 
 Three tool sets come from the devenv shell, not from `FetchContent`:
 
-- **Vulkan**: the headers, the loader, the validation layers and `glslc`.
+- **Vulkan**: the headers, the loader, the validation layers, `glslc` and `spirv-val`.
 - **The scripts' compilers**: lld's `wasm-ld`, which links every script; clang for scripts in C;
   rustc for scripts in Rust, with the `wasm32-unknown-unknown` library nixpkgs ships with it; and
   WAMR's ahead-of-time compiler, `wamrc`, built by `nix/wamrc.nix` from WAMR's release above
@@ -127,7 +127,7 @@ set:
 
 ## Building
 
-You need Clang, CMake 3.28 or newer, Ninja, Git, the Vulkan development libraries, `glslc` and the
+You need Clang, CMake 3.28 or newer, Ninja, Git, the Vulkan development libraries, `glslc`, `spirv-val` and the
 Wayland development libraries. `devenv.nix` supplies all of them.
 
 ### Presets
@@ -163,7 +163,8 @@ and `clang-tsan` have a test preset; for another tree, use `ctest --test-dir bui
 ### What the build produces
 
 - **Shaders** compile to SPIR-V as part of the build (`jettison_compile_shaders`); `glslc`'s
-  depfiles rebuild only the programs whose includes changed.
+  depfiles rebuild only the programs whose includes changed. `spirv-val` then checks each, some 20 ms a module, since
+  `glslc` may [write one that is not valid](faults-of-others.md#drivers-and-tools-gone-round).
 - **The engine's assets** are staged beside the executable, and `jettison_assets_pack` packs them
   into `build/<preset>/assets.pack`. The shell mounts the pack when there is no directory, as in a
   shipped build ([files, packs and mods](files-and-mods.md)).
@@ -1402,6 +1403,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/comment-only.sh [revision] [pathspec...]` | Fails, naming each line, if the diff against a revision (default `HEAD`) changes anything but comments and blank lines. A comment-only change runs this and the format check instead of the gate. Markdown is left out unless named. |
 | `scripts/occlusion-check.sh [name...]` | Draws every reference view, and a flight through the interior bench frame by frame, with occlusion culling on and off, and fails where a pair is not the same to the byte ([occlusion culling](rendering.md#occlusion-culling)). Not in the gate: run it when a change touches the prepass, the meshlets' culling or the pyramid |
 | `scripts/space-declarations.py` | [Declaration spacing](#declaration-spacing) |
+| `scripts/driver-probe.sh` | Tries on the RTX 5070 Ti, by hand, what hung it: it may again ([the faults of others](faults-of-others.md#a-probe-that-may-hang-a-card)) |
 | `scripts/fuzz.sh <target> [seconds]` | Fuzzes one target for a while ([fuzzing](#fuzzing)) |
 | `scripts/symbolise-crash.sh <report> [build dir]` | Names the frames of a crash report written with no symboliser (a player's machine), with `addr2line` against the build that wrote it ([runtime](runtime.md)) |
 | `scripts/lib/headless.sh` | Sourced by `smoke-test.sh` and `capture.sh`: finds and pins lavapipe (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`), starts Xvfb on a free display from `:99`, stopping it on exit, and reads a run's validation reports from its log (`headless_validation_issues`, which fails on a log it cannot read) |

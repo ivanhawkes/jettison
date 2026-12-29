@@ -170,6 +170,7 @@ jettison_add_module(render
 		tests/CanopyTests.cpp
 		tests/ClusterTests.cpp
 		tests/ColourGradeTests.cpp
+		tests/ConstantTableTests.cpp
 		tests/CopyBufferTests.cpp
 		tests/CullingTests.cpp
 		tests/DecalTests.cpp
@@ -263,6 +264,10 @@ target_include_directories(jettison_render PRIVATE "${PROJECT_SOURCE_DIR}/assets
 # probe of material.glsl.
 if(TARGET jettison_render_tests)
 	jettison_compile_shaders(jettison_render_tests tests/material_sample.comp tests/ray_probe.comp)
+	jettison_compile_shader_variant(jettison_render_tests
+		SOURCE tests/constant_table.frag OUTPUT tests/shaders/constant_table.frag)
+	jettison_compile_shader_variant(jettison_render_tests
+		SOURCE ../../../assets/shaders/fullscreen.vert OUTPUT tests/shaders/constant_table.vert)
 	target_compile_definitions(jettison_render_tests PRIVATE
 		JETTISON_RENDER_TEST_SHADER_DIR="${CMAKE_CURRENT_BINARY_DIR}/tests"
 		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets"

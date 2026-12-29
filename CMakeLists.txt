@@ -44,6 +44,9 @@ endif()
 option(JETTISON_PRESENTATION "Build the renderer, UI, audio and the executables on them" ON)
 if(JETTISON_PRESENTATION)
 	find_package(Vulkan REQUIRED COMPONENTS glslc)
+
+	# glslc writes some modules that are not valid and says nothing (docs/faults-of-others.md).
+	find_program(JETTISON_SPIRV_VAL spirv-val REQUIRED)
 endif()
 
 # Compiles each GLSL source to SPIR-V beside it in the build tree. Every program, the test content's
@@ -66,6 +69,7 @@ function(jettison_compile_shaders target)
 				-I "${JETTISON_SHADER_INCLUDE_DIR}"
 				-MD -MF "${depfile}"
 				"${CMAKE_CURRENT_SOURCE_DIR}/${shader}" -o "${output}"
+			COMMAND "${JETTISON_SPIRV_VAL}" --target-env vulkan1.3 "${output}"
 			DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${shader}" Vulkan::glslc
 			DEPFILE "${depfile}"
 			VERBATIM
@@ -103,6 +107,7 @@ function(jettison_compile_shader_variant target)
 			${defines}
 			-MD -MF "${depfile}"
 			"${CMAKE_CURRENT_SOURCE_DIR}/${variant_SOURCE}" -o "${output}"
+		COMMAND "${JETTISON_SPIRV_VAL}" --target-env vulkan1.3 "${output}"
 		DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${variant_SOURCE}" Vulkan::glslc
 		DEPFILE "${depfile}"
 		VERBATIM

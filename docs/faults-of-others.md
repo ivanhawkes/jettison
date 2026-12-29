@@ -50,14 +50,35 @@ None of these can be patched here, so the code goes round them. NVIDIA's driver 
 | Where, and the version | The fault | The way round | What would show it again |
 | --- | --- | --- | --- |
 | NVIDIA 620.85.02, both cards | `probe_fill` never ended and the device was lost, with a posed mesh and shaped lamps that cast shadows (2026-12-29, J201). Why is not known | One loop with one call for a hit's lamps (`AddHitLights`) | The smoke test: [every kind of hit](build-and-gates.md#every-kind-of-hit) |
-| NVIDIA, an RTX 5070 Ti | A fragment shader that indexed a constant array of 4,096 hung (2026-12-29, J133c) | The table is data in the program (`LightLobes.h`) | **Open** |
-| NVIDIA 615.78.08, the card with the monitor | Frames drawn back to back through a long load kept the compositor out until the context was killed, Xid 109 (2026-12-06, J106) | An offscreen frame pauses while it loads (`kOffscreenLoadingPause`) | **Open**: it was 20 runs of 20 by hand |
-| NVIDIA 615.71 | `vkCreateInstance` fails under AddressSanitizer | Sanitised runs are lavapipe's | **Open** |
+| NVIDIA, an RTX 5070 Ti | A fragment shader that indexed a constant array of 4,096 hung (2026-12-29, J133c) | The table is data in the program (`LightLobes.h`) | `scripts/driver-probe.sh`, [by hand](#a-probe-that-may-hang-a-card). **Not yet run**, so it is not known to hang as the whole program did |
+| NVIDIA 615.78.08, the card with the monitor | Frames drawn back to back through a long load kept the compositor out until the context was killed, Xid 109 (2026-12-06, J106) | An offscreen frame pauses while it loads (`kOffscreenLoadingPause`) | **Open**: it was 20 runs of 20 by hand, and a test of it would stop the user's screen |
+| NVIDIA 615.71 | `vkCreateInstance` fails under AddressSanitizer | Sanitised runs are lavapipe's | **Open**: no sanitised run is given NVIDIA's driver |
 | Lavapipe, Mesa 26.2.5 | Past a loop over a ray's candidates it fetches for lanes that are out of it, and crashed (J59c) | A hit's triangle is held to its geometry's (`HitVertices`) | The reference view `cutouts`, which crashes without it (2026-12-30) |
 | Lavapipe, Mesa 26.2.5 | An instance with no structure, or a mask of 0, among others: a ray reads what was not written, and crashes (J192) | A mask no ray has (`kUnmet`) | **Open**: `render`'s still things and the views `ground` and `ground-wood` pass without it (2026-12-30). It stays, since what it guards against was seen |
-| Lavapipe, Mesa 26.2 | A pipeline that keeps one target by its write mask or blend loses its writes to the other (J25) | The outlined parts' IDs are a rendering of their own | **Open**: the reference view `canopy` was made for it, and was not tried without |
-| Lavapipe, Mesa 26.2.5 | It crashes in `every-hit.yaml` ([J201](kanban/03-done/rendering/p3-ft-j201-a-ball-light-for-every-day.md)) | That scene is not drawn by it | **Open** |
-| `glslc` 2026.1 | A constant made of specialisation constants is put after what is made of it | `DrawsFringe` is a function | **Open**: the build is to fail, by the comment there, and was not tried without |
+| Lavapipe, Mesa 26.2 | A pipeline that keeps one target by its write mask or blend loses its writes to the other (J25) | The outlined parts' IDs are a rendering of their own | The reference view `canopy`: with the normals kept by a write mask of none, and `independentBlend` on as that needs, neither outline goes round its glass (2026-12-30) |
+| Lavapipe, Mesa 26.2.5 | It crashes in `every-hit.yaml` ([J201](kanban/03-done/rendering/p3-ft-j201-a-ball-light-for-every-day.md)) | That scene is not drawn by it | By hand, [below](#a-scene-lavapipe-does-not-draw): it crashed still on 2026-12-30 |
+| `glslc` 2026.1 | A constant made of specialisation constants is put after what is made of it, which is no valid module, and `glslc` says nothing | `DrawsFringe` is a function | The build: every module is held to `spirv-val`, which refuses `mesh.frag` with a constant in its place (2026-12-30) |
+
+### A probe that may hang a card
+
+```bash
+cmake --build --preset clang-debug --target jettison_render_tests
+scripts/driver-probe.sh
+```
+
+It draws one triangle on the RTX 5070 Ti with a table of 4,096 in its fragment shader, and is stopped after a minute. A card that
+hangs takes what else runs on it along, so it is run by hand alone, when its user says so. It refuses a card with a monitor, and
+a driver it has tried (`build/driver-probe` keeps the last, and what came of it). The render suite draws the same on lavapipe.
+
+### A scene lavapipe does not draw
+
+By another Mesa, to learn whether the scene can be drawn again; it is a crash of `render_test` until then:
+
+```bash
+build/clang-headless/source/test/render_test --offscreen --gpu llvmpipe --no-sound --user-dir "$(mktemp -d)" \
+	--ray-shadows --ray-reflections --ambient-occlusion --ray-occlusion --frame-step 1/60 --after-frames 20 \
+	--screenshot build/every-hit.png --scene build/clang-headless/source/test/content/scene/every-hit.yaml
+```
 
 What the sanitisers say of libraries that is no fault of ours is in `cmake/tsan-suppressions.txt`, and the loader's two
 messages that are not are in `scripts/lib/headless.sh`.
