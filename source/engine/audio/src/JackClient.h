@@ -88,6 +88,19 @@ class JackClient
 	// first there.
 	void Play(Process process);
 
+	// The inputs of cards', by name, the default card's first.
+	std::vector<std::string> Inputs() const;
+
+	// Listens to an input from now on, and again each time its card comes back; one not there yet is
+	// waited for, with a warning in the log. Silent, with one too, where JACK gives us no port for it.
+	std::unique_ptr<Port> Open(const std::string &input);
+
+	// Once no Process reads it any more.
+	void Close(Port &port);
+
+	// A Process's: the block of an input's, as long as that to be filled, or empty for one with none.
+	static std::span<const float> Read(const Port &port, std::size_t frames);
+
 	// Once a frame: joins again the ports whose card has come back, and asks for the delays anew.
 	void Update();
 
@@ -115,6 +128,10 @@ class JackClient
 	JackHandle *m_pClient{nullptr};
 	std::unique_ptr<Port> m_left;
 	std::unique_ptr<Port> m_right;
+
+	// Those of Open, and how many there have been, for their names.
+	std::vector<Port *> m_inputs;
+	std::uint32_t m_opened{0};
 	Clock::time_point m_looked;
 	bool m_offRate{false};
 	bool m_saidGone{false};

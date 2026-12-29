@@ -23,6 +23,7 @@
 #include <jettison/acoustics/Reflections.h>
 #include <jettison/acoustics/Reverb.h>
 #include <jettison/audio/Echoes.h>
+#include <jettison/audio/LiveInput.h>
 #include <jettison/core/Handle.h>
 
 namespace Jettison::Vfs
@@ -349,6 +350,10 @@ struct AudioCounters
 	// How far from its time a block of the device's comes, in seconds, on the mean of the last few
 	// seconds' as of the last Update: what PlayPositionAt's clock evens out. 0 with no device.
 	double clockSpread{0.0};
+
+	// Times JACK went on without the mixer, whose block, and what came in with it, was then lost, as of
+	// the last Update. As a card comes into use or its block changes there may be one or two.
+	std::uint64_t dropped{0};
 };
 
 // What a sound says, for whoever reads it (AudioSystem::SetWords), each a key of the string tables.
@@ -451,6 +456,20 @@ class StreamFeed
 	// Fills all of the span, interleaved float, Channels() to a frame: silence where it has nothing to
 	// play yet, so the sound never ends of itself.
 	virtual void Read(std::span<float> interleaved) = 0;
+};
+
+// An input that is listened to (AudioSystem::Live).
+struct LiveInputState
+{
+	// By JACK's name.
+	std::string port;
+
+	// Whether its card is there.
+	bool joined{false};
+
+	// How long what is played takes from the socket to the block it comes in, as JACK reports it:
+	// LiveBlock::caught has it taken off already.
+	std::chrono::steady_clock::duration delay{0};
 };
 
 namespace Detail
@@ -750,6 +769,42 @@ class AudioSystem
 	void SetListener(
 	    const glm::dvec3 &position, const glm::dquat &orientation,
 	    const std::optional<glm::dvec3> &velocity = std::nullopt);
+
+	// The inputs there are to listen to, by name, the default card's first: by Output::Jack, and none
+	// without.
+	std::vector<std::string> LivePorts() const;
+
+	// Listens to these from now on, in place of any before: an instrument, a microphone, or several.
+	// Each block of theirs is given to the listener, who is kept until CloseLive, and what it makes of
+	// them is heard in the block they came in, as loud as SetLiveVolume says. A port not there is
+	// waited for, with a warning, and taken up again whenever its card comes back. With Output::None
+	// they come by FeedLive, whatever they are called, and with any other output but Jack not at all,
+	// with a warning.
+	void OpenLive(
+	    std::span<const LiveChannel> channels, std::shared_ptr<LiveListener> pListener = nullptr);
+
+	// Neither Hear nor Treat is called once this returns.
+	void CloseLive();
+
+	// Those that are open by JACK, in their order; what is fed has no port.
+	std::vector<LiveInputState> Live() const;
+
+	// How loud what comes in is heard, under Master's volume and by no duck rule: 0 as the system
+	// starts, not at all, since a microphone heard by speakers howls. Eased as a bus's is, and kept
+	// from one opening to the next. Clamped to [0, 4].
+	void SetLiveVolume(float volume);
+
+	float LiveVolume() const;
+
+	// With Output::None, what is to come in by what is open, after what was fed before: a test's, or a
+	// performance's that was recorded. Interleaved by channel, taken as Mix mixes, a frame for each of
+	// output and silence once it is out. Throws std::logic_error with a device, as Mix does.
+	void FeedLive(std::span<const float> interleaved);
+
+	// How long what is mixed takes to the card's socket, as JACK reports it, and 0 for not known, by
+	// any other output. Where in a sound the player heard they were at a time is PlayPositionAt(sound,
+	// time - OutputDelay()).
+	std::chrono::steady_clock::duration OutputDelay() const;
 
 	// Once a frame, after the presentation phase has moved the sources and the listener: places the
 	// positioned sources relative to the listener, asks what stands before them (SetObstruction), lets

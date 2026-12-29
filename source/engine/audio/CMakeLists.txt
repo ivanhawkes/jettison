@@ -21,6 +21,7 @@ jettison_add_module(audio
 		include/jettison/audio/Echoes.h
 		include/jettison/audio/EventSounds.h
 		include/jettison/audio/LightSounds.h
+		include/jettison/audio/LiveInput.h
 		include/jettison/audio/Rooms.h
 		include/jettison/audio/SoundRanks.h
 		include/jettison/audio/SoundSources.h
@@ -42,6 +43,8 @@ jettison_add_module(audio
 		src/JackClient.h
 		src/LightSounds.cpp
 		src/Line.h
+		src/LiveInputNode.cpp
+		src/LiveInputNode.h
 		src/MixClock.h
 		src/ModesNode.cpp
 		src/ModesNode.h
@@ -66,6 +69,7 @@ jettison_add_module(audio
 		tests/HeadphoneTests.cpp
 		tests/RankTests.cpp
 		tests/JackTests.cpp
+		tests/LiveInputTests.cpp
 		tests/RoomTests.cpp
 	PUBLIC_LIBRARIES
 		EnTT::EnTT

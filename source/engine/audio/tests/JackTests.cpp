@@ -18,7 +18,7 @@
 #include <jettison/vfs/FileSystem.h>
 
 #include "../src/JackClient.h"
-#include "FakeJack.h"
+#include "JackServer.h"
 
 using namespace Jettison;
 using namespace std::chrono_literals;
@@ -39,50 +39,6 @@ Vfs::FileSystem Sounds()
 	files.AddMount({"sounds", std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio", false});
 	return files;
 }
-
-
-std::uint64_t Microseconds(Clock::time_point time)
-{
-	return static_cast<std::uint64_t>(
-	    std::chrono::duration_cast<std::chrono::microseconds>(time.time_since_epoch()).count());
-}
-
-
-// A server with a card of two ports each way, and another before it whose name sorts first.
-struct Server
-{
-	Server()
-	{
-		jack.refuses = false;
-		jack.rate = Audio::kMixRate;
-		jack.frame = 0;
-		jack.ports.clear();
-		for (const char *pName : {"card:playback_1", "card:playback_2"})
-			jack.ports.push_back({.name = pName, .flags = FakeJack::kInput | FakeJack::kPhysical});
-		jack.ports.push_back(
-		    {.name = "other:playback_1", .flags = FakeJack::kInput | FakeJack::kPhysical});
-	}
-
-
-	// Cycles of so many frames each, by the steady clock, and what the card was given.
-	std::vector<float> Run(int cycles, std::uint32_t frames, const char *pPort = "card:playback_1")
-	{
-		std::vector<float> played;
-		for (int cycle = 0; cycle < cycles; ++cycle)
-		{
-			jack.Cycle(frames, Microseconds(at));
-			at += std::chrono::microseconds{std::uint64_t{frames} * 1'000'000 / Audio::kMixRate};
-			const std::vector<float> &samples = jack.Find(pPort)->samples;
-			played.insert(played.end(), samples.begin(), samples.end());
-		}
-		return played;
-	}
-
-	FakeJack &jack = FakeJack::Load(JETTISON_FAKE_JACK);
-	Clock::time_point at = Clock::now();
-};
-
-
 } // namespace
 
 
@@ -95,7 +51,7 @@ TEST_CASE(
 	std::vector<float> wanted(std::size_t{2} * 9000);
 	unheard.Mix(wanted);
 
-	Server server;
+	JackServer server;
 	std::optional<AudioSystem> audio{std::in_place, files, Audio::AudioOptions{.output = Output::Jack}};
 	CHECK(server.jack.active);
 	audio->PlayFlat(kFilled, Bus::Effects, true);
@@ -123,7 +79,7 @@ TEST_CASE(
 
 TEST_CASE("JACK: none, or one at another rate than the mixer's, is refused, saying why")
 {
-	Server server;
+	JackServer server;
 	server.jack.refuses = true;
 	CHECK_THROWS_WITH_AS(Audio::JackClient{}, "no server answers, status 0x11", std::runtime_error);
 	server.jack.refuses = false;
@@ -137,7 +93,7 @@ TEST_CASE("JACK: none, or one at another rate than the mixer's, is refused, sayi
 TEST_CASE("JACK: a card that goes and comes back is joined again, and one parted by hand is let be")
 {
 	const Vfs::FileSystem files = Sounds();
-	Server server;
+	JackServer server;
 	const Test::LogCapture log{"audio"};
 	AudioSystem audio(files, {.output = Output::Jack});
 	const auto look = [&]

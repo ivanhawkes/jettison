@@ -4,6 +4,7 @@
 #include "DuckNode.h"
 #include "EchoNode.h"
 #include "JackClient.h"
+#include "LiveInputNode.h"
 #include "MiniaudioAllocator.h"
 #include "MixClock.h"
 #include "ModesNode.h"
@@ -53,6 +54,7 @@ constexpr Core::Category kAudio{"audio"};
 // no job thread: well under a page of a streamed sound (miniaudio's are a second), so the next page
 // is always decoded before the mix reaches it.
 constexpr std::size_t kMixChunkFrames = 1024;
+static_assert(kMixChunkFrames <= LiveInputNode::kMostFrames);
 
 // The loudest a bus or the rooms are set to: 12 dB over as the sounds were made.
 constexpr float kMostVolume = 4.0f;
@@ -1371,6 +1373,8 @@ class AudioState
 
 	~AudioState()
 	{
+		// First, as all below is what it mixes. The live input's ports are its own.
+		CloseLive();
 		m_pJack.reset();
 		for (Source &source : m_sources)
 			LetGo(source);
@@ -1414,6 +1418,8 @@ class AudioState
 		for (std::size_t from = 0; from < block.left.size(); from += kMixChunkFrames)
 		{
 			const std::size_t frames = std::min(kMixChunkFrames, block.left.size() - from);
+			if (LiveInputNode *pLive = m_live.load())
+				pLive->TakeJack(block, from, frames);
 			ma_engine_read_pcm_frames(&m_engine, m_chunk.data(), frames, nullptr);
 			for (std::size_t frame = 0; frame < frames; ++frame)
 			{
@@ -1422,6 +1428,15 @@ class AudioState
 			}
 		}
 		m_clock.End();
+	}
+
+
+	// Let go once no block that is being mixed has it.
+	void CloseLive()
+	{
+		m_live.store(nullptr);
+		m_clock.Between([] { return 0; });
+		m_pLive.reset();
 	}
 
 
@@ -2996,6 +3011,11 @@ class AudioState
 	// The machine's JACK, where that is the output, and what it mixes to before the sides are parted.
 	std::unique_ptr<JackClient> m_pJack;
 	std::array<float, kMixChunkFrames * kMixChannels> m_chunk{};
+
+	// What comes in, and the same for whoever mixes, once it is whole; and how loud it is to be.
+	LiveInputNode::Handle m_pLive;
+	std::atomic<LiveInputNode *> m_live{nullptr};
+	std::atomic<float> m_liveVolume{0.0f};
 	ma_engine m_engine{};
 	Groups m_buses{};
 
@@ -3805,6 +3825,83 @@ void AudioSystem::SetListener(
 }
 
 
+std::vector<std::string> AudioSystem::LivePorts() const
+{
+	return m_pState->m_pJack ? m_pState->m_pJack->Inputs() : std::vector<std::string>{};
+}
+
+
+void AudioSystem::OpenLive(
+    std::span<const LiveChannel> channels, std::shared_ptr<LiveListener> pListener)
+{
+	CloseLive();
+	if (channels.empty())
+		return;
+	Detail::AudioState &state = *m_pState;
+	if (state.m_device && !state.m_pJack)
+	{
+		Core::Log(
+		    Core::Severity::Warning, kAudio, "'{}' is not listened to: only JACK brings sound in",
+		    channels.front().port);
+		return;
+	}
+	const ma_result result = LiveInputNode::Make(
+	    state.m_engine, channels, std::move(pListener), state.m_liveVolume, state.m_pJack.get(),
+	    &state.m_buses[BusIndex(Bus::Master)], state.m_pLive);
+	if (result != MA_SUCCESS)
+	{
+		state.m_pLive.reset();
+		state.Refuse("what comes in", result);
+		return;
+	}
+	state.m_live.store(state.m_pLive.get());
+}
+
+
+void AudioSystem::CloseLive()
+{
+	m_pState->CloseLive();
+}
+
+
+std::vector<LiveInputState> AudioSystem::Live() const
+{
+	std::vector<LiveInputState> inputs;
+	if (m_pState->m_pLive)
+		for (const std::unique_ptr<JackClient::Port> &pPort : m_pState->m_pLive->Ports())
+			inputs.push_back({pPort->Other(), pPort->Joined(), pPort->Delay()});
+	return inputs;
+}
+
+
+void AudioSystem::SetLiveVolume(float volume)
+{
+	m_pState->m_liveVolume.store(std::clamp(volume, 0.0f, kMostVolume), std::memory_order_relaxed);
+}
+
+
+float AudioSystem::LiveVolume() const
+{
+	return m_pState->m_liveVolume.load(std::memory_order_relaxed);
+}
+
+
+void AudioSystem::FeedLive(std::span<const float> interleaved)
+{
+	if (m_pState->m_device)
+		throw std::logic_error("Audio: FeedLive is for a system with no device; JACK brings its own");
+	if (m_pState->m_pLive)
+		m_pState->m_pLive->Feed(interleaved);
+}
+
+
+std::chrono::steady_clock::duration AudioSystem::OutputDelay() const
+{
+	return m_pState->m_pJack ? m_pState->m_pJack->OutputDelay()
+	                         : std::chrono::steady_clock::duration{0};
+}
+
+
 void AudioSystem::Update()
 {
 	std::vector<Detail::Source> &sources = m_pState->m_sources;
@@ -3842,7 +3939,10 @@ void AudioSystem::Update()
 	++m_pState->m_updates;
 	m_pState->m_counters.clockSpread = m_pState->m_clock.Spread();
 	if (m_pState->m_pJack)
+	{
 		m_pState->m_pJack->Update();
+		m_pState->m_counters.dropped = m_pState->m_pJack->Dropped();
+	}
 	m_pState->m_roomsChanged = false;
 	m_pState->AskObstructions();
 	if (!m_pState->m_playlist.empty())
@@ -3860,6 +3960,14 @@ std::size_t AudioSystem::Mix(std::span<float> interleaved)
 	{
 		while (ma_resource_manager_process_next_job(&m_pState->m_resources) == MA_SUCCESS) {}
 		const std::size_t chunk = std::min(kMixChunkFrames, frames - written);
+		if (m_pState->m_pLive)
+			m_pState->m_pLive->TakeFed(
+			    std::chrono::steady_clock::time_point{
+			        std::chrono::round<std::chrono::steady_clock::duration>(
+			            std::chrono::duration<double>{
+			                static_cast<double>(ma_engine_get_time_in_pcm_frames(&m_pState->m_engine)) /
+			                kMixRate})},
+			    chunk);
 		ma_uint64 read = 0;
 		ma_engine_read_pcm_frames(
 		    &m_pState->m_engine, interleaved.data() + written * kMixChannels, chunk, &read);

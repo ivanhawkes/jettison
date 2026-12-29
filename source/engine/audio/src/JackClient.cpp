@@ -50,6 +50,7 @@ struct Library
 	int (*onProcess)(JackHandle *, int (*)(std::uint32_t, void *), void *);
 	void (*onShutdown)(JackHandle *, void (*)(void *), void *);
 	JackPort *(*addPort)(JackHandle *, const char *, const char *, unsigned long, unsigned long);
+	int (*removePort)(JackHandle *, JackPort *);
 	void *(*buffer)(JackPort *, std::uint32_t);
 	const char *(*nameOf)(const JackPort *);
 	JackPort *(*portNamed)(JackHandle *, const char *);
@@ -81,6 +82,7 @@ Library Load()
 	find("jack_set_process_callback", jack.onProcess);
 	find("jack_on_shutdown", jack.onShutdown);
 	find("jack_port_register", jack.addPort);
+	find("jack_port_unregister", jack.removePort);
 	find("jack_port_get_buffer", jack.buffer);
 	find("jack_port_name", jack.nameOf);
 	find("jack_port_by_name", jack.portNamed);
@@ -175,6 +177,55 @@ void JackClient::Update()
 		    kMixRate);
 	m_offRate = rate != kMixRate;
 	JoinOutputs();
+	for (Port *pInput : m_inputs)
+		Join(*pInput, false);
+}
+
+
+std::vector<std::string> JackClient::Inputs() const
+{
+	return m_gone.load() ? std::vector<std::string>{} : CardPorts(kPortIsOutput);
+}
+
+
+std::unique_ptr<JackClient::Port> JackClient::Open(const std::string &input)
+{
+	auto port = std::make_unique<Port>(input);
+	const std::string name = std::format("in_{}", ++m_opened);
+	if (!m_gone.load())
+		port->m_pOwn = Jack().addPort(m_pClient, name.c_str(), kSound, kPortIsInput, 0);
+	if (port->m_pOwn == nullptr)
+	{
+		Core::Log(
+		    Core::Severity::Warning, kAudio, "JACK gives no port to hear '{}' by: it is silent", input);
+		return port;
+	}
+	m_inputs.push_back(port.get());
+	Join(*port, false);
+	if (!port->Joined())
+		Core::Log(
+		    Core::Severity::Warning, kAudio,
+		    "JACK has no input '{}' yet: it is listened to once it is there", input);
+	return port;
+}
+
+
+void JackClient::Close(Port &port)
+{
+	std::erase(m_inputs, &port);
+	if (port.m_pOwn == nullptr || m_gone.load())
+		return;
+	if (const int result = Jack().removePort(m_pClient, port.m_pOwn); result != 0)
+		Core::Log(
+		    Core::Severity::Warning, kAudio, "JACK would not let go of '{}' ({})", port.m_other,
+		    result);
+}
+
+
+std::span<const float> JackClient::Read(const Port &port, std::size_t frames)
+{
+	return port.m_pOwn != nullptr ? SamplesOf(port.m_pOwn, static_cast<std::uint32_t>(frames))
+	                              : std::span<float>{};
 }
 
 

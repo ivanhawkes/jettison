@@ -33,7 +33,8 @@ sees it: it raises events, and presentation decides what the player hears
 | Structure | What carries the sounds fixed to it to whoever is in its rooms: a vehicle's frame, a building's (`Scene::StructureComponent`, and `Audio::StructureSound` under `defs/structures`) ([structures](#structures)). |
 | Helmet | What the listener wears about their head: a shell that all outside it comes through, and a small space that answers their own voice (`Audio::HelmetSound`, under `defs/helmets`) ([a helmet](#a-helmet)). |
 | Way | How a sound in another room comes to the listener, by the doors between or through the wall (`Audio::SoundWay`) ([the way it takes](#the-way-it-takes)). |
-| Output | Where the mix goes (`Audio::Output`): the playback device, miniaudio's null backend, or none. |
+| Output | Where the mix goes (`Audio::Output`): the playback device, JACK, miniaudio's null backend, or none. |
+| Live input | What is played on an instrument or into a microphone as the game runs (`AudioSystem::OpenLive`) ([live input](#live-input)). |
 
 ## How it works
 
@@ -636,7 +637,15 @@ What it is exact to:
 | The mixer's clock, from one note to the next | 0.08 ms, of blocks out by 5.4 | The suite: blocks as a sound server asks for them, 1024 frames at a time and up to 3 ms late, from a card 100 parts in a million fast |
 | The same on miniaudio's null device, in its first second, on a busy machine | 1.9 ms | Measured, 2026-12-30: the mean is of few blocks yet |
 | A real sound card's blocks | `AudioCounters::clockSpread` | Shown by the [sound lab](sample-game.md#the-sound-lab); not measured yet |
-| What was mixed against what is heard | Not known | Constant while the device runs: its buffers, some tens of milliseconds by how they are set. A game has its player tap along to find it, until JACK says ([J207](kanban/02-in-progress/audio-and-animation/p1-ft-j207-instruments-by-jack-and-midi.md)) |
+| What was mixed against what is heard | [By JACK](#by-jack), `OutputDelay`; else not known | Constant while the device runs: its buffers, some tens of milliseconds by how they are set. JACK reports them; with another output a game has its player tap along to find it |
+| What came in by [live input](#live-input) | As JACK reports the card | `LiveBlock::caught`, with the input's delay taken off already |
+
+So a note by MIDI, a note by its sound and the music are all set against each other by the one clock, whichever comes:
+
+```cpp
+// Where in the music, as they heard it, the player was: struck is a MidiMessage::at, or of a LiveBlock::caught.
+const double place = audio.PlayPositionAt(music, struck - audio.OutputDelay());
+```
 
 **Tempo** is `Time::MusicClock`: where the music is in crotchets at any time, how fast it goes, and when it will be at a place,
 which is what a note to be sent ahead needs. Whoever leads sets it, and whoever goes by it need not know who that is: a game playing a recording whose
@@ -780,6 +789,35 @@ in JACK's callback and splits a block over 1024 frames into several ([why ours](
   or a patchbay, and what is parted or joined by hand is left so.
 - **The block is the server's.** The engine never asks for another, since it is every program's. PipeWire takes a wish by the environment: `PIPEWIRE_LATENCY=128/48000` before the program's name asks for 128 frames, 2.7 ms, for as long as it runs.
 - **A server that goes takes the sound with it** until the next start, said once in the log. What waits for a sound's end waits on, as it does through a stall of any device.
+
+### Live input
+
+What is played on an instrument or into a microphone, [by JACK](#by-jack): listened to by the game as it came, and heard through the mix in the block it came in.
+
+```cpp
+struct Judge final : Audio::LiveListener
+{
+	void Hear(const Audio::LiveBlock &block) override;                    // the clean signal, and when it was played
+	void Treat(std::span<const std::span<float>> channels) override;      // what the player hears of it: the game's effects
+};
+audio.LivePorts();                                                        // "Scarlett 2i2 USB:capture_FL", ...
+audio.OpenLive(std::vector<Audio::LiveChannel>{{"Scarlett 2i2 USB:capture_FL"}}, std::make_shared<Judge>());
+audio.SetLiveVolume(1.0f);                                                // heard: not until this is asked for
+```
+
+- **By name.** An interface's channels are ports of their own, and those that are opened may be of several cards. One opening is all that is listened to, and the next takes its place. A port that is not there is waited for,
+  and one that goes, as its cable is pulled, is silence until it is back.
+- **`Hear` has the samples first, then `Treat` a copy of them** to change in place. So the game judges what was played, and the player hears it treated. Both are called for every block, heard or not.
+- **They run on the mixing thread**, which waits for them: they may not allocate, lock, wait or throw, and hand what they find to the game by atomics or a ring. `CloseLive` returns once neither will be called again.
+- **A bus of its own.** `SetLiveVolume` is its volume, eased as a bus's is, under master's. It is none of the [buses](#buses) that settings and options screens go through, and no duck rule listens to it or lowers it. A channel is heard in the middle, or by its `side`.
+- **It starts unheard**, since a microphone heard by speakers howls. Whoever plays with headphones on asks to hear themselves.
+- **Fed for a test.** With `Output::None` any name opens, and `FeedLive` gives what is to come in, a frame for each that `Mix` mixes.
+- **Unused it costs nothing**, and the mix is to the bit what it is without; opened and unheard too.
+
+**Its delay** is the server's two blocks, one to come in and one to go out, and what the card has besides. The mixer adds a single frame, by master's resampler. JACK reports both halves: `Live` says how long each input takes to come in, and `OutputDelay` how long the mix takes to go out.
+On the user's Scarlett it says a block to come in, and a block and 512 frames to go out (read of the machine, 2026-12-30): 53.3 ms in all by PipeWire's 1024 frames, 16 by 128. [Not measured yet](kanban/02-in-progress/audio-and-animation/p1-ft-j207-instruments-by-jack-and-midi.md).
+
+`AudioCounters::dropped` counts the times JACK went on without the mixer, by its own count of frames. What came in then is lost.
 
 ### Files and formats
 
@@ -1085,6 +1123,8 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 - A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - WAV, FLAC and MP3 only.
+- By JACK the mixer runs in real time, where miniaudio's own locks, held for some instructions as a sound starts or stops, could have it wait for the game's thread. Not met yet.
+- Live input is JACK's alone, at 48 kHz, and nothing keeps a microphone from howling but that it starts unheard.
 - A loop held by several entities is one sound an entity, with no bound but the mixer's.
 - A light's sound is as loud as the share of its light, not as its lumens: how loud a lamp is, is its definition's.
 
@@ -1109,6 +1149,8 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/include/jettison/audio/DuckRules.h`: the duck rules' definitions; `src/DuckNode.h`, what
   lowers the buses in the mix.
 - `source/engine/audio/include/jettison/audio/SoundRanks.h`: the ranks' definition; `tests/RankTests.cpp`, their suite.
+- `source/engine/audio/include/jettison/audio/LiveInput.h`: what a game listens to and treats of [live input](#live-input); `src/LiveInputNode.h`, that in the mix; `src/JackClient.h`, the machine's JACK.
+  `tests/FakeJack.cpp` is the suite's own JACK.
 - `source/engine/audio/src/MixClock.h`: the frame the mixer is at by the steady clock; `source/engine/time/include/jettison/time/MusicClock.h`, tempo and place in the music.
 - `source/engine/audio/src/PitchResampler.h`: what the mixer pitches a sound with, miniaudio's own sums in less time.
 - `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions, their doors, and what is heard of them where the listener is;
@@ -1124,7 +1166,7 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
   `tests/ReverbTests.cpp`, its measures.
 - `source/engine/scene/include/jettison/scene/SimProxies.h`: `CarriedBy` and `CameraCarriedBy`.
 - `source/engine/app/include/jettison/app/Obstruction.h`: what stands before a sound, by a ray.
-- `source/engine/audio/tests/AudioTests.cpp`, `ClockTests.cpp`, `RoomTests.cpp` and `EchoTests.cpp`: the suite, mixed with no device.
+- `source/engine/audio/tests/AudioTests.cpp`, `ClockTests.cpp`, `RoomTests.cpp`, `EchoTests.cpp`, `JackTests.cpp` and `LiveInputTests.cpp`: the suite, mixed with no device.
 - `source/engine/app/src/Application.cpp`: the shell's use (`InitAudio`, `DeliverCues`,
   `UpdateAudio`, the `volume` and `music` commands).
 - `source/external/CMakeLists.txt`: miniaudio's version and build options.
