@@ -237,6 +237,7 @@ and ends the program with failure.
 | `--scene <file>` | A scene file on disk in place of the game's default |
 | `--save-scene <file>` | Writes the loaded scene back out |
 | `--describe` | Tells the text the program reads, and ends ([below](#a-description-of-what-is-read)) |
+| `--listen` | Takes console lines from this user's other programs as it runs ([below](#a-way-in-to-a-running-game)); development builds only |
 | `--check` | Tells all that is wrong with the text the program reads, and ends ([below](#a-check-of-what-is-written)) |
 | `--user-dir <directory>` | Settings in `<dir>/config`, saves and mods in `<dir>/data`, crash reports under `<dir>/state`, the driver's pipelines in `<dir>/cache` |
 | `--no-sound` | Plays to miniaudio's null backend: everything sounds as it would, unheard; with `--frame-step`, each frame mixes its own time ([output](audio.md#output-and-threads)) |
@@ -256,7 +257,7 @@ and ends the program with failure.
 | `--meshlet-pool <slots>` | The meshlet page pool's slots, in place of its share of the geometry budget ([the page pool](rendering.md#the-meshlet-page-pool)): a small pool shows the streaming give way |
 | `--geometry-budget <MiB>` | The most geometry holds on the device, in MiB, fractions too, over the setting `render.geometryBudget` ([the geometry budget](rendering.md#the-geometry-budget)): a small one shows the indexed levels give way |
 | `--texture-budget <MiB>` | The most the material textures hold on the device, in MiB, fractions too, over the setting `render.textureBudget` ([the texture budget](rendering.md#the-texture-budget)): a small one shows the streamed textures' finer levels give way |
-| `--offscreen` | Draws with no display or window, and plays nothing aloud, as with `--no-sound`; console lines come only through `--run`. While content loads, each frame pauses 2 ms (`kOffscreenLoadingPause`), since back-to-back frames on the card driving the monitor kept its compositor out until the driver killed the context ([J106](kanban/03-done/rendering/p2-is-j106-hairs-orm-map-loses-the-5060-ti.md)); a benchmark's timed frames are not paused |
+| `--offscreen` | Draws with no display or window, and plays nothing aloud, as with `--no-sound`; console lines come only through `--run` and `--listen`. While content loads, each frame pauses 2 ms (`kOffscreenLoadingPause`), since back-to-back frames on the card driving the monitor kept its compositor out until the driver killed the context ([J106](kanban/03-done/rendering/p2-is-j106-hairs-orm-map-loses-the-5060-ti.md)); a benchmark's timed frames are not paused |
 | `--parallel-systems` | Runs the world's systems side by side where their declared access lets them ([the scheduler](simulation.md#the-scheduler)), for a profile of a step |
 | `--window <width>x<height>` | The window's size; a window, over the setting `render.fullscreen`, until the player fills the monitor |
 | `--ambient-occlusion`, `--no-ambient-occlusion` | Ambient occlusion on or off, in place of the renderer's choice for the device |
@@ -312,6 +313,32 @@ It exits with failure if there is a fault. A rule between fields is told with th
 with the field's. What it does not see is what only a run looks up: a clip or a node by name in a model, a sound's file, a
 name of one definition in another that the game does not check as its world starts, and a material's parameters against its
 program. The checks a game or a module makes of a definition in code are told as the world starts, the first alone and with no line.
+
+### A way in to a running game
+
+A development build run with `--listen` takes console lines from other programs while it runs: a script, an editor or an agent. They
+connect to a Unix socket, `console.sock` in the run's state directory ([the user's directories](#the-users-directories)), whose
+path the log gives. A connection sends one line and is given `ok` or `error`, then what the line printed and what was logged as it
+ran; then it is closed. `scripts/console.py` does it:
+
+```bash
+scripts/console.py ~/.local/state/jettison/console.sock "at 480 330"   # the rover, 8.6 m away
+```
+
+A line runs at the start of a frame, whatever the frame, so a run that is to be the same every time takes its lines by `--run`.
+One the console refuses is told to its sender and does not fail the run. `at <x> <y>` names the entity whose body is at a point of the
+window, by the same cast as a click; what is drawn and has no body is not seen, and the body behind it is told.
+
+A console line can write files, so who may send one is held by:
+
+- **the build:** the code is compiled only without `NDEBUG`, and a shipped build refuses the flag;
+- **the flag:** nothing is opened without it;
+- **the machine:** a Unix socket has no address on a network;
+- **the file:** the socket's mode is 0600, set before it has a name, in a directory of mode 0700;
+- **the kernel's word:** the user of each connection is asked of the kernel (`SO_PEERCRED`), and another's, root's too, is closed with
+  nothing read.
+
+Any program of the same user's may use it, as it may already read and write that user's files.
 
 ### Keys
 

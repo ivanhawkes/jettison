@@ -112,6 +112,14 @@ How it is tried
                              draws one frame with no window, once everything has loaded, and ends
   --run "<line>"             gives the console a line before the first frame, any number of times
 )";
+
+#ifndef NDEBUG
+constexpr std::string_view kHowItIsAsked =
+    R"(  --listen                   takes console lines from this user's programs as it runs, at console.sock in
+                             its state directory, <directory>/state with --user-dir: a connection sends
+                             one line, and is given ok or error, then what the line printed
+)";
+#endif
 } // namespace
 
 
@@ -122,6 +130,9 @@ std::string DescribeRun(const DescribedRun &run)
 	    Core::EngineVersion());
 	text += kHowItIsWritten;
 	text += kHowItIsTried;
+#ifndef NDEBUG
+	text += kHowItIsAsked;
+#endif
 
 	text += "\nThe mounts, the first at the bottom\n\n";
 	for (const Vfs::Mount &mount : run.presentation.Files().Mounts())

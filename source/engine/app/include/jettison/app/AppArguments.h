@@ -75,6 +75,10 @@ struct AppArguments
 	// the content's.
 	bool check{false};
 
+	// Console lines taken from other programs of the user's while the run goes on (--listen,
+	// ConsoleSocket.h); never set in a shipped build, which refuses the flag.
+	bool listen{false};
+
 	// The engine's assets, its shaders, fonts and the shell's own screens and strings: a directory, or
 	// a pack of one (vfs/Pack.h), mounted as "engine" at the bottom. Defaults to the tree the build
 	// stages beside the executable, or, where there is none, the pack of the same name beside it, as

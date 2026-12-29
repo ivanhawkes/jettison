@@ -692,6 +692,20 @@ Application::Application(
 			    m_pAudio->StopMusic(kMusicFadeSeconds);
 	    });
 	m_console.RegisterCommand(
+	    "at",
+	    "Says which entity's body is at a point of the window, from its top left, which is a picture's "
+	    "pixel where the two are of one size; what is drawn and has no body is not seen: at <x> <y>",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() != 2)
+			    throw std::invalid_argument{"takes how far across and how far down"};
+		    const std::optional<double> across = Core::ParseNumber<double>(arguments[0]);
+		    const std::optional<double> down = Core::ParseNumber<double>(arguments[1]);
+		    if (!across || !down)
+			    throw std::invalid_argument{"takes two numbers"};
+		    console.Print(WhatIsAt({*across, *down}));
+	    });
+	m_console.RegisterCommand(
 	    "screenshot", "Writes the next frame to a PNG, with the UI over it: screenshot <file.png>",
 	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
@@ -1609,6 +1623,10 @@ void Application::Init()
 	m_devTools.showDemo = m_arguments.smokeTest;
 	m_devTools.showConsole = m_arguments.smokeTest;
 	m_showSceneDebug = m_arguments.smokeTest;
+#ifndef NDEBUG
+	if (m_arguments.listen)
+		m_pConsoleSocket = std::make_unique<ConsoleSocket>(m_userPaths.state / kConsoleSocketFile);
+#endif
 	m_state = State::Ready;
 }
 
@@ -2464,6 +2482,24 @@ void Application::RunDueCommands()
 }
 
 
+#ifndef NDEBUG
+void Application::ServeLines()
+{
+	if (!m_pConsoleSocket)
+		return;
+	m_pConsoleSocket->Serve(
+	    [this](const std::string &line)
+	    {
+		    const std::uint64_t errors = m_console.ErrorsPrinted();
+		    std::string printed;
+		    for (const Console::ConsoleLine &added : m_console.Ask(line))
+			    printed += added.text + '\n';
+		    return (m_console.ErrorsPrinted() == errors ? "ok\n" : "error\n") + printed;
+	    });
+}
+#endif
+
+
 void Application::Tick()
 {
 	ZoneScoped;
@@ -2491,6 +2527,9 @@ void Application::Tick()
 	Profile::StartFrame();
 	if (!m_recorder || m_recorder->TakesLines())
 		RunDueCommands();
+#ifndef NDEBUG
+	ServeLines();
+#endif
 	double deltaTime = 0.0;
 	if (m_recorder)
 	{
@@ -3886,6 +3925,9 @@ void Application::Shutdown() noexcept
 	if (m_state == State::Stopped)
 		return;
 	m_state = State::Stopping;
+#ifndef NDEBUG
+	m_pConsoleSocket.reset();
+#endif
 
 	// Steps under way beside the frame finished, and their events heard, before anything of the game
 	// or the world goes; one that failed is reported here, as nothing may leave this function.
@@ -4007,6 +4049,14 @@ std::optional<Physics::CastHit> Application::CastThrough(const glm::dvec2 &point
 	return m_pPicker->CastRay(
 	    m_simStepper->Previous(), m_simStepper->Current(), m_simStepper->Alpha(), space->frame,
 	    ray.origin, ray.direction, kPickDistance, {.ignore = space->ignore, .statics = space->statics});
+}
+
+
+std::string Application::WhatIsAt(const glm::dvec2 &point) const
+{
+	const std::optional<Physics::CastHit> hit = CastThrough(point);
+	return hit ? std::format("{}, {:.1f} m away", Describe(hit->entity), hit->distance)
+	           : "Nothing that has a body";
 }
 
 

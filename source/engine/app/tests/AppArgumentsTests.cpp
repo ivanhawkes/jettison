@@ -53,6 +53,21 @@ TEST_CASE("a screenshot is asked for with the frames before it, a fixed step and
 }
 
 
+TEST_CASE("a run listens for console lines only when asked, and never in a shipped build")
+{
+	const auto defaults = Parse({});
+	REQUIRE(defaults);
+	CHECK_FALSE(defaults->listen);
+	const auto asked = Parse({"--listen"});
+#ifdef NDEBUG
+	CHECK_FALSE(asked);
+#else
+	REQUIRE(asked);
+	CHECK(asked->listen);
+#endif
+}
+
+
 TEST_CASE("a recording is of a stretch of the run, a picture a frame step, offscreen and unheard")
 {
 	const auto arguments = Parse(

@@ -2163,6 +2163,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   prints its registrations as text. Rejected: a tool beside it, which would have to link each game; and a schema in JSON,
   since what reads it is an agent or a person, and a line a field says the limits and the default as well.
   [A description of what is read](app-shell.md#a-description-of-what-is-read)
+- **The way in to a running game is the console, over a Unix socket, in development builds alone** (2026-12-29, J153). The console
+  already does what a tool would ask, so there is one set of lines and no protocol beside it: one line a connection, answered and
+  closed. The user is checked by the socket's mode and again by the kernel's word on who connected. Rejected: a port on
+  localhost, which every user of the machine and any web page may reach; standard input, which a game started from
+  elsewhere has not; and a file watched for lines, which gives no answer. Best guesses, open to change: 16 connections at once
+  (`kMostCallers`) and lines of 4,096 bytes (`kLongestLine`).
+  [A way in to a running game](app-shell.md#a-way-in-to-a-running-game)
+- **What is at a pixel is answered by the pick's cast, not by the renderer** (2026-12-29, J153). It costs nothing and names what has a
+  body, as the game does. What is drawn alone waits for the object IDs' readback in
+  [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
 - **A check of the content is a run that stops before it draws** (2026-12-29, J153). `--check` reads by the loaders the run has, told
   every fault in place of throwing the first, so it cannot say other than the run would. The world is made only of
   definitions that all read, since a world of half of them would tell faults that are not there. It takes the whole content and

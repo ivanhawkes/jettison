@@ -179,7 +179,11 @@ void PrintUsage(const char *argv0)
 	             "[--record-sound <file.wav>] [--record-samples <n>] [--record-shutter <share>] "
 	             "[--record-lead <seconds>] [--record-careful]] [--best] [--run [@<frame> | "
 	             "@<seconds>s] <console command>]..."
-	             " [--offscreen] [--parallel-systems]\n";
+	             " [--offscreen] [--parallel-systems]"
+#ifndef NDEBUG
+	             " [--listen]"
+#endif
+	             "\n";
 }
 } // namespace
 
@@ -202,6 +206,10 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.describe = true;
 		else if (argument == "--check")
 			arguments.check = true;
+#ifndef NDEBUG
+		else if (argument == "--listen")
+			arguments.listen = true;
+#endif
 		else if (argument == "--assets" && index + 1 < argc)
 			arguments.assets = std::filesystem::absolute(argv[++index]);
 		else if (argument == "--content" && index + 1 < argc)

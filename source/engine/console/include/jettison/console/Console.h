@@ -87,6 +87,9 @@ class Console
 
 	void Execute(std::string_view line);
 
+	// Executes the line and gives what it added after its echo: what it printed, and the log meanwhile.
+	std::vector<ConsoleLine> Ask(std::string_view line);
+
 	void Print(std::string text);
 
 	void PrintError(std::string text);
@@ -151,6 +154,9 @@ class Console
 	std::size_t m_capacity;
 	mutable std::mutex m_linesMutex;
 	std::deque<ConsoleLine> m_lines;
+
+	// Every line added, those since dropped or cleared included.
+	std::uint64_t m_linesAdded{};
 	std::uint64_t m_errorsPrinted{};
 	std::string m_lastError;
 	std::optional<Core::LogCallbackId> m_logCallback;

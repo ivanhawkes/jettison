@@ -51,6 +51,7 @@
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/video/Films.h>
 
+#include "ConsoleSocket.h"
 #include "DisplayControl.h"
 #include "FramePacer.h"
 #include "GlfwInput.h"
@@ -259,6 +260,12 @@ class Application final : private Shell
 	// Runs the --run lines that fall due at the start of this frame.
 	void RunDueCommands();
 
+#ifndef NDEBUG
+	// Runs the lines that came to the socket since the last frame. One that the console refuses is told
+	// so to whoever sent it, and the run goes on.
+	void ServeLines();
+#endif
+
 	void PollInput();
 
 	// The frame's camera input, into the scene's orbit rigs.
@@ -439,6 +446,9 @@ class Application final : private Shell
 	// What a ray through the window's point meets, against the snapshots as the last frame drew them,
 	// in the frame the game picks in: nothing where it picks in none, or meets nothing.
 	std::optional<Physics::CastHit> CastThrough(const glm::dvec2 &point) const;
+
+	// What is at a point of the window, in words: the console's at.
+	std::string WhatIsAt(const glm::dvec2 &point) const;
 
 	// What the cursor is over, each frame, for its outline.
 	void Hover();
@@ -817,6 +827,11 @@ class Application final : private Shell
 
 	// The console captures the log from construction, so start-up's messages are in it.
 	Console::Console m_console;
+
+#ifndef NDEBUG
+	// Only where the run was asked to listen.
+	std::unique_ptr<ConsoleSocket> m_pConsoleSocket;
+#endif
 	DevTools::DevToolsState m_devTools;
 
 	// The dev tools window. On by default in the headless run, with the demo and the console,

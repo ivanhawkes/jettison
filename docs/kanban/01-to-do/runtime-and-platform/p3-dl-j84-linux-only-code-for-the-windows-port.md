@@ -42,6 +42,9 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
   GLFW reads out of its Linux joysticks (`source/external/glfw/JoystickPath.c`, nothing on another platform, so a pad there has no path and is not
   shaken). Windows has `XInputSetState` and GameInput; that they go still when a game is killed is the kernel's doing here, and
   is to be checked there. The app suite's `Pad device` cases make their gamepad with `/dev/uinput`.
+- **The way in to a running game** (`app/src/ConsoleSocket.cpp`, development builds only): a Unix socket whose mode is set by `fchmod` before
+  `bind`, which only Linux carries to the file, and whose caller's user is asked by `SO_PEERCRED`. Windows has Unix sockets and neither of
+  these; a named pipe with its owner's security descriptor is the like. `scripts/console.py` and `ConsoleSocketTests.cpp` go with it.
 - **The frame limit's sleep** (`app/src/Application.cpp`, `Tick`): portable code that relies on Linux waking
   a thread within a tenth of a millisecond or so. Windows' timer ticks every 15.6 ms unless a program asks for
   finer, which would hold a 144 a second limit to about 64: it wants a high-resolution waitable timer there.

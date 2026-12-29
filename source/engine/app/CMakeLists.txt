@@ -44,6 +44,8 @@ jettison_add_module(app
 		src/AppArguments.cpp
 		src/Application.cpp
 		src/Application.h
+		src/ConsoleSocket.cpp
+		src/ConsoleSocket.h
 		src/Description.cpp
 		src/Description.h
 		src/DisplayControl.cpp
@@ -76,6 +78,7 @@ jettison_add_module(app
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AppArgumentsTests.cpp
+		tests/ConsoleSocketTests.cpp
 		tests/DisplaySettingsTests.cpp
 		tests/Fixture.h
 		tests/FontsTests.cpp

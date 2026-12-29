@@ -16,8 +16,9 @@ What the post chain still lacks.
 
 ## What remains
 
-- A pick read from the object IDs under the mouse; the physics ray answers it. Nothing asks for one
-  yet: what a game picks has a body. A game with something drawn and picked without one would set
+- A pick read from the object IDs under the mouse; the physics ray answers it, for the console's `at` too, by which an
+  agent asks what is at a pixel: pointed at a lamp or at a scene's crate, neither with a body, it is told what stands behind.
+  No game asks for one yet: what a game picks has a body. A game with something drawn and picked without one would set
   what it needs: a readback, a frame or two behind the click, of a multisampled target (a pass that
   reads its sample zero, since a copy cannot), and the draw's entity mapped back to the world's.
 - The game UI and the dev tools under a mask. The output pass draws them without the scene's

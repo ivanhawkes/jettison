@@ -331,3 +331,29 @@ TEST_CASE("Console: the log is captured into the lines, and a full console drops
 	CHECK(console.ErrorsPrinted() == errors + 1);
 	CHECK(console.LastError() == "four");
 }
+
+
+TEST_CASE("Console: a line asked gives what it printed and no more, dropped lines and a clear aside")
+{
+	Console console{3};
+	console.RegisterCommand(
+	    "count", "",
+	    [](Console &to, std::span<const std::string>)
+	    {
+		    for (const char *number : {"one", "two"})
+			    to.Print(number);
+	    });
+	const auto asked = [&console](std::string_view line)
+	{
+		std::vector<std::string> texts;
+		for (const ConsoleLine &added : console.Ask(line))
+			texts.push_back(added.text);
+		return texts;
+	};
+	console.Print("before");
+	CHECK(asked("count") == std::vector<std::string>{"one", "two"});
+	CHECK(asked("count") == std::vector<std::string>{"one", "two"});
+	CHECK(asked("clear").empty());
+	CHECK(asked("nonsense").size() == 1);
+	CHECK(asked("").empty());
+}

@@ -308,6 +308,7 @@ void Console::Add(ConsoleLine line)
 		m_lastError = line.text;
 	}
 	m_lines.push_back(std::move(line));
+	++m_linesAdded;
 	while (m_lines.size() > m_capacity)
 		m_lines.pop_front();
 }
@@ -350,6 +351,23 @@ std::string Console::LastError() const
 {
 	const std::scoped_lock lock{m_linesMutex};
 	return m_lastError;
+}
+
+
+std::vector<ConsoleLine> Console::Ask(std::string_view line)
+{
+	const auto added = [this]
+	{
+		const std::scoped_lock lock{m_linesMutex};
+		return m_linesAdded;
+	};
+
+	// Past the echo, which is the first line it adds.
+	const std::uint64_t before = added() + 1;
+	Execute(line);
+	const std::scoped_lock lock{m_linesMutex};
+	const std::uint64_t since = std::min<std::uint64_t>(m_linesAdded - before, m_lines.size());
+	return {m_lines.end() - static_cast<std::ptrdiff_t>(since), m_lines.end()};
 }
 
 
