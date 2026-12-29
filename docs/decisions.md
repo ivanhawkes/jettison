@@ -1276,6 +1276,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A ball small in the view takes the level of the others** (2026-12-29, J201; open to change). One of a hundredth of its distance is the same to the eye by either (5 of 255 at the worst pixel, on floors of
   roughness 0.5 and 0.12 and on steel). But changing from one to the other within the full level would be a line across a floor, since on rough surfaces seen from along them the two part by up to 18% of a
   highlight, there by the full one's own fit. [Light shapes](rendering.md#light-shapes)
+- **What a ray hits is lit by its lamps in one loop with one call** (`AddHitLights`, 2026-12-30, J201), those with no shadow ray and then those with one. With a loop for each,
+  `probe_fill` never ended on NVIDIA's driver 620.85.02, on an RTX 5060 Ti and a 5070 Ti, where a scene has a posed mesh and lamps with a shape that cast shadows, and the device
+  was lost. No loop of ours ran on: it hung as well with each held to a constant number of turns. The two ways are the same sums in the same order, and the same pictures to the
+  byte. Why it hangs, within the driver, is not known, so another change there may bring it back. [Light shapes](rendering.md#light-shapes)
 - **A decal is a box and a material of the program `mesh`** (2026-12-29, J133d). No program or format of its own: what authors a surface authors a marking, and
   a ray's hit reads both alike. [Decals](rendering.md#decals)
 - **A decal's relief is added to the surface's and its colour covers it** (2026-12-29, J133d; open to change), as paint and soot lie on plates whose joints still show. Replacing

@@ -159,43 +159,43 @@ void AddHitLights(
 	ShadowedLights shadowed = NoShadowedLights();
 	vec3 horizon = SurfaceHorizon(lobes, normal);
 	uint end = frame.counts.x + frame.probes.z;
-	for (uint index = frame.counts.x; index < end; ++index)
-	{
-		vec4 reach = lights[index].positionRange;
-		vec3 toLight = reach.xyz - at;
-		if (dot(toLight, toLight) >= reach.w * reach.w)
-			continue;
-		uint light = SortLight(index, at, horizon, shadowed);
-		if (light != kNoLight)
-			local += LocalLighting(surface, lobes, normal, toViewer, at, lights[light]);
-	}
 
+	// The lights with no ray first, then a ray for each of the nearest, and the sun's: in one loop, so that the whole of a
+	// lamp's shading is in the program once. With a loop for each, NVIDIA's driver 620.85.02 made a probe_fill that never
+	// ended in a room with a posed mesh and shaped lamps that cast shadows, with every loop in it held to a constant too.
+	// Why, within the driver, is not known (docs/decisions.md, "Rendering", J201).
 	vec3 toSun = frame.sunDirection.xyz;
 	float sunLit = sunFaces ? 1.0 : 0.0;
-	uint rays = shadowed.count + (sunFaces ? 1u : 0u);
-	for (uint index = 0u; index < rays; ++index)
+	for (uint index = frame.counts.x; index < end + shadowed.count + (sunFaces ? 1u : 0u); ++index)
 	{
-		bool sun = index == shadowed.count;
-		LightRay ray = LightRay(sunStart, toSun, kNoEnd);
-		bool casts = sun;
-		if (!sun)
+		uint light = kNoLight;
+		float lit = 1.0;
+		if (index < end)
 		{
-			Light light = lights[shadowed.light[index]];
-			casts = LocalRay(
-			    at, ShadowNormal(lobes, normal, light.positionRange.xyz - at), light, 0.0, ray);
+			vec4 reach = lights[index].positionRange;
+			vec3 toLight = reach.xyz - at;
+			if (dot(toLight, toLight) < reach.w * reach.w)
+				light = SortLight(index, at, horizon, shadowed);
 		}
-		float reaching = casts ? LightReaching(ray.origin, ray.way, ray.end) : 1.0;
-		if (sun)
+		else
 		{
-			sunLit = reaching;
-			continue;
+			bool sun = index - end == shadowed.count;
+			LightRay ray = LightRay(sunStart, toSun, kNoEnd);
+			bool casts = sun;
+			if (!sun)
+			{
+				light = shadowed.light[index - end];
+				casts = LocalRay(
+				    at, ShadowNormal(lobes, normal, lights[light].positionRange.xyz - at), lights[light], 0.0, ray);
+			}
+			float reaching = casts ? LightReaching(ray.origin, ray.way, ray.end) : 1.0;
+			if (sun)
+				sunLit = reaching;
+			else if (reaching < 1.0)
+				lit = mix(reaching, 1.0, ShadowCascadeBlend(length(at), kShadowRayRange));
 		}
-		float lit = reaching < 1.0 ? mix(reaching, 1.0, ShadowCascadeBlend(length(at), kShadowRayRange))
-		                           : 1.0;
-		if (lit > 0.0)
-			local += LocalLighting(
-			             surface, lobes, normal, toViewer, at, lights[shadowed.light[index]]) *
-			         lit;
+		if (light != kNoLight && lit > 0.0)
+			local += LocalLighting(surface, lobes, normal, toViewer, at, lights[light]) * lit;
 	}
 	raySurface = drawn;
 	radiance += local;

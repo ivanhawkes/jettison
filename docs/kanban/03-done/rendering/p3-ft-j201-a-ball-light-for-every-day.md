@@ -41,4 +41,13 @@ A ball takes 0.51 to 0.87 ms of a full screen at 1440p on an RTX 5060 Ti ([measu
   `light-shapes`, `leaves` and the two rooms with soft shadows on.
 - **Seven reference views were redrawn**, `leaves` and the six of the two rooms, which have a ball and no soft shadows. With the full ball forced on, each was its old reference.
 
+## After: a hang of NVIDIA's driver
+
+With this change the two rooms lost the device on both cards (driver 620.85.02, Xid 109), every time. What it takes and the mend are in the [decisions](../../../decisions.md#rendering).
+
+- **By trial**, a program or a part of the scene at a time: `probe_fill` alone hangs, and not with this card's shaders put back, no posed mesh, every lamp a point, or none casting shadows. It is not the leaves.
+- **Proved** by five runs of the two rooms on an RTX 5070 Ti without a loss. Twenty-one reference views that rays light were the same to the byte with the mend and without.
+- **For a report to NVIDIA**, should one be wanted: the program that hangs, one that hangs with every loop held to a constant, one that runs, and the edit between them, on the workstation in
+  `/tmp/claude-1000/s/894111612725/scratchpad/nvidia-probe-fill`, which a restart may clear. Nothing was sent.
+
 **Feature doc:** [light shapes](../../../rendering.md#light-shapes).
