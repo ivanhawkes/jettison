@@ -61,12 +61,22 @@ std::optional<MusicClock::Clock::time_point> MusicClock::TimeOf(double place) co
 			const std::chrono::duration<double> after{
 			    (place - change.place) / change.tempo * kSecondsPerMinute};
 			const Clock::time_point time = change.from + std::chrono::round<Clock::duration>(after);
-			if (!until || time < *until)
-				return time;
+
+			// By the places, since a time worked out for one that ends just there may be rounded past
+			// it.
+			if (!until || place < change.PlaceAt(*until))
+				return until ? std::min(time, *until) : time;
 		}
 		until = change.from;
 	}
 	return std::nullopt;
+}
+
+
+std::optional<MusicClock::Clock::time_point> MusicClock::ChangeAfter(Clock::time_point time) const
+{
+	const auto after = std::ranges::upper_bound(m_changes, time, {}, &Change::from);
+	return after != m_changes.end() ? std::optional{after->from} : std::nullopt;
 }
 
 

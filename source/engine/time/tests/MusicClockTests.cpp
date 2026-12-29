@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 
@@ -56,6 +57,9 @@ TEST_CASE("Music clock: the music stands, goes on, and jumps")
 	clock.SetTempo(kStart + 4s, 0.0);
 	CHECK(*clock.PlaceAt(kStart + 9s) == doctest::Approx(4.0));
 	CHECK_FALSE(clock.TimeOf(5.0));
+	CHECK(clock.ChangeAfter(kStart - 1ms) == kStart);
+	CHECK(clock.ChangeAfter(kStart) == kStart + 4s);
+	CHECK_FALSE(clock.ChangeAfter(kStart + 4s));
 	clock.SetTempo(kStart + 10s, 60.0);
 	CHECK(clock.TimeOf(5.0) == kStart + 11s);
 
@@ -66,6 +70,28 @@ TEST_CASE("Music clock: the music stands, goes on, and jumps")
 	CHECK(clock.TimeOf(3.0) == kStart + 3s);
 	CHECK_FALSE(clock.TimeOf(10.0));
 	CHECK(clock.TimeOf(21.0) == kStart + 14s);
+}
+
+
+TEST_CASE("Music clock: a place that is come to just as the tempo changes has its time")
+{
+	MusicClock clock;
+	clock.Set(kStart, 0.0, 120.0);
+	for (int change = 1; change < 200; ++change)
+		clock.SetTempo(kStart + change * 112ms, 60.0 + change * 37 % 120);
+	for (int change = 0; change < 200; ++change)
+		for (const auto near : {-1ns, 0ns, 1ns})
+		{
+			const MusicClock::Clock::time_point at = kStart + 1ns + change * 112ms + near;
+			const double place = clock.PlaceAt(at).value();
+			for (const double by : {std::nextafter(place, -1.0), place, std::nextafter(place, 1e9)})
+			{
+				if (by < 0.0)
+					continue;
+				REQUIRE(clock.TimeOf(by));
+				CHECK(std::chrono::abs(*clock.TimeOf(by) - at) <= 2ns);
+			}
+		}
 }
 
 

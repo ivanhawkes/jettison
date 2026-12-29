@@ -36,6 +36,12 @@ class MusicClock
 	// back and will be there again. Nothing where it never is, as for one past where it stands.
 	std::optional<Clock::time_point> TimeOf(double place) const;
 
+	// The first change there is after a time: until then the music goes on as it does at the time.
+	// Nothing where it goes on so for good.
+	std::optional<Clock::time_point> ChangeAfter(Clock::time_point time) const;
+
+	bool operator==(const MusicClock &) const = default;
+
 	// A leader that corrects itself each crotchet is remembered for two minutes at 120 a minute, and
 	// another's MIDI clock, at each of its ticks, for five seconds.
 	static constexpr std::size_t kKept = 256;
@@ -48,6 +54,8 @@ class MusicClock
 		double tempo{0.0};
 
 		double PlaceAt(Clock::time_point time) const;
+
+		bool operator==(const Change &) const = default;
 	};
 
 	const Change *At(Clock::time_point time) const;
