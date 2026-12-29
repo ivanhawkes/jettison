@@ -1474,6 +1474,10 @@ TEST_CASE(
 {
 	const Test::Scratch scratch{"describe-tests"};
 	scratch.Put("content/defs/crates/tin.yaml", "version: 1\nlabel: tin\n");
+	scratch.Put("content/scene/main.yaml", "version: 3\nentities: []\n");
+	scratch.Put("content/models/yard/post.glb", "");
+	for (int name = 100; name < 202; ++name)
+		scratch.Put(std::format("content/materials/{}.material.yaml", name), "version: 1\n");
 	App::AppArguments arguments = WindowlessArguments(scratch.Path("user"));
 	arguments.describe = true;
 	arguments.content = scratch.Path("content");
@@ -1481,7 +1485,9 @@ TEST_CASE(
 	App::Application shell{arguments, "Worlds", &game, std::make_unique<CrateWorld>()};
 	const std::string text = Printed(shell);
 	for (const std::string_view told :
-	     {"a scene: scene/<name>.yaml, of type Scene, version 3\n",
+	     {"a scene: scene/<name>.yaml, of type Scene, version 3: main\n",
+	      "Geometry.MaterialDefinition, version 1: 100, 101, ", ", 199 and 2 more\n",
+	      ": models/<name>.glb: yard/post\n",
 	      "defs/sounds/<name>.yaml, of type Audio.EventSound, version 1: ", "\n  Physics.Body\n",
 	      "\nScene.Light\n  type: one of point, spot = point\n",
 	      "\n  lumens: float, 0 or more = ", "\n  model: optional string, a file's virtual path\n",
@@ -1541,6 +1547,28 @@ entities:
 	     "lumens: -5 is out of its limits: 0 or more (line 4)",
 	     "there is no file 'models/none.glb' (line 7)", "Invalid parent 'nobody' in scene (line 5)",
 	     "Invalid parent 'three' in scene (line 4)", "The world was not made", "failed: Faults: 6"});
+
+	// A part with a field that did not read is held to no rule about it, here that a mesh has a shape
+	// and that rings are about one, and its entity's others are.
+	scratch.Put("content/scene/main.yaml", R"(version: 3
+entities:
+  - id: crate
+    parent: nobody
+    mesh: {shape: cube}
+    rings: {innerRadius: 1, outerRadius: 2}
+)");
+	text = checked();
+	holds(
+	    text,
+	    {"'cube' is not a 'Scene.Shape', which is one of sphere, box, ", "Invalid parent 'nobody'"});
+	CHECK_FALSE(Test::Contains(text, "needs a model or a shape"));
+	CHECK_FALSE(Test::Contains(text, "need a mesh"));
+
+	// One that is no entity moves those after it, so their own rules wait.
+	scratch.Put("content/scene/main.yaml", "version: 3\nentities: [7, {id: crate, parent: nobody}]\n");
+	text = checked();
+	holds(text, {"entities[0]"});
+	CHECK_FALSE(Test::Contains(text, "nobody"));
 
 	// What only the game's own code refuses, told once its definitions read.
 	scratch.Put("content/defs/crates/tin.yaml", "version: 1\nlabel: tin\nholds: egg\n");

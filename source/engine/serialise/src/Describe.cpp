@@ -1,6 +1,5 @@
 #include "Shape.h"
 
-#include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/serialise/Describe.h>
@@ -17,12 +16,6 @@ namespace
 using Detail::Kind;
 using Detail::Path;
 using Reflect::Attribute;
-
-
-std::string EnumeratorsOf(const entt::meta_type &type)
-{
-	return Core::Join(type.data(), ", ", [](const auto &entry) { return entry.second.name(); });
-}
 
 
 class Describer
@@ -72,7 +65,7 @@ class Describer
 		const Detail::Shape shape = Detail::ShapeOf(type, path);
 		switch (shape.kind)
 		{
-			case Kind::Enum: return "one of " + EnumeratorsOf(type);
+			case Kind::Enum: return "one of " + Detail::EnumeratorsOf(type);
 			case Kind::Class: Add(type); return std::string{type.name()};
 			case Kind::Optional: return "optional " + TypeText(shape.optional->valueType(), path);
 			case Kind::Tree: return "any YAML";

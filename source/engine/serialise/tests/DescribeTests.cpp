@@ -148,14 +148,22 @@ steps: [0.25, 2, 0.75]
 named: {a: {watts: x}, b: {watts: 7}}
 )"};
 	std::vector<std::string> faults;
+	std::vector<std::string> unread;
 	const Check check{
 	    [&faults](const FormatError &fault) { faults.emplace_back(fault.what()); },
-	    [](const std::string &path) { return path == "here.png"; }};
+	    [](const std::string &path) { return path == "here.png"; },
+	    [&unread](std::string_view path) { unread.emplace_back(path); }};
 	const Lantern read = YamlArchive::ReadLayered<Lantern>({&layer, 1}, {1}, &check);
 	REQUIRE(faults.size() == 7);
+
+	// What reads and is refused is kept, so it is not among them.
+	CHECK(
+	    unread == std::vector<std::string>{
+	                  "Describe.Lantern.glow", "Describe.Lantern.bulb.colour",
+	                  "Describe.Lantern.bulb.tint", "Describe.Lantern.named.a.watts"});
 	const std::array<const char *, 7> places{
 	    "picture: there is no file 'gone.png' (line 2)",
-	    "glow: 'dim' is not a 'Describe.Glow' (line 3)",
+	    "glow: 'dim' is not a 'Describe.Glow', which is one of steady, blinking (line 3)",
 	    "bulb.colour: expected a sequence of 3 numbers",
 	    "'Describe.Bulb' has no saved field 'tint' (line 4)",
 	    "range: -1 is out of its limits: above 0 (line 5)",

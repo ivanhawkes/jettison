@@ -2158,7 +2158,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   events and the like are made by a game's own editor or by an AI agent that knows the engine, so the engine gives text
   formats, a description of them, checks and a way in, and no editor. Flotsam, the entry point kept for one since
   2026-11-25, was the shell with no game in it, and is gone.
-  [What agents and editors work through](kanban/01-to-do/runtime-and-platform/p3-ft-j153-what-agents-and-editors-work-through.md)
+  [What agents and editors work through](kanban/03-done/runtime-and-platform/p3-ft-j153-what-agents-and-editors-work-through.md)
 - **What a game reads is told by the game itself, asked by a flag** (2026-12-29, J153). `--describe` starts the game's own world and
   prints its registrations as text. Rejected: a tool beside it, which would have to link each game; and a schema in JSON,
   since what reads it is an agent or a person, and a line a field says the limits and the default as well.

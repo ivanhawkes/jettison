@@ -293,7 +293,7 @@ frame are all written of it. Lines due on one frame run in the order given.
 
 `ground --describe` prints, for an agent or an editor that writes a game's files, all that they need to know: how a file is
 written, how to try one, the mounts, each kind of file and definition with where it is found and the names there are,
-the simulation's components, the console's lines, and every type with its fields, their types, [limits](persistence.md#reflection)
+the models, the simulation's components, the console's lines, and every type with its fields, their types, [limits](persistence.md#reflection)
 and defaults. The game's own are among the engine's. It is made from the registrations as it is asked for
 (`app/src/Description.cpp`), so it is never out of date and there is no document of it.
 
@@ -309,7 +309,8 @@ and its line where it has one:
 - every scene of the content, or the one `--scene` gives, with the groups it places and the files it names;
 - the text of every material, shader's program, sequence, control file, blend space and clip file, found by its name's ending.
 
-It exits with failure if there is a fault. A rule between fields is told with the line of the entity's `id`, a field's own
+It exits with failure if there is a fault, and writes nothing but an empty data directory where the user has none. A part of an
+entity with a field that does not read, as a `mesh` whose `shape` is misspelt, is held to the rules about it once that is mended. A rule between fields is told with the line of the entity's `id`, a field's own
 with the field's. What it does not see is what only a run looks up: a clip or a node by name in a model, a sound's file, a
 name of one definition in another that the game does not check as its world starts, and a material's parameters against its
 program. The checks a game or a module makes of a definition in code are told as the world starts, the first alone and with no line.

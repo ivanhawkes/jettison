@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <exception>
 #include <format>
+#include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -16,6 +17,7 @@
 #include <numeric>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -588,6 +590,35 @@ struct Checking
 {
 	const Serialise::Check &check;
 	std::span<const Serialise::YamlLayer> layers;
+
+	// "entities[2].mesh" for a part with a field that did not read, and "entities[2]" for an entity
+	// that did not at all.
+	std::set<std::string> unread{};
+
+	// The check to read the document with, which notes those; for as long as this.
+	Serialise::Check Reading()
+	{
+		Serialise::Check reading = check;
+		reading.unread = [this](std::string_view path)
+		{
+			// Past the document's own name, and up to the part's fields.
+			const std::size_t entity = path.find('.') + 1;
+			const std::size_t part = path.find('.', entity);
+			const std::size_t field = part == std::string_view::npos ? part : path.find('.', part + 1);
+			unread.emplace(path.substr(entity, field - entity));
+		};
+		return reading;
+	}
+
+
+	// Whether every one of an entity's parts read whole, so that a rule about them speaks of what is
+	// there.
+	bool Read(std::size_t entity, std::initializer_list<std::string_view> parts) const
+	{
+		return std::ranges::none_of(
+		    parts, [&](std::string_view part)
+		    { return unread.contains(std::format("entities[{}].{}", entity, part)); });
+	}
 };
 
 
@@ -907,6 +938,11 @@ void CheckHierarchy(
 // In a check, each fault is told and the rest looked at: a group's parts by the group, not here again.
 void Validate(const SceneDocument &document, const Checking *pChecking = nullptr)
 {
+	// One that did not read is not in the document, so the rest are not where their faults say.
+	if (pChecking != nullptr && std::ranges::any_of(
+	                                pChecking->unread, [](const std::string &part)
+	                                { return part.find('.') == std::string::npos; }))
+		return;
 	bool whole = true;
 	std::unordered_map<std::string, std::size_t> ids;
 	for (std::size_t index = 0; index < document.entities.size(); ++index)
@@ -931,19 +967,26 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 	std::size_t hazes = 0;
 	std::size_t grades = 0;
 	std::size_t exposures = 0;
-	for (const EntityRecord &entity : document.entities)
+	for (std::size_t index = 0; index < document.entities.size(); ++index)
 	{
+		const EntityRecord &entity = document.entities[index];
 		if (pChecking != nullptr && !entity.placement.empty())
 			continue;
 		const std::string &id = entity.id;
-		const auto hold = [&](const auto &rule) { whole &= Holds(pChecking, id, rule); };
+		const auto hold = [&](std::initializer_list<std::string_view> parts, const auto &rule)
+		{
+			whole &=
+			    (pChecking == nullptr || pChecking->Read(index, parts)) && Holds(pChecking, id, rule);
+		};
 		hold(
+		    {"parent"},
 		    [&]
 		    {
 			    if (entity.parent && !exists(*entity.parent, id))
 				    Refuse("Invalid parent '" + *entity.parent + "' in scene");
 		    });
 		hold(
+		    {"camera"},
 		    [&]
 		    {
 			    if (const auto &camera = entity.camera)
@@ -960,30 +1003,35 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 			    }
 		    });
 		hold(
+		    {"light"},
 		    [&]
 		    {
 			    if (entity.light)
 				    CheckLight(*entity.light, id);
 		    });
 		hold(
+		    {"room", "transform"},
 		    [&]
 		    {
 			    if (entity.room)
 				    CheckRoom(*entity.room, entity.transform.scale, id);
 		    });
 		hold(
+		    {"probes", "transform"},
 		    [&]
 		    {
 			    if (entity.probes)
 				    CheckProbes(entity.transform.scale, id);
 		    });
 		hold(
+		    {"air"},
 		    [&]
 		    {
 			    if (entity.air && ++airs > 1)
 				    Refuse("A scene can have only one air");
 		    });
 		hold(
+		    {"soundRanks"},
 		    [&]
 		    {
 			    if (entity.soundRanks)
@@ -996,30 +1044,35 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 			    }
 		    });
 		hold(
+		    {"structure"},
 		    [&]
 		    {
 			    if (entity.structure && !Cues::IsName(*entity.structure))
 				    Refuse("'" + id + "' is a structure of no sound: '" + *entity.structure + "'");
 		    });
 		hold(
+		    {"door", "transform"},
 		    [&]
 		    {
 			    if (entity.door)
 				    CheckDoor(entity.transform.scale, id);
 		    });
 		hold(
+		    {"decal", "transform"},
 		    [&]
 		    {
 			    if (entity.decal)
 				    CheckDecal(*entity.decal, entity.transform.scale, id);
 		    });
 		hold(
+		    {"sun"},
 		    [&]
 		    {
 			    if (entity.sun && ++suns > 1)
 				    Refuse("A scene can have only one sun");
 		    });
 		hold(
+		    {"sky"},
 		    [&]
 		    {
 			    if (entity.sky)
@@ -1030,12 +1083,14 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 			    }
 		    });
 		hold(
+		    {"haze"},
 		    [&]
 		    {
 			    if (entity.haze && ++hazes > 1)
 				    Refuse("A scene can have only one haze");
 		    });
 		hold(
+		    {"exposure"},
 		    [&]
 		    {
 			    if (entity.exposure)
@@ -1046,6 +1101,7 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 			    }
 		    });
 		hold(
+		    {"grade"},
 		    [&]
 		    {
 			    if (entity.grade)
@@ -1057,6 +1113,7 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 			    }
 		    });
 		hold(
+		    {"atmosphere", "mesh"},
 		    [&]
 		    {
 			    if (entity.atmosphere)
@@ -1068,6 +1125,7 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 			    }
 		    });
 		hold(
+		    {"rings", "mesh"},
 		    [&]
 		    {
 			    if (entity.rings)
@@ -1078,6 +1136,7 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 			    }
 		    });
 		hold(
+		    {"body"},
 		    [&]
 		    {
 			    if (entity.body)
@@ -1087,6 +1146,7 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 			    }
 		    });
 		hold(
+		    {"mesh"},
 		    [&]
 		    {
 			    if (entity.mesh)
@@ -1099,6 +1159,7 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 			    }
 		    });
 		hold(
+		    {"particles"},
 		    [&]
 		    {
 			    if (const auto &particles = entity.particles)
@@ -1117,12 +1178,14 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 		// transform, so an entity with nothing to draw can still spin. The clip player is the one
 		// that needs a model, for a rig to sample.
 		hold(
+		    {"transformAnimation"},
 		    [&]
 		    {
 			    if (entity.transformAnimation && glm::length(entity.transformAnimation->axis) == 0.0f)
 				    Refuse("Animation rotation axis cannot be zero: " + id);
 		    });
 		hold(
+		    {"animation", "mesh"},
 		    [&]
 		    {
 			    if (entity.animation)
@@ -1134,6 +1197,7 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 			    }
 		    });
 		hold(
+		    {"control", "mesh"},
 		    [&]
 		    {
 			    if (entity.control)
@@ -1144,6 +1208,7 @@ void Validate(const SceneDocument &document, const Checking *pChecking = nullptr
 			    }
 		    });
 		hold(
+		    {"clip"},
 		    [&]
 		    {
 			    if (const auto &clip = entity.clip)
@@ -1662,9 +1727,11 @@ class GroupPlacer
 			if (placement.changes)
 				for (const Serialise::YamlTree &tree : *placement.changes)
 					layers.push_back({change, {}, tree.pNode.get()});
-			SceneDocument group = ReadGroupDocument(layers, m_shared, m_pCheck);
-			const std::optional<Checking> checking =
-			    m_pCheck != nullptr ? std::optional{Checking{*m_pCheck, layers}} : std::nullopt;
+			std::optional<Checking> checking;
+			std::optional<Serialise::Check> reading;
+			if (m_pCheck != nullptr)
+				reading = checking.emplace(*m_pCheck, layers).Reading();
+			SceneDocument group = ReadGroupDocument(layers, m_shared, reading ? &*reading : nullptr);
 			CheckOwnIds(group.entities);
 			std::ranges::for_each(group.entities, CheckHasNoneOfTheScenes);
 			const auto roots = std::ranges::count_if(
@@ -1982,11 +2049,12 @@ void Scene::Check(
 	    // A path no file could have is told by the scene's own rule.
 	    [&files](const std::string &path)
 	    { return !Vfs::FileSystem::IsValidPath(path) || files.Exists(path); }};
-	const Checking checking{check, layers};
+	Checking checking{check, layers};
+	const Serialise::Check reading = checking.Reading();
 	try
 	{
 		SceneDocument document = Serialise::YamlArchive::ReadLayered<SceneDocument>(
-		    layers, Serialise::FormatVersion{kFormatVersion}, &check);
+		    layers, Serialise::FormatVersion{kFormatVersion}, &reading);
 		GroupFiles groups;
 		Complete(document, &files, groups, false, &checking);
 	}

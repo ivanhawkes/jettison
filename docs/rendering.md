@@ -431,6 +431,8 @@ The formulae, for lumens *Φ*, a distance *d* and what faces the light:
   narrower it is, as a lamp in a tighter reflector is, and all the light of either adds up to its lumens.
 - **Lux** from a lamp are *E = I / d²*, less the [range's window](#clustered-lights). So a point needs *4π E d²* lumens to give *E* at
   *d*: 1,000 lux two metres off is 50,000 lumens. A lumen is of white; the light's colour is a filter over it, and takes its share.
+- **By day** a lamp shows only where its lux are a fair share of the sun's. Under the ground sample's sun of 4,000 lux, a warm lamp a metre or so from
+  a crate hardly shows at 30,000 lumens, some 2,400 lux, and is plain at 150,000; under a full sun it takes 25 times as many.
 - **A shape** spreads its lumens as a matt lamp of one brightness does. A panel is as bright as the cosine to its middle, *Ω = π*; a tube
   as the sine to its length, its ends left out, *Ω = π²*; a ball alike all round, *4π*. Its nits are its candelas over
   the area it shows, and those are what [the fitting's own glow](#light-shapes) is to be.

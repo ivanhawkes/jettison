@@ -1,5 +1,6 @@
 #include "Shape.h"
 
+#include <jettison/core/Text.h>
 #include <jettison/serialise/Archive.h>
 
 #include <algorithm>
@@ -111,6 +112,12 @@ entt::meta_any MapKey(const entt::meta_associative_container &entries, const std
 	if (entries.key_type().info() == entt::type_id<std::string>())
 		return entt::meta_any{text};
 	return Reflect::EnumValue(entries.key_type(), text);
+}
+
+
+std::string EnumeratorsOf(const entt::meta_type &type)
+{
+	return Core::Join(type.data(), ", ", [](const auto &entry) { return entry.second.name(); });
 }
 
 

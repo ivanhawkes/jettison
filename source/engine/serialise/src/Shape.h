@@ -72,6 +72,10 @@ entt::meta_any MapKey(const entt::meta_associative_container &entries, const std
 // A key's text: the string, or the enumerator's name, empty for a value that is no enumerator.
 std::string KeyText(const entt::meta_any &key);
 
+// A registered enumeration's names, "steady, blinking", for a description and for what a refusal
+// allows.
+std::string EnumeratorsOf(const entt::meta_type &type);
+
 // Whether a field's value is an optional holding nothing, which an archive leaves out.
 bool IsEmptyOptional(const entt::meta_any &value);
 

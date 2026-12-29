@@ -650,6 +650,8 @@ class Reader
 
 	[[noreturn]] void Fail(const YAML::Node &node, std::string_view problem) const
 	{
+		if (m_pCheck != nullptr && m_pCheck->unread)
+			m_pCheck->unread(m_path.Text());
 		throw Fault(node, problem);
 	}
 
@@ -661,6 +663,13 @@ class Reader
 		if (m_pCheck == nullptr || ++m_faults >= kMostFaults)
 			Fail(node, problem);
 		m_pCheck->fault(Fault(node, problem));
+	}
+
+
+	static std::string NotOneOf(std::string_view name, const entt::meta_type &type)
+	{
+		return std::format(
+		    "'{}' is not a '{}', which is one of {}", name, type.name(), Detail::EnumeratorsOf(type));
 	}
 
 
@@ -778,7 +787,7 @@ class Reader
 					    std::format("expected a '{}' name, found {}", value.type().name(), Text(node)));
 				entt::meta_any enumerator = Reflect::EnumValue(value.type(), node.Scalar());
 				if (!enumerator)
-					Fail(node, std::format("'{}' is not a '{}'", node.Scalar(), value.type().name()));
+					Fail(node, NotOneOf(node.Scalar(), value.type()));
 				value = std::move(enumerator);
 				return;
 			}
@@ -982,7 +991,7 @@ class Reader
 		const auto scope = m_path.Field(text);
 		entt::meta_any key = Detail::MapKey(entries, text);
 		if (!key)
-			Fail(named, std::format("'{}' is not a '{}'", text, entries.key_type().name()));
+			Fail(named, NotOneOf(text, entries.key_type()));
 		entt::meta_any mapped = entries.mapped_type().construct();
 		Value(mapped, node);
 		if (!entries.insert(std::move(key), std::move(mapped)))
@@ -1090,7 +1099,9 @@ entt::meta_any ReadLayers(
 	};
 	Check check;
 	if (pCheck != nullptr)
-		check = {[&](const FormatError &fault) { pCheck->fault(named(fault)); }, pCheck->exists};
+		check = {
+		    [&](const FormatError &fault) { pCheck->fault(named(fault)); }, pCheck->exists,
+		    pCheck->unread};
 	try
 	{
 		Reader reader{root, pCheck != nullptr ? &check : nullptr};

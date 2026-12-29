@@ -6,6 +6,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -87,6 +88,28 @@ std::set<std::string> PathsOf(const Vfs::FileSystem &files, std::string_view kin
 	return paths;
 }
 
+// More than a sample's materials, and few enough to read past.
+constexpr std::size_t kMostNames = 100;
+
+
+// The names of the mounts' files of a kind, "concrete, grass", the first of them where they are very
+// many.
+std::string NamesOf(const Vfs::FileSystem &files, std::string_view kind)
+{
+	const std::size_t before = kind.find(kName);
+	const std::size_t after = kind.size() - before - kName.size();
+	const std::set<std::string> paths = PathsOf(files, kind);
+	std::string names = Core::Join(
+	    paths | std::views::take(kMostNames), ", ",
+	    [&](const std::string &path) { return path.substr(before, path.size() - before - after); });
+	if (paths.size() > kMostNames)
+		names += std::format(" and {} more", paths.size() - kMostNames);
+	return names;
+}
+
+
+constexpr std::string_view kModelFiles{"models/<name>.glb"};
+
 constexpr std::string_view kHowItIsWritten = R"(
 How a file is written
 
@@ -96,6 +119,10 @@ How a file is written
   Metres, seconds and kilograms. A scene's angles are in radians, a rotation's about X, Y and Z, but for a
   camera's fov; that, and the angles of a sequence, a control file, a plant and a walker, are in degrees.
   Y is up, and what looks ahead looks along -Z. Colours are linear red, green and blue.
+  A scene's shape, room, door, decal and volume of probes is from -1 to 1 along each axis at a scale of 1, so
+  its scale is half a box's sides and a ball's radius: a box a metre wide has a scale of 0.5.
+  What a scene holds is drawn, lit and heard, and nothing runs into it or stands on it: what is solid is made
+  by the game's code. An entity's "body" is a planet's or a moon's name, and makes nothing solid.
   A virtual path is from the top of the mounts below, with forward slashes. A later mount's file is read
   in place of an earlier one's, and its <name>.patch.yaml is laid over <name>.yaml, changing the fields
   it names.
@@ -105,11 +132,13 @@ constexpr std::string_view kHowItIsTried = R"(
 How it is tried
 
   --check                    says all that is wrong with what the program reads, each fault with its file
-                             and its line where it has one, draws nothing, and fails if there is any
+                             and its line where it has one, and fails if there is any; it draws nothing,
+                             and writes nothing but an empty data directory where the user has none
   --scene <file>             runs, or checks, a scene from a file of its own
   --content <directory>      runs other content in place of the game's own
   --offscreen --frame-step 1/60 --screenshot <file.png>
-                             draws one frame with no window, once everything has loaded, and ends
+                             draws one frame with no window, once everything has loaded, and ends: what
+                             the scene's active camera sees, which a game may move to follow its player
   --run "<line>"             gives the console a line before the first frame, any number of times
 )";
 
@@ -148,9 +177,13 @@ std::string DescribeRun(const DescribedRun &run)
 	for (const FileKind &kind : kFileKinds)
 	{
 		text += std::format(
-		    "  {}: {}, of type {}, version {}\n", kind.what, kind.path, kind.type, kind.version);
+		    "  {}: {}, of type {}, version {}: {}\n", kind.what, kind.path, kind.type, kind.version,
+		    NamesOf(run.presentation.Files(), kind.path));
 		add(kind.type);
 	}
+	text += std::format(
+	    "  a model, which is glTF and no text: {}: {}\n", kModelFiles,
+	    NamesOf(run.presentation.Files(), kModelFiles));
 
 	// By directory: what the world and presentation both read is told once.
 	text += "\nThe definitions, each by its name, its file's in the directory\n\n";

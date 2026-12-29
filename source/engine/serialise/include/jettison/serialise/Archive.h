@@ -142,6 +142,11 @@ struct Check
 
 	// Whether a file is there, asked of each path in a field marked Attribute::File; none to not ask.
 	std::function<bool(const std::string &path)> exists{};
+
+	// Given the path of each field that does not read, "Scene.entities[2].mesh.shape", before its
+	// fault: a caller with rules of its own leaves out those that would speak of the default in its
+	// place.
+	std::function<void(std::string_view path)> unread{};
 };
 
 class YamlArchive

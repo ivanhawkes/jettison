@@ -205,7 +205,7 @@ This is why the still parts are a list in the definition, put together as the pi
 one shape baked for the whole: two baked files could not be merged.
 
 A mod that moves a wall changes both files, and should bring a far model made again. The check that
-[J153](kanban/01-to-do/runtime-and-platform/p3-ft-j153-what-agents-and-editors-work-through.md)
+[J153](kanban/03-done/runtime-and-platform/p3-ft-j153-what-agents-and-editors-work-through.md)
 plans is the place to say where a definition and its group disagree.
 
 *Rejected:* refusing two mods on one piece, which would leave a popular town to one of them.

@@ -352,7 +352,7 @@ How: [the app shell and tools](app-shell.md).
 | The packer | In | `jettison_pack` writes a directory as a pack |
 | The collision baker | In | The cook bakes a collision file for every model it cooks, through the collision library; the baker's own tool, unused, was removed on 2026-12-10 ([physics](physics.md#a-models-collision-shape)) |
 | The asset cook | In | `jettison_cook` cooks models and textures from a source tree into a game's asset folder, once or watching the tree as the artists' daemon ([the cook](dense-geometry-and-ray-tracing.md#the-cook)) |
-| An editor | Reframed | Each game makes its own, or has an agent do the work; the engine gives a description of what may be written, a check, and a way in to a running game ([J153](kanban/01-to-do/runtime-and-platform/p3-ft-j153-what-agents-and-editors-work-through.md)). Flotsam, an empty entry point kept for one, went on 2026-12-27 |
+| An editor | Reframed | Each game makes its own, or has an agent do the work; the engine gives a description of what may be written, a check, and a way in to a running game ([J153](kanban/03-done/runtime-and-platform/p3-ft-j153-what-agents-and-editors-work-through.md)). Flotsam, an empty entry point kept for one, went on 2026-12-27 |
 | Logging in the shell | In | The run's log in the state directory ([runtime](runtime.md#logging)) |
 
 ## Testing and packaging
