@@ -1,9 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 
-#include "frame.glsl"
-#include "post.glsl"
-
 // Depth of field's blur (docs/rendering-effects.md, "Depth of field"), at half the frame's size: each
 // pixel gathers the frame over its circle of confusion, from its depth, each tap counted as
 // far as its own circle reaches the pixel (post.glsl), and a surface before it whose circle is wider
@@ -16,6 +13,8 @@
 // upgrade with a pass of each tile's widest near circle when a shot holds such a one.
 layout(set = 1, binding = 0) uniform sampler2D hdrColor;
 layout(set = 1, binding = 1) uniform sampler2D sceneDepth;
+layout(set = 1, binding = 2) uniform sampler2D lensLayers;
+#include "lens.glsl"
 
 // post.parameters, x: the focus in metres, y: the f-number.
 #include "post_pass.glsl"
@@ -26,10 +25,9 @@ layout(location = 0) out vec4 outColor;
 void main()
 {
 	vec2 viewport = frame.clusterTile.zw;
-	float nearPlane = frame.clusterDepth.x;
-	vec3 lens = DofLens(post.parameters.y, post.parameters.x, frame.projection[1][1], viewport.y);
-	float depth = texture(sceneDepth, fragUv).r;
-	float radius = DofRadius(depth, nearPlane, lens);
+	vec3 lens = LensOf(post.parameters.x, post.parameters.y);
+	float circle = CircleAt(fragUv, lens);
+	float radius = abs(circle);
 
 	vec3 own = texture(hdrColor, fragUv).rgb;
 	float ownWeights = 1.0;
@@ -37,24 +35,21 @@ void main()
 	{
 		vec2 offset = DofDiscSample(index) * radius;
 		vec2 uv = fragUv + offset / viewport;
-		float tapRadius = DofRadius(texture(sceneDepth, uv).r, nearPlane, lens);
-		float weight = DofTapWeight(tapRadius, length(offset));
+		float weight = DofTapWeight(abs(CircleAt(uv, lens)), length(offset));
 		own += texture(hdrColor, uv).rgb * weight;
 		ownWeights += weight;
 	}
 	own /= ownWeights;
 
 	// The near field reaches as far as the widest circle of a nearer surface about the pixel, whether
-	// or not the probe that finds it is within that circle: the taps are, where it reaches. The depth
-	// is reversed, so a greater one is nearer.
+	// or not the probe that finds it is within that circle: the taps are, where it reaches.
 	float reach = radius;
 	for (int index = 0; index < kDofNearProbes; ++index)
 	{
 		vec2 uv = fragUv + DiscSpiral(index, kDofNearProbes) * kDofMaxRadius / viewport;
-		float probeDepth = texture(sceneDepth, uv).r;
-		float probeRadius = DofRadius(probeDepth, nearPlane, lens);
-		if (DofSpreads(probeRadius, radius, probeDepth > depth))
-			reach = max(reach, probeRadius);
+		float probe = CircleAt(uv, lens);
+		if (DofSpreads(probe, circle))
+			reach = max(reach, -probe);
 	}
 	vec3 near = vec3(0.0);
 	float cover = 0.0;
@@ -64,11 +59,10 @@ void main()
 			vec2 offset = DofDiscSample(index) * reach;
 			float distance = length(offset);
 			vec2 uv = fragUv + offset / viewport;
-			float tapDepth = texture(sceneDepth, uv).r;
-			float tapRadius = DofRadius(tapDepth, nearPlane, lens);
-			if (distance > radius && DofSpreads(tapRadius, radius, tapDepth > depth))
+			float tap = CircleAt(uv, lens);
+			if (distance > radius && DofSpreads(tap, circle))
 			{
-				float weight = DofNearCover(tapRadius, distance, reach);
+				float weight = DofNearCover(-tap, distance, reach);
 				near += texture(hdrColor, uv).rgb * weight;
 				cover += weight;
 			}

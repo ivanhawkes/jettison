@@ -44,7 +44,7 @@ flowchart LR
     transparent["transparent or soft-transparent<br/>(a refracting or soft frame)"]
     bloom["bloom-down-1..5<br/>bloom-up-4..1"]
     outlines["outline-seeds,<br/>outline-flood-16..1,<br/>outlines"]
-    temporal["temporal-depths to<br/>temporal-resolve,<br/>particle-light"]
+    temporal["temporal-depths to<br/>temporal-resolve,<br/>lens-layers (a shot's lens),<br/>particle-light"]
     dof["depth-of-field<br/>(half size, a shot's lens)"]
     output["output<br/>depth of field and bloom mix,<br/>tonemap, grade, fade, bars, UI"]
     prepass --> particles --> ao --> opaque --> outlines --> temporal --> bloom --> dof --> output
@@ -772,8 +772,9 @@ at *s* and stopped to *N*, blurs to a circle `f² / (N (s − f)) × |1 − s / 
 *s* × depth / near. The lens is kept as three factors, `f² / N`, `1 / (s − f)` and
 `s / (s − f)`, multiplied by the depth's term last. There is none at the focus; behind it
 the circle grows towards the one at infinity, which the sky has, and before it without bound, to a
-radius of 16 pixels (`kDofMaxRadius`). Two passes draw it:
+radius of 16 pixels (`kDofMaxRadius`). Three passes draw it:
 
+- **`lens-layers`**, at the frame's size, after the temporal resolve: [what is transparent](#what-is-transparent) drawn again for its depth alone.
 - **`depth-of-field`**, at half the frame's size, after the outlines: each pixel gathers the HDR
   frame over its own circle, 32 taps on Vogel's spiral, a golden angle apart at the square root of
   their share, each counted as far as its own circle reaches the pixel (`DofTapWeight`). A sharp
@@ -807,6 +808,35 @@ test content's focus sequence, a 15-degree lens at f/1.4 on the orbit scene's sh
 the station and Ostra behind it blurred. The `depth-of-field-near` frame draws the near field: the
 near sequence's 40-degree lens at f/0.7 on the post bench's wall, the top crate before it spreading
 its blur past its silhouette.
+
+#### What is transparent
+
+It lays no depth, so `lens-layers` draws it again, back to front, with a program that leaves its own depth and how much
+that counts (`include/lens_layer.glsl`, each program's `_lens` variant), one blended over another as their colours are. It takes the
+image the frame's motion was in, which nothing reads after the resolve. A second target beside the colour would
+have spared the second draw, but every such draw blends by two outputs, what it adds and what it lets through, and a device that
+does so has one target.
+
+What counts is the more of how much a draw covers and its share of the pixel's light, what is behind it taken for middle grey
+(`DofLayerCounts` in `post.glsl`). Below a quarter the pixel is blurred by the circle of the surface behind, from three quarters by the
+transparent draw's, and between them by a radius between the two (`DofLayeredCircle`): of the radii and not of the depths, since smoke
+before the focus and a wall behind it, mixed by depth, would come out sharp.
+
+| What | The depth it counts by |
+| --- | --- |
+| Glass (`glass`) | The pane's, by what it reflects and gives out. Its tint does not count: what is seen through dark glass is still what is behind it |
+| A refractive surface (`mesh`'s transmission) | Its own, by its own light and by as much as it is rough, since what a frosted pane scatters is seen at the pane. What a clear one shows counts by the surface behind |
+| A blended surface, and the fringe of hair | Its own, by its coverage |
+| Smoke | Each puff's middle plane, by its cover, the nearer over the farther |
+| Sparks and other light | Each particle's, by its light |
+| A flame with a picture | The picture's plane, by its light and its cover |
+| A flame with depth | The mean depth of the light along the pixel's ray |
+| A ribbon | The strip's, by its light and its cover |
+| Haze and light shafts | The surface's behind them. Their light is spread over all the way there and has no edge of its own: the edges seen in it are the surface's, and by a depth half way a hill in focus would be blurred by the air before it |
+| A game's own program | Its own if it has a `_lens` variant beside it; without one, the surface's behind it, and a debug line says so |
+
+A pixel has one colour and is blurred by one circle, so where a transparent draw counts for the most, what is seen through it is blurred
+with it, and a pane that counts for little is not blurred itself.
 
 ### Colour grading
 
@@ -1178,8 +1208,8 @@ canopy in each outline style's shape), which the `canopy` frame holds.
 - No pick from the object IDs; the UI is not under a mask; ambient occlusion has no cheaper
   half-size mode: [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
 - Depth of field's near field is found by probes, so a thin near surface between them does not
-  spread, and its fringe below a quarter's cover is faint; a transparent draw is blurred as the
-  opaque surface behind it is, whose depth it has; bloom is taken from the frame before its blur:
+  spread, and its fringe below a quarter's cover is faint; a pixel is blurred by one circle, so what is seen through
+  dense smoke or a bright reflection is blurred with it; bloom is taken from the frame before its blur:
   [depth of field](#depth-of-field).
 - Rendering items not yet placed: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).
 - Screen-space reflections are out by decision, not open work.
@@ -1203,6 +1233,6 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 | `source/engine/render/include/jettison/render/IRenderer.h` | `SetAmbientOcclusion`, `SetBloom`, `SetDepthOfField`, `RendererOptions` |
 | `source/engine/scene/include/jettison/scene/Components.h` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` |
 | `source/engine/render/src/vulkan/Renderer.cpp` | The passes, their order and recording |
-| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `particle_volume.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/particle_volume.glsl`, `include/particle_heat.glsl`, `include/puff_light.glsl`, `particle_ribbon.vert`/`.frag`, `include/ribbon.glsl` |
+| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `particle_volume.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/particle_volume.glsl`, `include/particle_heat.glsl`, `include/puff_light.glsl`, `particle_ribbon.vert`/`.frag`, `include/ribbon.glsl`, `include/lens.glsl`, `include/lens_layer.glsl` |
 | `source/engine/render/include/jettison/render/Debris.h` | `DebrisChips`, the pieces told apart and turned |
 | `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `ColourGradeTests`, `GradeBlendTests` |

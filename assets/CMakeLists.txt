@@ -261,6 +261,30 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/output.frag OUTPUT shaders/frame_mean.frag DEFINES ADDS_SAMPLE)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/output.frag OUTPUT shaders/output_mean.frag DEFINES SHOWS_MEAN)
+# What may be transparent again with LENS_LAYER, under its name with _lens (Render::kLensVariantSuffix): the depth
+# depth of field counts it by (lens_layer.glsl).
+foreach(variant IN ITEMS "glass GLASS" "mesh")
+	separate_arguments(variant)
+	list(POP_FRONT variant program)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/mesh.vert OUTPUT shaders/${program}_lens.vert DEFINES ${variant})
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_lens.frag DEFINES LENS_LAYER)
+endforeach()
+foreach(program IN ITEMS particle_volume particle_ribbon)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/${program}.vert OUTPUT shaders/${program}_lens.vert)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_lens.frag DEFINES LENS_LAYER)
+endforeach()
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.vert OUTPUT shaders/particle_lens.vert)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.frag OUTPUT shaders/particle_lens.frag DEFINES SOFT LENS_LAYER)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.vert OUTPUT shaders/particle_picture_lens.vert DEFINES PICTURE)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle_picture.frag OUTPUT shaders/particle_picture_lens.frag DEFINES LENS_LAYER)
 # Every full-screen program's vertex stage is the one triangle.
 foreach(program IN ITEMS output output_mean frame_mean sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
 		prefilter_irradiance ssao ssao_rays ssao_blur probe_light bloom_down bloom_up outline_seed outline_flood outlines

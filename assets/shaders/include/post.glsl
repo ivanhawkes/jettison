@@ -329,12 +329,45 @@ vec3 DofLens(float fNumber, float focus, float verticalScale, float viewportHeig
 	return vec3(scale, 1.0f / beyond, drawn / beyond);
 }
 
-// The radius in pixels of a pixel's circle from its reversed depth, near / view depth, through the
-// lens: none at the focus, the lens's x times y at infinity, which the sky has at depth 0, and growing
-// before the focus, to kDofMaxRadius.
-float DofRadius(float depth, float nearPlane, vec3 lens)
+// A pixel's circle from its reversed depth, near / view depth, through the lens: its radius in pixels, above
+// 0 behind the focus and below it before. None at the focus, the lens's x times y at infinity, which the
+// sky has at depth 0, and growing before the focus, to kDofMaxRadius. The nearer of two is the lesser.
+float DofCircle(float depth, float nearPlane, vec3 lens)
 {
-	return min(lens.x * abs(lens.y - lens.z * (depth / nearPlane)), kDofMaxRadius);
+	return clamp(
+	    lens.x * (lens.y - lens.z * (depth / nearPlane)), -kDofMaxRadius, kDofMaxRadius);
+}
+
+// How bright what is behind a transparent draw is taken to be, in the display's whites, for how much of the
+// pixel's light is the draw's own: middle grey, which the exposure keeps a frame about.
+const float kDofLightBehind = 0.18f;
+
+// How much a transparent draw counts towards its pixel's circle, from 0 to 1, by the light it adds and how
+// much it hides of what is behind it: the more of its cover and its share of the light, so that a flame,
+// which hides nothing, and a highlight on clear glass count, and the clear glass about it does not.
+float DofLayerCounts(float light, float cover)
+{
+	float added = clamp(light, 0.0f, kMostRadiance);
+	return max(clamp(cover, 0.0f, 1.0f), added / (added + kDofLightBehind));
+}
+
+// How much of a pixel has to be what is laid over it for any of its circle to be that one's, and for all of
+// it: one colour is blurred by one circle, so what is mostly seen through a pane is blurred as itself.
+const float kDofLayerLeast = 0.25f;
+const float kDofLayerMost = 0.75f;
+
+// The circle of a pixel whose opaque surface is at a depth, with what is laid over it: how much that counts,
+// and its depth times as much. Between the two it is as wide as they are by their shares, and not as their
+// mean depth's, which would be sharp between smoke before the focus and a wall behind it.
+float DofLayeredCircle(float depth, float layerDepth, float layerCounts, float nearPlane, vec3 lens)
+{
+	float behind = DofCircle(depth, nearPlane, lens);
+	float share = smoothstep(kDofLayerLeast, kDofLayerMost, layerCounts);
+	if (share <= 0.0f)
+		return behind;
+	float laid = DofCircle(layerDepth / layerCounts, nearPlane, lens);
+	float radius = mix(abs(behind), abs(laid), share);
+	return (share > 0.5f ? laid : behind) < 0.0f ? -radius : radius;
 }
 
 // The probes for a near surface's circle about a half-size pixel, on Vogel's spiral over the widest.
@@ -367,13 +400,13 @@ float DofBlend(float radius)
 	    (radius - kDofSharpRadius) / (kDofBlurredRadius - kDofSharpRadius), 0.0f, 1.0f);
 }
 
-// A gather's tap before the pixel, its circle tapRadius: true when its surface's blur spreads over the
-// pixel, as a lens spreads a near surface's over what is behind it. Its circle is wider than the
-// pixel's by more than kDofNearRadius, so a surface's own slope, whose circle changes little from pixel
-// to pixel, is gathered as the pixel's own.
-bool DofSpreads(float tapRadius, float radius, bool nearer)
+// Whether a gather's tap of a circle spreads its surface's blur over the pixel of another, as a lens spreads
+// a near surface's over what is behind it. It is before the focus and wider than the pixel's by more than
+// kDofNearRadius, so a surface's own slope, whose circle changes little from pixel to pixel, is gathered as
+// the pixel's own.
+bool DofSpreads(float tapCircle, float circle)
 {
-	return nearer && tapRadius > radius + kDofNearRadius;
+	return -tapCircle > abs(circle) + kDofNearRadius;
 }
 
 // How much of the pixel a spreading tap covers, of kDofSamples taps over a circle of radius reach: its

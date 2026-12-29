@@ -15,7 +15,7 @@
 // (particle_soft), drawn in a transparent pass of its own after the opaque one, fades it where it
 // nears the opaque surface behind it, by the depth that pass left. Its LIGHT_ALONE variant
 // (particle_light, with SOFT) is for one that adds light and neither hides nor scatters any, drawn over the
-// frame temporal anti-aliasing has resolved (Renderer::RecordParticleLight).
+// frame temporal anti-aliasing has resolved (Renderer::RecordParticleLight). Its LENS_LAYER variant is lens_layer.glsl's.
 
 #include "draw.glsl"
 #include "frame.glsl"
@@ -45,8 +45,12 @@ layout(location = 3) in vec3 fragRenderPosition;
 layout(location = 12) flat in vec3 fragVeilLight;
 layout(location = 13) flat in vec3 fragVeilThrough;
 
+#ifdef LENS_LAYER
+#include "lens_layer.glsl"
+#else
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outThrough;
+#endif
 
 void main()
 {
@@ -70,6 +74,10 @@ void main()
 	if (kHazed)
 		light *= fragVeilThrough;
 	float laid = emitter.layering.z != 0.0 ? PassingLight(light) : LaidOver(light);
+#ifdef LENS_LAYER
+	// What it scatters is as much as it covers.
+	LayLens(gl_FragCoord.z, light, cover);
+#else
 #ifndef LIGHT_ALONE
 	if (emitter.albedo.a != 0.0)
 	{
@@ -88,4 +96,5 @@ void main()
 	}
 	outColor = vec4(light, laid);
 	outThrough = vec4(vec3(1.0 - cover), 1.0);
+#endif
 }

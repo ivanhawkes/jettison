@@ -28,6 +28,12 @@ What cinematics and grading still lack.
 - A blend swings round one role's origin (`around`), not round an obstacle's shape, and the blend
   out is a line.
 
+## Marks (set 2026-12-30, before any of it was built)
+
+- At 2560 × 1440 on the RTX 5060 Ti, at the everyday level, while a shot has depth of field: 0.3 ms of the GPU more
+  than the frame took before, for what is transparent, the bloom and the near field together.
+- A frame with no depth of field is the same to the byte, and nothing of it is recorded.
+
 ## Done (2026-12-24)
 
 - **`depth-of-field` 3 pixels off in some runs**, seen six times from 2026-12-03, mostly in the first

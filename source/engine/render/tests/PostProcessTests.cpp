@@ -27,6 +27,13 @@ using namespace Jettison::Render;
 
 namespace
 {
+// A pixel's circle of confusion, on whichever side of the focus.
+float Radius(float depth, float nearPlane, const glm::vec3 &lens)
+{
+	return std::abs(Glsl::DofCircle(depth, nearPlane, lens));
+}
+
+
 // The bloom filters' taps, a to m and the nine of the upsample, as post.glsl lays them out.
 glm::vec3 BloomDownsample(const glm::vec3 (&taps)[13], bool karis)
 {
@@ -434,27 +441,27 @@ TEST_CASE("Post: depth of field's circle of confusion is a thin lens's, and its 
 	const float scale = 50.0f / 12.0f;
 	const float nearPlane = 0.1f;
 	const glm::vec3 lens = Glsl::DofLens(2.0f, 5.0f, scale, 1080.0f);
-	const float infinity = Glsl::DofRadius(0.0f, nearPlane, lens);
+	const float infinity = Radius(0.0f, nearPlane, lens);
 	CHECK(infinity == doctest::Approx(0.5f * 0.0025f / 9.9f / 0.024f * 1080.0f).epsilon(1e-4));
 
 	// The same, flipped as the projection's y is.
 	CHECK(
-	    Glsl::DofRadius(0.0f, nearPlane, Glsl::DofLens(2.0f, 5.0f, -scale, 1080.0f)) ==
+	    Radius(0.0f, nearPlane, Glsl::DofLens(2.0f, 5.0f, -scale, 1080.0f)) ==
 	    doctest::Approx(infinity));
 
 	// Stopped down twice as far, half the circle.
 	CHECK(
-	    Glsl::DofRadius(0.0f, nearPlane, Glsl::DofLens(4.0f, 5.0f, scale, 1080.0f)) ==
+	    Radius(0.0f, nearPlane, Glsl::DofLens(4.0f, 5.0f, scale, 1080.0f)) ==
 	    doctest::Approx(infinity * 0.5f));
 
 	// By the reversed depth, near / view depth: none at the focus, half the infinity's at twice it,
 	// and before the focus as large as a point as far before it is behind, clamped to the widest the
 	// gather takes.
 	const auto depthAt = [&](float viewDepth) { return nearPlane / viewDepth; };
-	CHECK(Glsl::DofRadius(depthAt(5.0f), nearPlane, lens) == doctest::Approx(0.0f));
-	CHECK(Glsl::DofRadius(depthAt(10.0f), nearPlane, lens) == doctest::Approx(infinity * 0.5f));
-	CHECK(Glsl::DofRadius(depthAt(2.5f), nearPlane, lens) == doctest::Approx(infinity).epsilon(1e-4));
-	CHECK(Glsl::DofRadius(depthAt(0.2f), nearPlane, lens) == Glsl::kDofMaxRadius);
+	CHECK(Radius(depthAt(5.0f), nearPlane, lens) == doctest::Approx(0.0f));
+	CHECK(Radius(depthAt(10.0f), nearPlane, lens) == doctest::Approx(infinity * 0.5f));
+	CHECK(Radius(depthAt(2.5f), nearPlane, lens) == doctest::Approx(infinity).epsilon(1e-4));
+	CHECK(Radius(depthAt(0.2f), nearPlane, lens) == Glsl::kDofMaxRadius);
 
 	// A sharp pixel is the frame's own, a pixel of two or more the blur alone.
 	CHECK(Glsl::DofBlend(0.0f) == 0.0f);
@@ -483,14 +490,53 @@ TEST_CASE("Post: depth of field's circle of confusion is a thin lens's, and its 
 }
 
 
+TEST_CASE("Post: what is transparent is blurred by its own depth, by how much of the pixel it is")
+{
+	// Focused at 5 m, f/2 at 50 mm, on 1080 lines.
+	const float nearPlane = 0.1f;
+	const glm::vec3 lens = Glsl::DofLens(2.0f, 5.0f, 2.0f * 0.05f / 0.024f, 1080.0f);
+	const auto depthAt = [&](float away) { return nearPlane / away; };
+	const auto circle = [&](float behind, float laid, float counts)
+	{
+		return Glsl::DofLayeredCircle(depthAt(behind), depthAt(laid) * counts, counts, nearPlane, lens);
+	};
+	const float infinity = Glsl::DofCircle(0.0f, nearPlane, lens);
+	CHECK(infinity > 0.0f);
+	CHECK(Glsl::DofCircle(depthAt(2.5f), nearPlane, lens) == doctest::Approx(-infinity).epsilon(1e-4));
+
+	// With nothing over it, or a clear pane, a surface's circle is its own.
+	CHECK(circle(5.0f, 1.0f, 0.0f) == doctest::Approx(0.0f));
+	CHECK(circle(5.0f, 1.0f, Glsl::kDofLayerLeast) == doctest::Approx(0.0f));
+	CHECK(circle(10.0f, 5.0f, 0.1f) == doctest::Approx(infinity * 0.5f));
+
+	// A flame in focus before a blurred wall is sharp; one before the focus blurs before a sharp wall.
+	CHECK(circle(10.0f, 5.0f, 1.0f) == doctest::Approx(0.0f).epsilon(0.001));
+	CHECK(circle(5.0f, 2.5f, 0.9f) == doctest::Approx(-infinity).epsilon(1e-3));
+
+	// Half smoke before the focus and half a far wall is as wide as both, and not in focus between
+	// them.
+	CHECK(std::abs(circle(1.0e6f, 2.5f, 0.5f)) == doctest::Approx(infinity).epsilon(1e-3));
+
+	// What it counts: its cover, or its share of the light beside middle grey, a flame's hiding
+	// nothing.
+	CHECK(Glsl::DofLayerCounts(0.0f, 0.0f) == 0.0f);
+	CHECK(Glsl::DofLayerCounts(0.0f, 0.6f) == 0.6f);
+	CHECK(Glsl::DofLayerCounts(Glsl::kDofLightBehind, 0.0f) == doctest::Approx(0.5f));
+	CHECK(Glsl::DofLayerCounts(4.0f, 0.04f) > Glsl::kDofLayerMost);
+	CHECK(Glsl::DofLayerCounts(std::numeric_limits<float>::infinity(), 0.0f) <= 1.0f);
+}
+
+
 TEST_CASE("Post: a near surface's blur spreads over the sharp pixels behind it by how much it covers")
 {
-	// A tap spreads where it is nearer than the pixel and its circle wider by more than a texel.
-	CHECK(Glsl::DofSpreads(8.0f, 0.0f, true));
-	CHECK_FALSE(Glsl::DofSpreads(8.0f, 0.0f, false));
-	CHECK_FALSE(Glsl::DofSpreads(8.0f, 8.0f, true));
-	CHECK_FALSE(Glsl::DofSpreads(1.5f, 0.0f, true));
-	CHECK_FALSE(Glsl::DofSpreads(5.0f, 4.0f, true));
+	// A tap spreads where it is before the focus and its circle wider than the pixel's by more than a
+	// texel.
+	CHECK(Glsl::DofSpreads(-8.0f, 0.0f));
+	CHECK(Glsl::DofSpreads(-8.0f, 4.0f));
+	CHECK_FALSE(Glsl::DofSpreads(8.0f, 0.0f));
+	CHECK_FALSE(Glsl::DofSpreads(-8.0f, -8.0f));
+	CHECK_FALSE(Glsl::DofSpreads(-1.5f, 0.0f));
+	CHECK_FALSE(Glsl::DofSpreads(-5.0f, -4.0f));
 
 	// A near surface over x < 0, each of its pixels blurred over a circle of 8 pixels, before a sharp
 	// one: the cover the gather finds at a sharp pixel x from its edge, gathering over reach.
@@ -501,7 +547,7 @@ TEST_CASE("Post: a near surface's blur spreads over the sharp pixels behind it b
 		for (int index = 0; index < Glsl::kDofSamples; ++index)
 		{
 			const glm::vec2 offset = Glsl::DofDiscSample(index) * reach;
-			if (x + offset.x < 0.0f && Glsl::DofSpreads(kNear, 0.0f, true))
+			if (x + offset.x < 0.0f && Glsl::DofSpreads(-kNear, 0.0f))
 				sum += Glsl::DofNearCover(kNear, glm::length(offset), reach);
 		}
 		return std::min(sum, 1.0f);
@@ -548,7 +594,7 @@ TEST_CASE("Post: a lens's circle is the thin lens's for any lens a real camera h
 					const double thin = f * f / (double{fNumber} * (s - f)) * std::abs(1.0 - sOverD);
 					const double expected =
 					    std::min(0.5 * thin / sensor * double{lines}, double{Glsl::kDofMaxRadius});
-					const float radius = Glsl::DofRadius(depth, nearPlane, lens);
+					const float radius = Radius(depth, nearPlane, lens);
 					CAPTURE(fNumber);
 					CAPTURE(focal);
 					CAPTURE(focus);
@@ -582,9 +628,9 @@ TEST_CASE("Post: a lens's circle is the thin lens's for any lens a real camera h
 		const glm::vec3 lens = Glsl::DofLens(1.4f, focus, scale, 1080.0f);
 		for (const float depth : {0.0f, 1.0e-9f, 0.01f, 1.0f})
 		{
-			CHECK(Glsl::DofRadius(depth, 0.1f, lens) == Glsl::DofRadius(depth, 0.1f, farthest));
-			CHECK(std::isfinite(Glsl::DofRadius(depth, 0.1f, lens)));
+			CHECK(Radius(depth, 0.1f, lens) == Radius(depth, 0.1f, farthest));
+			CHECK(std::isfinite(Radius(depth, 0.1f, lens)));
 		}
-		CHECK(Glsl::DofRadius(0.0f, 0.1f, lens) < 0.01f);
+		CHECK(Radius(0.0f, 0.1f, lens) < 0.01f);
 	}
 }

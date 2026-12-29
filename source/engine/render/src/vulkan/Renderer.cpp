@@ -156,7 +156,7 @@ static_assert(offsetof(PostPushConstants, second) == 16);
 static_assert(offsetof(PostPushConstants, third) == 32);
 static_assert(offsetof(PostPushConstants, fourth) == 48);
 static_assert(offsetof(PostPushConstants, fifth) == 64);
-constexpr std::uint32_t kPostBindings = 8;
+constexpr std::uint32_t kPostBindings = 9;
 
 // The first of the three of the soft shadows' in the frame's set (lighting.glsl).
 constexpr std::uint32_t kSoftShadowBinding = 28;
@@ -175,6 +175,7 @@ constexpr std::uint32_t kPostGradeSequenceBinding = 7;
 
 // The output pass's depth of field in its set: the gathered blur, and the copied depth.
 constexpr std::uint32_t kPostDepthOfFieldBinding = 5;
+constexpr std::uint32_t kPostLensLayersBinding = 8;
 
 // temporal_depths.comp's workgroup, pixels on a side.
 constexpr std::uint32_t kTemporalDepthsGroup = 8;
@@ -1367,9 +1368,7 @@ void Renderer::CreatePassList()
 	    "opaque-copy", PassKind::Transfer,
 	    {{m_sceneColourResource, Usage::TransferRead}, {m_opaqueCopyResource, Usage::TransferWrite}});
 	std::vector<PassUse> transparentUses{
-	    {m_sceneColourResource, Usage::ColorAttachment},
 	    {m_depthResource, Usage::DepthAttachment},
-	    {m_stencilResource, Usage::StencilAttachment},
 	    {m_depthCopyResource, Usage::SampledFragment},
 	    {m_accessBlurredResource, Usage::SampledFragment},
 	    {m_canopyResource, Usage::SampledGraphics},
@@ -1381,6 +1380,10 @@ void Renderer::CreatePassList()
 	    {m_particlesResource, Usage::StorageReadVertex},
 	    {m_particleOrderResource, Usage::StorageReadVertex},
 	    {m_deformedResource, deformedUse}};
+	std::vector<PassUse> lensUses = transparentUses;
+	lensUses.push_back({m_motionResource, Usage::ColorAttachment});
+	transparentUses.push_back({m_sceneColourResource, Usage::ColorAttachment});
+	transparentUses.push_back({m_stencilResource, Usage::StencilAttachment});
 	if (m_rayShadows)
 		transparentUses.push_back({m_structuresResource, Usage::StructuresReadGraphics});
 	m_softTransparentPass = m_passes.AddPass("soft-transparent", PassKind::Graphics, transparentUses);
@@ -1438,6 +1441,10 @@ void Renderer::CreatePassList()
 	     {m_lastDepthsResource, Usage::StorageReadFragment},
 	     {m_exposureResource, Usage::StorageReadFragment},
 	     {m_hdrResource, Usage::ColorAttachment}});
+
+	// What depth of field counts what is transparent by, drawn over the motion, which is done with.
+	// Recorded in a frame a sequence shows a lens in.
+	m_lensLayersPass = m_passes.AddPass("lens-layers", PassKind::Graphics, std::move(lensUses));
 
 	// The particles that are light alone, over a copy of the frame the resolve made: the next frame's
 	// history is without them, so what they pass over keeps its own. The copy is made where the scene
@@ -1501,6 +1508,7 @@ void Renderer::CreatePassList()
 	    readsFrame(
 	        {{m_hdrResource, Usage::SampledFragment},
 	         {m_depthCopyResource, Usage::SampledFragment},
+	         {m_motionResource, Usage::SampledFragment},
 	         {m_depthOfFieldResource, Usage::ColorAttachment}}));
 
 	// The other views, each with a plan of its own (m_viewPlans), with every pass of this one before it
@@ -1515,6 +1523,7 @@ void Renderer::CreatePassList()
 	         {m_stencilCopyResource, Usage::StencilRead},
 	         {m_depthOfFieldResource, Usage::SampledFragment},
 	         {m_depthCopyResource, Usage::SampledFragment},
+	         {m_motionResource, Usage::SampledFragment},
 	         {m_exposureResource, Usage::StorageReadFragment}}));
 	m_outputPass = m_passes.AddPass(
 	    "output", PassKind::Graphics,
@@ -1524,6 +1533,7 @@ void Renderer::CreatePassList()
 	         {m_stencilCopyResource, Usage::StencilRead},
 	         {m_depthOfFieldResource, Usage::SampledFragment},
 	         {m_depthCopyResource, Usage::SampledFragment},
+	         {m_motionResource, Usage::SampledFragment},
 	         {m_exposureResource, Usage::StorageReadFragment},
 	         {m_swapchainResource, Usage::ColorAttachment},
 	         {m_uiStencilResource, Usage::StencilAttachment}}));
@@ -2304,6 +2314,8 @@ void Renderer::WritePostSets()
 		    {kPostOutput, kPostDepthOfFieldBinding + 1, m_pView->targets.depthCopySampleView, false},
 		    {kPostDepthOfField, 0, hdr, true},
 		    {kPostDepthOfField, 1, m_pView->targets.depthCopySampleView, false},
+		    {kPostDepthOfField, 2, m_pView->targets.motion.view, false},
+		    {kPostOutput, kPostLensLayersBinding, m_pView->targets.motion.view, false},
 		};
 		for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 		{
@@ -2634,6 +2646,18 @@ void Renderer::CreatePipelines()
 		m_rayRibbonPipeline = m_pPipelines->Ask(
 		    {std::string{"particle_ribbon"} + kRayVariantSuffix, particle, m_rayMeshLayout});
 	}
+	const auto askLens = [&](const char *program)
+	{
+		RenderState lens = particle;
+		lens.colorFormat = kMotionFormat;
+		lens.stencilFormat = VK_FORMAT_UNDEFINED;
+		lens.blend = BlendMode::Premultiplied;
+		return m_pPipelines->Ask({std::string{program} + kLensVariantSuffix, lens, m_meshLayout});
+	};
+	m_lensParticlePipeline = askLens("particle");
+	m_lensParticlePicturePipeline = askLens("particle_picture");
+	m_lensParticleVolumePipeline = askLens("particle_volume");
+	m_lensRibbonPipeline = askLens("particle_ribbon");
 	m_particleStepPipeline = m_pPipelines->AskCompute("particles", m_particleLayout);
 	m_landingParticleStepPipeline = m_pPipelines->AskCompute("particles_land", m_particleLayout);
 	m_pushedParticleStepPipeline = m_pPipelines->AskCompute("particles_pushed", m_particleLayout);
@@ -6614,6 +6638,8 @@ void Renderer::RecordPasses(
 			    static_cast<std::uint32_t>(std::distance(m_floodPasses.begin(), flood)));
 		else if (planned.pass == m_outlinesPass)
 			RecordOutlines(viewFrame, commandBuffer, false);
+		else if (planned.pass == m_lensLayersPass)
+			RecordLensLayers(viewFrame, commandBuffer);
 		else if (planned.pass == m_depthOfFieldPass)
 			RecordDepthOfField(viewFrame, commandBuffer);
 		else if (planned.pass == m_viewsPass)
@@ -7514,7 +7540,7 @@ void Renderer::RecordOverOpaque(
 	if (!m_pView->transparentBatches.empty())
 	{
 		m_pDeviceContext->BeginDebugLabel(commandBuffer, "transparent");
-		RecordTransparent(commandBuffer, particlePipeline, false);
+		RecordTransparent(commandBuffer, particlePipeline, Transparents::Frame);
 		m_pDeviceContext->EndDebugLabel(commandBuffer);
 	}
 
@@ -7668,14 +7694,14 @@ void Renderer::RecordParticleLight(const ViewFrame &frame, VkCommandBuffer comma
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
-	RecordTransparent(commandBuffer, m_particleLightPipeline, true);
+	RecordTransparent(commandBuffer, m_particleLightPipeline, Transparents::LightAlone);
 	vkCmdEndRendering(commandBuffer);
 }
 
 
 void Renderer::RecordMeshBatch(
     VkCommandBuffer commandBuffer, const DrawBatch &batch, VkPipeline &boundPipeline,
-    const Model *&boundModel, bool opaque, bool glossy)
+    const Model *&boundModel, bool opaque, bool glossy, bool lens)
 {
 	const Model &model = *batch.key.model;
 	if (&model != boundModel && !batch.key.meshlets)
@@ -7706,11 +7732,14 @@ void Renderer::RecordMeshBatch(
 			continue;
 		const bool fringe = !opaque && !material.transparent;
 		const VkPipeline pipeline =
-		    glossy   ? (batch.key.meshlets ? material.glossyMeshletPipeline : material.glossyPipeline)
+		    lens     ? material.lensPipeline
+		    : glossy ? (batch.key.meshlets ? material.glossyMeshletPipeline : material.glossyPipeline)
 		    : fringe ? (m_pView->frameRayShadows ? material.rayFringePipeline : material.fringePipeline)
 		    : m_pView->frameRayShadows
 		        ? (batch.key.meshlets ? material.rayMeshletPipeline : material.rayPipeline)
 		        : (batch.key.meshlets ? material.meshletPipeline : material.pipeline);
+		if (pipeline == VK_NULL_HANDLE)
+			continue;
 		if (pipeline != boundPipeline)
 		{
 			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -7740,28 +7769,32 @@ void Renderer::RecordMeshBatch(
 
 
 void Renderer::RecordTransparent(
-    VkCommandBuffer commandBuffer, VkPipeline particlePipeline, bool lightAlone)
+    VkCommandBuffer commandBuffer, VkPipeline particlePipeline, Transparents which)
 {
+	const bool lens = which == Transparents::LensLayers;
+	const bool rays = m_pView->frameRayShadows;
 	VkPipeline boundPipeline = VK_NULL_HANDLE;
 	const Model *boundModel = nullptr;
 	for (const SortedBatch &sorted : m_pView->transparentBatches)
 	{
-		if ((sorted.particles && m_pView->lightAlone[sorted.emitter] != 0) != lightAlone)
+		const bool lightAlone = sorted.particles && m_pView->lightAlone[sorted.emitter] != 0;
+		if (!lens && lightAlone != (which == Transparents::LightAlone))
 			continue;
 		if (!sorted.particles)
 		{
-			RecordMeshBatch(commandBuffer, sorted.batch, boundPipeline, boundModel, false);
+			RecordMeshBatch(commandBuffer, sorted.batch, boundPipeline, boundModel, false, false, lens);
 			continue;
 		}
 		VkPipeline pipeline = particlePipeline;
 		if (const std::uint32_t picture = m_pView->emitterDraws[sorted.emitter].gpu.picture.z;
 		    picture == kParticleVolume)
-			pipeline = m_particleVolumePipeline;
+			pipeline = lens ? m_lensParticleVolumePipeline : m_particleVolumePipeline;
 		else if (picture == kParticlePicture)
-			pipeline =
-			    m_pView->frameRayShadows ? m_rayParticlePicturePipeline : m_particlePicturePipeline;
+			pipeline = lens   ? m_lensParticlePicturePipeline
+			           : rays ? m_rayParticlePicturePipeline
+			                  : m_particlePicturePipeline;
 		else if (picture == kParticleRibbon)
-			pipeline = m_pView->frameRayShadows ? m_rayRibbonPipeline : m_ribbonPipeline;
+			pipeline = lens ? m_lensRibbonPipeline : rays ? m_rayRibbonPipeline : m_ribbonPipeline;
 		if (boundPipeline != pipeline)
 		{
 			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -8165,9 +8198,43 @@ void Renderer::RecordFlood(
 }
 
 
+void Renderer::RecordLensLayers(const ViewFrame &frame, VkCommandBuffer commandBuffer)
+{
+	if (!HasLens())
+		return;
+	VkRenderingAttachmentInfo color{};
+	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+	color.imageView = m_pView->targets.motion.view;
+	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+	color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	VkRenderingAttachmentInfo depth = color;
+	depth.imageView = m_pView->targets.depthView;
+	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+	depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, m_pView->targets.extent};
+	rendering.layerCount = 1;
+	rendering.colorAttachmentCount = 1;
+	rendering.pColorAttachments = &color;
+	rendering.pDepthAttachment = &depth;
+
+	vkCmdBeginRendering(commandBuffer, &rendering);
+	SetViewport(commandBuffer);
+	const std::array<VkDescriptorSet, 2> sceneSets{frame.frameSet, m_pMaterials->GetTextureSet()};
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
+	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
+	RecordTransparent(commandBuffer, m_lensParticlePipeline, Transparents::LensLayers);
+	vkCmdEndRendering(commandBuffer);
+}
+
+
 void Renderer::RecordDepthOfField(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
-	if (m_depthOfFieldShown <= 0.0f || !IsWindowView())
+	if (!HasLens())
 		return;
 	FullscreenPass pass;
 	pass.target = m_pView->targets.depthOfField.view;

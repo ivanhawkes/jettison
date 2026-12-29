@@ -83,6 +83,9 @@ inline constexpr const char *kRayVariantSuffix = "_rays";
 // GLOSSY).
 inline constexpr const char *kGlossyVariantSuffix = "_glossy";
 
+// Its variant that leaves depth of field a transparent draw's own depth (lens_layer.glsl).
+inline constexpr const char *kLensVariantSuffix = "_lens";
+
 // The depth prepass's program, which lays down each surface's motion too.
 inline constexpr const char *kPrepassProgram = "depth_prepass";
 

@@ -464,18 +464,26 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 		}
 	program.defaults = Geometry::ResolveDefaults(program.definition);
 	program.rayVariant =
+	    m_rayLayout != VK_NULL_HANDLE &&
 	    HasVariant(name, kRayVariantSuffix, "no ray-traced shadow of the sun falls on it");
 	program.glossyVariant =
 	    m_glossyReach > 0.0f && program.rayVariant &&
 	    HasVariant(name, kGlossyVariantSuffix, "what is rough mirrors the environment alone");
+	const auto blends = [](Geometry::ProgramBlend blend)
+	{
+		return blend == Geometry::ProgramBlend::Transparent ||
+		       blend == Geometry::ProgramBlend::Refractive;
+	};
+	program.lensVariant =
+	    (blends(program.definition.blend) ||
+	     std::ranges::any_of(program.definition.variants, blends, &Geometry::ProgramVariant::blend)) &&
+	    HasVariant(name, kLensVariantSuffix, "depth of field blurs it as what is behind it");
 	return program;
 }
 
 
 bool MaterialCache::HasVariant(const std::string &name, const char *suffix, const char *without)
 {
-	if (m_rayLayout == VK_NULL_HANDLE)
-		return false;
 	const std::string path = ProgramFilePath(name + suffix, ShaderStage::Fragment);
 	const std::optional<Vfs::FileInfo> own =
 	    m_descriptors.Locate(name, ProgramFilePath(name, ShaderStage::Fragment));
@@ -483,8 +491,8 @@ bool MaterialCache::HasVariant(const std::string &name, const char *suffix, cons
 	if (own && variant && own->mount == variant->mount)
 		return true;
 	Core::Log(
-	    Core::Severity::Debug, kRender,
-	    "program '{}' has no '{}' of its own mount: where it is lit, {}", name, path, without);
+	    Core::Severity::Debug, kRender, "program '{}' has no '{}' of its own mount: {}", name, path,
+	    without);
 	return false;
 }
 
@@ -605,6 +613,17 @@ RenderState MaterialCache::OverlaidMotionState(VkCullModeFlags cullMode) const
 }
 
 
+RenderState MaterialCache::LensState(VkCullModeFlags cullMode) const
+{
+	RenderState lens = m_transparentState;
+	lens.colorFormat = kMotionFormat;
+	lens.stencilFormat = VK_FORMAT_UNDEFINED;
+	lens.blend = BlendMode::Premultiplied;
+	lens.cullMode = cullMode;
+	return lens;
+}
+
+
 MaterialCache::Binding MaterialCache::Pipelines(
     const std::string &name, const Program &program, const Geometry::ResolvedMaterial &material,
     std::vector<PipelineRef> &asked, std::uint32_t meshletReads)
@@ -642,6 +661,9 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		if (blend == Geometry::ProgramBlend::Refractive)
 			binding.overlaidMotionPipeline =
 			    ask({kOverlaidMotionProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
+		if (program.lensVariant)
+			binding.lensPipeline =
+			    ask({name + kLensVariantSuffix, LensState(state.cullMode), m_sceneLayout, variants});
 		return binding;
 	}
 
@@ -696,6 +718,10 @@ MaterialCache::Binding MaterialCache::Pipelines(
 			binding.fringePipeline = ask({name, over, m_sceneLayout, fringe, true});
 			binding.overlaidMotionPipeline =
 			    ask({kOverlaidMotionMaskedProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
+			if (program.lensVariant)
+				binding.lensPipeline = ask(
+				    {name + kLensVariantSuffix, LensState(state.cullMode), m_sceneLayout, fringe,
+				     true});
 			binding.rayFringePipeline = program.rayVariant
 			                                ? ask({rayName, over, m_rayLayout, fringe, true, mirrors})
 			                                : binding.fringePipeline;

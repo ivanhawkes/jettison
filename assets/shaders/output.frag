@@ -20,6 +20,9 @@ layout(set = 1, binding = 4) uniform sampler3D grade;
 layout(set = 1, binding = 5) uniform sampler2D depthOfField;
 layout(set = 1, binding = 6) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 7) uniform sampler3D sequenceGrade;
+// How deep what is transparent is (lens_layer.glsl).
+layout(set = 1, binding = 8) uniform sampler2D lensLayers;
+#include "lens.glsl"
 
 #if defined(ADDS_SAMPLE) || defined(SHOWS_MEAN)
 // A recorded frame's samples, their light summed as it was before any exposure, and how many they are in alpha
@@ -60,10 +63,8 @@ vec3 SceneLight(ivec2 pixel)
 		// The blur by this pixel's own circle, so an edge in focus is as sharp as the frame's.
 		if (lensShown > 0.0)
 		{
-			float verticalScale = frame.projection[1][1];
-			vec3 lens = DofLens(
-			    outputSettings.lens.y, outputSettings.lens.x, verticalScale, frame.clusterTile.w);
-			float radius = DofRadius(texelFetch(sceneDepth, pixel, 0).r, frame.clusterDepth.x, lens);
+			vec3 lens = LensOf(outputSettings.lens.x, outputSettings.lens.y);
+			float radius = abs(CircleAt((vec2(pixel) + 0.5) / vec2(textureSize(sceneDepth, 0)), lens));
 			vec4 blur = texture(depthOfField, fragUv);
 			scene = mix(scene, blur.rgb, DofShown(radius, blur.a) * lensShown);
 		}

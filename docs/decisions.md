@@ -1702,6 +1702,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   checks. The tonemapper is fixed (Khronos PBR Neutral), so what a display-space table cannot reach
   is little, and the format is the `.cube` that grading tools write. [Transparency, particles and
   post-processing](rendering-effects.md)
+- **What is transparent is drawn again for its depth, in a frame with a lens** (2026-12-30, J22). A second target in the transparent pass was the
+  plan and cannot be: every transparent program blends by dual source, and with that a device has one target. The second draw leaves the light it
+  scatters out, costs nothing without a lens and changes no program that is drawn without one. The two circles of a pixel are mixed by their radii and
+  only between a quarter and three quarters of what counts, a best guess: mixed evenly, a clean window near the camera
+  softened the subject seen through it. A layer of its own, blurred apart and laid over the frame, would have both right, and
+  wants another image, another gather and temporal anti-aliasing of its own. [What is transparent](rendering-effects.md#what-is-transparent)
 - **A particle lands on what the camera sees, by this frame's own depth and normals** (2026-12-27, J167, the user's sparks). The prepass is
   before the step, so no surface is a frame old. What decides is the surface's plane, crossed in the step, and not how deep behind the picture the
   particle is, which says pillar and floor alike and grows without end on a floor seen aslant. A ray for each was not needed: in the hall and in

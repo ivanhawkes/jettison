@@ -53,8 +53,12 @@ layout(location = 14) flat in vec2 fragFade;
 layout(location = 1) in vec2 fragRayLeave;
 #endif
 
+#ifdef LENS_LAYER
+#include "lens_layer.glsl"
+#else
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outThrough;
+#endif
 
 void main()
 {
@@ -75,11 +79,16 @@ void main()
 	            MaterialTexture(kTintTexture, MaterialTexCoord(kTintTexture)).rgb;
 	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;
 	vec3 light = reflected + Exposed(emissive.rgb * emissive.a);
+#ifdef LENS_LAYER
+	// By what it shows of itself, and not by its tint: what is seen through dark glass is still what is behind it.
+	LayLens(gl_FragCoord.z, light, LaidOver(reflectance));
+#else
 	vec3 through = tint * (vec3(1.0) - reflectance);
 	if (kHazed)
 		light = Hazed(VeilTo(fragRenderPosition), light, through);
 	outColor = vec4(light, LaidOver(light));
 	outThrough = vec4(through, 1.0);
+#endif
 	if (FadedOut(fragFade))
 		discard;
 }

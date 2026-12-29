@@ -1,0 +1,163 @@
+# The lens's bench (docs/rendering-effects.md, "Depth of field"), by night: the same things before the focus, in it and
+# behind it, for cinematics/lens.sequence.yaml to pull the focus over. The camera orbits the middle.
+#
+#   - Near, 1.7 m from the shot's camera: a camp fire's flame, a ball of clear glass, and two rods 4 mm across, which
+#     are thinner than the gaps between any few probes.
+#   - In the middle, at 5 m: a striped crate, a pane of clear glass before half of it, and sparks.
+#   - Far, at 11 m: a flame, smoke, a ball of glass, and seven small lamps, each some pixels across, whose blur is
+#     the lens's circle.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 5}
+  - id: sun
+    transform: {translation: [-6.0e10, 9.0e10, 8.0e10]}
+    sun: {color: [0.55, 0.65, 1], lux: 12}
+  - id: sky
+    sky: {starLux: 0.02, seed: 11, stars: 3000}
+  - id: middle
+    transform: {translation: [0, 1.4, -5]}
+  - id: ground
+    transform: {translation: [0, -0.1, -6], scale: [9, 0.1, 9]}
+    mesh: {shape: box, color: [0.2, 0.19, 0.18]}
+  - id: wall
+    transform: {translation: [0, 2.5, -12], scale: [9, 2.5, 0.1]}
+    mesh: {shape: box, color: [0.4, 0.36, 0.32]}
+  - id: key
+    transform: {translation: [2.5, 3.5, -2.5]}
+    light: {type: point, color: [1, 0.86, 0.7], lumens: 3000, range: 12}
+  - id: back
+    transform: {translation: [0, 3.6, -9.5]}
+    light: {type: point, color: [0.6, 0.75, 1], lumens: 3000, range: 9}
+  - id: rod-1
+    transform: {translation: [-0.1, 1.4, -1.5], rotation: [0, 0, 0.12], scale: [0.002, 1, 0.002]}
+    mesh: {shape: box, color: [0.75, 0.75, 0.78]}
+  - id: rod-2
+    transform: {translation: [0.14, 1.4, -1.5], rotation: [0, 0, -0.35], scale: [0.002, 1, 0.002]}
+    mesh: {shape: box, color: [0.1, 0.1, 0.11]}
+  - id: near-ball
+    transform: {translation: [0.48, 1.22, -1.7], scale: [0.17, 0.17, 0.17]}
+    mesh: {shape: icosphere, color: [0.08, 0.1, 0.16], material: materials/effects/glass.material.yaml}
+  - id: near-flame
+    transform: {translation: [-0.45, 1.4, -1.7], rotation: [1.5707963, 0, 0]}
+    particles:
+      material: materials/effects/camp-fire.material.yaml
+      rate: 1.5
+      lifetime: 2.6
+      lifetimeJitter: 0.35
+      speed: 0
+      radius: 0.013
+      overLife:
+        - {at: 0, size: 0.42, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.25, size: 0.42, color: [1, 1, 1, 1], opacity: 0.8}
+        - {at: 0.7, size: 0.42, color: [1, 1, 1, 1], opacity: 0.8}
+        - {at: 1, size: 0.42, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.06
+      capacity: 16
+      seed: 3
+      warm: true
+  - id: near-flame-light
+    transform: {translation: [-0.45, 1.4, -1.6]}
+    light: {type: point, flame: materials/effects/camp-fire.material.yaml, lumens: 150, range: 4}
+  - id: crate
+    transform: {translation: [0, 0.75, -5], rotation: [0, 0.4, 0], scale: [0.55, 0.75, 0.55]}
+    mesh: {shape: box, color: [0.6, 0.45, 0.3], material: materials/trims/hull.material.yaml}
+  - id: post-red
+    transform: {translation: [-0.45, 1.9, -5], scale: [0.05, 0.4, 0.05]}
+    mesh: {shape: box, color: [0.8, 0.1, 0.08]}
+  - id: post-white
+    transform: {translation: [0, 1.9, -5], scale: [0.03, 0.4, 0.03]}
+    mesh: {shape: box, color: [0.85, 0.85, 0.85]}
+  - id: post-blue
+    transform: {translation: [0.45, 1.9, -5], scale: [0.05, 0.4, 0.05]}
+    mesh: {shape: box, color: [0.1, 0.25, 0.85]}
+  - id: middle-pane
+    transform: {translation: [0.75, 1.5, -4.2], rotation: [0, -0.3, 0], scale: [0.5, 0.8, 0.01]}
+    mesh: {shape: box, color: [0.5, 0.55, 0.6], material: materials/effects/glass.material.yaml}
+  - id: sparks
+    transform: {translation: [-1.1, 1.2, -5], rotation: [1.5707963, 0, 0]}
+    particles:
+      rate: 60
+      lifetime: 0.9
+      lifetimeJitter: 0.5
+      speed: 1.6
+      speedJitter: 0.6
+      spread: 0.7
+      drag: 0.8
+      size: [0.03, 0.01]
+      stretch: 0.03
+      color: [1, 0.62, 0.25, 900]
+      colorEnd: [1, 0.3, 0.05, 0]
+      capacity: 128
+      seed: 9
+      warm: true
+  - id: far-flame
+    transform: {translation: [-2.2, 1.6, -11], rotation: [1.5707963, 0, 0]}
+    particles:
+      material: materials/effects/camp-fire.material.yaml
+      rate: 1.5
+      lifetime: 2.6
+      lifetimeJitter: 0.35
+      speed: 0
+      radius: 0.051
+      overLife:
+        - {at: 0, size: 1.7, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.25, size: 1.7, color: [1, 1, 1, 1], opacity: 0.8}
+        - {at: 0.7, size: 1.7, color: [1, 1, 1, 1], opacity: 0.8}
+        - {at: 1, size: 1.7, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.06
+      capacity: 16
+      seed: 7
+      warm: true
+  - id: far-flame-light
+    transform: {translation: [-2.2, 1.6, -10.6]}
+    light: {type: point, flame: materials/effects/camp-fire.material.yaml, lumens: 1200, range: 6}
+  - id: far-ball
+    transform: {translation: [2.3, 1.3, -11], scale: [0.7, 0.7, 0.7]}
+    mesh: {shape: icosphere, color: [0.08, 0.1, 0.16], material: materials/effects/glass.material.yaml}
+  - id: far-smoke
+    transform: {translation: [0.9, 0.3, -10.8], rotation: [1.5707963, 0, 0]}
+    particles:
+      rate: 8
+      lifetime: 5
+      lifetimeJitter: 0.3
+      speed: 0.6
+      speedJitter: 0.5
+      spread: 0.3
+      radius: 0.15
+      drag: 0.25
+      size: [0.3, 1.2]
+      color: [0, 0, 0, 0]
+      colorEnd: [0, 0, 0, 0]
+      opacity: 0.6
+      albedo: [0.55, 0.55, 0.56]
+      capacity: 64
+      seed: 5
+      warm: true
+  - id: lamp-1
+    transform: {translation: [-2.6, 2.9, -11.2], scale: [0.035, 0.035, 0.035]}
+    mesh: {shape: icosphere, color: [1, 0.72, 0.4], material: materials/effects/lamp.material.yaml}
+  - id: lamp-2
+    transform: {translation: [-1.7, 3.3, -11.2], scale: [0.035, 0.035, 0.035]}
+    mesh: {shape: icosphere, color: [0.4, 0.75, 1], material: materials/effects/lamp.material.yaml}
+  - id: lamp-3
+    transform: {translation: [-0.7, 3, -11.2], scale: [0.035, 0.035, 0.035]}
+    mesh: {shape: icosphere, color: [1, 0.85, 0.6], material: materials/effects/lamp.material.yaml}
+  - id: lamp-4
+    transform: {translation: [0.3, 3.4, -11.2], scale: [0.035, 0.035, 0.035]}
+    mesh: {shape: icosphere, color: [1, 0.3, 0.2], material: materials/effects/lamp.material.yaml}
+  - id: lamp-5
+    transform: {translation: [1.2, 3.05, -11.2], scale: [0.035, 0.035, 0.035]}
+    mesh: {shape: icosphere, color: [0.5, 1, 0.6], material: materials/effects/lamp.material.yaml}
+  - id: lamp-6
+    transform: {translation: [2.1, 3.35, -11.2], scale: [0.035, 0.035, 0.035]}
+    mesh: {shape: icosphere, color: [1, 0.72, 0.4], material: materials/effects/lamp.material.yaml}
+  - id: lamp-7
+    transform: {translation: [3, 2.95, -11.2], scale: [0.035, 0.035, 0.035]}
+    mesh: {shape: icosphere, color: [0.9, 0.9, 1], material: materials/effects/lamp.material.yaml}
+  - id: camera
+    camera:
+      fov: 30
+      near: 0.1
+      active: true
+      orbit: {target: middle, distance: 5, yaw: 0, pitch: 0, minDistance: 1}

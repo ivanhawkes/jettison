@@ -174,7 +174,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
     any [haze](#haze), **`haze`** (graphics) lays it over the surfaces and the sky between the copies, and they have one too.
 11. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics), then the passes of
     [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), up to **`particle-light`**, which
-    make the frame out of this one's samples and the last frame, the outlines' edges smoothed with the rest.
+    make the frame out of this one's samples and the last frame, the outlines' edges smoothed with the rest. While a sequence
+    shows a lens **`lens-layers`** (graphics), before the last, lays the [depths of what is transparent](rendering-effects.md#what-is-transparent).
     **`exposure-meter`** (compute, `meter`) then measures it, where the scene's exposure adapts.
 12. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
 13. **`depth-of-field`** (graphics). At half the frame's size, a cinematic's blur gathered over each

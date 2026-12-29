@@ -189,13 +189,17 @@ vec3 RenderPositionHere()
 	           ViewDepthOfReversed(gl_FragCoord.z, frame.clusterDepth.x));
 }
 
+#ifdef LENS_LAYER
+#include "lens_layer.glsl"
+#else
 layout(location = 0) out vec4 outColor;
+#endif
 #ifdef GLOSSY
 // What the glossy reflections' passes take from the opaque pass (lighting.glsl): what is to be traced from the pixel, and
 // the root of the weight its reflection is multiplied by. No blended surface is built so.
 layout(location = 1) out uvec2 outGlossyPixel;
 layout(location = 2) out vec4 outGlossyWeight;
-#elif !defined(TRIPLANAR)
+#elif !defined(TRIPLANAR) && !defined(LENS_LAYER)
 // What a blended surface lets through of what is behind it (ALPHA_BLEND), which the transparent pass's
 // blend multiplies it by (BlendMode::Transmissive); no other pipeline blends with it.
 layout(location = 0, index = 1) out vec4 outThrough;
@@ -234,6 +238,10 @@ vec4 LobeTexture(uint slot)
 // before the surface is taken off it, to be laid over all the surface shows.
 vec3 OpaqueBehind(vec3 renderPosition, float roughness, float ior)
 {
+#ifdef LENS_LAYER
+	// Its own light alone.
+	return vec3(0.0);
+#endif
 	vec4 clip = frame.projection * frame.view * vec4(renderPosition, 1.0);
 	vec2 coordinate = clamp(clip.xy / clip.w * 0.5 + 0.5, vec2(0.0), vec2(1.0));
 	float level =
@@ -684,6 +692,10 @@ void main()
 	              (lobes.mask & ~kLobeSpecular) == 0u;
 	if (DrawsFringe() && albedo.a <= 0.0)
 		darkensOnly = true;
+#ifdef LENS_LAYER
+	// A blended one counts by its coverage, whatever its light.
+	darkensOnly = darkensOnly || (kVariants & kVariantAlphaBlend) != 0u;
+#endif
 #ifdef RAY_QUERY
 	blendedStrand = DrawsFringe() && !HairAtBest();
 #endif
@@ -720,6 +732,18 @@ void main()
 	// Once the colour is made, so every derivative it took was taken with the whole quad.
 	if ((!kDepthLaid || DrawsFringe()) && FadedOut(fragFade))
 		discard;
+#ifdef LENS_LAYER
+	float coverage = clamp(albedo.a, 0.0, 1.0);
+	if ((kVariants & kVariantAlphaBlend) == 0u)
+	{
+		if ((kVariants & kVariantAlphaTest) != 0u && albedo.a < kHalfCovered)
+			discard;
+		// What is behind it is seen through it, but for as much as it is rough: that is seen at its surface.
+		coverage = 1.0 - lobes.transmission * (1.0 - surface.metallic) *
+		                     (1.0 - TransmissionRoughness(surface.roughness, lobes.transmissionIor));
+	}
+	LayLens(gl_FragCoord.z, colour * coverage, coverage);
+#else
 #ifndef TRIPLANAR
 	// The wrinkles' debug view shows their weights in place of the light, through the outputs a blended
 	// surface writes too, so it covers what is behind it as its shading would.
@@ -765,5 +789,6 @@ void main()
 	// for one seen through.
 	if (mirrors && shownBehind > 0.0)
 		outColor.a = -shownBehind;
+#endif
 #endif
 }

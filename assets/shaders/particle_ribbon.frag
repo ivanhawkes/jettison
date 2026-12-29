@@ -36,8 +36,12 @@ layout(location = 2) in vec3 fragRenderPosition;
 layout(location = 3) in vec3 fragVeilLight;
 layout(location = 4) in vec3 fragVeilThrough;
 
+#ifdef LENS_LAYER
+#include "lens_layer.glsl"
+#else
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outThrough;
+#endif
 
 vec4 PictureTexel(uint word)
 {
@@ -75,10 +79,14 @@ void main()
 	    emitter.layering.y);
 	cover *= fragColor.a * shown;
 	vec3 light = Exposed(fragColor.rgb * tint * (glow * shown));
+#ifdef LENS_LAYER
+	LayLens(gl_FragCoord.z, light, cover);
+#else
 	if (emitter.albedo.a != 0.0 && cover > 0.0)
 		light += emitter.albedo.rgb * tint * ShadeVolume(fragRenderPosition) * cover;
 	if (kHazed)
 		light = light * fragVeilThrough + Exposed(fragVeilLight) * cover;
 	outColor = vec4(light, LaidOver(light));
 	outThrough = vec4(vec3(1.0 - cover), 1.0);
+#endif
 }

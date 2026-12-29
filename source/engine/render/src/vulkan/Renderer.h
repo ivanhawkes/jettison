@@ -1087,7 +1087,7 @@ class Renderer : private GradeTables
 	// rest are.
 	void RecordMeshBatch(
 	    VkCommandBuffer commandBuffer, const DrawBatch &batch, VkPipeline &boundPipeline,
-	    const Model *&boundModel, bool opaque, bool glossy = false);
+	    const Model *&boundModel, bool opaque, bool glossy = false, bool lens = false);
 
 	// Whether the view draws something that leaves a glossy reflection.
 	bool DrawsGlossy();
@@ -1099,7 +1099,16 @@ class Renderer : private GradeTables
 	// shadows.
 	void BindRays(VkCommandBuffer commandBuffer) const;
 
-	void RecordTransparent(VkCommandBuffer commandBuffer, VkPipeline particlePipeline, bool lightAlone);
+	// Which of them, and for what: all but the particles that are light alone, those, or all again for
+	// the depths depth of field counts them by.
+	enum class Transparents
+	{
+		Frame,
+		LightAlone,
+		LensLayers
+	};
+	void RecordTransparent(
+	    VkCommandBuffer commandBuffer, VkPipeline particlePipeline, Transparents which);
 
 	// What is drawn over the opaque surfaces and the sky: the transparent draws, then the lines.
 	void RecordOverOpaque(
@@ -1217,6 +1226,16 @@ class Renderer : private GradeTables
 
 	// Over the frame; or their shapes' movement over the motion.
 	void RecordOutlines(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool motion) const;
+
+	// Whether the view's frame has depth of field, which the window's alone may.
+	bool HasLens() const
+	{
+		return m_depthOfFieldShown > 0.0f && IsWindowView();
+	}
+
+	// The depths of what is transparent, by how much each counts, over the image the frame's motion was
+	// in, which nothing reads after the resolve.
+	void RecordLensLayers(const ViewFrame &frame, VkCommandBuffer commandBuffer);
 
 	void RecordDepthOfField(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
@@ -1472,6 +1491,12 @@ class Renderer : private GradeTables
 	PipelineRef m_particleVolumePipeline;
 	PipelineRef m_ribbonPipeline;
 	PipelineRef m_rayRibbonPipeline;
+
+	// Their kLensVariantSuffix variants.
+	PipelineRef m_lensParticlePipeline;
+	PipelineRef m_lensParticlePicturePipeline;
+	PipelineRef m_lensParticleVolumePipeline;
+	PipelineRef m_lensRibbonPipeline;
 	PipelineRef m_deformPipeline;
 	PipelineRef m_pyramidPipeline;
 
@@ -1778,6 +1803,7 @@ class Renderer : private GradeTables
 	uint32_t m_glossyBlurPass{kNoPass};
 	uint32_t m_hazePass{kNoPass};
 	uint32_t m_shaftsPass{kNoPass};
+	uint32_t m_lensLayersPass{0};
 	uint32_t m_depthOfFieldPass{0};
 	uint32_t m_viewsPass{0};
 	uint32_t m_viewOutputPass{0};

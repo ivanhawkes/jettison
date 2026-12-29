@@ -45,8 +45,12 @@ layout(location = 9) flat in mat3 fragLean;
 layout(location = 12) flat in vec3 fragVeilLight;
 layout(location = 13) flat in vec3 fragVeilThrough;
 
+#ifdef LENS_LAYER
+#include "lens_layer.glsl"
+#else
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outThrough;
+#endif
 
 // How wide a part of a puff is lit at a pixel of it, of its radius, where its light is worked out at each.
 const float kPixelPuffShare = 0.25;
@@ -135,6 +139,9 @@ void main()
 	vec3 light = Exposed(fragColor.rgb * texel.glow) * shown;
 	if (kHazed)
 		light *= fragVeilThrough;
+#ifdef LENS_LAYER
+	LayLens(gl_FragCoord.z, light, cover);
+#else
 	float laid = emitter.layering.z != 0.0 ? PassingLight(light) : LaidOver(light);
 	if (emitter.albedo.a != 0.0 && cover > 0.0)
 	{
@@ -168,4 +175,5 @@ void main()
 	}
 	outColor = vec4(light, laid);
 	outThrough = vec4(vec3(1.0 - cover), 1.0);
+#endif
 }

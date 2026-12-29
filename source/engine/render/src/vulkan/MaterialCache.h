@@ -163,6 +163,11 @@ struct MaterialBinding
 	// fringe (Renderer::RecordOverlaidMotion); empty for others.
 	PipelineRef overlaidMotionPipeline;
 
+	// What leaves depth of field the depth of what the transparent pass draws of it, the program's
+	// kLensVariantSuffix variant (Renderer::RecordLensLayers); empty for others, and where the program
+	// has none.
+	PipelineRef lensPipeline;
+
 	// Whether the opaque pass and the cascades, or the transparent pass, draw something of it.
 	bool DrawnIn(bool transparentPass) const
 	{
@@ -586,6 +591,10 @@ class MaterialCache
 		// (kGlossyVariantSuffix).
 		bool glossyVariant{false};
 
+		// And, of one that may be transparent, one that leaves depth of field its depth
+		// (kLensVariantSuffix).
+		bool lensVariant{false};
+
 		// What a primitive with no material binds, but its block: the default program's alone.
 		Binding pipelines;
 	};
@@ -609,13 +618,16 @@ class MaterialCache
 	std::optional<std::string> UnpairedCoverage(
 	    const std::string &name, const Geometry::ProgramDefinition &definition);
 
-	// Whether the program has a variant under a suffix, one that traces, of the same mount as its
-	// own fragment stage, so a mod that replaces the one is not drawn with the other; logged where it
-	// has none, with what it goes without, and always false where nothing is traced.
+	// Whether the program has a variant under a suffix, of the same mount as its own fragment stage, so
+	// a mod that replaces the one is not drawn with the other; logged where it has none, with what it
+	// goes without.
 	bool HasVariant(const std::string &name, const char *suffix, const char *without);
 
 	// What the programs that write such movement draw with (MaterialBinding::overlaidMotionPipeline).
 	RenderState OverlaidMotionState(VkCullModeFlags cullMode) const;
+
+	// And those that leave depth of field their depth (MaterialBinding::lensPipeline).
+	RenderState LensState(VkCullModeFlags cullMode) const;
 
 	// The pipelines of a program built with the variants a material uses, and by whether it may mirror
 	// (Geometry::MayMirror), asked for the first time and listed in asked: what a binding binds but its

@@ -38,13 +38,22 @@ layout(location = 6) flat in float fragShare;
 layout(location = 7) flat in vec3 fragVeilLight;
 layout(location = 8) flat in vec3 fragVeilThrough;
 
+#ifdef LENS_LAYER
+#include "lens_layer.glsl"
+#else
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outThrough;
+#endif
 
 // How far apart a pixel's samples are along its ray, in texels of the volume. The four pixels of a quad take theirs at
 // a quarter of that from one another and share what they find. As far on every ray, so that no line shows where one has a
 // sample more than the next.
+#ifdef LENS_LAYER
+// What it counts as is smooth, and wants no more.
+const float kSampleTexels = 40.0;
+#else
 const float kSampleTexels = 10.0;
+#endif
 const float kQuad = 4.0;
 // How much the surfaces of a quad's pixels differ in depth, as a share of it, for each to take all four's samples itself,
 // so that a flame behind an edge is not laid over what is before it.
@@ -146,6 +155,8 @@ void main()
 
 	vec3 light = vec3(0.0);
 	float through = 1.0;
+	// The depths its light is from, each times its share.
+	float depths = 0.0;
 	// How thick to light the hottest flame is over that depth.
 	float thick = -log(clamp(1.0 - fragColor.a, kLeastClear, 1.0));
 	float at = span.x + stride * start;
@@ -159,10 +170,16 @@ void main()
 		// The flame hides some of its own light within a step, so a long one gives no more than short ones do.
 		float hides = max(shown * heat * thick, kLeastHidden);
 		float passes = exp(-hides);
-		light += HeatLight(material, kParticleHeats, heat) * (through * shown * (1.0 - passes) / hides);
+		vec3 step = HeatLight(material, kParticleHeats, heat) * (through * shown * (1.0 - passes) / hides);
+		light += step;
+		depths += LaidOver(step) * at;
 		through *= passes;
 	}
 	vec4 mean = alone ? vec4(light, through) : QuadMean(vec4(light, through), quarter);
+#ifdef LENS_LAYER
+	float given = LaidOver(light);
+	LayLens(given > 0.0 ? nearPlane * given / depths : 0.0, Exposed(mean.rgb * fragColor.rgb), 1.0 - mean.a);
+#else
 	light = Exposed(mean.rgb * fragColor.rgb);
 	if (kHazed)
 		light = Hazed(Veil(fragVeilLight, fragVeilThrough), light, vec3(mean.a));
@@ -171,4 +188,5 @@ void main()
 	float kept = mean.a < kMostlyHidden ? 0.0 : 1.0;
 	outColor = vec4(light, (emitter.layering.z != 0.0 ? PassingLight(light) : LaidOver(light)) + 1.0 - kept);
 	outThrough = vec4(vec3(mean.a), kept);
+#endif
 }

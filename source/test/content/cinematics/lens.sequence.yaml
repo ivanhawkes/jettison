@@ -1,0 +1,17 @@
+# The focus pulled over the lens's bench (scene/lens.yaml): from its middle to what is near, then to what is far and
+# back, through a 30-degree lens at f/1. At 0 s, 4 s and 8 s it rests on each.
+version: 1
+shots:
+  - duration: 14
+    rail: [[0, 1.5, 0]]
+    lookAt: [0, 1.6, -5]
+    fov: [30]
+    aperture: 1
+    focus:
+      - {time: 0, value: 5}
+      - {time: 2, value: 5}
+      - {time: 4, value: 1.6, easing: inOutCubic}
+      - {time: 6, value: 1.6}
+      - {time: 8.5, value: 11, easing: inOutCubic}
+      - {time: 11, value: 11}
+      - {time: 13, value: 5, easing: inOutCubic}
