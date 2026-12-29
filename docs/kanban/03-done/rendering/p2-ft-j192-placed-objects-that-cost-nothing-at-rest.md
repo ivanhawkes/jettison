@@ -25,7 +25,7 @@ and uploads, moved or not.
 
 ## What it came to
 
-Closed on 2026-12-29 **with its bar not met**: 50,000 objects at rest take some 3 to 5 ms of the main thread, and not 0.1, where they took over 50. What they cost goes by their 100 models and no longer by the things, and [where it ended](#what-goes-by-the-models)
+Closed on 2026-12-29 **with its bar not met**: 50,000 objects at rest take some 2 ms of the main thread, and not 0.1, where they took over 50. What they cost goes by their 100 models and no longer by the things, and [where it ended](#what-goes-by-the-models)
 says why it was left there. No world hash moved. One capture did: [`ground-hill`](../../../../source/test/frames/views.txt)'s reference has its still things where their rows put them.
 
 What is left is on other cards: a cluster's coming, its going and a cut, with the 5 ms of the crossing, on [J199](../../01-to-do/rendering/p3-ft-j199-clusters-come-and-go-in-short-frames.md), and the sixth step of the design, trees thinned out far off, on
@@ -190,19 +190,18 @@ By the cascades at 50,000 (`--no-ray-shadows`), `render` went from 28.4 to 12.1 
 A hundred models under each of four holders, with some 3.4 mesh nodes each, are 1,346 runs of 340 meshes. **What does not change is kept** from frame to frame: the runs, their groups' bounds and their order by model, while every holder is whole and where it was. What the materials and the rays look up goes by the mesh
 and not by the run, and is looked up once a frame. How many texels are wanted, which the camera changes, is worked out on the workers.
 
-Before and after, one after the other on the RTX 5070 Ti at 1440p, in ms at the median. **Roughly:** other work was on the machine, so they compare with one another and not with the table above, and are to be taken again on a quiet one:
+Before and after on the RTX 5070 Ti at 1440p, in ms at the median. The lanes were stopped, but for the last column, which is **rough**: other work was on the machine, and an empty level took 2.8 beside it.
 
-| At rest, by rays | none | 10,000 | 50,000, before and after | 100,000 |
+| At rest, by rays | none | 10,000 | 50,000, before and after | 100,000, roughly |
 | --- | --- | --- | --- | --- |
-| `render` | 2.8 | 5.7 | 8.9 to 7.5 | 8.3 |
-| `render.collect` | 0.17 | 0.81 | 1.0 to 1.2 | 0.72 |
-| `render.materials` | 1.2 | 1.7 | 3.0 to 2.4 | 3.3 |
-| `render.write` | 0.60 | 1.5 | 2.4 to 1.6 | 2.0 |
-| `render.instances`, in it | 0.06 | 0.23 | 0.83 to 0.26 | 0.34 |
-| `render.record` | 0.50 | 0.93 | 0.89 to 0.93 | 0.97 |
-| `render.stills`, part of the others | 0.00 | 0.53 | 2.9 to 1.1 | 1.4 |
+| `render` | 2.72 | 4.35 | 6.79 to 4.79 | 8.3 |
+| `render.collect` | 0.16 | 0.43 | 0.45 to 0.44 | 0.72 |
+| `render.materials` | 1.20 | 1.48 | 2.70 to 1.74 | 3.3 |
+| `render.write` | 0.58 | 1.16 | 1.90 to 1.36 | 2.0 |
+| `render.instances`, in it | 0.05 | 0.18 | 0.68 to 0.22 | 0.34 |
+| `render.record` | 0.49 | 0.75 | 0.70 to 0.70 | 0.97 |
 
-**It ends here, and 0.1 ms is not in reach of this design.** The first 10,000 cost 2.9 ms and the next 90,000 only 2.5: it is the meshes that cost. By a profile of the main thread the 50,000 add some 2.7 ms, and no part of it is large: the draws' collecting 0.6, the write 0.6 (the rays' surfaces 0.2 and which are
+**It ends here, and 0.1 ms is not in reach of this design.** The first 10,000 cost 1.6 ms and the next 40,000 only 0.4: it is the meshes that cost. By a profile of the main thread, on a busier machine, the 50,000 add some 2.7 ms, and no part of it is large: the draws' collecting 0.6, the write 0.6 (the rays' surfaces 0.2 and which are
 chosen 0.15, the views' plans 0.14), the materials 0.5 (the texels wanted 0.3), the recording 0.5 (a call a mesh, a primitive and a pass), and the rest in loading, streaming and levels by the model. That is some 8 microseconds a mesh, spread over what every
 model goes through, still or not. To bring it under 0.1 each of those would have to keep its own answer and know when it no longer holds, and the recording would need one draw for all meshes, their materials read by the device: another renderer, and not a step of this one. A real
 level's models would be shared by more things than these.
