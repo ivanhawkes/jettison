@@ -17,6 +17,7 @@
 #include <jettison/input/Actions.h>
 #include <jettison/scene/Components.h>
 
+#include "LabMidi.h"
 #include "Plan.h"
 #include "Tuning.h"
 
@@ -79,6 +80,10 @@ struct PanelScreen
 	// What the player reads as they walk: where they are, and what the key would do.
 	std::string place{};
 	std::string prompt{};
+
+	// What is listened to by MIDI, empty for nothing, and what has come.
+	std::string midi{};
+	std::vector<MidiRow> notes;
 	bool panel{false};
 	bool helmet{false};
 	bool vacuum{false};
@@ -171,6 +176,11 @@ class LabGame final : public App::Game
 
 	// What the panel shows, whether there is an interface to show it or not.
 	PanelScreen BuildPanel(App::Shell &shell);
+
+	LabMidi &Midi()
+	{
+		return m_midi;
+	}
 
   private:
 	// A loudspeaker as it stands in the scene, what it plays and whether it does, and for one that
@@ -272,6 +282,7 @@ class LabGame final : public App::Game
 		Input::ActionId helmet;
 		Input::ActionId vacuum;
 		Input::ActionId headphones;
+		Input::ActionId listen;
 		std::vector<Input::ActionId> places;
 	};
 	Actions m_actions;
@@ -306,6 +317,8 @@ class LabGame final : public App::Game
 	std::optional<glm::dvec3> m_was;
 	double m_gone{0.0};
 	bool m_left{false};
+
+	LabMidi m_midi;
 
 	bool m_panel{false};
 	bool m_more{false};

@@ -417,6 +417,7 @@ loudspeaker or two and a **plinth**, whose screen says how large the room is, wh
 | V | Lets the air out of doors out, so that there is a [vacuum](audio.md#a-vacuum-outside) about the cabin, or back in |
 | P | Has it heard by [headphones](audio.md#headphones), or by speakers again. Not saved here; the console's `headphones on` is |
 | 1 to 8 | Goes to a room, the yard or the cabin |
+| M | Shows the notes and pedals played on every [MIDI](ui.md#midi) instrument plugged in; again, with music and [each note's place in it](audio.md#the-time-of-a-note); again, off. `midi <off\|on\|along>` in the console |
 | Tab | The panel, and the mouse with it; hold the right button to look about meanwhile |
 | X | Goes between A and B |
 

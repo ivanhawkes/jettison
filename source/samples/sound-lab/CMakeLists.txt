@@ -3,6 +3,8 @@
 add_library(jettison_sample_sound_lab STATIC
 	src/LabGame.cpp
 	src/LabGame.h
+	src/LabMidi.cpp
+	src/LabMidi.h
 	src/LabScreens.cpp
 	src/LabWorld.cpp
 	src/LabWorld.h

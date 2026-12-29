@@ -207,6 +207,7 @@ void LabGame::Register(App::Shell &shell)
 	m_actions.helmet = button("lab_helmet", Character('h'));
 	m_actions.vacuum = button("lab_vacuum", Character('v'));
 	m_actions.headphones = button("lab_headphones", Character('p'));
+	m_actions.listen = button("lab_listen", Character('m'));
 	for (std::size_t place = 0; place < Places().size(); ++place)
 		m_actions.places.push_back(
 		    button(std::format("lab_place_{}", place + 1), Character(static_cast<char>('1' + place))));
@@ -224,6 +225,20 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 	    "<on|off>|swap|away|save|say|talk|helmet <on|off>|vacuum <on|off>|headphones <on|off>",
 	    [this, &shell](Console::Console &on, std::span<const std::string> arguments)
 	    { Command(arguments, on, shell); });
+	console.RegisterCommand(
+	    "midi",
+	    "Shows what is played on the instruments plugged in: midi <off|on|along>, along with music",
+	    [this, &shell](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    const std::string_view what = arguments.size() == 1 ? arguments[0] : std::string_view{};
+		    if (what != "off" && what != "on" && what != "along")
+			    throw std::invalid_argument{"takes off, on or along"};
+		    m_midi.Listen(
+		        what == "off"  ? Listening::Off
+		        : what == "on" ? Listening::On
+		                       : Listening::Along,
+		        shell.Audio());
+	    });
 }
 
 
@@ -603,6 +618,13 @@ void LabGame::GoTo(App::Shell &shell, std::size_t place)
 void LabGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 {
 	MatchLoudness(shell);
+	m_midi.Update(shell.Audio());
+	if (input.WasPressedThisFrame(m_actions.listen))
+		m_midi.Listen(
+		    m_midi.IsListening() == Listening::Off  ? Listening::On
+		    : m_midi.IsListening() == Listening::On ? Listening::Along
+		                                            : Listening::Off,
+		    shell.Audio());
 	if (input.WasPressedThisFrame(m_actions.panel))
 		m_panel = !m_panel;
 	shell.HoldMouse(!m_panel || input.IsPressed(m_actions.drag));

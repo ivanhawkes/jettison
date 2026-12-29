@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
@@ -26,6 +27,7 @@
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/host/Session.h>
 #include <jettison/input/Actions.h>
+#include <jettison/input/Midi.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/physics/Character.h>
 #include <jettison/resource/ResourceManager.h>
@@ -934,4 +936,36 @@ TEST_CASE("Saving: a key is changed, added or taken out, and all else in the fil
 	    "modes:\n  - {hertz: 50}\n# Its end.\namount: 1\n");
 	CHECK(WithKey(list, "modes", {}) == "# Its end.\namount: 1\n");
 	CHECK(Written(1070.0f) == "1070");
+}
+
+
+TEST_CASE("The lab: notes that are fed are shown with their times and their place in the music")
+{
+	Played lab;
+	const auto shown = [&] { return lab.game.BuildPanel(lab.shell); };
+	CHECK(shown().midi.empty());
+	Input::MidiInput &port = lab.game.Midi().Port();
+	const std::chrono::steady_clock::time_point struck{std::chrono::milliseconds{12000}};
+	port.Feed({.at = struck, .port = 0, .bytes = {0x90, 60, 87}});
+	port.Feed({.at = struck, .port = 0, .bytes = {0xFE}});
+	port.Feed({.at = struck + std::chrono::milliseconds{100}, .port = 0, .bytes = {0xB0, 64, 127}});
+	port.Feed({.at = struck + std::chrono::milliseconds{250}, .port = 0, .bytes = {0x80, 60, 0}});
+	port.Feed({.at = struck + std::chrono::milliseconds{500}, .port = 0, .bytes = {0x90, 70, 1}});
+	lab.Frames(1);
+	const std::vector<MidiRow> rows = shown().notes;
+	REQUIRE(rows.size() == 4);
+	CHECK(rows[3].what == "C4 struck, 87");
+	CHECK(rows[3].time == "0.0000");
+	CHECK(rows[3].since.empty());
+	CHECK(rows[2].what == "Sustain pedal, 127");
+	CHECK(rows[2].time == "0.1000");
+	CHECK(rows[1].what == "C4 let go");
+	CHECK(rows[0].what == "A#4 struck, 1");
+	CHECK(rows[0].since == "500.0");
+	CHECK(rows[0].music.empty());
+	CHECK_FALSE(shown().midi.empty());
+	for (int note = 0; note < 100; ++note)
+		port.Feed({.at = struck, .port = 0, .bytes = {0x90, 60, 87}});
+	lab.Frames(1);
+	CHECK(shown().notes.size() == 14);
 }

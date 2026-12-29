@@ -1,0 +1,83 @@
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <jettison/audio/AudioSystem.h>
+#include <jettison/input/Midi.h>
+
+namespace Jettison::SoundLab
+{
+// A note or a pedal as the display has it, the last come first: when, after the first of all; what;
+// after the note struck before, in milliseconds; where in the music; how long after it came it was
+// shown, in milliseconds; and from what port.
+struct MidiRow
+{
+	std::string time{};
+	std::string what{};
+	std::string since{};
+	std::string music{};
+	std::string shown{};
+	std::string from{};
+
+	bool operator==(const MidiRow &) const = default;
+};
+
+enum class Listening : std::uint8_t
+{
+	Off,
+	On,
+
+	// With music to play to, whose place each note then has.
+	Along
+};
+
+// What is played on the instruments plugged in, for whoever sits at one to see that it comes, and when.
+class LabMidi
+{
+  public:
+	// Null where there is no sound, and then there is no music.
+	void Listen(Listening listening, Audio::AudioSystem *pAudio);
+
+	Listening IsListening() const
+	{
+		return m_listening;
+	}
+
+	// Once a frame.
+	void Update(const Audio::AudioSystem *pAudio);
+
+	// Empty for one that is off and has been given nothing.
+	std::string Said(const Audio::AudioSystem *pAudio) const;
+
+	std::vector<MidiRow> Rows() const;
+
+	// For a performance that is fed.
+	Input::MidiInput &Port()
+	{
+		return *m_midi;
+	}
+
+  private:
+	using Clock = std::chrono::steady_clock;
+
+	void OpenAll();
+
+	Listening m_listening{Listening::Off};
+	std::optional<Input::MidiInput> m_midi{std::in_place};
+
+	// By the number each has.
+	std::vector<std::string> m_ports;
+	std::optional<Clock::time_point> m_looked;
+	Audio::SourceHandle m_music;
+	std::optional<Clock::time_point> m_first;
+	std::optional<Clock::time_point> m_struck;
+	std::deque<MidiRow> m_rows;
+};
+} // namespace Jettison::SoundLab
