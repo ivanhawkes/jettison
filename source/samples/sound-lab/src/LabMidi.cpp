@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <utility>
 
 namespace Jettison::SoundLab
 {
@@ -74,6 +75,8 @@ void LabMidi::Close()
 	m_midi.emplace();
 	m_ports.clear();
 	m_clocks.clear();
+	m_keys = {};
+	m_connected = 0;
 }
 
 
@@ -133,8 +136,16 @@ void LabMidi::Update(const Audio::AudioSystem *pAudio)
 	const Clock::time_point now = Clock::now();
 	if (m_listening != Listening::Off && now - m_looked.value_or(now) >= kLook)
 		OpenAll();
+
+	// What is held on an instrument that is pulled out is let go by no message.
+	std::ptrdiff_t connected = 0;
+	for (std::uint32_t port = 0; port < m_ports.size(); ++port)
+		connected += m_midi->Connected(port) ? 1 : 0;
+	if (std::exchange(m_connected, connected) > connected)
+		m_keys = {};
 	for (const Input::MidiMessage &message : m_midi->Take())
 	{
+		m_keys.Hear(message, now);
 		m_clocks.try_emplace(message.port, message.port).first->second.Hear(message);
 		MidiRow row;
 		if (const std::optional<Input::MidiNote> note = Input::NoteOf(message))

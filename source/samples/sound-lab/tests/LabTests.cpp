@@ -1022,7 +1022,7 @@ TEST_CASE("The lab: a pattern and a clock go to a port once each is asked for, i
 	CHECK(send.Said().empty());
 	send.TurnDelay(std::chrono::milliseconds{-20});
 	send.OpenTo([&](const Input::MidiMessage &message) { sent.push_back(message); });
-	CHECK(send.Said() == "Sending to a test: pattern off, clock off, 20 ms early");
+	CHECK(send.Said() == "Sending to no port, to be seen here: pattern off, clock off, 20 ms early");
 
 	// With no device the music's time is what has been mixed.
 	std::vector<float> mixed(Audio::kMixChannels * Audio::kMixRate / 100);
@@ -1047,7 +1047,7 @@ TEST_CASE("The lab: a pattern and a clock go to a port once each is asked for, i
 	CHECK(sent.empty());
 	send.SetPattern(true);
 	send.SetClock(true);
-	CHECK(send.Said() == "Sending to a test: pattern on, clock on, 20 ms early");
+	CHECK(send.Said() == "Sending to no port, to be seen here: pattern on, clock on, 20 ms early");
 	play(400);
 	CHECK(count(0x90) == 8);
 	CHECK(count(0xFB) == 1);
@@ -1075,7 +1075,7 @@ TEST_CASE("The lab: a pattern and a clock go to a port once each is asked for, i
 
 	// Another port, or the same again, is sent nothing until it is asked for.
 	send.OpenTo([&](const Input::MidiMessage &message) { sent.push_back(message); });
-	CHECK(send.Said() == "Sending to a test: pattern off, clock off, 20 ms early");
+	CHECK(send.Said() == "Sending to no port, to be seen here: pattern off, clock off, 20 ms early");
 	send.Open({});
 	CHECK(send.Said().empty());
 }
@@ -1096,20 +1096,84 @@ TEST_CASE("The lab: nothing is sent to as it starts, and the keys turn on what a
 	press('c');
 	CHECK(shown().empty());
 	lab.game.Send().OpenTo([](const Input::MidiMessage &) {});
-	CHECK(shown() == "Sending to a test: pattern off, clock off, 0 ms late");
+	CHECK(shown() == "Sending to no port, to be seen here: pattern off, clock off, 0 ms late");
 	press('b');
 	press('.');
-	CHECK(shown() == "Sending to a test: pattern on, clock off, 5 ms late");
+	CHECK(shown() == "Sending to no port, to be seen here: pattern on, clock off, 5 ms late");
 	CHECK(lab.shell.audio->IsPlaying(lab.game.Midi().Music()));
 	press('c');
 	press('b');
 	press(',');
 	press(',');
-	CHECK(shown() == "Sending to a test: pattern off, clock on, 5 ms early");
+	CHECK(shown() == "Sending to no port, to be seen here: pattern off, clock on, 5 ms early");
 	lab.Say("send off");
 	lab.Frames(1);
 	CHECK(shown().empty());
 	CHECK_FALSE(lab.shell.audio->IsPlaying(lab.game.Midi().Music()));
+}
+
+
+TEST_CASE("The lab: what is held and turned by MIDI is seen, what came apart from what is sent")
+{
+	Played lab;
+	const auto shown = [&] { return lab.game.BuildPanel(lab.shell).played; };
+	CHECK(shown().empty());
+	for (const char *message :
+	     {"90 3c 7f", "91 3d 01", "90 15 40", "b0 40 7f", "e0 00 60", "b0 01 7f", "f2 10 00", "c4 20",
+	      "f8"})
+		lab.Say(std::string{"midi feed "} + message);
+
+	// Not whole, and so passed over.
+	lab.Say("midi feed 90");
+	lab.Frames(1);
+	REQUIRE(shown().size() == 1);
+	const PlayedRow came = shown().front();
+	CHECK(came.title == "Received");
+	CHECK_FALSE(came.sent);
+	CHECK(came.last == "Programme 33, channel 5");
+	REQUIRE(came.keys.size() == 88);
+	CHECK(std::ranges::count(came.keys, true, &KeyRow::black) == 36);
+
+	// The 24th white key is middle C, the first of all A0, and the black after C4 the 17th of those.
+	const std::string white = came.keys[1].colour;
+	const std::string black = came.keys[52].colour;
+	CHECK(came.keys[0].colour != white);
+	CHECK(came.keys[23].left == 23.0f);
+	CHECK(came.keys[23].colour != white);
+	CHECK(came.keys[23].colour != came.keys[0].colour);
+	CHECK(came.keys[52 + 16].colour != black);
+	CHECK(
+	    std::ranges::count_if(
+	        came.keys, [&](const KeyRow &key) { return key.colour != (key.black ? black : white); }) ==
+	    3);
+	REQUIRE(came.channels.size() == 16);
+	CHECK(came.channels[0].colour != came.channels[2].colour);
+	CHECK(came.channels[4].colour != came.channels[2].colour);
+	CHECK(came.pedals[0].colour != came.pedals[1].colour);
+	CHECK(came.bend == doctest::Approx(0.75).epsilon(0.01));
+	CHECK(came.modulation == 1.0f);
+	lab.Say("midi feed 80 3c 00");
+	lab.Say("midi feed b1 7b 00");
+	lab.Frames(1);
+	CHECK(shown().front().keys[23].colour == white);
+	CHECK(shown().front().keys[52 + 16].colour == black);
+	CHECK(shown().front().keys[0].colour != white);
+
+	// What is sent is apart, and gone with its port.
+	lab.Say("send test");
+	REQUIRE(shown().size() == 2);
+	CHECK(shown().back().title == "Sent");
+	CHECK(shown().back().sent);
+	lab.game.Send().SetClock(true);
+	Time::MusicClock music;
+	const auto now = std::chrono::steady_clock::now();
+	music.Set(now, 0.0, 120.0);
+	lab.game.Send().Update(nullptr, {}, &music, now);
+	lab.game.Send().Update(nullptr, {}, &music, now + std::chrono::milliseconds{100});
+	CHECK(shown().back().last == "Start");
+	CHECK(shown().front().last == "Controller 123 at 0, channel 2");
+	lab.Say("send off");
+	CHECK(shown().size() == 1);
 }
 
 

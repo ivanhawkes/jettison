@@ -17,6 +17,7 @@
 #include <jettison/input/Actions.h>
 #include <jettison/scene/Components.h>
 
+#include "LabKeys.h"
 #include "LabLive.h"
 #include "LabMidi.h"
 #include "LabSend.h"
@@ -87,6 +88,9 @@ struct PanelScreen
 	std::string midi{};
 	std::vector<MidiRow> notes;
 	std::vector<ClockRow> clocks;
+
+	// All that is held and turned, of what has come and of what is sent, each while there is any.
+	std::vector<PlayedRow> played;
 
 	// What is said of the port that is sent to, empty for none.
 	std::string send{};

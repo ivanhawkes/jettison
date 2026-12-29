@@ -45,6 +45,11 @@ class MidiOutput
 	// by.
 	explicit MidiOutput(std::function<void(const MidiMessage &)> gone);
 	~MidiOutput();
+
+	// Has each message given to this too, as it goes to the machine's ports, for a game to show or to
+	// record: at the Update after its time, and what is let go at the end as this is destroyed.
+	void Tell(std::function<void(const MidiMessage &)> gone);
+
 	MidiOutput(const MidiOutput &) = delete;
 	MidiOutput &operator=(const MidiOutput &) = delete;
 
@@ -97,6 +102,9 @@ class MidiOutput
 	void TellSounding(std::uint32_t number);
 
 	std::function<void(const MidiMessage &)> m_gone;
+
+	// Whether that is all there is, and none of the machine's MIDI.
+	bool m_alone{false};
 	std::unique_ptr<MidiSender> m_pSender;
 	std::vector<std::unique_ptr<Port>> m_ports;
 

@@ -274,8 +274,10 @@ TEST_CASE("MIDI sent: what the kernel has is taken back, and nothing sounds once
 	const std::string name = NameOf("organ");
 	const Instrument organ{name};
 	std::vector<MidiMessage> heard;
+	std::vector<MidiMessage> told;
 	{
 		MidiOutput output;
+		output.Tell([&](const MidiMessage &message) { told.push_back(message); });
 		const std::uint32_t port = output.Open(name + " MIDI 1");
 
 		// A chord each quarter of a second, and a pedal, none of them let go.
@@ -311,6 +313,17 @@ TEST_CASE("MIDI sent: what the kernel has is taken back, and nothing sounds once
 	Append(heard, organ.Heard());
 	CHECK(SoundingAfter(heard).empty());
 	CHECK(IsStopped(heard));
+
+	// Whoever asked was told of the same.
+	CHECK(SoundingAfter(told).empty());
+	CHECK(IsStopped(told));
+	const auto struck = [](const std::vector<MidiMessage> &messages)
+	{
+		return std::ranges::count_if(
+		    messages, [](const MidiMessage &message)
+		    { return message.bytes[0] == 0x90 && message.bytes[2] != 0; });
+	};
+	CHECK(struck(told) == struck(heard));
 	std::this_thread::sleep_for(1200ms);
 	CHECK(organ.Heard().empty());
 }

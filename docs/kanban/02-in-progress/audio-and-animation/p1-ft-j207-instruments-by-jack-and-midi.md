@@ -45,6 +45,7 @@ Then MIDI sent, for backing parts and to keep other gear in time (the user's, 20
 - **A delay for each port**, early or late. **One way a port**: one that is listened to is not sent to, nor the other way about, and the reason is said.
 - **No note left sounding** as a port or the game ends or it crashes, by `Platform::AtSuddenEnd`. `kill -9` leaves what was struck sounding.
 - **The sound lab** sends to a port chosen by N: a pattern by B, a clock by C, earlier and later by the comma and the full stop.
+- **MIDI seen at a glance** (the user's, 2026-12-30): in [the sound lab](../../../sample-game.md#the-sound-lab) the keys held, channels, pedals, bend and modulation, and the last other message in words, what is received apart from what is sent.
 
 **Met by test**, by the suites `input`, `audio`, `time`, `platform` and `sample-sound-lab`, an instrument being a port the suite makes:
 
@@ -68,11 +69,12 @@ Nothing has yet been played on a real instrument. They are a Roland FP-30X, whos
 1. `scripts/sound-lab.sh`, and press M. The line at the top left names the ports. *Midi Through* is the kernel's own, and stays silent.
 2. Play a note, let it go, press the pedal and let it go. Each is a line: its time in seconds, how hard, and *Shown after*, how old it was when the frame took it, which should be
    under two frames' time. *After last* is the milliseconds since the note struck before.
-3. Play a run as fast as you can, and a chord. No note is missing, and a chord's are a millisecond or so apart, the cable bringing one at a time.
-4. Pull the Roland's USB out, and then the MidiSport's: *(unplugged)* comes beside its ports. Put it back: that goes within a second or two, and notes come again.
-5. Press M again: music plays, and *In the music* says where in it each note was struck. Leave it for ten seconds, and read how near their time the sound card's blocks come. Tell us that number: it is the one
+3. Look at the piano at the foot of the screen, on the left, as you play: each key is lit while you hold it, brighter for one struck harder, and the pedals' lamps with your feet. On the Triton turn the joystick and change the programme: the bars move, and the programme is named. Tell us what does not show.
+4. Play a run as fast as you can, and a chord. No note is missing, and a chord's are a millisecond or so apart, the cable bringing one at a time.
+5. Pull the Roland's USB out, and then the MidiSport's: *(unplugged)* comes beside its ports. Put it back: that goes within a second or two, and notes come again.
+6. Press M again: music plays, and *In the music* says where in it each note was struck. Leave it for ten seconds, and read how near their time the sound card's blocks come. Tell us that number: it is the one
    that could not be measured here.
-6. Press M again: it is off. With both out, M says there is no port, or names *Midi Through* alone.
+7. Press M again: it is off. With both out, M says there is no port, or names *Midi Through* alone.
 
 ### The user's guitar, microphone and a cable
 
@@ -120,7 +122,7 @@ Nothing has yet been sent to a real instrument. The lab sends to none until N ch
 
 **The piano playing the pattern.** The Roland by its USB.
 
-1. Press N until the line names the Roland, and press B. It plays a note each half second, up and down four chords, in time with the lab's music.
+1. Press N until the line names the Roland, and press B. It plays a note each half second, up and down four chords, in time with the lab's music, and the keys on the right of the screen show each as it goes.
 2. Turn the delay as above, and tell us its number.
 3. Press B as a note sounds: it stops at once. Again, and close the lab as one sounds: that stops too.
 4. Again, and pull the USB out, and put it back: within a second or two it plays on, in time.

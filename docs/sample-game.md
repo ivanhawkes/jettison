@@ -417,17 +417,20 @@ loudspeaker or two and a **plinth**, whose screen says how large the room is, wh
 | V | Lets the air out of doors out, so that there is a [vacuum](audio.md#a-vacuum-outside) about the cabin, or back in |
 | P | Has it heard by [headphones](audio.md#headphones), or by speakers again. Not saved here; the console's `headphones on` is |
 | 1 to 8 | Goes to a room, the yard or the cabin |
-| M | Shows the notes and pedals played on every [MIDI](ui.md#midi) instrument plugged in, and the tempo and beat of [each clock that comes](ui.md#following-anothers-clock); again, with music and [each note's place in it](audio.md#the-time-of-a-note); again, off. `midi <off\|on\|along>` in the console |
+| M | Shows the notes and pedals played on every [MIDI](ui.md#midi) instrument plugged in, and the tempo and beat of [each clock that comes](ui.md#following-anothers-clock); again, with music and [each note's place in it](audio.md#the-time-of-a-note); again, off. `midi <off\|on\|along>` in the console, and `midi feed 90 3c 64` for a message as if an instrument had sent it |
 | N | Chooses the next [MIDI port to send to](ui.md#midi-output), or none after the last. Nothing is chosen as the lab starts, and nothing goes to a port until B or C. M no longer listens to it |
 | B | Plays a pattern on it, a note a crotchet in time with the lab's music, or stops |
 | C | Sends it a MIDI clock at 120 a minute, by that music, or stops. While a clock that comes is running, with M, that leads both instead |
-| , and . | Has it all go 5 ms earlier or later. In the console these are `send next\|open <port>\|off\|pattern <on\|off>\|clock <on\|off>\|delay <milliseconds>` |
+| , and . | Has it all go 5 ms earlier or later. In the console these are `send next\|open <port>\|test\|off\|pattern <on\|off>\|clock <on\|off>\|delay <milliseconds>` |
 | I | Listens to the next [live input](audio.md#live-input), an instrument's or a microphone's, or to none after the last: how loud it comes, the delays JACK says it has, and the blocks dropped since. It wants `--jack` |
 | O | Hears it through the mix, or stops. **It can howl**: a microphone near the speakers does, and a mixing desk that sends the computer's own sound back to the input. So the first O for each input only says so, and what to do; the second plays it, from 20 dB down up to all of it in a second. If it howls it is cut, and O hears it again |
 | - and = | Turns the gain in the effects' place down and up, 3 dB at a time; the meter is of what came, before it |
 | K | Tells, by a quiet click and before anything is heard, whether the output comes back to that input: at how many decibels, from what gain on it would so howl, and how long after, which by a cable is the delay. Nothing else should be playing. In the console these are `live next\|open <port>\|off\|cable\|hear <on\|off>\|gain <decibels>` |
 | Tab | The panel, and the mouse with it; hold the right button to look about meanwhile |
 | X | Goes between A and B |
+
+**What is held by MIDI is seen at the foot of the screen**: on the left what is received, from all the ports together, and on the right what has been sent, by `send test` to no port at all. Each has the 88 keys of a piano, lit while held in their channel's colour and brighter for a key struck harder; a lamp for each of the 16 channels,
+which blinks for any message of its own; the three pedals; bend and modulation, of whichever channel was last; and in words the last programme change, controller or system message. A clock's ticks are passed over there.
 
 **A howl is cut.** What is heard of an input is never let out over 3 dB under full scale, and louder playing is cut off there. It is cut within a quarter of a second of staying at that, which a howl that grows slowly takes up to a second more to do; or before it is loud, if it is one pitch that grows for a third of a second. The meter and
 what a game would be given are of what came in, and go on.

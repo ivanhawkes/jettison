@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -13,6 +14,8 @@
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/input/Midi.h>
 #include <jettison/input/MidiFollower.h>
+
+#include "LabKeys.h"
 
 namespace Jettison::SoundLab
 {
@@ -89,6 +92,13 @@ class LabMidi
 
 	std::vector<ClockRow> Clocks() const;
 
+	// What is held and turned on all the ports together.
+	const LabKeys &Keys() const
+	{
+		return m_keys;
+	}
+
+
 	// For a performance that is fed.
 	Input::MidiInput &Port()
 	{
@@ -116,5 +126,9 @@ class LabMidi
 	std::optional<Clock::time_point> m_first;
 	std::optional<Clock::time_point> m_struck;
 	std::deque<MidiRow> m_rows;
+	LabKeys m_keys;
+
+	// How many of the ports were there.
+	std::ptrdiff_t m_connected{0};
 };
 } // namespace Jettison::SoundLab

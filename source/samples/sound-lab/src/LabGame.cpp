@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -254,12 +255,29 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 	    { Command(arguments, on, shell); });
 	console.RegisterCommand(
 	    "midi",
-	    "Shows what is played on the instruments plugged in: midi <off|on|along>, along with music",
+	    "Shows what is played on the instruments plugged in: midi <off|on|along>, along with music; "
+	    "and "
+	    "midi feed <byte> ..., in hexadecimal, as if one had sent that message",
 	    [this, &shell](Console::Console &, std::span<const std::string> arguments)
 	    {
+		    if (arguments.size() > 1 && arguments[0] == "feed")
+		    {
+			    Input::MidiMessage message{
+			        .at = std::chrono::steady_clock::now(), .port = 0, .bytes = {}};
+			    for (const std::string &byte : arguments.subspan(1))
+			    {
+				    constexpr int kHexadecimal = 16;
+				    std::uint8_t value = 0;
+				    const char *const pEnd = byte.data() + byte.size();
+				    if (std::from_chars(byte.data(), pEnd, value, kHexadecimal).ptr != pEnd)
+					    throw std::invalid_argument{"feed takes bytes such as 90 3c 64"};
+				    message.bytes.push_back(value);
+			    }
+			    return m_midi.Port().Feed(std::move(message));
+		    }
 		    const std::string_view what = arguments.size() == 1 ? arguments[0] : std::string_view{};
 		    if (what != "off" && what != "on" && what != "along")
-			    throw std::invalid_argument{"takes off, on or along"};
+			    throw std::invalid_argument{"takes off, on, along, or feed and bytes"};
 		    m_midi.Listen(
 		        what == "off"  ? Listening::Off
 		        : what == "on" ? Listening::On
@@ -268,9 +286,10 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 	    });
 	console.RegisterCommand(
 	    "send",
-	    "Plays an instrument by MIDI: send next|open <port>|off|pattern <on|off>|clock <on|off>|delay "
-	    "<milliseconds>; open takes a port's whole name, and delay turns it by so much, later or "
-	    "earlier",
+	    "Plays an instrument by MIDI: send next|open <port>|test|off|pattern <on|off>|clock "
+	    "<on|off>|delay "
+	    "<milliseconds>; open takes a port's whole name, test sends to none and shows it, and "
+	    "delay turns it by so much, later or earlier",
 	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
 		    const auto is = [&](std::string_view verb, std::size_t count)
@@ -281,6 +300,11 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 			    SendTo(Joined(arguments.subspan(1)));
 		    else if (is("off", 0))
 			    SendTo({});
+		    else if (is("test", 0))
+		    {
+			    SendTo({});
+			    m_send.OpenTo();
+		    }
 		    else if (is("pattern", 1) && Core::ParseSwitch(arguments[1]))
 			    m_send.SetPattern(*Core::ParseSwitch(arguments[1]));
 		    else if (is("clock", 1) && Core::ParseSwitch(arguments[1]))
@@ -288,8 +312,9 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    else if (is("delay", 1) && Core::ParseNumber<int>(arguments[1]))
 			    m_send.TurnDelay(std::chrono::milliseconds{*Core::ParseNumber<int>(arguments[1])});
 		    else
-			    throw std::invalid_argument{"takes next, off, open and a port, pattern or clock and on "
-			                                "or off, or delay and milliseconds"};
+			    throw std::invalid_argument{
+			        "takes next, off, test, open and a port, pattern or clock and on "
+			        "or off, or delay and milliseconds"};
 	    });
 	console.RegisterCommand(
 	    "live",

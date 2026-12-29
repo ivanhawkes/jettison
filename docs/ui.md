@@ -310,6 +310,7 @@ output.Update(music);         // once a frame, a Time::MusicClock, or follower.M
 - **A port is kept by its name**, as an input's is: one plugged back in starts anew where the music is.
 - **No note is left sounding**, and gear that follows is told to stop, as a part or the output ends, or as the program does: by a crash, an abort, or SIGINT, SIGTERM or SIGHUP ([how](runtime.md#crash-reports)). `kill -9`, or the power going, leaves what was
   struck sounding, and its pedal down, until the instrument is told otherwise or turned off.
+- **What has gone is told**, for a game to show or record, by `Tell`: each message, at the `Update` after its time.
 - **For a test**, `MidiOutput` made with a function gives that each message instead and touches nothing of the machine's.
 
 How late a tick is at 120 a minute, in milliseconds, over five minutes of each: a debug build on a busy machine, 60 frames a second and slower, to a port of the suite's own (2026-12-30). An instrument's cable and USB come after, and are not in it:

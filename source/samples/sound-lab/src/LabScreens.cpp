@@ -327,7 +327,24 @@ void RegisterScreens()
 		RegisterType<ClockRow>("SoundLab.ClockRow")
 		    .Field<&ClockRow::said>("said")
 		    .Field<&ClockRow::onBeat>("onBeat");
+		RegisterType<KeyRow>("SoundLab.KeyRow")
+		    .Field<&KeyRow::left>("left")
+		    .Field<&KeyRow::black>("black")
+		    .Field<&KeyRow::colour>("colour");
+		RegisterType<LampRow>("SoundLab.LampRow")
+		    .Field<&LampRow::name>("name")
+		    .Field<&LampRow::colour>("colour");
+		RegisterType<PlayedRow>("SoundLab.PlayedRow")
+		    .Field<&PlayedRow::title>("title")
+		    .Field<&PlayedRow::sent>("sent")
+		    .Field<&PlayedRow::last>("last")
+		    .Field<&PlayedRow::channels>("channels")
+		    .Field<&PlayedRow::pedals>("pedals")
+		    .Field<&PlayedRow::bend>("bend")
+		    .Field<&PlayedRow::modulation>("modulation")
+		    .Field<&PlayedRow::keys>("keys");
 		RegisterType<PanelScreen>("SoundLab.PanelScreen")
+		    .Field<&PanelScreen::played>("played")
 		    .Field<&PanelScreen::midi>("midi")
 		    .Field<&PanelScreen::notes>("notes")
 		    .Field<&PanelScreen::clocks>("clocks")
@@ -517,6 +534,11 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 	screen.notes = m_midi.Rows();
 	screen.clocks = m_midi.Clocks();
 	screen.send = m_send.Said();
+	const LabKeys::Clock::time_point now = LabKeys::Clock::now();
+	if (!screen.midi.empty())
+		screen.played.push_back(m_midi.Keys().Shown("Received", false, now));
+	if (const LabKeys *pSent = m_send.Keys())
+		screen.played.push_back(pSent->Shown("Sent", true, now));
 	if (const Audio::AudioSystem *audio = shell.Audio())
 		screen.live = m_live.Said(*audio);
 	screen.meter = m_live.Meter();

@@ -10,6 +10,8 @@
 #include <jettison/input/MidiOutput.h>
 #include <jettison/time/MusicClock.h>
 
+#include "LabKeys.h"
+
 namespace Jettison::SoundLab
 {
 // Plays an instrument by MIDI: a short pattern in time with the lab's music, and that music's clock for
@@ -26,8 +28,8 @@ class LabSend
 	// clock off, whatever they were. The delay stays, for the player to turn by the same gear.
 	void Open(std::string_view port);
 
-	// The same to a test instead, or to record.
-	void OpenTo(std::function<void(const Input::MidiMessage &)> gone);
+	// The same to no port, only to be seen, and to a test.
+	void OpenTo(std::function<void(const Input::MidiMessage &)> gone = {});
 
 	const std::string &Port() const
 	{
@@ -67,9 +69,18 @@ class LabSend
 	// Empty for no port.
 	std::string Said() const;
 
+	// What has gone and is held, or null for no port.
+	const LabKeys *Keys() const
+	{
+		return m_output ? &m_keys : nullptr;
+	}
+
+
   private:
 	void Choose(std::string port);
 
+	// Before the output, which tells it of what is let go as that ends.
+	LabKeys m_keys;
 	std::optional<Input::MidiOutput> m_output;
 	std::string m_port;
 	bool m_none{false};

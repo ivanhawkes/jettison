@@ -70,6 +70,7 @@ void LabSend::Choose(std::string port)
 	m_pattern = false;
 	m_clock = false;
 	m_follows = false;
+	m_keys = {};
 	if (!m_output)
 		return;
 	m_output->Open(m_port);
@@ -82,15 +83,22 @@ void LabSend::Open(std::string_view port)
 	m_none = m_none && port.empty();
 	m_output.reset();
 	if (!port.empty())
-		m_output.emplace();
+		m_output.emplace().Tell([this](const Input::MidiMessage &message)
+		                        { m_keys.Hear(message, Clock::now()); });
 	Choose(std::string{port});
 }
 
 
 void LabSend::OpenTo(std::function<void(const Input::MidiMessage &)> gone)
 {
-	m_output.emplace(std::move(gone));
-	Choose("a test");
+	m_output.emplace(
+	    [this, gone = std::move(gone)](const Input::MidiMessage &message)
+	    {
+		    m_keys.Hear(message, Clock::now());
+		    if (gone)
+			    gone(message);
+	    });
+	Choose("no port, to be seen here");
 }
 
 

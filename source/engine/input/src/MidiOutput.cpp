@@ -209,8 +209,15 @@ struct MidiOutput::Port
 MidiOutput::MidiOutput() = default;
 
 
-MidiOutput::MidiOutput(std::function<void(const MidiMessage &)> gone) : m_gone{std::move(gone)}
+MidiOutput::MidiOutput(std::function<void(const MidiMessage &)> gone)
+    : m_gone{std::move(gone)}, m_alone{true}
 {
+}
+
+
+void MidiOutput::Tell(std::function<void(const MidiMessage &)> gone)
+{
+	m_gone = std::move(gone);
 }
 
 
@@ -218,8 +225,11 @@ MidiOutput::~MidiOutput()
 {
 	if (!m_gone)
 		return;
+	if (m_pSender)
+		m_now = std::max(m_now, Clock::now());
 	for (std::uint32_t number = 0; number < m_ports.size(); ++number)
 	{
+		Settle(number);
 		MidiSounding sounds = m_ports[number]->musicSounds;
 		sounds.Add(m_ports[number]->ownSounds);
 		for (std::size_t word = 0; word < MidiSounding::kWords; ++word)
@@ -251,7 +261,7 @@ std::uint32_t MidiOutput::Open(std::string_view name)
 		pSender->Open(std::string{name}, number);
 		m_ports.back()->joined = pSender->Joined(number);
 	}
-	else if (m_gone)
+	else if (m_alone)
 		m_ports.back()->joined = 1;
 	m_changed = true;
 	if (!Connected(number))
@@ -373,7 +383,7 @@ MidiOutput::Port &MidiOutput::At(std::uint32_t port)
 
 MidiSender *MidiOutput::Sender()
 {
-	if (!m_pSender && !m_gone)
+	if (!m_pSender && !m_alone)
 	{
 		try
 		{
