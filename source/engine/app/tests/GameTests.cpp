@@ -15,9 +15,11 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -47,6 +49,7 @@
 #include <jettison/sim/Predictor.h>
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
+#include <jettison/test/Checks.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 
@@ -416,6 +419,59 @@ class SeamWorld final : public Host::Game
 	}
 
 	bool failContent{false};
+};
+
+
+// A game with a definition and a component of its own.
+struct Crate
+{
+	std::string label;
+	float mass{20.0f};
+	std::string holds;
+};
+
+struct Stowed
+{
+	std::int32_t slot{0};
+};
+
+class CrateWorld final : public Host::Game
+{
+  public:
+	void RegisterTypes() override
+	{
+		static const bool registered = []
+		{
+			constexpr Reflect::Attribute kSaved = Reflect::Attribute::Saved;
+			Reflect::RegisterType<Crate>("Seam.Crate")
+			    .Field<&Crate::label>("label", kSaved)
+			    .Field<&Crate::mass>("mass", kSaved, Reflect::kPositive)
+			    .Field<&Crate::holds>("holds", kSaved);
+			Reflect::RegisterType<Stowed>("Seam.Stowed").Field<&Stowed::slot>("slot", kSaved);
+			return true;
+		}();
+		(void)registered;
+	}
+
+
+	void LoadContent(
+	    const Vfs::FileSystem & /*files*/, std::span<const Host::Package> /*packages*/,
+	    Sim::DefinitionRegistry &definitions) override
+	{
+		definitions.Load<Crate>("defs/crates", {1});
+		for (const std::string &name : definitions.Names<Crate>())
+			if (const std::string &holds = definitions.Find<Crate>(name)->holds;
+			    !holds.empty() && definitions.Find<Crate>(holds) == nullptr)
+				throw std::runtime_error{
+				    std::format("defs/crates/{} holds no crate '{}'", name, holds)};
+	}
+
+
+	void RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegistry & /*definitions*/) override
+	{
+		Physics::ComposePhysicalWorld(world);
+		world.RegisterComponent<Stowed>();
+	}
 };
 
 
@@ -1389,6 +1445,55 @@ TEST_CASE("Game: a game's world that fails to start names the phase it failed in
 		}
 	}
 	std::filesystem::remove_all(user, error);
+}
+
+
+namespace
+{
+// What a run prints on the standard output.
+std::string Printed(App::Application &shell)
+{
+	std::ostringstream printed;
+	std::streambuf *const pWas = std::cout.rdbuf(printed.rdbuf());
+	try
+	{
+		shell.Run();
+	}
+	catch (...)
+	{
+		std::cout.rdbuf(pWas);
+		throw;
+	}
+	std::cout.rdbuf(pWas);
+	return printed.str();
+}
+} // namespace
+
+
+TEST_CASE(
+    "Game: --describe tells the engine's components and definitions with the game's, no window made")
+{
+	const Test::Scratch scratch{"describe-tests"};
+	scratch.Put("content/defs/crates/tin.yaml", "version: 1\nlabel: tin\n");
+	App::AppArguments arguments = WindowlessArguments(scratch.Path("user"));
+	arguments.describe = true;
+	arguments.content = scratch.Path("content");
+	SeamGame game;
+	App::Application shell{arguments, "Worlds", &game, std::make_unique<CrateWorld>()};
+	const std::string text = Printed(shell);
+	for (const std::string_view told :
+	     {"a scene: scene/<name>.yaml, of type Scene, version 3\n",
+	      "defs/sounds/<name>.yaml, of type Audio.EventSound, version 1: ", "\n  Physics.Body\n",
+	      "\nScene.Light\n  type: one of point, spot = point\n",
+	      "\n  lumens: float, 0 or more = ", "\n  model: optional string, a file's virtual path\n",
+	      "\nGeometry.MaterialDefinition\n", "\n  screenshot: ", "\nPhysics.Body\n",
+	      "\n  defs/crates/<name>.yaml, of type Seam.Crate, version 1: tin\n",
+	      "\nSeam.Crate\n  label: string\n  mass: float, above 0 = 20\n", "\n  Seam.Stowed\n",
+	      "\nSeam.Stowed\n  slot: int32_t = 0\n"})
+	{
+		CAPTURE(told);
+		CHECK(Test::Contains(text, told));
+	}
 }
 
 

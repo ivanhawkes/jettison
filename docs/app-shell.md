@@ -54,6 +54,7 @@ nothing by default, so a game overrides only those it needs. It reads and drives
 | `RegisterFrame` | As the shell is made, after the shell's frame systems | Adds frame systems, ordered against the shell's by name |
 | `UserDirectoryName` | As the run starts | Names the [player's directories](#the-users-directories) for this game; `jettison` by default |
 | `DefaultScene` | Each scene load with no `--scene` | Names the scene to load; `scene/main.yaml` by default |
+| `LoadDefinitions` | For [`--describe`](#a-description-of-what-is-read), and as the game itself calls it | Loads the definitions only its presentation reads |
 | `SceneLoaded`, `SceneUnloading` | After each scene loads, and before one is replaced | Builds onto the scene; releases what it built |
 | `StepsBesideFrame` | Once, as the world starts | Returns true for the world to step on a thread of its own beside the frame, the frame then costing the longer of the two rather than their sum and showing the world a frame later; refused while a script is loaded ([the stepper](simulation.md#snapshots-and-the-stepper)) |
 | `OpenUi` | Once the game UI exists | Adds its data models and documents ([UI](ui.md)) |
@@ -235,6 +236,7 @@ and ends the program with failure.
 | `--content <directory or pack>` | The game's content; by default the program's own staged content, or its pack |
 | `--scene <file>` | A scene file on disk in place of the game's default |
 | `--save-scene <file>` | Writes the loaded scene back out |
+| `--describe` | Tells the text the program reads, and ends ([below](#a-description-of-what-is-read)) |
 | `--user-dir <directory>` | Settings in `<dir>/config`, saves and mods in `<dir>/data`, crash reports under `<dir>/state`, the driver's pipelines in `<dir>/cache` |
 | `--no-sound` | Plays to miniaudio's null backend: everything sounds as it would, unheard; with `--frame-step`, each frame mixes its own time ([output](audio.md#output-and-threads)) |
 | `--gpu <name>` | Draws with the GPU whose name contains it ("5060", "llvmpipe"); fails, listing the GPUs, if none |
@@ -284,6 +286,17 @@ not be written, fails the run too, at its end, once the renderer has written its
 (`IRenderer::ScreenshotsFailed`), and so does one no frame was drawn for: the run's own when
 something closes the run first, or a console line's followed by `quit`. Files asked for before one
 frame are all written of it. Lines due on one frame run in the order given.
+
+### A description of what is read
+
+`ground --describe` prints, for an agent or an editor that writes a game's files, all that they need to know: how a file is
+written, how to try one, the mounts, each kind of file and definition with where it is found and the names there are,
+the simulation's components, the console's lines, and every type with its fields, their types, [limits](persistence.md#reflection)
+and defaults. The game's own are among the engine's. It is made from the registrations as it is asked for
+(`app/src/Description.cpp`), so it is never out of date and there is no document of it.
+
+The run goes as far as the world's initial state and stops: no window, device or sound. The log goes to stderr, so
+stdout is the description alone. A definition that only a game's presentation reads is in it if `Game::LoadDefinitions` loads it.
 
 ### Keys
 

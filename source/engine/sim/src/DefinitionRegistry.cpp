@@ -3,6 +3,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/serialise/Migration.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <algorithm>
@@ -44,7 +45,7 @@ void DefinitionRegistry::Load(
     const Refused &refused)
 {
 	LoadWith(
-	    type, virtualDirectory, [&type, version](std::span<const Serialise::YamlLayer> layers)
+	    type, virtualDirectory, version, [&type, version](std::span<const Serialise::YamlLayer> layers)
 	    { return Serialise::YamlArchive::ReadLayered(layers, type, version); }, refused);
 }
 
@@ -54,13 +55,14 @@ void DefinitionRegistry::Load(
     const Serialise::YamlMigrations &migrations)
 {
 	LoadWith(
-	    type, virtualDirectory, [&type, &migrations](std::span<const Serialise::YamlLayer> layers)
+	    type, virtualDirectory, migrations.Current(),
+	    [&type, &migrations](std::span<const Serialise::YamlLayer> layers)
 	    { return Serialise::YamlArchive::ReadLayered(layers, type, migrations); });
 }
 
 
 void DefinitionRegistry::LoadWith(
-    const entt::meta_type &type, std::string_view virtualDirectory,
+    const entt::meta_type &type, std::string_view virtualDirectory, Serialise::FormatVersion version,
     const std::function<entt::meta_any(std::span<const Serialise::YamlLayer>)> &read,
     const Refused &refused)
 {
@@ -68,6 +70,11 @@ void DefinitionRegistry::LoadWith(
 		throw Serialise::UnsupportedTypeError{std::format(
 		    "Definitions: '{}' is not a class registered with Reflect",
 		    type ? type.info().name() : "(none)")};
+
+	const auto place =
+	    std::ranges::lower_bound(m_directories, virtualDirectory, {}, &DefinitionDirectory::path);
+	if (place == m_directories.end() || place->path != virtualDirectory)
+		m_directories.insert(place, {std::string{virtualDirectory}, type, version.version});
 
 	// Every definition the directory names, whole or patched, each once and in order.
 	const std::string prefix =

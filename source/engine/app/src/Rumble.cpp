@@ -19,22 +19,14 @@ namespace
 constexpr float kLongestSeconds = 10.0f;
 
 
-// Written so NaN is out of range too.
-bool IsWithin(float value, float most)
-{
-	return value >= 0.0f && value <= most;
-}
-
-
 std::string_view ProblemOf(const Shake &shake)
 {
 	if (!Cues::IsName(shake.cue))
 		return "answers no cue";
-	if (!IsWithin(shake.low, 1.0f) || !IsWithin(shake.high, 1.0f) || shake.low + shake.high == 0.0f)
-		return "turns neither motor, or one by what is not from 0 to 1";
-	if (!IsWithin(shake.seconds, kLongestSeconds) || !IsWithin(shake.fadeSeconds, kLongestSeconds) ||
-	    shake.seconds + shake.fadeSeconds == 0.0f)
-		return "lasts no time, or more than 10 s";
+	if (shake.low + shake.high == 0.0f)
+		return "turns neither motor";
+	if (shake.seconds + shake.fadeSeconds == 0.0f)
+		return "lasts no time";
 	return Audio::ProblemOf(shake.swell);
 }
 
@@ -57,12 +49,14 @@ void RegisterShakeTypes()
 	static const bool registered = []
 	{
 		using Reflect::Attribute;
+		using Reflect::kShare;
+		constexpr Reflect::Limits kLasting{.least = 0.0, .most = kLongestSeconds};
 		Reflect::RegisterType<Shake>("App.Shake")
 		    .Field<&Shake::cue>("cue", Attribute::Saved)
-		    .Field<&Shake::low>("low", Attribute::Saved)
-		    .Field<&Shake::high>("high", Attribute::Saved)
-		    .Field<&Shake::seconds>("seconds", Attribute::Saved)
-		    .Field<&Shake::fadeSeconds>("fadeSeconds", Attribute::Saved)
+		    .Field<&Shake::low>("low", Attribute::Saved, kShare)
+		    .Field<&Shake::high>("high", Attribute::Saved, kShare)
+		    .Field<&Shake::seconds>("seconds", Attribute::Saved, kLasting)
+		    .Field<&Shake::fadeSeconds>("fadeSeconds", Attribute::Saved, kLasting)
 		    .Field<&Shake::swell>("swell", Attribute::Saved);
 		return true;
 	}();

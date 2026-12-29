@@ -145,6 +145,7 @@ class LabGame final : public App::Game
 	std::string_view UserDirectoryName() const override;
 	void AddCommands(Console::Console &console, App::Shell &shell) override;
 	void RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell) override;
+	void LoadDefinitions(Sim::DefinitionRegistry &definitions) const override;
 	void SceneLoaded(App::Shell &shell) override;
 	void Loaded(App::Shell &shell) override;
 	void WriteSave(Sim::SaveGame &save, App::Shell &shell) override;

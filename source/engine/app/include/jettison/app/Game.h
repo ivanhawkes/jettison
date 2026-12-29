@@ -51,6 +51,7 @@ class Scene;
 }
 namespace Jettison::Sim
 {
+class DefinitionRegistry;
 class SimWorld;
 struct SaveGame;
 struct SimEvent;
@@ -318,6 +319,10 @@ class Game
 	// shell validates the order once this returns, so a system naming none there is, or closing a
 	// cycle, throws from the shell's constructor.
 	virtual void RegisterFrame(Ecs::Scheduler &frame, Shell &shell);
+
+	// The definitions the game's presentation reads beside its world's, loaded into the registry: for
+	// the game's own use too, and what --describe tells of them.
+	virtual void LoadDefinitions(Sim::DefinitionRegistry &definitions) const;
 
 	// The scene a run of no --scene loads, by virtual path: scene/main.yaml unless the
 	// game names another. Without the file the scene is empty.

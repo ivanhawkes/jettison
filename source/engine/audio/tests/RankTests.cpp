@@ -654,8 +654,9 @@ TEST_CASE("Ranks: ranks that no mix can have are refused, naming the definition"
 	CHECK(refusal("buses: [master]\nranks: [{places: 2}]\n").find("master") != std::string::npos);
 	CHECK(refusal(buses).find("no ranks") != std::string::npos);
 	CHECK(refusal(buses + "ranks: [{places: 0}]\n").find("no places") != std::string::npos);
-	CHECK(refusal(buses + "ranks: [{places: 1, decibels: -3}]\n").find("down") != std::string::npos);
-	CHECK(refusal(good + "keepDecibels: .nan\n").find("keeps") != std::string::npos);
+	CHECK(
+	    refusal(buses + "ranks: [{places: 1, decibels: -3}]\n").find("decibels") != std::string::npos);
+	CHECK(refusal(good + "keepDecibels: .nan\n").find("keepDecibels") != std::string::npos);
 	CHECK(refusal(good + "easeSeconds: 0.1\n").find("ease") != std::string::npos);
 	CHECK(refusal(good).empty());
 

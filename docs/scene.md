@@ -75,8 +75,9 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 Every entity gets a `TransformComponent`, the identity if the file gives none.
 
 The loader and the writer share one check of what a file may say (`Validate`, in
-`scene/src/Scene.cpp`), so the writer cannot produce a file the loader refuses. The check refuses,
-among others:
+`scene/src/Scene.cpp`), so the writer cannot produce a file the loader refuses. A number's own limits are its
+field's ([reflection](persistence.md#reflection)), and [`--describe`](app-shell.md#a-description-of-what-is-read) tells them. The
+check refuses, among others:
 
 - an empty or repeated id, one with a `/`, which is a [group's part](#groups)'s alone, or a `parent`, orbit `target`, clip binding, particle `frame` or `leavesIn` that
   names no entity, or parents that close into a loop, named;

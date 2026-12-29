@@ -1485,7 +1485,7 @@ TEST_CASE("Audio: an event sound naming what does not exist is refused, naming t
 		}
 		catch (const std::runtime_error &error)
 		{
-			CHECK(std::string_view{error.what()}.starts_with("defs/sounds/bad: "));
+			CHECK(Test::Contains(error.what(), "defs/sounds/bad"));
 			return std::string(error.what());
 		}
 		return std::string();
@@ -1503,8 +1503,8 @@ TEST_CASE("Audio: an event sound naming what does not exist is refused, naming t
 	    {"cue: foot.\nsounds: [a.wav]", "'foot.' is not a cue's name"},
 	    {"cue: foot\nnone: [room..hangar]\nsounds: [a.wav]", "'room..hangar' is not a tag"},
 	    {"cue: foot\nswell: {full: 2}\nsounds: [a.wav]", "swells"},
-	    {"cue: foot\nswell: {by: speed, full: 0}\nsounds: [a.wav]", "swells"},
-	    {"cue: foot\nswell: {by: speed, least: 2}\nsounds: [a.wav]", "swells"},
+	    {"cue: foot\nswell: {by: speed, full: 0}\nsounds: [a.wav]", "above 0"},
+	    {"cue: foot\nswell: {by: speed, least: 2}\nsounds: [a.wav]", "from 0 to 1"},
 	    {"loop: true\nnone: [body]\nsounds: [a.wav]", "no tag to hold"},
 	    {"loop: true\nall: [body]\nmatch: {surface: mud}\nsounds: [a.wav]", "only a cue has"}};
 	for (const auto &[contents, expected] : cases)
@@ -2883,7 +2883,9 @@ TEST_CASE("Audio: a duck rule that no mix can follow is refused, naming the defi
 	CHECK(refusal("listen: master\n" + music).find("listens to master") != std::string::npos);
 	CHECK(refusal("listen: music\n" + music).find("the bus it listens to") != std::string::npos);
 	CHECK(refusal("lower: [music, master]\n").find("lowers master") != std::string::npos);
-	CHECK(refusal(music + "decibels: 0\n").find("decibels above 0") != std::string::npos);
+	CHECK(
+	    refusal(music + "decibels: 0\n").find("decibels: 0 is out of its limits: above 0") !=
+	    std::string::npos);
 	CHECK(refusal(music + "thresholdDecibels: .nan\n").find("threshold") != std::string::npos);
 	CHECK(refusal(music + "attackSeconds: 0\n").find("attack") != std::string::npos);
 	CHECK(refusal(music + "releaseSeconds: 0\n").find("release") != std::string::npos);
@@ -3178,15 +3180,20 @@ TEST_CASE("Audio: a driven sound that no sound can be is refused, naming the def
 	{
 		Scratch scratch;
 		scratch.Put("defs/driven-sounds/bad.yaml", "version: 1\n" + text);
-		Sim::DefinitionRegistry definitions(scratch.Files());
-		definitions.Load<Audio::DrivenSound>(
-		    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
-		return Test::Refusal([&] { Audio::DrivenSounds{definitions}; });
+		return Test::Refusal(
+		    [&]
+		    {
+			    Sim::DefinitionRegistry definitions(scratch.Files());
+			    definitions.Load<Audio::DrivenSound>(
+			        Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
+			    Audio::DrivenSounds{definitions};
+		    });
 	};
 	CHECK(refusal("layers: []\n") == "defs/driven-sounds/bad: has no layers");
 	CHECK(refusal("layers: [{fullVolume: 1}]\n").find("names no sound") != std::string::npos);
-	CHECK(refusal("layers: [{sound: a.wav, restVolume: -1}]\n").find("volume") != std::string::npos);
-	CHECK(refusal("layers: [{sound: a.wav, fullPitch: 0}]\n").find("pitch") != std::string::npos);
+	CHECK(
+	    refusal("layers: [{sound: a.wav, restVolume: -1}]\n").find("restVolume") != std::string::npos);
+	CHECK(refusal("layers: [{sound: a.wav, fullPitch: 0}]\n").find("fullPitch") != std::string::npos);
 	CHECK(refusal("easeSeconds: -1\nlayers: [{sound: a.wav}]\n").find("ease") != std::string::npos);
 }
 

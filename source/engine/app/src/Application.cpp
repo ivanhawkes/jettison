@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "Description.h"
 
 // The window's input and size; the renderer behind IRenderer owns the window itself.
 #include <GLFW/glfw3.h>
@@ -217,6 +218,28 @@ class ShellComposition final : public Host::Game
 
 	std::unique_ptr<Host::Game> m_pGame;
 };
+
+
+// The definitions the shell's sound reads, their types registered in InitResources.
+void LoadSoundDefinitions(Sim::DefinitionRegistry &definitions)
+{
+	definitions.Load<Audio::DuckRule>(
+	    Audio::kDuckRuleDirectory, Serialise::FormatVersion{Audio::kDuckRuleVersion});
+	definitions.Load<Audio::SoundRanks>(
+	    Audio::kSoundRanksDirectory, Serialise::FormatVersion{Audio::kSoundRanksVersion});
+	definitions.Load<Audio::HelmetSound>(
+	    Audio::kHelmetDirectory, Serialise::FormatVersion{Audio::kHelmetVersion});
+	definitions.Load<Audio::SurfaceSound>(
+	    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
+	definitions.Load<Audio::EventSound>(
+	    Audio::kEventSoundDirectory, Serialise::FormatVersion{Audio::kEventSoundVersion});
+	definitions.Load<Audio::DrivenSound>(
+	    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
+	definitions.Load<Audio::RoomDefinition>(
+	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+	definitions.Load<Audio::StructureSound>(
+	    Audio::kStructureDirectory, Serialise::FormatVersion{Audio::kStructureVersion});
+}
 
 
 // How far a pick reaches: past any platform a vehicle is flown by.
@@ -1458,6 +1481,11 @@ Application::~Application()
 
 void Application::Run()
 {
+	if (m_arguments.describe)
+	{
+		DescribeContent();
+		return;
+	}
 	Init();
 	RunFrameLoop();
 	JudgeRun();
@@ -1579,7 +1607,35 @@ void Application::Init()
 }
 
 
-void Application::InitUser()
+void Application::DescribeContent()
+{
+	FindUserPaths();
+	InitResources();
+	Sim::DefinitionRegistry presentation{m_assets};
+	LoadPresentationDefinitions(presentation);
+	m_console.Clear();
+	m_console.Execute("help");
+	std::vector<std::string> commands;
+	for (Console::ConsoleLine &line : m_console.Lines())
+		if (line.kind == Console::ConsoleLine::Kind::Output)
+			commands.push_back(std::move(line.text));
+
+	// The run's output, which the log on stderr is kept out of.
+	std::cout << DescribeRun(
+	    {m_windowTitle, m_pGame->DefaultScene(), m_pSession->Definitions(), presentation,
+	     m_pSession->World(), std::move(commands)});
+}
+
+
+void Application::LoadPresentationDefinitions(Sim::DefinitionRegistry &definitions) const
+{
+	LoadSoundDefinitions(definitions);
+	definitions.Load<Shake>(kShakeDirectory, Serialise::FormatVersion{kShakeVersion});
+	m_pGame->LoadDefinitions(definitions);
+}
+
+
+void Application::FindUserPaths()
 {
 	std::filesystem::path root;
 	if (m_arguments.userDirectory)
@@ -1597,6 +1653,12 @@ void Application::InitUser()
 	m_userPaths = root.empty()
 	                  ? Platform::ResolvePaths(m_pGame->UserDirectoryName())
 	                  : Platform::Paths{root / "data", root / "config", root / "state", root / "cache"};
+}
+
+
+void Application::InitUser()
+{
+	FindUserPaths();
 
 	// The state directory holds the crash reports and the log (Platform::Paths): made first, 0700 as
 	// the XDG directories below are, rather than with the umask's mode by whichever writes to it first.
@@ -1894,20 +1956,15 @@ void Application::InitAudio()
 	if (m_arguments.smokeTest || m_arguments.noSound)
 		options.output = m_arguments.frameStep > 0.0 ? Audio::Output::None : Audio::Output::Null;
 	m_mixesFrames = options.output == Audio::Output::None;
-	Sim::DefinitionRegistry mixRules(m_assets);
-	mixRules.Load<Audio::DuckRule>(
-	    Audio::kDuckRuleDirectory, Serialise::FormatVersion{Audio::kDuckRuleVersion});
-	mixRules.Load<Audio::SoundRanks>(
-	    Audio::kSoundRanksDirectory, Serialise::FormatVersion{Audio::kSoundRanksVersion});
-	mixRules.Load<Audio::HelmetSound>(
-	    Audio::kHelmetDirectory, Serialise::FormatVersion{Audio::kHelmetVersion});
+
+	// After the world's session has registered every event type, in the resources stage: a definition
+	// naming an event Reflect does not know is refused here, by name.
 	m_soundDefinitions.emplace(m_assets);
-	m_soundDefinitions->Load<Audio::SurfaceSound>(
-	    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
-	options.duckRules = Audio::DuckRules(mixRules);
+	LoadSoundDefinitions(*m_soundDefinitions);
+	options.duckRules = Audio::DuckRules(*m_soundDefinitions);
 	options.surfaces = Audio::SurfaceSoundsOf(*m_soundDefinitions);
-	options.soundRanks = Audio::SoundRankSetsOf(mixRules);
-	options.helmets = Audio::HelmetSoundsOf(mixRules);
+	options.soundRanks = Audio::SoundRankSetsOf(*m_soundDefinitions);
+	options.helmets = Audio::HelmetSoundsOf(*m_soundDefinitions);
 	m_pAudio = std::make_unique<Audio::AudioSystem>(m_assets, options);
 	TakeLevelRanks();
 	for (const Audio::Bus bus : Audio::kBuses)
@@ -1918,11 +1975,6 @@ void Application::InitAudio()
 		m_pAudio->SetReflected(
 		    static_cast<std::size_t>(std::max(0.0, std::min(*sounds, double{Audio::kMostReflected}))));
 
-	// After the world's session has registered every event type, in the resources stage: a definition
-	// naming an event Reflect does not know is refused here, by name.
-	Audio::RegisterTypes();
-	m_soundDefinitions->Load<Audio::EventSound>(
-	    Audio::kEventSoundDirectory, Serialise::FormatVersion{Audio::kEventSoundVersion});
 	m_eventSounds.emplace(*m_soundDefinitions);
 	for (const std::string &name : m_eventSounds->CueNames())
 		m_cues.Listen(
@@ -1934,13 +1986,7 @@ void Application::InitAudio()
 			        {*m_pAudio, m_pScene->Registry(),
 			         [this](entt::entity entity) { return ShownAt(entity); }});
 		    });
-	m_soundDefinitions->Load<Audio::DrivenSound>(
-	    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
 	m_drivenSounds.emplace(*m_soundDefinitions);
-	m_soundDefinitions->Load<Audio::RoomDefinition>(
-	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
-	m_soundDefinitions->Load<Audio::StructureSound>(
-	    Audio::kStructureDirectory, Serialise::FormatVersion{Audio::kStructureVersion});
 	m_rooms.emplace(*m_soundDefinitions, m_pResources.get());
 	m_pAudio->SetRoomWays([this](const glm::dvec3 &sound, std::uint64_t before)
 	                      { return m_rooms->WayFrom(sound, before); });

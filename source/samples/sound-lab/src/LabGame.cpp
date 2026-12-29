@@ -352,20 +352,26 @@ void LabGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 }
 
 
+void LabGame::LoadDefinitions(Sim::DefinitionRegistry &definitions) const
+{
+	definitions.Load<Audio::SurfaceSound>(
+	    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
+	definitions.Load<Audio::RoomDefinition>(
+	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+	definitions.Load<Audio::StructureSound>(
+	    Audio::kStructureDirectory, Serialise::FormatVersion{Audio::kStructureVersion});
+	definitions.Load<Audio::HelmetSound>(
+	    Audio::kHelmetDirectory, Serialise::FormatVersion{Audio::kHelmetVersion});
+	definitions.Load<RoomStarts>(kRoomStartDirectory, Serialise::FormatVersion{kRoomStartVersion});
+}
+
+
 void LabGame::SceneLoaded(App::Shell &shell)
 {
 	if (!m_tuning)
 	{
 		Sim::DefinitionRegistry definitions{shell.Assets()};
-		definitions.Load<Audio::SurfaceSound>(
-		    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
-		definitions.Load<Audio::RoomDefinition>(
-		    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
-		definitions.Load<Audio::StructureSound>(
-		    Audio::kStructureDirectory, Serialise::FormatVersion{Audio::kStructureVersion});
-		definitions.Load<Audio::HelmetSound>(
-		    Audio::kHelmetDirectory, Serialise::FormatVersion{Audio::kHelmetVersion});
-		definitions.Load<RoomStarts>(kRoomStartDirectory, Serialise::FormatVersion{kRoomStartVersion});
+		LoadDefinitions(definitions);
 		const auto *starts = definitions.Find<RoomStarts>(kCommonRooms);
 		if (starts == nullptr)
 			throw std::runtime_error(std::format("{} has no '{}'", kRoomStartDirectory, kCommonRooms));

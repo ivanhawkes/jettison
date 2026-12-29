@@ -491,7 +491,7 @@ TEST_CASE("Scene: references, paths, cameras and meshes are checked as the file 
 	    "orbit target 'nobody'");
 	CheckRefused(scene, "  - id: a\n    parent: a\n", "Invalid parent 'a'");
 	CheckRefused(scene, "  - id: a\n  - id: a\n", "unique");
-	CheckRefused(scene, "  - id: c\n    camera:\n      fov: 180\n", "projection settings");
+	CheckRefused(scene, "  - id: c\n    camera:\n      fov: 180\n", "above 0 to below 180");
 	CheckRefused(
 	    scene, "  - id: a\n    camera: {}\n  - id: b\n    camera: {}\n", "only one active camera");
 	CheckRefused(scene, "  - id: m\n    mesh: {}\n", "a model or a shape, not both");
@@ -500,7 +500,7 @@ TEST_CASE("Scene: references, paths, cameras and meshes are checked as the file 
 	    scene, "  - id: m\n    mesh:\n      shape: box\n      innerRadius: 0.5\n", "for a ring");
 	CheckRefused(
 	    scene, "  - id: m\n    mesh:\n      shape: box\n      emissiveScale: [1, 1, 1, -1]\n",
-	    "emissiveScale is negative or not finite");
+	    "emissiveScale: -1 is out of its limits: 0 or more");
 	CheckRefused(
 	    scene, "  - id: m\n    mesh:\n      model: models/arm.glb\n      color: [1, 0, 0]\n",
 	    "color is for a shape");
@@ -574,13 +574,13 @@ TEST_CASE("Scene: lights are points or spots with a range, and as many as the sc
 	const auto refuses = [&](const std::string &light, const char *reason)
 	{ CheckRefused(scene, "  - id: l\n    light:\n" + light, reason); };
 	refuses("      lumens: 4000\n", "needs a range");
-	refuses("      range: 0\n", "must be positive");
-	refuses("      range: 5\n      size: -0.1\n", "size cannot be negative");
+	refuses("      range: 0\n", "light.range: 0 is out of its limits: above 0 (line 5)");
+	refuses("      range: 5\n      size: -0.1\n", "0 or more");
 	refuses("      range: 5\n      outerConeAngle: 0.5\n", "only a spot");
 	refuses(
 	    "      type: spot\n      range: 5\n      innerConeAngle: 0.5\n      outerConeAngle: 0.5\n",
 	    "innerConeAngle < outerConeAngle");
-	refuses("      type: spot\n      range: 5\n      outerConeAngle: 2\n", "pi / 2");
+	refuses("      type: spot\n      range: 5\n      outerConeAngle: 2\n", "from 0 to 1.57");
 	CHECK_THROWS_WITH_AS(
 	    scene.LoadText("version: 3\nentities:\n  - id: l\n    light:\n      type: area\n"),
 	    doctest::Contains("'area' is not a 'Scene.LightType'"), Jettison::Serialise::FormatError);
@@ -618,7 +618,7 @@ TEST_CASE(
 	refuses("length: 1", "a side its shape has not");
 	refuses("shape: tube, width: 1", "a side its shape has not");
 	refuses("shape: panel, size: 1", "a side its shape has not");
-	refuses("shape: panel, width: 0", "must be positive");
+	refuses("shape: panel, width: 0", "above 0");
 	refuses("shape: tube, type: spot", "no tube or panel");
 	refuses("shape: tube, profile: textures/a.ktx2", "has a profile");
 	refuses("pattern: textures/b.ktx2", "only a spot throws");
@@ -651,13 +651,13 @@ TEST_CASE(
 	{ CheckRefused(scene, "  - id: r\n" + entity, reason); };
 	refuses("    room: {edge: 1}\n", "names no sound");
 	refuses("    room: {sound: hangar.}\n", "names no sound");
-	refuses("    room: {sound: hangar, edge: -1}\n", "not a number of metres");
-	refuses("    room: {sound: hangar, edge: .nan}\n", "not a number of metres");
+	refuses("    room: {sound: hangar, edge: -1}\n", "0 or more");
+	refuses("    room: {sound: hangar, edge: .nan}\n", "0 or more");
 	refuses("    transform: {scale: [1, 0, 1]}\n    room: {sound: hangar}\n", "has no size");
 	refuses("    room: {sound: hangar, mouths: [z]}\n", "no side of its box");
 	refuses("    room: {sound: hangar, mouths: [+w]}\n", "no side of its box");
-	refuses("    door: {open: 1.5}\n", "not open by 0 to 1");
-	refuses("    door: {open: .nan}\n", "not open by 0 to 1");
+	refuses("    door: {open: 1.5}\n", "from 0 to 1");
+	refuses("    door: {open: .nan}\n", "from 0 to 1");
 	refuses("    transform: {scale: [1, 0, 1]}\n    door: {}\n", "has no size");
 	refuses("    transform: {scale: [1, .inf, 1]}\n    room: {sound: hangar}\n", "has no size");
 }
@@ -681,9 +681,9 @@ TEST_CASE(
 
 	const auto refuses = [&](const std::string &entity, const char *reason)
 	{ CheckRefused(scene, "  - id: r\n" + entity, reason); };
-	refuses("    probes: {spacing: 0}\n", "not a number of metres above 0");
-	refuses("    probes: {spacing: .nan}\n", "not a number of metres above 0");
-	refuses("    probes: {margin: -0.1}\n", "not a number of metres from 0");
+	refuses("    probes: {spacing: 0}\n", "above 0");
+	refuses("    probes: {spacing: .nan}\n", "above 0");
+	refuses("    probes: {margin: -0.1}\n", "0 or more");
 	refuses("    transform: {scale: [1, 0, 1]}\n    probes: {}\n", "have no size");
 }
 
@@ -704,9 +704,9 @@ TEST_CASE("Scene: it has one air at most, saved as it was read, and none is a va
 
 	const auto refuses = [&](const std::string &entity, const char *reason)
 	{ CheckRefused(scene, "  - id: a\n" + entity, reason); };
-	refuses("    air: {celsius: .nan}\n", "degrees");
-	refuses("    air: {humidity: 50}\n", "humidity");
-	refuses("    air: {kilopascals: 0}\n", "pressure");
+	refuses("    air: {celsius: .nan}\n", "from -100 to 100");
+	refuses("    air: {humidity: 50}\n", "from 0 to 1");
+	refuses("    air: {kilopascals: 0}\n", "above 0 to 1000");
 	refuses("    air: {}\n  - id: b\n    air: {}\n", "only one air");
 }
 
@@ -775,8 +775,8 @@ TEST_CASE("Scene: a light's lumens can move with time, and is saved with its wav
 		CheckRefused(
 		    scene, "  - id: l\n    light:\n      range: 5\n      animation:\n" + animation, reason);
 	};
-	refuses("        period: 0\n", "period that is not positive");
-	refuses("        from: -1\n", "negative or not finite");
+	refuses("        period: 0\n", "above 0");
+	refuses("        from: -1\n", "0 or more");
 }
 
 
@@ -927,9 +927,9 @@ TEST_CASE("Scene: outlines and masks load as given, are saved, and are checked")
 	again.LoadText(scene.SaveText());
 	CHECK(again.SaveText() == scene.SaveText());
 
-	CheckRefused(scene, "  - id: o\n    outline:\n      width: 40\n", "pixels wide");
-	CheckRefused(scene, "  - id: o\n    outline:\n      color: [1, -1, 0, 1]\n", "negative");
-	CheckRefused(scene, "  - id: m\n    mask:\n      game: 32\n", "five, 0 to 31");
+	CheckRefused(scene, "  - id: o\n    outline:\n      width: 40\n", "from 1 to 24");
+	CheckRefused(scene, "  - id: o\n    outline:\n      color: [1, -1, 0, 1]\n", "0 or more");
+	CheckRefused(scene, "  - id: m\n    mask:\n      game: 32\n", "from 0 to 31");
 }
 
 
@@ -937,10 +937,10 @@ TEST_CASE("Scene: a scene has one sky, with a band and a nebula it can draw")
 {
 	Scene scene;
 	CheckRefused(scene, "  - id: a\n    sky: {}\n  - id: b\n    sky: {}\n", "only one sky");
-	CheckRefused(scene, "  - id: a\n    sky:\n      band:\n        width: 0\n", "must be positive");
+	CheckRefused(scene, "  - id: a\n    sky:\n      band:\n        width: 0\n", "above 0");
 	CheckRefused(
 	    scene, "  - id: a\n    sky:\n      band:\n        normal: [0, 0, 0]\n", "cannot be zero");
-	CheckRefused(scene, "  - id: a\n    sky:\n      stars: -1\n", "cannot be negative");
+	CheckRefused(scene, "  - id: a\n    sky:\n      stars: -1\n", "0 or more");
 }
 
 
@@ -960,9 +960,9 @@ TEST_CASE("Scene: a haze is saved and loaded, one a scene, of a density and a he
 	    HazeComponent{.color = {90.0f, 100.0f, 120.0f}, .density = 0.02f, .height = 6.0f});
 
 	CheckRefused(scene, "  - id: a\n    haze: {}\n  - id: b\n    haze: {}\n", "only one haze");
-	CheckRefused(scene, "  - id: a\n    haze: {density: -1}\n", "cannot be negative");
-	CheckRefused(scene, "  - id: a\n    haze: {height: .inf}\n", "must be finite");
-	CheckRefused(scene, "  - id: a\n    haze: {color: [1, -1, 1]}\n", "cannot be negative");
+	CheckRefused(scene, "  - id: a\n    haze: {density: -1}\n", "0 or more");
+	CheckRefused(scene, "  - id: a\n    haze: {height: .inf}\n", "0 or more");
+	CheckRefused(scene, "  - id: a\n    haze: {color: [1, -1, 1]}\n", "0 or more");
 }
 
 
@@ -982,7 +982,7 @@ TEST_CASE("Scene: an exposure is saved and loaded, one a scene, and adapts betwe
 
 	const auto refuses = [&](const std::string &fields, const char *reason)
 	{ CheckRefused(scene, "  - id: a\n    exposure:\n" + fields, reason); };
-	refuses("      value: 40\n", "Exposure values are from");
+	refuses("      value: 40\n", "from -10 to 24");
 	refuses("      value: 5\n      least: 9\n      most: 8\n", "from a least value to a most");
 	refuses("      value: 5\n      least: 8\n      most: 9\n", "starts between");
 	refuses("      value: 5\n  - id: b\n    exposure:\n      value: 5\n", "only one exposure");
@@ -1031,7 +1031,7 @@ entities:
 	CHECK(again.get<const ColourGradeComponent>(again.front()).blend == 0.0f);
 	CheckRefused(
 	    scene, "  - id: a\n    grade: {lut: grades/a.cube, blend: -1}\n",
-	    "blend is a number of seconds");
+	    "blend: -1 is out of its limits");
 }
 
 
@@ -1068,10 +1068,10 @@ entities:
 	CheckRefused(scene, "  - id: a\n    atmosphere: {}\n", "needs a mesh of one");
 	CheckRefused(
 	    scene, "  - id: a\n    mesh:\n      shape: sphere\n    atmosphere:\n      mieHeight: 0\n",
-	    "must be positive");
+	    "above 0");
 	CheckRefused(
 	    scene, "  - id: a\n    mesh:\n      shape: sphere\n    atmosphere:\n      mieAnisotropy: 1\n",
-	    "between -1 and 1");
+	    "above -1 to below 1");
 	CheckRefused(
 	    scene, "  - id: a\n    rings:\n      innerRadius: 1\n      outerRadius: 2\n",
 	    "need a mesh of one");
@@ -1084,7 +1084,7 @@ entities:
 	    scene,
 	    "  - id: a\n    mesh:\n      shape: sphere\n    rings:\n      innerRadius: 1\n      "
 	    "outerRadius: 2\n      opacity: 1.5\n",
-	    "between 0 and 1");
+	    "from 0 to 1");
 }
 
 
@@ -1125,8 +1125,10 @@ entities:
 	again.LoadText(saved);
 	CHECK(again.SaveText() == saved);
 
-	CheckRefused(scene, "  - id: a\n    forceField: {reach: 0}\n", "reach and size must be positive");
-	CheckRefused(scene, "  - id: a\n    forceField: {strength: .inf}\n", "its strength finite");
+	CheckRefused(scene, "  - id: a\n    forceField: {reach: 0}\n", "above 0");
+	CheckRefused(
+	    scene, "  - id: a\n    forceField: {strength: .inf}\n",
+	    "strength: .inf is out of its limits: finite");
 	CheckRefused(scene, "  - id: a\n    particles: {leavesIn: b}\n  - id: b\n", "which is no emitter");
 	CheckRefused(
 	    scene, "  - id: a\n    particles: {leavesIn: b}\n  - id: b\n    particles: {}\n",
@@ -1206,15 +1208,14 @@ entities:
 	            scene.Registry().view<const ParticleEmitterComponent>().front())
 	        .frame == entt::null);
 
-	CheckRefused(scene, "  - id: a\n    particles:\n      lifetime: 0\n", "lifetime must be positive");
+	CheckRefused(scene, "  - id: a\n    particles:\n      lifetime: 0\n", "above 0");
 	CheckRefused(scene, "  - id: a\n    particles:\n      opacity: 2\n", "from 0 to 1");
-	CheckRefused(scene, "  - id: a\n    particles:\n      spread: 4\n", "from 0 to pi");
-	CheckRefused(scene, "  - id: a\n    particles:\n      wind: 1.5\n", "wind is from 0 to 1");
-	CheckRefused(scene, "  - id: a\n    particles:\n      windLean: .nan\n", "windLean finite");
-	CheckRefused(scene, "  - id: a\n    particles:\n      soft: -1\n", "softness not negative");
-	CheckRefused(scene, "  - id: a\n    particles:\n      capacity: 0\n", "capacity is from 1");
-	CheckRefused(
-	    scene, "  - id: a\n    particles:\n      color: [1, 1, -1, 1]\n", "cannot be negative");
+	CheckRefused(scene, "  - id: a\n    particles:\n      spread: 4\n", "from 0 to 3.14");
+	CheckRefused(scene, "  - id: a\n    particles:\n      wind: 1.5\n", "from 0 to 1");
+	CheckRefused(scene, "  - id: a\n    particles:\n      windLean: .nan\n", "0 or more");
+	CheckRefused(scene, "  - id: a\n    particles:\n      soft: -1\n", "0 or more");
+	CheckRefused(scene, "  - id: a\n    particles:\n      capacity: 0\n", "from 1 to 65536");
+	CheckRefused(scene, "  - id: a\n    particles:\n      color: [1, 1, -1, 1]\n", "0 or more");
 	const auto points = [](const char *list)
 	{ return std::string{"  - id: a\n    particles:\n      overLife: "} + list + "\n"; };
 	CheckRefused(scene, points("[{at: 0}]"), "2 to 6 points");
@@ -1222,11 +1223,11 @@ entities:
 	    scene, points("[{at: 0}, {at: 0.1}, {at: 0.2}, {at: 0.3}, {at: 0.4}, {at: 0.5}, {at: 0.6}]"),
 	    "2 to 6 points");
 	CheckRefused(scene, points("[{at: 0.5}, {at: 0.5}]"), "each after the last");
-	CheckRefused(scene, points("[{at: 0}, {at: 1.5}]"), "each after the last");
-	CheckRefused(scene, points("[{at: .nan}, {at: 1}]"), "each after the last");
-	CheckRefused(scene, points("[{at: 0, size: -1}, {at: 1}]"), "not negative");
-	CheckRefused(scene, points("[{at: 0, size: .inf}, {at: 1}]"), "not negative");
-	CheckRefused(scene, points("[{at: 0, opacity: 2}, {at: 1}]"), "opacities from 0 to 1");
+	CheckRefused(scene, points("[{at: 0}, {at: 1.5}]"), "from 0 to 1");
+	CheckRefused(scene, points("[{at: .nan}, {at: 1}]"), "from 0 to 1");
+	CheckRefused(scene, points("[{at: 0, size: -1}, {at: 1}]"), "0 or more");
+	CheckRefused(scene, points("[{at: 0, size: .inf}, {at: 1}]"), "0 or more");
+	CheckRefused(scene, points("[{at: 0, opacity: 2}, {at: 1}]"), "from 0 to 1");
 	CheckRefused(scene, "  - id: a\n    particles:\n      material: ../fire.yaml\n", "virtual path");
 	CheckRefused(scene, "  - id: a\n    particles:\n      frame: b\n", "Invalid particles frame");
 	CheckRefused(scene, "  - id: a\n    particles:\n      frame: a\n", "Invalid particles frame");

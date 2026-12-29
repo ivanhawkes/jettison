@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <map>
@@ -290,8 +291,44 @@ void *AddressOf(const entt::meta_data &field, void *object)
 {
 	if (!field || object == nullptr)
 		return nullptr;
-	const FieldAddress *address = field.custom();
-	return address != nullptr ? address->address(object) : nullptr;
+	const FieldDetails *pDetails = field.custom();
+	return pDetails != nullptr ? pDetails->address(object) : nullptr;
+}
+
+
+const Limits *LimitsOf(const entt::meta_data &field)
+{
+	const FieldDetails *pDetails = field.custom();
+	return pDetails != nullptr && pDetails->limits ? &*pDetails->limits : nullptr;
+}
+
+
+bool Limits::Allow(double value) const
+{
+	return std::isfinite(value) && (leastIsOut ? value > least : value >= least) &&
+	       (mostIsOut ? value < most : value <= most);
+}
+
+
+std::string Limits::Text() const
+{
+	// A limit that is a float is said as one: 1.4, not 1.399999976158142.
+	const auto text = [](double limit)
+	{
+		const auto narrow = static_cast<float>(limit);
+		return double{narrow} == limit ? std::format("{}", narrow) : std::format("{}", limit);
+	};
+	const bool hasLeast = std::isfinite(least);
+	const bool hasMost = std::isfinite(most);
+	if (!hasLeast && !hasMost)
+		return "finite";
+	if (!hasMost)
+		return leastIsOut ? "above " + text(least) : text(least) + " or more";
+	if (!hasLeast)
+		return mostIsOut ? "below " + text(most) : text(most) + " or less";
+	return std::format(
+	    "{} {} to {}{}", leastIsOut ? "above" : "from", text(least), mostIsOut ? "below " : "",
+	    text(most));
 }
 
 

@@ -66,6 +66,10 @@ struct AppArguments
 	// The headless render test: the sequence of stages the shell hands to SmokeSequence.
 	bool smokeTest{false};
 
+	// The text the engine and its game read, told on the standard output from their registrations, with
+	// no window, device or sound (--describe).
+	bool describe{false};
+
 	// The engine's assets, its shaders, fonts and the shell's own screens and strings: a directory, or
 	// a pack of one (vfs/Pack.h), mounted as "engine" at the bottom. Defaults to the tree the build
 	// stages beside the executable, or, where there is none, the pack of the same name beside it, as

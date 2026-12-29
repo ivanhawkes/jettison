@@ -49,8 +49,6 @@ std::string ProblemOf(const EventSound &sound)
 		return "a sound answers a cue or loops while its tags hold, and is one of them";
 	if (sound.sounds.empty() || std::ranges::any_of(sound.sounds, &std::string::empty))
 		return "names no sound file, or an empty one";
-	if (!std::isfinite(sound.matters))
-		return "matters by what is not a number of decibels";
 	for (const std::vector<std::string> *pTags : {&sound.all, &sound.any, &sound.none})
 		for (const std::string &tag : *pTags)
 			if (!Cues::IsName(tag))
@@ -132,9 +130,8 @@ float ShareOf(const std::optional<Swell> &swell, const Cues::Cue &cue)
 
 std::string_view ProblemOf(const std::optional<Swell> &swell)
 {
-	if (swell && (swell->by.empty() || !(swell->full > 0.0f) || !(swell->least >= 0.0f) ||
-	              !(swell->least <= 1.0f)))
-		return "swells by no value, from a share that is not from 0 to 1, or to one that is not over 0";
+	if (swell && swell->by.empty())
+		return "swells by no value";
 	return {};
 }
 
@@ -153,8 +150,8 @@ void RegisterTypes()
 		    .Value<Bus::Voice>("voice");
 		RegisterType<Swell>("Audio.Swell")
 		    .Field<&Swell::by>("by", Attribute::Saved)
-		    .Field<&Swell::least>("least", Attribute::Saved)
-		    .Field<&Swell::full>("full", Attribute::Saved);
+		    .Field<&Swell::least>("least", Attribute::Saved, kShare)
+		    .Field<&Swell::full>("full", Attribute::Saved, kPositive);
 		RegisterType<EventSound>("Audio.EventSound")
 		    .Field<&EventSound::cue>("cue", Attribute::Saved)
 		    .Field<&EventSound::loop>("loop", Attribute::Saved)
@@ -173,29 +170,31 @@ void RegisterTypes()
 		    .Field<&EventSound::room>("room", Attribute::Saved)
 		    .Field<&EventSound::structure>("structure", Attribute::Saved)
 		    .Field<&EventSound::inHelmet>("inHelmet", Attribute::Saved)
-		    .Field<&EventSound::matters>("matters", Attribute::Saved)
+		    .Field<&EventSound::matters>("matters", Attribute::Saved, kFinite)
 		    .Field<&EventSound::caption>("caption", Attribute::Saved)
 		    .Field<&EventSound::speaker>("speaker", Attribute::Saved);
 		RegisterType<DrivenLayer>("Audio.DrivenLayer")
 		    .Field<&DrivenLayer::sound>("sound", Attribute::Saved)
-		    .Field<&DrivenLayer::restVolume>("restVolume", Attribute::Saved)
-		    .Field<&DrivenLayer::fullVolume>("fullVolume", Attribute::Saved)
-		    .Field<&DrivenLayer::midVolume>("midVolume", Attribute::Saved)
-		    .Field<&DrivenLayer::midDrive>("midDrive", Attribute::Saved)
-		    .Field<&DrivenLayer::restPitch>("restPitch", Attribute::Saved)
-		    .Field<&DrivenLayer::fullPitch>("fullPitch", Attribute::Saved);
+		    .Field<&DrivenLayer::restVolume>("restVolume", Attribute::Saved, kNotNegative)
+		    .Field<&DrivenLayer::fullVolume>("fullVolume", Attribute::Saved, kNotNegative)
+		    .Field<&DrivenLayer::midVolume>("midVolume", Attribute::Saved, kNotNegative)
+		    .Field<&DrivenLayer::midDrive>(
+		        "midDrive", Attribute::Saved,
+		        Limits{.least = 0.0, .most = 1.0, .leastIsOut = true, .mostIsOut = true})
+		    .Field<&DrivenLayer::restPitch>("restPitch", Attribute::Saved, kPositive)
+		    .Field<&DrivenLayer::fullPitch>("fullPitch", Attribute::Saved, kPositive);
 		RegisterType<DrivenSound>("Audio.DrivenSound")
 		    .Field<&DrivenSound::layers>("layers", Attribute::Saved)
 		    .Field<&DrivenSound::bus>("bus", Attribute::Saved)
 		    .Field<&DrivenSound::minDistance>("minDistance", Attribute::Saved)
 		    .Field<&DrivenSound::maxDistance>("maxDistance", Attribute::Saved)
-		    .Field<&DrivenSound::easeSeconds>("easeSeconds", Attribute::Saved)
+		    .Field<&DrivenSound::easeSeconds>("easeSeconds", Attribute::Saved, kNotNegative)
 		    .Field<&DrivenSound::doppler>("doppler", Attribute::Saved)
 		    .Field<&DrivenSound::occlusion>("occlusion", Attribute::Saved)
 		    .Field<&DrivenSound::room>("room", Attribute::Saved)
 		    .Field<&DrivenSound::structure>("structure", Attribute::Saved)
 		    .Field<&DrivenSound::inHelmet>("inHelmet", Attribute::Saved)
-		    .Field<&DrivenSound::matters>("matters", Attribute::Saved);
+		    .Field<&DrivenSound::matters>("matters", Attribute::Saved, kFinite);
 		return true;
 	}();
 	(void)registered;

@@ -486,6 +486,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   Rejected: the component saying whether a thing is still, which is the content's to change; so `keep` is asked of a
   dropped wall too. [Persistence](persistence.md#a-save-and-a-changed-level)
 
+- **A number's limits are its field's, and the archive holds YAML to them** (2026-12-29, J153). They were a check in each
+  loader, which said no line, and which nothing could tell an agent or an editor of. Registered with the field they are
+  one rule for the reader, the writer and the description. A save's binary is not held to them: what the simulation
+  holds is its own to check. The scene's, the sounds' and the shakes' are so; a definition that code may also make, such as a
+  physics shape or a vehicle's wheels, keeps its check where it is defined.
+  [Persistence](persistence.md#reflection)
+
 ## Files, packs and mods
 
 - **A game's content mounts under its own identifier** (2026-11-27, the user's). The shell mounts a
@@ -2152,6 +2159,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   formats, a description of them, checks and a way in, and no editor. Flotsam, the entry point kept for one since
   2026-11-25, was the shell with no game in it, and is gone.
   [What agents and editors work through](kanban/01-to-do/runtime-and-platform/p3-ft-j153-what-agents-and-editors-work-through.md)
+- **What a game reads is told by the game itself, asked by a flag** (2026-12-29, J153). `--describe` starts the game's own world and
+  prints its registrations as text. Rejected: a tool beside it, which would have to link each game; and a schema in JSON,
+  since what reads it is an agent or a person, and a line a field says the limits and the default as well.
+  [A description of what is read](app-shell.md#a-description-of-what-is-read)
 - **A recording draws a picture again until it is whole, and gives what it draws raw to a pipe** (2026-12-27, J159). The
   other way, a wait of so many frames after a change, guesses. What only the graphics card knows a picture lacked is learnt before the picture is
   written and not as it is drawn, so the card is kept busy, and a stretch with one is made again with a wait for each (2026-12-29, J197). The encoder is a program of its own, which the script runs, so the engine holds none. Best guesses, open

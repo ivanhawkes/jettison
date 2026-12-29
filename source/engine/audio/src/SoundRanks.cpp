@@ -1,7 +1,6 @@
 #include <jettison/audio/SoundRanks.h>
 
 #include <algorithm>
-#include <cmath>
 #include <format>
 #include <stdexcept>
 #include <string>
@@ -21,12 +20,6 @@ constexpr float kShortestEaseSeconds = 0.15f;
 constexpr float kLongestEaseSeconds = 10.0f;
 
 
-bool FromZero(float value)
-{
-	return value >= 0.0f && std::isfinite(value);
-}
-
-
 std::string ProblemOf(const SoundRanks &ranks)
 {
 	if (ranks.buses.empty())
@@ -39,14 +32,7 @@ std::string ProblemOf(const SoundRanks &ranks)
 	{
 		if (rank.places == 0)
 			return "has a rank of no places";
-		if (!FromZero(rank.decibels))
-			return "has a rank that goes down by what is not a number of decibels from 0";
 	}
-	if (!FromZero(ranks.keepDecibels))
-		return "keeps a place by what is not a number of decibels from 0";
-	if (!(ranks.easeSeconds >= kShortestEaseSeconds) || !(ranks.easeSeconds <= kLongestEaseSeconds))
-		return std::format(
-		    "has an ease that is not from {} to {} seconds", kShortestEaseSeconds, kLongestEaseSeconds);
 	return {};
 }
 } // namespace
@@ -61,12 +47,14 @@ void RegisterSoundRanks()
 		using namespace Reflect;
 		RegisterType<SoundRank>("Audio.SoundRank")
 		    .Field<&SoundRank::places>("places", Attribute::Saved)
-		    .Field<&SoundRank::decibels>("decibels", Attribute::Saved);
+		    .Field<&SoundRank::decibels>("decibels", Attribute::Saved, kNotNegative);
 		RegisterType<SoundRanks>("Audio.SoundRanks")
 		    .Field<&SoundRanks::buses>("buses", Attribute::Saved)
 		    .Field<&SoundRanks::ranks>("ranks", Attribute::Saved)
-		    .Field<&SoundRanks::keepDecibels>("keepDecibels", Attribute::Saved)
-		    .Field<&SoundRanks::easeSeconds>("easeSeconds", Attribute::Saved);
+		    .Field<&SoundRanks::keepDecibels>("keepDecibels", Attribute::Saved, kNotNegative)
+		    .Field<&SoundRanks::easeSeconds>(
+		        "easeSeconds", Attribute::Saved,
+		        Limits{.least = kShortestEaseSeconds, .most = kLongestEaseSeconds});
 		return true;
 	}();
 	(void)registered;

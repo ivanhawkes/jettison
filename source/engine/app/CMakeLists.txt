@@ -44,6 +44,8 @@ jettison_add_module(app
 		src/AppArguments.cpp
 		src/Application.cpp
 		src/Application.h
+		src/Description.cpp
+		src/Description.h
 		src/DisplayControl.cpp
 		src/DisplayControl.h
 		src/Fonts.cpp

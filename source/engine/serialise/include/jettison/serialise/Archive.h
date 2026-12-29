@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -104,7 +105,8 @@ class UnsupportedTypeError : public std::logic_error
 //
 // Reading starts from a default-constructed value, so a field the data leaves out keeps its
 // default member initialiser. A field the data names but the type does not save is an error,
-// not ignored: a misspelt key in authored content would otherwise vanish without a word.
+// not ignored: a misspelt key in authored content would otherwise vanish without a word. So is a number
+// outside its field's limits (Reflect::Limits), which YAML is not written with either.
 //
 // The version sits beside the root's fields in YAML (version: 1, then the fields, as the scene
 // format already has it), so the root type cannot save a field named "version".
@@ -129,6 +131,18 @@ struct YamlLayer
 // The layers of a file the file system found in layers (Vfs::FileSystem::ReadPatched), in its order,
 // each named by its layer's name. They view the file's bytes, which outlive them.
 std::vector<YamlLayer> LayersOf(const Vfs::PatchedFile &file);
+
+// A read that says all that is wrong, not the first of it (YamlArchive::ReadLayered): each fault is
+// told, what is at fault keeps its default, and the rest is read on. What cannot be read on from is
+// thrown as it is without a check: text that is no YAML, another version, or more faults than anyone
+// would read.
+struct Check
+{
+	std::function<void(const FormatError &fault)> fault;
+
+	// Whether a file is there, asked of each path in a field marked Attribute::File; none to not ask.
+	std::function<bool(const std::string &path)> exists{};
+};
 
 class YamlArchive
 {
@@ -166,11 +180,12 @@ class YamlArchive
 	// FormatError naming the layer; an error in reading the merged document names every layer, and
 	// has the line of the one whose value it is.
 	static entt::meta_any ReadLayered(
-	    std::span<const YamlLayer> layers, const entt::meta_type &type, FormatVersion expected);
+	    std::span<const YamlLayer> layers, const entt::meta_type &type, FormatVersion expected,
+	    const Check *pCheck = nullptr);
 
 	static entt::meta_any ReadLayered(
 	    std::span<const YamlLayer> layers, const entt::meta_type &type,
-	    const Migrations<YAML::Node> &migrations);
+	    const Migrations<YAML::Node> &migrations, const Check *pCheck = nullptr);
 
 	template <typename T> static std::string Write(const T &value, FormatVersion version)
 	{
@@ -209,9 +224,10 @@ class YamlArchive
 	}
 
 	template <typename T>
-	static T ReadLayered(std::span<const YamlLayer> layers, FormatVersion expected)
+	static T ReadLayered(
+	    std::span<const YamlLayer> layers, FormatVersion expected, const Check *pCheck = nullptr)
 	{
-		entt::meta_any value = ReadLayered(layers, entt::resolve<T>(), expected);
+		entt::meta_any value = ReadLayered(layers, entt::resolve<T>(), expected, pCheck);
 		return std::move(value.cast<T &>());
 	}
 };

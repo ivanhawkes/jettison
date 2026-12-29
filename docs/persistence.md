@@ -21,6 +21,12 @@ pointer with attributes:
 | `Saved` | The archives: only Saved fields are written and read. |
 | `Console` | The console's variables. |
 | `Script` | The script host: a type scripts see, as an event or a command ([scripts](scripts.md)). |
+| `File` | A description, and a check: text that is a file's virtual path. |
+
+A field of numbers may have **limits** (`Reflect::Limits`: `kNotNegative`, `kPositive`, `kShare`, `kFinite` or its
+own least and most), which each number in it is held to, a vector's components and a list's elements alike. YAML
+outside them is refused, with its line, and is not written, so a loader has no check of its own to make. A rule
+between two fields stays the loader's.
 
 An archive writes fields in registration order. An enumeration is registered with each
 enumerator's name, so a file stores `Docked` rather than `3`, and reordering it changes no file's
@@ -73,6 +79,11 @@ The binary layout writes every field with its name's index in the table and its 
 are found by name rather than by position, and a field whose type changed size is reported rather
 than misread. Every truncation of a binary archive is refused as a `FormatError`, which the
 serialise suite tests for every prefix.
+
+<a id="describing-a-type"></a>
+`Serialise::DescribeTypes` (`serialise/Describe.h`) tells what an archive reads of a class and of every class its
+fields hold: each field's name, type, limits and default, from the registrations alone, so there is no document to
+keep. A program in the shell tells all it reads by [`--describe`](app-shell.md#a-description-of-what-is-read).
 
 `BinaryWriter` and `BinaryReader` (`serialise/Binary.h`), the streams `BinaryArchive` is made of,
 are public for a format that is a sequence of values, as the world's save is. `WriteBytes` puts
@@ -532,6 +543,7 @@ The settled choices are in [decisions](decisions.md#persistence); a save naming 
 | `reflect` | `reflect/Reflect.h` | Registration, attributes, lookups |
 | `serialise` | `serialise/Archive.h` | `YamlArchive`, `BinaryArchive`, `FormatVersion`, the errors |
 | | `serialise/Binary.h` | `BinaryWriter`, `BinaryReader`, `BinaryRecord` |
+| | `serialise/Describe.h` | `DescribeTypes` |
 | | `serialise/Migration.h` | `Migrations`, `BinaryDocument`, `Migrate`, `PeekVersion` |
 | `sim` | `sim/SaveGame.h` | `SaveGame`, `SaveInfo`, `SaveSection`, `ModDifferences` |
 | | `sim/Authored.h` | `Authored`, `AuthoredThing`, `AuthoredThings` |
@@ -541,4 +553,4 @@ The settled choices are in [decisions](decisions.md#persistence); a save naming 
 
 Headers are under `source/engine/<module>/include/jettison/`, and `app/src` under `source/engine/`.
 The suites: `reflect`, `serialise` (`SerialiseTests.cpp`, `MigrationTests.cpp`,
-`LayerTests.cpp`), `sim` (`SaveGameTests.cpp`, `SimTests.cpp`, `AuthoredTests.cpp`) and `core` (`FileTests.cpp`).
+`LayerTests.cpp`, `DescribeTests.cpp`), `sim` (`SaveGameTests.cpp`, `SimTests.cpp`, `AuthoredTests.cpp`) and `core` (`FileTests.cpp`).

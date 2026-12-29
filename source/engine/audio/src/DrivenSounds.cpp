@@ -18,12 +18,6 @@ namespace
 {
 constexpr Core::Category kAudio{"audio"};
 
-bool FromZero(float value)
-{
-	return value >= 0.0f && std::isfinite(value);
-}
-
-
 std::string_view ProblemOf(const DrivenSound &sound)
 {
 	if (sound.layers.empty())
@@ -32,19 +26,7 @@ std::string_view ProblemOf(const DrivenSound &sound)
 	{
 		if (layer.sound.empty())
 			return "has a layer that names no sound";
-		if (!FromZero(layer.restVolume) || !FromZero(layer.fullVolume) ||
-		    !FromZero(layer.midVolume.value_or(0.0f)))
-			return "has a layer whose volume is not a number from 0";
-		if (!(layer.midDrive > 0.0f) || !(layer.midDrive < 1.0f))
-			return "has a layer whose midDrive is not between 0 and 1";
-		if (!(layer.restPitch > 0.0f) || !(layer.fullPitch > 0.0f) || !std::isfinite(layer.restPitch) ||
-		    !std::isfinite(layer.fullPitch))
-			return "has a layer whose pitch is not a number above 0";
 	}
-	if (!FromZero(sound.easeSeconds))
-		return "has an ease that is not a number of seconds from 0";
-	if (!std::isfinite(sound.matters))
-		return "matters by what is not a number of decibels";
 	return {};
 }
 

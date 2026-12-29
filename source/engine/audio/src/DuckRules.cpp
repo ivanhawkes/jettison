@@ -1,7 +1,6 @@
 #include <jettison/audio/DuckRules.h>
 
 #include <algorithm>
-#include <cmath>
 #include <format>
 #include <stdexcept>
 #include <string>
@@ -21,35 +20,16 @@ constexpr float kShortestEaseSeconds = 0.005f;
 constexpr float kLongestSeconds = 60.0f;
 
 
-bool Within(float value, float least, float most)
-{
-	return value >= least && value <= most;
-}
-
-
 std::string ProblemOf(const DuckRule &rule)
 {
 	if (rule.listen == Bus::Master)
 		return "listens to master, which every bus is under";
-	if (!(rule.ring >= 0.0f) || !std::isfinite(rule.ring))
-		return "lowers the rooms' rings by what is not a number of decibels from 0";
 	if (rule.lower.empty() && rule.ring == 0.0f)
 		return "lowers no bus";
 	if (std::ranges::count(rule.lower, Bus::Master) > 0)
 		return "lowers master, and what it listens to with it";
 	if (std::ranges::count(rule.lower, rule.listen) > 0)
 		return "lowers the bus it listens to";
-	if (!(rule.decibels > 0.0f) || !std::isfinite(rule.decibels))
-		return "lowers by what is not a number of decibels above 0";
-	if (!std::isfinite(rule.thresholdDecibels))
-		return "has a threshold that is not a number of decibels";
-	if (!Within(rule.attackSeconds, kShortestEaseSeconds, kLongestSeconds) ||
-	    !Within(rule.releaseSeconds, kShortestEaseSeconds, kLongestSeconds))
-		return std::format(
-		    "has an attack or a release that is not from {} to {} seconds", kShortestEaseSeconds,
-		    kLongestSeconds);
-	if (!Within(rule.holdSeconds, 0.0f, kLongestSeconds))
-		return std::format("has a hold that is not from 0 to {} seconds", kLongestSeconds);
 	return {};
 }
 } // namespace
@@ -62,15 +42,17 @@ void RegisterDuckRules()
 	static const bool registered = []
 	{
 		using namespace Reflect;
+		constexpr Limits kEase{.least = kShortestEaseSeconds, .most = kLongestSeconds};
 		RegisterType<DuckRule>("Audio.DuckRule")
 		    .Field<&DuckRule::listen>("listen", Attribute::Saved)
 		    .Field<&DuckRule::lower>("lower", Attribute::Saved)
-		    .Field<&DuckRule::decibels>("decibels", Attribute::Saved)
-		    .Field<&DuckRule::ring>("ring", Attribute::Saved)
-		    .Field<&DuckRule::thresholdDecibels>("thresholdDecibels", Attribute::Saved)
-		    .Field<&DuckRule::attackSeconds>("attackSeconds", Attribute::Saved)
-		    .Field<&DuckRule::holdSeconds>("holdSeconds", Attribute::Saved)
-		    .Field<&DuckRule::releaseSeconds>("releaseSeconds", Attribute::Saved);
+		    .Field<&DuckRule::decibels>("decibels", Attribute::Saved, kPositive)
+		    .Field<&DuckRule::ring>("ring", Attribute::Saved, kNotNegative)
+		    .Field<&DuckRule::thresholdDecibels>("thresholdDecibels", Attribute::Saved, kFinite)
+		    .Field<&DuckRule::attackSeconds>("attackSeconds", Attribute::Saved, kEase)
+		    .Field<&DuckRule::holdSeconds>(
+		        "holdSeconds", Attribute::Saved, Limits{.least = 0.0, .most = kLongestSeconds})
+		    .Field<&DuckRule::releaseSeconds>("releaseSeconds", Attribute::Saved, kEase);
 		return true;
 	}();
 	(void)registered;

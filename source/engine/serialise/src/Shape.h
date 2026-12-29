@@ -145,6 +145,9 @@ entt::meta_any Construct(const entt::meta_type &type, std::string_view archive, 
 // Throws std::logic_error unless a chain of migrations (its format) is the root's own.
 void CheckChain(std::string_view format, std::string_view root, std::string_view archive);
 
+// A value as YAML has it, on one line and whatever its limits: a description's defaults.
+std::string OnOneLine(const entt::meta_any &value);
+
 // Throws UnsupportedTypeError unless type is a class registered with Reflect, which is what an
 // archive's root must be. The name is what errors and the binary header use.
 std::string_view RootName(const entt::meta_type &type);

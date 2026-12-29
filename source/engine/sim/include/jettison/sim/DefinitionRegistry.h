@@ -3,6 +3,7 @@
 #include <entt/entt.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <span>
@@ -40,6 +41,15 @@ struct DefinitionSource
 	// An index into Files().Mounts().
 	std::size_t mount{0};
 	bool patch{false};
+};
+
+
+// A directory a type's definitions were loaded from: one file each, at that version.
+struct DefinitionDirectory
+{
+	std::string path;
+	entt::meta_type type;
+	std::uint32_t version{};
 };
 
 
@@ -136,6 +146,12 @@ class DefinitionRegistry
 		return Names(entt::resolve<T>());
 	}
 
+	// Every directory loaded from, sorted: what a description of a game's definitions goes by.
+	std::span<const DefinitionDirectory> Directories() const
+	{
+		return m_directories;
+	}
+
 	// The files it loads from, which a definition naming a file of its own is read through (a
 	// vehicle's collision file).
 	const Vfs::FileSystem &Files() const
@@ -156,10 +172,12 @@ class DefinitionRegistry
 
 	void LoadWith(
 	    const entt::meta_type &type, std::string_view virtualDirectory,
+	    Serialise::FormatVersion version,
 	    const std::function<entt::meta_any(std::span<const Serialise::YamlLayer>)> &read,
 	    const Refused &refused = {});
 
 	const Vfs::FileSystem &m_fileSystem;
 	std::map<entt::id_type, Definitions> m_types;
+	std::vector<DefinitionDirectory> m_directories;
 };
 } // namespace Jettison::Sim

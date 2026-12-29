@@ -44,6 +44,10 @@ constexpr std::string_view kMergeTag = "!merge=";
 constexpr std::string_view kRemoveTag = "!remove";
 constexpr std::string_view kRemoveByTag = "!remove=";
 
+// The faults a check says of one document before it gives it up: past these it is no document of its
+// type.
+constexpr std::size_t kMostFaults = 100;
+
 // The tag yaml-cpp gives a scalar written in quotes.
 constexpr std::string_view kQuotedTag = "!";
 
@@ -125,11 +129,36 @@ bool LooksLikeAnotherType(std::string_view text)
 	return ParseFloat(text, number) || ParseNumber(text, whole) || ParseNumber(text, positive);
 }
 
+
+// What is wrong with a leaf's number that its field's limits do not allow, or nothing: judged as the
+// field holds it, so the text of a float that is a limit is within it.
+std::string LimitProblem(const entt::meta_data &field, const Shape &shape, std::string_view text)
+{
+	const Reflect::Limits *pLimits = field ? Reflect::LimitsOf(field) : nullptr;
+	double number = 0.0;
+	if (pLimits == nullptr || shape.kind == Kind::Bool || !ParseFloat(text, number))
+		return {};
+	if (shape.kind == Kind::Float && shape.width == sizeof(float))
+		number = static_cast<float>(number);
+	return pLimits->Allow(number) ? std::string{}
+	                              : std::format("{} is out of its limits: {}", text, pLimits->Text());
+}
+
 class Writer
 {
   public:
 	explicit Writer(std::string_view root) : m_path{root}
 	{
+	}
+
+
+	// For a description: one value on one line, whatever its field's limits.
+	std::string OnOneLine(const entt::meta_any &value)
+	{
+		m_oneLine = true;
+		m_emitter.SetMapFormat(YAML::Flow);
+		Value(value);
+		return m_emitter.c_str();
 	}
 
 
@@ -167,6 +196,7 @@ class Writer
 			if (Detail::IsEmptyOptional(member))
 				continue;
 			m_emitter << YAML::Key << std::string{field.name()} << YAML::Value;
+			m_field = field;
 			Value(member);
 		}
 	}
@@ -268,7 +298,13 @@ class Writer
 			m_emitter << YAML::Flow << YAML::BeginSeq;
 		const auto *bytes = static_cast<const std::byte *>(components);
 		for (std::uint8_t index = 0; index < shape.count; ++index)
-			m_emitter << Component(shape, bytes + std::size_t{index} * shape.width);
+		{
+			const std::string text = Component(shape, bytes + std::size_t{index} * shape.width);
+			if (const std::string problem = LimitProblem(m_field, shape, text);
+			    !m_oneLine && !problem.empty())
+				throw FormatError{std::format("YamlArchive: {}: {}", m_path.Text(), problem)};
+			m_emitter << text;
+		}
 		if (shape.count > 1)
 			m_emitter << YAML::EndSeq;
 	}
@@ -316,7 +352,7 @@ class Writer
 		const Kind kind = Detail::ShapeOf(elements.value_type(), m_path).kind;
 		const bool nested =
 		    kind == Kind::Class || kind == Kind::Sequence || kind == Kind::Map || kind == Kind::Tree;
-		m_emitter << (nested ? YAML::Block : YAML::Flow) << YAML::BeginSeq;
+		m_emitter << (nested && !m_oneLine ? YAML::Block : YAML::Flow) << YAML::BeginSeq;
 		std::size_t index = 0;
 		for (const entt::meta_any element : elements)
 		{
@@ -344,12 +380,18 @@ class Writer
 
 	YAML::Emitter m_emitter;
 	Path m_path;
+
+	// The field being written.
+	entt::meta_data m_field;
+	bool m_oneLine{false};
 };
 
 class Reader
 {
   public:
-	explicit Reader(std::string_view root) : m_path{root}
+	// Given a check, a fault is told to it, in place of being thrown, where the rest can be read on.
+	explicit Reader(std::string_view root, const Check *pCheck = nullptr)
+	    : m_path{root}, m_pCheck{pCheck}
 	{
 	}
 
@@ -575,6 +617,27 @@ class Reader
 	}
 
 
+	// Reads one field or element: in a check, what is wrong with it is told and leaves it as it was.
+	template <typename Read> void Part(Read read)
+	{
+		if (m_pCheck == nullptr)
+		{
+			read();
+			return;
+		}
+		try
+		{
+			read();
+		}
+		catch (const FormatError &fault)
+		{
+			if (++m_faults >= kMostFaults)
+				throw;
+			m_pCheck->fault(fault);
+		}
+	}
+
+
 	[[noreturn]] void Fail(const YAML::Node &node, std::string_view problem) const
 	{
 		const YAML::Mark mark = node.Mark();
@@ -624,6 +687,7 @@ class Reader
 		if (const entt::meta_data alone = AloneField(value.type()); alone && !root && !node.IsMap())
 		{
 			entt::meta_any member = alone.get(value);
+			m_field = alone;
 			Value(member, node);
 			if (!alone.set(value, std::move(member)))
 				throw UnsupportedTypeError{
@@ -637,30 +701,35 @@ class Reader
 			              node.IsScalar() ? "'" + node.Scalar() + "'" : Text(node)));
 		std::vector<std::string_view> seen;
 		for (const auto &entry : node)
-		{
-			if (!entry.first.IsScalar())
-				Fail(entry.first, "a field name is not a scalar");
-			const std::string &name = entry.first.Scalar();
-			if (root && name == kVersionKey)
-				continue;
-			const entt::meta_data field = Reflect::FindField(value.type(), name);
-			const auto scope = m_path.Field(name);
-			if (!field || !Reflect::HasAll(Reflect::AttributesOf(field), Attribute::Saved))
-				Fail(
-				    entry.first,
-				    std::format("'{}' has no saved field '{}'", value.type().name(), name));
-			if (std::ranges::find(seen, field.name()) != seen.end())
-				Fail(entry.first, "the field is given twice");
-			seen.push_back(field.name());
+			Part([&] { Field(value, entry.first, entry.second, root, seen); });
+	}
 
-			// Read into the field's current value, so a nested class keeps the defaults its
-			// owner gave it for anything the data leaves out.
-			entt::meta_any member = field.get(value);
-			Value(member, entry.second);
-			if (!field.set(value, std::move(member)))
-				throw UnsupportedTypeError{
-				    std::format("YamlArchive: {}: the field could not be set", m_path.Text())};
-		}
+
+	void Field(
+	    entt::meta_any &value, const YAML::Node &key, const YAML::Node &node, bool root,
+	    std::vector<std::string_view> &seen)
+	{
+		if (!key.IsScalar())
+			Fail(key, "a field name is not a scalar");
+		const std::string &name = key.Scalar();
+		if (root && name == kVersionKey)
+			return;
+		const entt::meta_data field = Reflect::FindField(value.type(), name);
+		const auto scope = m_path.Field(name);
+		if (!field || !Reflect::HasAll(Reflect::AttributesOf(field), Attribute::Saved))
+			Fail(key, std::format("'{}' has no saved field '{}'", value.type().name(), name));
+		if (std::ranges::find(seen, field.name()) != seen.end())
+			Fail(key, "the field is given twice");
+		seen.push_back(field.name());
+
+		// Read into the field's current value, so a nested class keeps the defaults its
+		// owner gave it for anything the data leaves out.
+		entt::meta_any member = field.get(value);
+		m_field = field;
+		Value(member, node);
+		if (!field.set(value, std::move(member)))
+			throw UnsupportedTypeError{
+			    std::format("YamlArchive: {}: the field could not be set", m_path.Text())};
 	}
 
 
@@ -679,6 +748,10 @@ class Reader
 				if (!node.IsScalar())
 					Fail(node, std::format("expected a string, found {}", Text(node)));
 				value = shape.make(&node.Scalar());
+				if (m_pCheck != nullptr && m_pCheck->exists && !node.Scalar().empty() && m_field &&
+				    Reflect::HasAll(Reflect::AttributesOf(m_field), Attribute::File) &&
+				    !m_pCheck->exists(node.Scalar()))
+					Fail(node, std::format("there is no file '{}'", node.Scalar()));
 				return;
 			}
 			case Kind::Enum:
@@ -715,7 +788,7 @@ class Reader
 	{
 		alignas(8) std::array<std::byte, Detail::kMaxLeafBytes> components{};
 		if (shape.count == 1)
-			Component(shape, node, components.data());
+			LimitedComponent(shape, node, components.data());
 		else
 		{
 			if (!node.IsSequence() || node.size() != shape.count)
@@ -724,9 +797,17 @@ class Reader
 				              "expected a sequence of {} numbers, found {}", shape.count,
 				              node.IsSequence() ? std::format("{}", node.size()) : Text(node)));
 			for (std::size_t index = 0; index < shape.count; ++index)
-				Component(shape, node[index], components.data() + index * shape.width);
+				LimitedComponent(shape, node[index], components.data() + index * shape.width);
 		}
 		return shape.make(components.data());
+	}
+
+
+	void LimitedComponent(const Shape &shape, const YAML::Node &node, std::byte *bytes)
+	{
+		Component(shape, node, bytes);
+		if (const std::string problem = LimitProblem(m_field, shape, node.Scalar()); !problem.empty())
+			Fail(node, problem);
 	}
 
 
@@ -851,11 +932,15 @@ class Reader
 		for (std::size_t index = 0; index < node.size(); ++index)
 		{
 			const auto scope = m_path.Element(index);
-			entt::meta_any element = type.construct();
-			Value(element, node[index]);
-			if (!elements.insert(elements.end(), std::move(element)))
-				throw UnsupportedTypeError{
-				    std::format("YamlArchive: {}: the element could not be inserted", m_path.Text())};
+			Part(
+			    [&]
+			    {
+				    entt::meta_any element = type.construct();
+				    Value(element, node[index]);
+				    if (!elements.insert(elements.end(), std::move(element)))
+					    throw UnsupportedTypeError{std::format(
+					        "YamlArchive: {}: the element could not be inserted", m_path.Text())};
+			    });
 		}
 	}
 
@@ -868,25 +953,41 @@ class Reader
 		Detail::CheckMap(entries, m_path);
 		entries.clear();
 		for (const auto &entry : node)
-		{
-			if (!entry.first.IsScalar())
-				Fail(entry.first, "a key is not a scalar");
-			const std::string &text = entry.first.Scalar();
-			const auto scope = m_path.Field(text);
-			entt::meta_any key = Detail::MapKey(entries, text);
-			if (!key)
-				Fail(entry.first, std::format("'{}' is not a '{}'", text, entries.key_type().name()));
-			entt::meta_any mapped = entries.mapped_type().construct();
-			Value(mapped, entry.second);
-			if (!entries.insert(std::move(key), std::move(mapped)))
-				Fail(entry.first, "the key is given twice");
-		}
+			Part([&] { Entry(entries, entry.first, entry.second); });
+	}
+
+
+	void Entry(
+	    entt::meta_associative_container &entries, const YAML::Node &named, const YAML::Node &node)
+	{
+		if (!named.IsScalar())
+			Fail(named, "a key is not a scalar");
+		const std::string &text = named.Scalar();
+		const auto scope = m_path.Field(text);
+		entt::meta_any key = Detail::MapKey(entries, text);
+		if (!key)
+			Fail(named, std::format("'{}' is not a '{}'", text, entries.key_type().name()));
+		entt::meta_any mapped = entries.mapped_type().construct();
+		Value(mapped, node);
+		if (!entries.insert(std::move(key), std::move(mapped)))
+			Fail(named, "the key is given twice");
 	}
 
 	Path m_path;
+	const Check *m_pCheck;
+	std::size_t m_faults{0};
+
+	// The field being read, whose limits every number in it is held to.
+	entt::meta_data m_field;
 	std::size_t m_values{0};
 };
 } // namespace
+
+
+std::string Detail::OnOneLine(const entt::meta_any &value)
+{
+	return Writer{"a default"}.OnOneLine(value);
+}
 
 
 std::string YamlArchive::Write(const entt::meta_any &value, FormatVersion version)
@@ -929,7 +1030,7 @@ entt::meta_any ReadDocument(
 
 entt::meta_any ReadLayers(
     std::span<const YamlLayer> layers, const entt::meta_type &type, FormatVersion expected,
-    const YamlMigrations *migrations)
+    const YamlMigrations *migrations, const Check *pCheck)
 {
 	const std::string_view root = Detail::RootName(type);
 	if (layers.empty())
@@ -965,16 +1066,23 @@ entt::meta_any ReadLayers(
 	}
 
 	entt::meta_any value = Detail::Construct(type, "YamlArchive", root);
+	const auto named = [&layers](const FormatError &error)
+	{
+		const std::string names =
+		    Core::Join(layers, ", ", [](const YamlLayer &layer) { return layer.name; });
+		return FormatError{std::format("{}: {}", names, error.what())};
+	};
+	Check check;
+	if (pCheck != nullptr)
+		check = {[&](const FormatError &fault) { pCheck->fault(named(fault)); }, pCheck->exists};
 	try
 	{
-		Reader reader{root};
+		Reader reader{root, pCheck != nullptr ? &check : nullptr};
 		reader.Root(value, *merged, expected, nullptr);
 	}
 	catch (const FormatError &error)
 	{
-		const std::string names =
-		    Core::Join(layers, ", ", [](const YamlLayer &layer) { return layer.name; });
-		throw FormatError{std::format("{}: {}", names, error.what())};
+		throw named(error);
 	}
 	return value;
 }
@@ -999,17 +1107,19 @@ entt::meta_any YamlArchive::Read(
 namespace Jettison::Serialise
 {
 entt::meta_any YamlArchive::ReadLayered(
-    std::span<const YamlLayer> layers, const entt::meta_type &type, FormatVersion expected)
+    std::span<const YamlLayer> layers, const entt::meta_type &type, FormatVersion expected,
+    const Check *pCheck)
 {
-	return ReadLayers(layers, type, expected, nullptr);
+	return ReadLayers(layers, type, expected, nullptr, pCheck);
 }
 
 
 entt::meta_any YamlArchive::ReadLayered(
-    std::span<const YamlLayer> layers, const entt::meta_type &type, const YamlMigrations &migrations)
+    std::span<const YamlLayer> layers, const entt::meta_type &type, const YamlMigrations &migrations,
+    const Check *pCheck)
 {
 	Detail::CheckChain(migrations.Format(), Detail::RootName(type), "YamlArchive");
-	return ReadLayers(layers, type, migrations.Current(), &migrations);
+	return ReadLayers(layers, type, migrations.Current(), &migrations, pCheck);
 }
 
 

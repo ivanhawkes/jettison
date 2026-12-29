@@ -142,8 +142,17 @@ class Application final : private Shell
 	// before the renderer opens the window.
 	void Init();
 
-	// Where the user's files are (AppArguments::userDirectory, or the XDG directories), and the
-	// settings and bindings read from them.
+	// The whole run of --describe: the content brought as far as the world, and told.
+	void DescribeContent();
+
+	// Every definition presentation reads, the shell's and the game's, for a run that looks at them
+	// alone.
+	void LoadPresentationDefinitions(Sim::DefinitionRegistry &definitions) const;
+
+	// Where the user's files are: AppArguments::userDirectory, or the XDG directories.
+	void FindUserPaths();
+
+	// The same, and the settings and bindings read from them.
 	void InitUser();
 
 	// The mounts, the resource manager, the world's session over the mounts (Host::Session) and the

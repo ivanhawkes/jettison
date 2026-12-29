@@ -3,9 +3,7 @@
 #include "FlickerFile.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -72,6 +70,13 @@ constexpr std::size_t kMaxPartId = 256;
 // the shares a thread has of it, more than one so that none waits long for the last.
 constexpr std::size_t kSharedGroupBytes = 64 * 1024;
 constexpr std::size_t kSharesAThread = 4;
+
+// Where the law of what air takes from a sound still says something, and far past what anyone breathes.
+constexpr float kMostCelsius = 100.0f;
+constexpr float kMostKilopascals = 1000.0f;
+
+// The game's stencil bits, five.
+constexpr std::uint32_t kMostGameBits = 31;
 
 // What the file says, field for field, where the scene's components hold it differently: a part an
 // entity may not have is an optional, so the archive leaves it out when it is absent and reads it as
@@ -292,9 +297,19 @@ void RegisterTypes()
 {
 	static const bool registered = []
 	{
+		using Reflect::kFinite;
+		using Reflect::kNotNegative;
+		using Reflect::kPositive;
+		using Reflect::kShare;
+		using Reflect::Limits;
 		using Reflect::RegisterEnum;
 		using Reflect::RegisterType;
 		constexpr Attribute kSaved = Attribute::Saved;
+		constexpr Attribute kFile = Attribute::Saved | Attribute::File;
+		constexpr Limits kExposureLimits{.least = kLeastExposureValue, .most = kMostExposureValue};
+
+		// The culling assumes a cone no wider than a hemisphere.
+		constexpr Limits kConeLimits{.least = 0.0, .most = std::numbers::pi_v<float> / 2};
 		RegisterEnum<Shape>("Scene.Shape")
 		    .Value<Shape::Sphere>(ShapeName(Shape::Sphere))
 		    .Value<Shape::Box>(ShapeName(Shape::Box))
@@ -340,153 +355,164 @@ void RegisterTypes()
 		    .Field<&OrbitRecord::distance>("distance", kSaved)
 		    .Field<&OrbitRecord::yaw>("yaw", kSaved)
 		    .Field<&OrbitRecord::pitch>("pitch", kSaved)
-		    .Field<&OrbitRecord::minDistance>("minDistance", kSaved);
+		    .Field<&OrbitRecord::minDistance>("minDistance", kSaved, kPositive);
 		RegisterType<CameraRecord>("Scene.Camera")
 		    .Field<&CameraRecord::position>("position", kSaved)
 		    .Field<&CameraRecord::rotation>("rotation", kSaved)
-		    .Field<&CameraRecord::fov>("fov", kSaved)
-		    .Field<&CameraRecord::nearPlane>("near", kSaved)
+		    .Field<&CameraRecord::fov>(
+		        "fov", kSaved,
+		        Limits{.least = 0.0, .most = 180.0, .leastIsOut = true, .mostIsOut = true})
+		    .Field<&CameraRecord::nearPlane>("near", kSaved, kPositive)
 		    .Field<&CameraRecord::active>("active", kSaved)
 		    .Field<&CameraRecord::orbit>("orbit", kSaved);
 		RegisterType<SunComponent>("Scene.Sun")
 		    .Field<&SunComponent::color>("color", kSaved)
-		    .Field<&SunComponent::lux>("lux", kSaved);
+		    .Field<&SunComponent::lux>("lux", kSaved, kNotNegative);
 		RegisterType<ExposureComponent>("Scene.Exposure")
-		    .Field<&ExposureComponent::value>("value", kSaved)
-		    .Field<&ExposureComponent::least>("least", kSaved)
-		    .Field<&ExposureComponent::most>("most", kSaved);
+		    .Field<&ExposureComponent::value>("value", kSaved, kExposureLimits)
+		    .Field<&ExposureComponent::least>("least", kSaved, kExposureLimits)
+		    .Field<&ExposureComponent::most>("most", kSaved, kExposureLimits);
 		RegisterType<ColourGradeComponent>("Scene.ColourGrade")
-		    .Field<&ColourGradeComponent::lut>("lut", kSaved)
-		    .Field<&ColourGradeComponent::strength>("strength", kSaved)
-		    .Field<&ColourGradeComponent::blend>("blend", kSaved);
+		    .Field<&ColourGradeComponent::lut>("lut", kFile)
+		    .Field<&ColourGradeComponent::strength>("strength", kSaved, kShare)
+		    .Field<&ColourGradeComponent::blend>("blend", kSaved, kNotNegative);
 		RegisterType<BandRecord>("Scene.Band")
 		    .Field<&BandRecord::normal>("normal", kSaved)
-		    .Field<&BandRecord::width>("width", kSaved)
-		    .Field<&BandRecord::color>("color", kSaved);
+		    .Field<&BandRecord::width>("width", kSaved, kPositive)
+		    .Field<&BandRecord::color>("color", kSaved, kNotNegative);
 		RegisterType<NebulaRecord>("Scene.Nebula")
-		    .Field<&NebulaRecord::color>("color", kSaved)
-		    .Field<&NebulaRecord::scale>("scale", kSaved);
+		    .Field<&NebulaRecord::color>("color", kSaved, kNotNegative)
+		    .Field<&NebulaRecord::scale>("scale", kSaved, kPositive);
 		RegisterType<SkyRecord>("Scene.Sky")
 		    .Field<&SkyRecord::seed>("seed", kSaved)
-		    .Field<&SkyRecord::stars>("stars", kSaved)
-		    .Field<&SkyRecord::starLux>("starLux", kSaved)
+		    .Field<&SkyRecord::stars>("stars", kSaved, kNotNegative)
+		    .Field<&SkyRecord::starLux>("starLux", kSaved, kNotNegative)
 		    .Field<&SkyRecord::band>("band", kSaved)
 		    .Field<&SkyRecord::nebula>("nebula", kSaved);
 		RegisterType<BodyComponent>("Scene.Body").Field<&BodyComponent::name>("body", kSaved);
 		RegisterType<HazeComponent>("Scene.Haze")
-		    .Field<&HazeComponent::color>("color", kSaved)
-		    .Field<&HazeComponent::density>("density", kSaved)
-		    .Field<&HazeComponent::height>("height", kSaved);
+		    .Field<&HazeComponent::color>("color", kSaved, kNotNegative)
+		    .Field<&HazeComponent::density>("density", kSaved, kNotNegative)
+		    .Field<&HazeComponent::height>("height", kSaved, kNotNegative);
 		RegisterType<AtmosphereComponent>("Scene.Atmosphere")
-		    .Field<&AtmosphereComponent::height>("height", kSaved)
-		    .Field<&AtmosphereComponent::rayleigh>("rayleigh", kSaved)
-		    .Field<&AtmosphereComponent::rayleighHeight>("rayleighHeight", kSaved)
-		    .Field<&AtmosphereComponent::mie>("mie", kSaved)
-		    .Field<&AtmosphereComponent::mieExtinction>("mieExtinction", kSaved)
-		    .Field<&AtmosphereComponent::mieHeight>("mieHeight", kSaved)
-		    .Field<&AtmosphereComponent::mieAnisotropy>("mieAnisotropy", kSaved);
+		    .Field<&AtmosphereComponent::height>("height", kSaved, kPositive)
+		    .Field<&AtmosphereComponent::rayleigh>("rayleigh", kSaved, kNotNegative)
+		    .Field<&AtmosphereComponent::rayleighHeight>("rayleighHeight", kSaved, kPositive)
+		    .Field<&AtmosphereComponent::mie>("mie", kSaved, kNotNegative)
+		    .Field<&AtmosphereComponent::mieExtinction>("mieExtinction", kSaved, kNotNegative)
+		    .Field<&AtmosphereComponent::mieHeight>("mieHeight", kSaved, kPositive)
+		    .Field<&AtmosphereComponent::mieAnisotropy>(
+		        "mieAnisotropy", kSaved,
+		        Limits{.least = -1.0, .most = 1.0, .leastIsOut = true, .mostIsOut = true});
 		RegisterType<RingsComponent>("Scene.Rings")
-		    .Field<&RingsComponent::innerRadius>("innerRadius", kSaved)
+		    .Field<&RingsComponent::innerRadius>("innerRadius", kSaved, kPositive)
 		    .Field<&RingsComponent::outerRadius>("outerRadius", kSaved)
-		    .Field<&RingsComponent::color>("color", kSaved)
-		    .Field<&RingsComponent::opacity>("opacity", kSaved)
+		    .Field<&RingsComponent::color>("color", kSaved, kNotNegative)
+		    .Field<&RingsComponent::opacity>("opacity", kSaved, kShare)
 		    .Field<&RingsComponent::seed>("seed", kSaved);
 		RegisterType<LightRecord>("Scene.Light")
 		    .Field<&LightRecord::type>("type", kSaved)
 		    .Field<&LightRecord::color>("color", kSaved)
-		    .Field<&LightRecord::flame>("flame", kSaved)
-		    .Field<&LightRecord::lumens>("lumens", kSaved)
-		    .Field<&LightRecord::range>("range", kSaved)
-		    .Field<&LightRecord::innerConeAngle>("innerConeAngle", kSaved)
-		    .Field<&LightRecord::outerConeAngle>("outerConeAngle", kSaved)
+		    .Field<&LightRecord::flame>("flame", kFile)
+		    .Field<&LightRecord::lumens>("lumens", kSaved, kNotNegative)
+		    .Field<&LightRecord::range>("range", kSaved, kPositive)
+		    .Field<&LightRecord::innerConeAngle>("innerConeAngle", kSaved, kConeLimits)
+		    .Field<&LightRecord::outerConeAngle>("outerConeAngle", kSaved, kConeLimits)
 		    .Field<&LightRecord::active>("active", kSaved)
 		    .Field<&LightRecord::castsShadows>("castsShadows", kSaved)
-		    .Field<&LightRecord::size>("size", kSaved)
+		    .Field<&LightRecord::size>("size", kSaved, kNotNegative)
 		    .Field<&LightRecord::shape>("shape", kSaved)
-		    .Field<&LightRecord::length>("length", kSaved)
-		    .Field<&LightRecord::width>("width", kSaved)
-		    .Field<&LightRecord::profile>("profile", kSaved)
-		    .Field<&LightRecord::pattern>("pattern", kSaved)
+		    .Field<&LightRecord::length>("length", kSaved, kPositive)
+		    .Field<&LightRecord::width>("width", kSaved, kPositive)
+		    .Field<&LightRecord::profile>("profile", kFile)
+		    .Field<&LightRecord::pattern>("pattern", kFile)
 		    .Field<&LightRecord::animation>("animation", kSaved)
 		    .Field<&LightRecord::sound>("sound", kSaved);
 		RegisterType<RoomComponent>("Scene.Room")
 		    .Field<&RoomComponent::sound>("sound", kSaved)
-		    .Field<&RoomComponent::edge>("edge", kSaved)
+		    .Field<&RoomComponent::edge>("edge", kSaved, kNotNegative)
 		    .Field<&RoomComponent::mouths>("mouths", kSaved);
 		RegisterType<ProbeVolumeComponent>("Scene.ProbeVolume")
-		    .Field<&ProbeVolumeComponent::spacing>("spacing", kSaved)
-		    .Field<&ProbeVolumeComponent::margin>("margin", kSaved);
+		    .Field<&ProbeVolumeComponent::spacing>("spacing", kSaved, kPositive)
+		    .Field<&ProbeVolumeComponent::margin>("margin", kSaved, kNotNegative);
 		RegisterType<AirComponent>("Scene.Air")
-		    .Field<&AirComponent::celsius>("celsius", kSaved)
-		    .Field<&AirComponent::humidity>("humidity", kSaved)
-		    .Field<&AirComponent::kilopascals>("kilopascals", kSaved);
-		RegisterType<DoorComponent>("Scene.Door").Field<&DoorComponent::open>("open", kSaved);
+		    .Field<&AirComponent::celsius>(
+		        "celsius", kSaved, Limits{.least = -kMostCelsius, .most = kMostCelsius})
+		    .Field<&AirComponent::humidity>("humidity", kSaved, kShare)
+		    .Field<&AirComponent::kilopascals>(
+		        "kilopascals", kSaved,
+		        Limits{.least = 0.0, .most = kMostKilopascals, .leastIsOut = true});
+		RegisterType<DoorComponent>("Scene.Door").Field<&DoorComponent::open>("open", kSaved, kShare);
 		RegisterType<DecalComponent>("Scene.Decal")
-		    .Field<&DecalComponent::material>("material", kSaved)
+		    .Field<&DecalComponent::material>("material", kFile)
 		    .Field<&DecalComponent::order>("order", kSaved)
-		    .Field<&DecalComponent::repeats>("repeats", kSaved);
+		    .Field<&DecalComponent::repeats>("repeats", kSaved, kPositive);
 		RegisterFlicker();
 		RegisterType<LightAnimation>("Scene.LightAnimation")
 		    .Field<&LightAnimation::wave>("wave", kSaved)
-		    .Field<&LightAnimation::period>("period", kSaved)
-		    .Field<&LightAnimation::phase>("phase", kSaved)
-		    .Field<&LightAnimation::from>("from", kSaved)
-		    .Field<&LightAnimation::to>("to", kSaved)
+		    .Field<&LightAnimation::period>("period", kSaved, kPositive)
+		    .Field<&LightAnimation::phase>("phase", kSaved, kFinite)
+		    .Field<&LightAnimation::from>("from", kSaved, kNotNegative)
+		    .Field<&LightAnimation::to>("to", kSaved, kNotNegative)
 		    .Field<&LightAnimation::flicker>("flicker", kSaved);
 		RegisterType<OutlineComponent>("Scene.Outline")
 		    .Field<&OutlineComponent::style>("style", kSaved)
-		    .Field<&OutlineComponent::color>("color", kSaved)
-		    .Field<&OutlineComponent::width>("width", kSaved);
+		    .Field<&OutlineComponent::color>("color", kSaved, kNotNegative)
+		    .Field<&OutlineComponent::width>(
+		        "width", kSaved, Limits{.least = 1.0, .most = kMaxOutlineWidth});
 		RegisterType<MaskRecord>("Scene.Mask")
 		    .Field<&MaskRecord::cockpit>("cockpit", kSaved)
 		    .Field<&MaskRecord::unprocessed>("unprocessed", kSaved)
-		    .Field<&MaskRecord::game>("game", kSaved);
+		    .Field<&MaskRecord::game>("game", kSaved, Limits{.least = 0.0, .most = kMostGameBits});
 		RegisterType<MeshRecord>("Scene.Mesh")
-		    .Field<&MeshRecord::model>("model", kSaved)
+		    .Field<&MeshRecord::model>("model", kFile)
 		    .Field<&MeshRecord::shape>("shape", kSaved)
 		    .Field<&MeshRecord::color>("color", kSaved)
-		    .Field<&MeshRecord::innerRadius>("innerRadius", kSaved)
-		    .Field<&MeshRecord::material>("material", kSaved)
-		    .Field<&MeshRecord::emissiveScale>("emissiveScale", kSaved)
+		    .Field<&MeshRecord::innerRadius>(
+		        "innerRadius", kSaved, Limits{.least = 0.0, .most = 1.0, .mostIsOut = true})
+		    .Field<&MeshRecord::material>("material", kFile)
+		    .Field<&MeshRecord::emissiveScale>("emissiveScale", kSaved, kNotNegative)
 		    .Field<&MeshRecord::glowsWith>("glowsWith", kSaved);
 		RegisterType<ParticlePoint>("Scene.ParticlePoint")
-		    .Field<&ParticlePoint::at>("at", kSaved)
-		    .Field<&ParticlePoint::size>("size", kSaved)
-		    .Field<&ParticlePoint::color>("color", kSaved)
-		    .Field<&ParticlePoint::opacity>("opacity", kSaved);
+		    .Field<&ParticlePoint::at>("at", kSaved, kShare)
+		    .Field<&ParticlePoint::size>("size", kSaved, kNotNegative)
+		    .Field<&ParticlePoint::color>("color", kSaved, kNotNegative)
+		    .Field<&ParticlePoint::opacity>("opacity", kSaved, kShare);
 		RegisterType<ForceFieldComponent>("Scene.ForceField")
 		    .Field<&ForceFieldComponent::kind>("kind", kSaved)
-		    .Field<&ForceFieldComponent::reach>("reach", kSaved)
-		    .Field<&ForceFieldComponent::strength>("strength", kSaved)
-		    .Field<&ForceFieldComponent::size>("size", kSaved)
+		    .Field<&ForceFieldComponent::reach>("reach", kSaved, kPositive)
+		    .Field<&ForceFieldComponent::strength>("strength", kSaved, kFinite)
+		    .Field<&ForceFieldComponent::size>("size", kSaved, kPositive)
 		    .Field<&ForceFieldComponent::active>("active", kSaved);
 		RegisterType<ParticlesRecord>("Scene.Particles")
-		    .Field<&ParticlesRecord::rate>("rate", kSaved)
+		    .Field<&ParticlesRecord::rate>("rate", kSaved, kNotNegative)
 		    .Field<&ParticlesRecord::burst>("burst", kSaved)
 		    .Field<&ParticlesRecord::burstOn>("burstOn", kSaved)
-		    .Field<&ParticlesRecord::lifetime>("lifetime", kSaved)
-		    .Field<&ParticlesRecord::lifetimeJitter>("lifetimeJitter", kSaved)
-		    .Field<&ParticlesRecord::speed>("speed", kSaved)
-		    .Field<&ParticlesRecord::speedJitter>("speedJitter", kSaved)
-		    .Field<&ParticlesRecord::spread>("spread", kSaved)
-		    .Field<&ParticlesRecord::radius>("radius", kSaved)
-		    .Field<&ParticlesRecord::drag>("drag", kSaved)
-		    .Field<&ParticlesRecord::pull>("pull", kSaved)
-		    .Field<&ParticlesRecord::wind>("wind", kSaved)
-		    .Field<&ParticlesRecord::windLean>("windLean", kSaved)
+		    .Field<&ParticlesRecord::lifetime>("lifetime", kSaved, kPositive)
+		    .Field<&ParticlesRecord::lifetimeJitter>("lifetimeJitter", kSaved, kShare)
+		    .Field<&ParticlesRecord::speed>("speed", kSaved, kNotNegative)
+		    .Field<&ParticlesRecord::speedJitter>("speedJitter", kSaved, kShare)
+		    .Field<&ParticlesRecord::spread>(
+		        "spread", kSaved, Limits{.least = 0.0, .most = std::numbers::pi_v<float>})
+		    .Field<&ParticlesRecord::radius>("radius", kSaved, kNotNegative)
+		    .Field<&ParticlesRecord::drag>("drag", kSaved, kNotNegative)
+		    .Field<&ParticlesRecord::pull>("pull", kSaved, kFinite)
+		    .Field<&ParticlesRecord::wind>("wind", kSaved, kShare)
+		    .Field<&ParticlesRecord::windLean>("windLean", kSaved, kNotNegative)
 		    .Field<&ParticlesRecord::landing>("landing", kSaved)
 		    .Field<&ParticlesRecord::leavesIn>("leavesIn", kSaved)
 		    .Field<&ParticlesRecord::leavesAt>("leavesAt", kSaved)
-		    .Field<&ParticlesRecord::size>("size", kSaved)
-		    .Field<&ParticlesRecord::stretch>("stretch", kSaved)
-		    .Field<&ParticlesRecord::color>("color", kSaved)
-		    .Field<&ParticlesRecord::colorEnd>("colorEnd", kSaved)
-		    .Field<&ParticlesRecord::opacity>("opacity", kSaved)
+		    .Field<&ParticlesRecord::size>("size", kSaved, kNotNegative)
+		    .Field<&ParticlesRecord::stretch>("stretch", kSaved, kNotNegative)
+		    .Field<&ParticlesRecord::color>("color", kSaved, kNotNegative)
+		    .Field<&ParticlesRecord::colorEnd>("colorEnd", kSaved, kNotNegative)
+		    .Field<&ParticlesRecord::opacity>("opacity", kSaved, kShare)
 		    .Field<&ParticlesRecord::overLife>("overLife", kSaved)
-		    .Field<&ParticlesRecord::material>("material", kSaved)
-		    .Field<&ParticlesRecord::albedo>("albedo", kSaved)
-		    .Field<&ParticlesRecord::soft>("soft", kSaved)
-		    .Field<&ParticlesRecord::capacity>("capacity", kSaved)
+		    .Field<&ParticlesRecord::material>("material", kFile)
+		    .Field<&ParticlesRecord::albedo>("albedo", kSaved, kNotNegative)
+		    .Field<&ParticlesRecord::soft>("soft", kSaved, kNotNegative)
+		    .Field<&ParticlesRecord::capacity>(
+		        "capacity", kSaved, Limits{.least = 1.0, .most = kMaxEmitterParticles})
 		    .Field<&ParticlesRecord::seed>("seed", kSaved)
 		    .Field<&ParticlesRecord::active>("active", kSaved)
 		    .Field<&ParticlesRecord::warm>("warm", kSaved)
@@ -504,10 +530,10 @@ void RegisterTypes()
 		    .Field<&ClipNodeRecord::node>("node", kSaved)
 		    .Field<&ClipNodeRecord::entity>("entity", kSaved);
 		RegisterType<ClipRecord>("Scene.Clip")
-		    .Field<&ClipRecord::file>("file", kSaved)
+		    .Field<&ClipRecord::file>("file", kFile)
 		    .Field<&ClipRecord::name>("name", kSaved)
 		    .Field<&ClipRecord::nodes>("nodes", kSaved)
-		    .Field<&ClipRecord::speed>("speed", kSaved)
+		    .Field<&ClipRecord::speed>("speed", kSaved, kFinite)
 		    .Field<&ClipRecord::loop>("loop", kSaved)
 		    .Field<&ClipRecord::playing>("playing", kSaved);
 		RegisterType<EntityRecord>("Scene.Entity")
@@ -540,8 +566,8 @@ void RegisterTypes()
 		    .Field<&EntityRecord::transformAnimation>("transformAnimation", kSaved)
 		    .Field<&EntityRecord::animation>("animation", kSaved)
 		    .Field<&EntityRecord::clip>("clip", kSaved)
-		    .Field<&EntityRecord::control>("control", kSaved)
-		    .Field<&EntityRecord::group>("group", kSaved)
+		    .Field<&EntityRecord::control>("control", kFile)
+		    .Field<&EntityRecord::group>("group", kFile)
 		    .Field<&EntityRecord::changes>("changes", kSaved);
 		RegisterType<SceneDocument>("Scene").Field<&SceneDocument::entities>("entities", kSaved);
 		return true;
@@ -572,26 +598,8 @@ void CheckLightAnimation(const LightRecord &light, const std::string &id)
 	if (!light.animation)
 		return;
 	const LightAnimation &animation = *light.animation;
-	if (!(animation.period > 0.0) || !std::isfinite(animation.period) ||
-	    !std::isfinite(animation.phase))
-		Refuse("Light '" + id + "' animates with a period that is not positive and finite");
-	if (!(animation.from >= 0.0f) || !(animation.to >= 0.0f) || !std::isfinite(animation.from) ||
-	    !std::isfinite(animation.to))
-		Refuse("Light '" + id + "' animates its lumens by a share that is negative or not finite");
 	if (animation.flicker && !IsFlicker(*animation.flicker))
 		Refuse("Light '" + id + "' flickers from no time, or strikes other than 0 to 100 times");
-}
-
-
-void CheckOutline(const OutlineComponent &outline, const std::string &id)
-{
-	if (!(outline.width >= 1.0f) || !(outline.width <= kMaxOutlineWidth))
-		Refuse(
-		    std::format(
-		        "Entity '{}' has an outline {} pixels wide; it is 1 to {}", id, outline.width,
-		        kMaxOutlineWidth));
-	if (!Math::IsFinite(outline.color) || glm::any(glm::lessThan(outline.color, glm::vec4{0.0f})))
-		Refuse("Entity '" + id + "' has an outline colour that is negative or not finite");
 }
 
 
@@ -604,16 +612,12 @@ void CheckLightShape(const LightRecord &light, const std::string &id)
 {
 	const bool flat = light.shape == LightShape::Panel;
 	const bool isLong = flat || light.shape == LightShape::Tube;
-	const auto isSide = [](const std::optional<float> &side)
-	{ return !side || (*side > 0.0f && std::isfinite(*side)); };
 	if ((light.length && !isLong) || (light.width && !flat) || (flat && light.size != 0.0f))
 		Refuse(
 		    "Light '" + id +
 		    "' has a side its shape has not: a tube has a length and a size, a panel a length and a "
 		    "width, "
 		    "and any other a size");
-	if (!isSide(light.length) || !isSide(light.width))
-		Refuse("Light length and width must be positive and finite: " + id);
 	if (isLong && light.type != LightType::Point)
 		Refuse("Light '" + id + "' is a spot, which is no tube or panel");
 	if (!light.profile.empty())
@@ -642,12 +646,6 @@ void CheckLight(const LightRecord &light, const std::string &id)
 {
 	if (!light.range)
 		Refuse("Light '" + id + "' needs a range: a local light lights nothing past it");
-	if (!(light.lumens >= 0.0f) || !std::isfinite(light.lumens))
-		Refuse("Light lumens cannot be negative, and must be finite: " + id);
-	if (!(*light.range > 0.0f) || !std::isfinite(*light.range))
-		Refuse("Light range must be positive and finite: " + id);
-	if (!(light.size >= 0.0f) || !std::isfinite(light.size))
-		Refuse("Light size cannot be negative, and must be finite: " + id);
 	if (!light.sound.empty() && !Cues::IsName(light.sound))
 		Refuse("Light '" + id + "' has a sound that is no name (light.tube): '" + light.sound + "'");
 	if (!light.flame.empty())
@@ -668,12 +666,9 @@ void CheckLight(const LightRecord &light, const std::string &id)
 	const float inner = light.innerConeAngle.value_or(LightComponent{}.innerConeAngle);
 	const float outer = light.outerConeAngle.value_or(LightComponent{}.outerConeAngle);
 
-	// KHR_lights_punctual's rule, and the cone test's: the culling assumes a cone no wider than a
-	// hemisphere.
-	if (!(inner >= 0.0f) || !(inner < outer) || !(outer <= std::numbers::pi_v<float> / 2))
-		Refuse(
-		    "Spot '" + id +
-		    "' needs 0 <= innerConeAngle < outerConeAngle <= pi / 2, in radians from its axis");
+	// KHR_lights_punctual's rule, and the cone test's.
+	if (!(inner < outer))
+		Refuse("Spot '" + id + "' needs innerConeAngle < outerConeAngle, in radians from its axis");
 }
 
 
@@ -687,8 +682,6 @@ void CheckRoom(const RoomComponent &room, const glm::vec3 &scale, const std::str
 {
 	if (!Cues::IsName(room.sound))
 		Refuse("Room '" + id + "' names no sound (hangar): '" + room.sound + "'");
-	if (!(room.edge >= 0.0f) || !std::isfinite(room.edge))
-		Refuse("Room '" + id + "' has an edge that is not a number of metres from 0");
 	if (!HasSize(scale))
 		Refuse("Room '" + id + "' has no size: its box is its transform's scale, each side above 0");
 	for (const std::string &mouth : room.mouths)
@@ -700,12 +693,8 @@ void CheckRoom(const RoomComponent &room, const glm::vec3 &scale, const std::str
 }
 
 
-void CheckProbes(const ProbeVolumeComponent &probes, const glm::vec3 &scale, const std::string &id)
+void CheckProbes(const glm::vec3 &scale, const std::string &id)
 {
-	if (!(probes.spacing > 0.0f) || !std::isfinite(probes.spacing))
-		Refuse("Probes '" + id + "' have a spacing that is not a number of metres above 0");
-	if (!(probes.margin >= 0.0f) || !std::isfinite(probes.margin))
-		Refuse("Probes '" + id + "' have a margin that is not a number of metres from 0");
 	if (!HasSize(scale))
 		Refuse(
 		    "Probes '" + id +
@@ -716,34 +705,13 @@ void CheckProbes(const ProbeVolumeComponent &probes, const glm::vec3 &scale, con
 void CheckDecal(const DecalComponent &decal, const glm::vec3 &scale, const std::string &id)
 {
 	CheckVirtualPath(decal.material, "a decal's material", id);
-	if (!Math::IsFinite(decal.repeats) || glm::any(glm::lessThanEqual(decal.repeats, glm::vec2{0.0f})))
-		Refuse("Decal '" + id + "' repeats its picture by a number that is not above 0");
 	if (!HasSize(scale))
 		Refuse("Decal '" + id + "' has no size: its box is its transform's scale, each side above 0");
 }
 
 
-void CheckAir(const AirComponent &air, const std::string &id)
+void CheckDoor(const glm::vec3 &scale, const std::string &id)
 {
-	// Where the law of its loss still says something, and far past what anyone breathes.
-	constexpr float kMostCelsius = 100.0f;
-	constexpr float kMostKilopascals = 1000.0f;
-	if (!(std::abs(air.celsius) <= kMostCelsius))
-		Refuse("Air '" + id + "' is not from -100 to 100 degrees");
-	if (!(air.humidity >= 0.0f && air.humidity <= 1.0f))
-		Refuse("Air '" + id + "' has a humidity that is not from 0 to 1");
-	if (!(air.kilopascals > 0.0f && air.kilopascals <= kMostKilopascals))
-		Refuse(
-		    "Air '" + id +
-		    "' has a pressure that is not above 0 and to 1000 kilopascals: a vacuum is a scene with no "
-		    "air");
-}
-
-
-void CheckDoor(const DoorComponent &door, const glm::vec3 &scale, const std::string &id)
-{
-	if (!(door.open >= 0.0f && door.open <= 1.0f))
-		Refuse("Door '" + id + "' is not open by 0 to 1");
 	if (!HasSize(scale))
 		Refuse("Door '" + id + "' has no size: its box is its transform's scale, each side above 0");
 }
@@ -751,12 +719,6 @@ void CheckDoor(const DoorComponent &door, const glm::vec3 &scale, const std::str
 
 void CheckExposure(const ExposureComponent &exposure, const std::string &id)
 {
-	const auto within = [](float value)
-	{ return value >= kLeastExposureValue && value <= kMostExposureValue; };
-	if (!within(exposure.value) || !within(exposure.least) || !within(exposure.most))
-		Refuse(
-		    std::format(
-		        "Exposure values are from {} to {}: {}", kLeastExposureValue, kMostExposureValue, id));
 	if (exposure.least > exposure.most)
 		Refuse("An exposure adapts from a least value to a most: " + id);
 	if (exposure.least < exposure.most &&
@@ -767,51 +729,22 @@ void CheckExposure(const ExposureComponent &exposure, const std::string &id)
 
 void CheckSky(const SkyRecord &sky, const std::string &id)
 {
-	const auto negative = [](const glm::vec3 &value)
-	{ return value.x < 0.0f || value.y < 0.0f || value.z < 0.0f; };
-	if (!(sky.stars >= 0.0f) || !(sky.starLux >= 0.0f) || !(sky.band.width > 0.0f) ||
-	    !(sky.nebula.scale > 0.0f) || negative(sky.band.color) || negative(sky.nebula.color))
-		Refuse(
-		    "Sky stars, their lux and colours cannot be negative, and the band's width and the "
-		    "nebula's scale must be positive: " +
-		    id);
 	if (glm::length(sky.band.normal) == 0.0f)
 		Refuse("Sky band normal cannot be zero: " + id);
 }
 
 
-void CheckHaze(const HazeComponent &haze, const std::string &id)
-{
-	const auto refused = [](float value) { return !(value >= 0.0f) || !std::isfinite(value); };
-	if (refused(haze.color.x) || refused(haze.color.y) || refused(haze.color.z) ||
-	    refused(haze.density) || refused(haze.height))
-		Refuse("A haze's colour, density and height cannot be negative, and must be finite: " + id);
-}
-
-
 void CheckAtmosphere(const AtmosphereComponent &atmosphere, const std::string &id)
 {
-	const glm::vec3 &rayleigh = atmosphere.rayleigh;
-	if (!(atmosphere.height > 0.0) || !(atmosphere.rayleighHeight > 0.0f) ||
-	    !(atmosphere.mieHeight > 0.0f) || !(rayleigh.x >= 0.0f) || !(rayleigh.y >= 0.0f) ||
-	    !(rayleigh.z >= 0.0f) || !(atmosphere.mie >= 0.0f) ||
-	    !(atmosphere.mieExtinction >= atmosphere.mie))
-		Refuse(
-		    "Atmosphere height and scale heights must be positive, its coefficients not negative, and "
-		    "its Mie extinction not less than its scattering: " +
-		    id);
-	if (!(atmosphere.mieAnisotropy > -1.0f) || !(atmosphere.mieAnisotropy < 1.0f))
-		Refuse("Atmosphere mieAnisotropy must be between -1 and 1: " + id);
+	if (!(atmosphere.mieExtinction >= atmosphere.mie))
+		Refuse("Atmosphere mieExtinction cannot be less than its mie: " + id);
 }
 
 
 void CheckRings(const RingsComponent &rings, const std::string &id)
 {
-	if (!(rings.innerRadius > 0.0) || !(rings.outerRadius > rings.innerRadius))
-		Refuse("Rings innerRadius must be positive and less than outerRadius: " + id);
-	if (!(rings.opacity >= 0.0f) || !(rings.opacity <= 1.0f) || !(rings.color.x >= 0.0f) ||
-	    !(rings.color.y >= 0.0f) || !(rings.color.z >= 0.0f))
-		Refuse("Rings opacity must be between 0 and 1, and its colour not negative: " + id);
+	if (!(rings.outerRadius > rings.innerRadius))
+		Refuse("Rings innerRadius must be less than outerRadius: " + id);
 }
 
 
@@ -825,75 +758,27 @@ void CheckMesh(const MeshRecord &mesh, const std::string &id)
 		if (mesh.color)
 			Refuse("Entity mesh color is for a shape; a model draws its own: " + id);
 	}
-	if (mesh.innerRadius)
-	{
-		if (mesh.shape != Shape::Ring)
-			Refuse("Entity mesh innerRadius is for a ring: " + id);
-		if (std::isnan(*mesh.innerRadius) || *mesh.innerRadius < 0.0f || *mesh.innerRadius >= 1.0f)
-			Refuse("Entity mesh innerRadius is from 0 up to, not including, 1: " + id);
-	}
+	if (mesh.innerRadius && mesh.shape != Shape::Ring)
+		Refuse("Entity mesh innerRadius is for a ring: " + id);
 	if (mesh.material)
 		CheckVirtualPath(*mesh.material, "a material", id);
-	if (const auto &scale = mesh.emissiveScale;
-	    scale && !std::ranges::all_of(
-	                 std::array{scale->r, scale->g, scale->b, scale->a}, Math::FiniteNonNegative))
-		Refuse("Entity mesh emissiveScale is negative or not finite: " + id);
 }
 
 
 void CheckParticles(const ParticlesRecord &particles, const std::string &id)
 {
-	const auto share = [](float value) { return value >= 0.0f && value <= 1.0f; };
-	const auto colour = [](const glm::vec4 &value)
-	{ return value.x >= 0.0f && value.y >= 0.0f && value.z >= 0.0f && value.w >= 0.0f; };
-	if (!(particles.rate >= 0.0f) || !std::isfinite(particles.rate) || !(particles.lifetime > 0.0f) ||
-	    !std::isfinite(particles.lifetime) || !(particles.speed >= 0.0f) ||
-	    !std::isfinite(particles.speed) || !(particles.radius >= 0.0f) || !(particles.drag >= 0.0f) ||
-	    !(particles.stretch >= 0.0f) || !(particles.size.x >= 0.0f) || !(particles.size.y >= 0.0f) ||
-	    !(particles.soft >= 0.0f) || !std::isfinite(particles.soft))
-		Refuse(
-		    "Particles' lifetime must be positive and finite, their softness finite, and their rate, "
-		    "speed, radius, drag, stretch, sizes and softness not negative: " +
-		    id);
-	if (!share(particles.lifetimeJitter) || !share(particles.speedJitter) || !share(particles.opacity))
-		Refuse("Particles' lifetimeJitter, speedJitter and opacity are from 0 to 1: " + id);
-	if (!Math::IsFinite(particles.pull))
-		Refuse("Particles' pull is not finite: " + id);
-	if (!share(particles.wind) || !Math::FiniteNonNegative(particles.windLean))
-		Refuse("Particles' wind is from 0 to 1, and their windLean finite and not negative: " + id);
 	if (!particles.burstOn.empty() && !Cues::IsName(particles.burstOn))
 		Refuse("Particles burst on what is no cue's name: " + id);
-	if (!(particles.spread >= 0.0f) || !(particles.spread <= std::numbers::pi_v<float>))
-		Refuse("Particles' spread is a half-angle, from 0 to pi radians: " + id);
-	if (!colour(particles.color) || !colour(particles.colorEnd) ||
-	    !colour(glm::vec4{particles.albedo, 0.0f}))
-		Refuse("Particles' colours, intensities and albedo cannot be negative: " + id);
 	if (!particles.material.empty())
 		CheckVirtualPath(particles.material, "particles' material", id);
 	if (particles.overLife.size() == 1 || particles.overLife.size() > kMostParticlePoints)
 		Refuse(
 		    std::format(
 		        "Particles go through 2 to {} points over their life: {}", kMostParticlePoints, id));
-
-	// Written so that no number is out of order too.
-	float after = -1.0f;
-	for (const ParticlePoint &point : particles.overLife)
-	{
-		if (!share(point.at) || !(point.at > after))
-			Refuse("Particles' points over their life are each after the last, from 0 to 1: " + id);
-		if (!Math::FiniteNonNegative(point.size) || !colour(point.color) || !share(point.opacity))
-			Refuse(
-			    "Particles' points over their life have sizes and colours that are not negative and "
-			    "opacities "
-			    "from 0 to 1: " +
-			    id);
-		after = point.at;
-	}
-	if (particles.capacity == 0 || particles.capacity > kMaxEmitterParticles)
-		Refuse(
-		    std::format(
-		        "Particles' capacity is from 1 to {}, the most an emitter keeps alive: {}",
-		        kMaxEmitterParticles, id));
+	if (std::ranges::adjacent_find(
+	        particles.overLife, std::ranges::greater_equal{}, &ParticlePoint::at) !=
+	    particles.overLife.end())
+		Refuse("Particles' points over their life are each after the last: " + id);
 }
 
 
@@ -919,16 +804,6 @@ void CheckLeaving(
 		if (!left.insert(name).second)
 			Refuse("Only one emitter can leave particles in '" + name + "'");
 	}
-}
-
-
-void CheckForceField(const ForceFieldComponent &field, const std::string &id)
-{
-	if (!(field.reach > 0.0f) || !std::isfinite(field.reach) || !(field.size > 0.0f) ||
-	    !std::isfinite(field.size) || !std::isfinite(field.strength))
-		Refuse(
-		    "A force field's reach and size must be positive and finite, and its strength finite: " +
-		    id);
 }
 
 
@@ -1000,19 +875,14 @@ void Validate(const SceneDocument &document)
 			Refuse("Invalid parent '" + *entity.parent + "' in scene");
 		if (const auto &camera = entity.camera)
 		{
-			if (camera->fov <= 0.0f || camera->fov >= 180.0f || camera->nearPlane <= 0.0f)
-				Refuse("Invalid camera projection settings: " + id);
 			if (camera->active && ++activeCameras > 1)
 				Refuse("A scene can have only one active camera");
 			if (const auto &orbit = camera->orbit)
 			{
 				if (!exists(orbit->target, id))
 					Refuse("Invalid camera orbit target '" + orbit->target + "' in scene");
-				if (!(orbit->minDistance > 0.0) || !(orbit->distance >= orbit->minDistance))
-					Refuse(
-					    "Camera orbit distances must be positive, and the distance at least the "
-					    "minimum: " +
-					    id);
+				if (!(orbit->distance >= orbit->minDistance))
+					Refuse("A camera's orbit distance is at least its minDistance: " + id);
 			}
 		}
 		if (entity.light)
@@ -1020,13 +890,9 @@ void Validate(const SceneDocument &document)
 		if (entity.room)
 			CheckRoom(*entity.room, entity.transform.scale, id);
 		if (entity.probes)
-			CheckProbes(*entity.probes, entity.transform.scale, id);
-		if (entity.air)
-		{
-			CheckAir(*entity.air, id);
-			if (++airs > 1)
-				Refuse("A scene can have only one air");
-		}
+			CheckProbes(entity.transform.scale, id);
+		if (entity.air && ++airs > 1)
+			Refuse("A scene can have only one air");
 		if (entity.soundRanks)
 		{
 			if (!Cues::IsName(*entity.soundRanks))
@@ -1037,35 +903,19 @@ void Validate(const SceneDocument &document)
 		if (entity.structure && !Cues::IsName(*entity.structure))
 			Refuse("'" + id + "' is a structure of no sound: '" + *entity.structure + "'");
 		if (entity.door)
-			CheckDoor(*entity.door, entity.transform.scale, id);
+			CheckDoor(entity.transform.scale, id);
 		if (entity.decal)
 			CheckDecal(*entity.decal, entity.transform.scale, id);
-		if (entity.outline)
-			CheckOutline(*entity.outline, id);
-		if (entity.mask && entity.mask->game > 31)
-			Refuse(
-			    std::format(
-			        "Entity '{}' has the game's stencil bits as {}; there are five, 0 to 31", id,
-			        entity.mask->game));
-		if (entity.sun)
-		{
-			if (!(entity.sun->lux >= 0.0f) || !std::isfinite(entity.sun->lux))
-				Refuse("Sun lux cannot be negative, and must be finite: " + id);
-			if (++suns > 1)
-				Refuse("A scene can have only one sun");
-		}
+		if (entity.sun && ++suns > 1)
+			Refuse("A scene can have only one sun");
 		if (entity.sky)
 		{
 			CheckSky(*entity.sky, id);
 			if (++skies > 1)
 				Refuse("A scene can have only one sky");
 		}
-		if (entity.haze)
-		{
-			CheckHaze(*entity.haze, id);
-			if (++hazes > 1)
-				Refuse("A scene can have only one haze");
-		}
+		if (entity.haze && ++hazes > 1)
+			Refuse("A scene can have only one haze");
 		if (entity.exposure)
 		{
 			CheckExposure(*entity.exposure, id);
@@ -1074,11 +924,8 @@ void Validate(const SceneDocument &document)
 		}
 		if (entity.grade)
 		{
-			if (entity.grade->lut.empty() || !(entity.grade->strength >= 0.0f) ||
-			    !(entity.grade->strength <= 1.0f))
-				Refuse("A colour grade names its table, and its strength is from 0 to 1: " + id);
-			if (!std::isfinite(entity.grade->blend) || entity.grade->blend < 0.0f)
-				Refuse("A colour grade's blend is a number of seconds, 0 or more: " + id);
+			if (entity.grade->lut.empty())
+				Refuse("A colour grade names its table: " + id);
 			if (++grades > 1)
 				Refuse("A scene can have only one colour grade");
 		}
@@ -1118,9 +965,6 @@ void Validate(const SceneDocument &document)
 				    "', which is not an entity of the scene");
 		}
 
-		if (entity.forceField)
-			CheckForceField(*entity.forceField, id);
-
 		// A mesh is not part of what a rotation animation runs on: the update system walks the
 		// transform, so an entity with nothing to draw can still spin. The clip player is the one
 		// that needs a model, for a rig to sample.
@@ -1144,8 +988,6 @@ void Validate(const SceneDocument &document)
 			CheckVirtualPath(clip->file, "a clip file", id);
 			if (clip->name.empty())
 				Refuse("Entity '" + id + "' plays a clip of no name");
-			if (!std::isfinite(clip->speed))
-				Refuse("Entity '" + id + "' plays its clip at a speed that is not finite");
 
 			// A node bound to the player's own entity is a rig of one.
 			for (const ClipNodeRecord &node : clip->nodes)

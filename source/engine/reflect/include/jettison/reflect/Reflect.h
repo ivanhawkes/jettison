@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -17,13 +18,15 @@ namespace Jettison::Reflect
 // (Console) and the script host (Script: a type scripts see, every field of it, as an event a handler
 // is given or a command a script may be granted to send; docs/scripts.md), and one that marks a Saved
 // field as what its class says when YAML gives a value that is not a mapping (Alone: a key track's
-// value, whose time and easing most files leave out; serialise/Archive.h). They are EnTT meta traits
-// under the hood, which leaves the user 15 bits of a 32-bit word: the underlying type is 16 bits so a
-// sixteenth attribute is a compile error, not a wrapped value.
+// value, whose time and easing most files leave out; serialise/Archive.h), and one for text that is a
+// file's virtual path, which a check looks for (File). They are EnTT meta traits under the hood, which
+// leaves the user 15 bits of a 32-bit word: the underlying type is 16 bits so a sixteenth attribute is
+// a compile error, not a wrapped value.
 enum class Attribute : std::uint16_t
 {
 	None = 0,
 	Saved = 1u << 0,
+	File = 1u << 1,
 	Console = 1u << 3,
 	Script = 1u << 4,
 	Alone = 1u << 5,
@@ -116,17 +119,43 @@ struct OptionalTraits
 // The traits for a std::optional type some registered field has, or null for any other type.
 const OptionalTraits *FindOptional(const entt::meta_type &type);
 
-// Where a field is in an object of its type: what a reader needs to walk an object in place rather
-// than copy each field out and back, as the binary archive does. The UI's data models read the
-// presentation's copy of a snapshot through it, every frame (ui/DataModel.h).
-struct FieldAddress
+// What a field's numbers are held to, each component of a vector and each element of a list alike:
+// finite, and from the least to the most, either of which may itself be out. YAML is refused outside
+// them, read or written (serialise/Archive.h), and a description says them (serialise/Describe.h).
+struct Limits
+{
+	double least{-std::numeric_limits<double>::infinity()};
+	double most{std::numeric_limits<double>::infinity()};
+	bool leastIsOut{false};
+	bool mostIsOut{false};
+
+	bool Allow(double value) const;
+
+	// "from 0 to 1", "above 0", "0 or more", "from 0 to below 1", "finite".
+	std::string Text() const;
+};
+
+inline constexpr Limits kFinite{};
+inline constexpr Limits kNotNegative{.least = 0.0};
+inline constexpr Limits kPositive{.least = 0.0, .leastIsOut = true};
+inline constexpr Limits kShare{.least = 0.0, .most = 1.0};
+
+// What is kept with a field: where it is in an object of its type, which is what a reader needs to walk
+// an object in place rather than copy each field out and back, as the binary archive does (the UI's
+// data models read the presentation's copy of a snapshot through it, every frame; ui/DataModel.h); and
+// its limits, if it has any.
+struct FieldDetails
 {
 	void *(*address)(void *object);
+	std::optional<Limits> limits;
 };
 
 // The field's address in the object, which is of the field's type's owner; null for an object that
 // is null, or a field not registered through TypeBuilder::Field.
 void *AddressOf(const entt::meta_data &field, void *object);
+
+// The field's limits, or null for one with none.
+const Limits *LimitsOf(const entt::meta_data &field);
 
 inline const void *AddressOf(const entt::meta_data &field, const void *object)
 {
@@ -207,7 +236,9 @@ template <typename T> class TypeBuilder
 		m_factory.traits(attributes);
 	}
 
-	template <auto Member> TypeBuilder &Field(Name name, Attribute attributes = Attribute::None)
+	template <auto Member>
+	TypeBuilder &Field(
+	    Name name, Attribute attributes = Attribute::None, std::optional<Limits> limits = std::nullopt)
 	{
 		static_assert(std::is_member_object_pointer_v<decltype(Member)>, "A field is a data member");
 		static_assert(std::is_invocable_v<decltype(Member), T &>, "The field is not a member of T");
@@ -217,7 +248,7 @@ template <typename T> class TypeBuilder
 			Detail::AddOptional(entt::type_id<FieldType>(), Detail::OptionalOf<FieldType>::kTraits);
 		m_factory.template data<Member>(name.Id(), name.Text())
 		    .traits(attributes)
-		    .template custom<FieldAddress>(FieldAddress{&Detail::MemberAddress<T, Member>});
+		    .template custom<FieldDetails>(FieldDetails{&Detail::MemberAddress<T, Member>, limits});
 		return *this;
 	}
 

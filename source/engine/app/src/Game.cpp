@@ -27,6 +27,11 @@ void Game::AddCommands(Console::Console & /*console*/, Shell & /*shell*/)
 }
 
 
+void Game::LoadDefinitions(Sim::DefinitionRegistry & /*definitions*/) const
+{
+}
+
+
 std::string_view Game::DefaultScene() const
 {
 	return "scene/main.yaml";
