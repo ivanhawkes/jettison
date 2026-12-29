@@ -1710,8 +1710,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   wants another image, another gather and temporal anti-aliasing of its own. [What is transparent](rendering-effects.md#what-is-transparent)
 - **Depth of field's near field has a target of its own and is found by tiles** (2026-12-30, J22), the widest circle over each tile and its
   neighbours (McGuire and others, "A Reconstruction Filter for Plausible Motion Blur", 2012; Jimenez, "Next Generation Post Processing in Call of Duty:
-  Advanced Warfare", 2014), and four neighbours share out one spiral of taps. One level and not two: gathering from a half-size image that holds its circles takes 0.20 ms, and 0.11
-  to make that image and the tiles, where it took 0.48 from the frame itself, which pays for part of what was added.
+  Advanced Warfare", 2014), and four neighbours share out one spiral of taps. One level and not two: gathering from a half-size image that holds its circles takes 0.23 ms, and 0.11
+  to make that image and the tiles, where it took 0.56 from the frame itself, which pays for part of what was added. What the taps leave between them is filled by a mean of nine
+  samples in the mix, as wide as the circle asks: a median of three by three loses a point of one or two pixels, the brightest of them makes it uneven, and sixteen
+  neighbours for four left a pattern on the screen and ragged edges.
 - **Bloom is taken from the blurred frame** (2026-12-30, J22): the blur goes over the copy the particles' light is drawn on, before the bloom chain, and not in the
   output pass. [Depth of field](rendering-effects.md#depth-of-field)
 - **A particle lands on what the camera sees, by this frame's own depth and normals** (2026-12-27, J167, the user's sparks). The prepass is

@@ -277,7 +277,7 @@ one another ([a character's moves](character-moves.md)).
 - **Tags.** The engine's one kind of [tag](cues.md#tags): a `Cues::TagsComponent` holds an entity's tags, dotted names held as string ids
   (`face.mood.angry`, `speech`, `body.seated`); a query for `face.mood` matches every tag under
   it. Game code sets them through the component, scripts through the script API, a sequence by a
-  track that holds a tag over a span ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)), a clip event for a time it names, and a
+  track that holds a tag over a span ([J22](kanban/03-done/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)), a clip event for a time it names, and a
   dialogue line while its voice plays (`speech` and the line's own tag; not built).
 - **The control file** (`.control.yaml`, a resource, hot-reloaded) is a list of rules in order.
   Each has a condition (`all`, `any` and `none` of tags) and what it does while it holds: play a
@@ -1461,7 +1461,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) | Hair is cut at the cutoff, and temporal AA smooths it |
 | [J21](kanban/03-done/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md) | Lip sync's play position from audio came with J52c |
 | [J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
-| [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md) | A sequence's tag tracks and keyed weights drive faces (J52d) |
+| [J22](kanban/03-done/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md) | A sequence's tag tracks and keyed weights drive faces (J52d) |
 | [J24](kanban/03-done/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Its glTF `BLEND` row moved to J58, for MetaHuman's eye overlays, and is done ([J58b](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)) |
 | [J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md) | J79 streams textures through its ranged reads, as J43 streams pages |
 | [J71](kanban/00-epics/rendering/p6-ep-j71-fades-for-what-loads-late.md) | J79's finer mips arrive under its texture fade |

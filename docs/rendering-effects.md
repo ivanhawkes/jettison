@@ -783,17 +783,18 @@ radius of 16 pixels (`kDofMaxRadius`). Six passes draw it:
   each tap counts as far as its own circle reaches the pixel, so a sharp surface in front does not smear over what is blurred behind it, and what is nearer by
   more than two pixels of circle does not count (`DofSpreads`). The second is the near field: over the tile's reach, how much of the pixel is covered by the surfaces
   before it, each of whose pixels a lens spreads over its own circle (`DofNearCover`), and their colour. A pixel that is itself before the focus is of the near field by the
-  share of its circle its surface fills, and the first image has there what is guessed to be behind it, from round about, the nearest the most and the brightest the least, so a lamp beside a wire is not
-  seen through it. The near field is drawn into bloom's first level, which bloom has not reached yet.
-  Two by two, neighbours share out a spiral of 128 taps, and the mix takes the mean of the four: a small bright light is a disc and not a ring of dots.
+  share of its circle its surface fills, and the first image has there what is guessed to be behind it, from round about, the nearest by far the most, so it goes on from what is sharp beside it, and the brightest the
+  least, so a lamp beside a wire is not seen through it. The near field is drawn into bloom's first level, which bloom has not reached yet.
+  Two by two, neighbours share out a spiral of 128 taps.
   The render suite holds the cover of an edge to a disc's blur of it, half at the edge and none past the circle, and of a strip two pixels wide to its area in the disc.
 - **`depth-of-field-mix`** lays both over a copy of the frame: the first by each full-size pixel's own circle, from none at a radius of half a pixel
-  to the blur alone at one and a half (`DofBlend`), and the near field over that by its cover.
+  to the blur alone at one and a half (`DofBlend`), and the near field over that by its cover. Of each it takes the mean of nine samples,
+  as far apart as the circle is wide (`DofFillSpread`), which fills in between the taps: a small bright light is a filled disc and not a ring of dots.
   An edge in focus keeps the frame's own pixels. A pixel the stencil marks as unprocessed is left
   sharp. The copy is the one the particles that are light alone are drawn over, since the frame itself is what temporal
   anti-aliasing goes on from; bloom and the output pass read it in the frame's place.
 
-On an RTX 5060 Ti at 2560 × 1440, over the lens bench and with other work on the machine, all of it is about 0.70 ms, of which `lens-layers` is 0.24, and 0.20 ms more
+On an RTX 5060 Ti at 2560 × 1440, over the lens bench and with other work on the machine, all of it is about 0.77 ms, of which `lens-layers` is 0.24, and 0.19 ms more
 than the blur by opaque depths alone took: cheap enough that there is one level of it.
 
 The shell gives the renderer the playing sequence's lens each frame (`IRenderer::SetDepthOfField`):

@@ -812,7 +812,7 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 ## Limits and open work
 
 - A blend swings round one role's origin, not round an obstacle's shape:
-  [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md).
+  [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md).
 - A light is not keyed in Blender: a glTF's own lights and the `KHR_animation_pointer` that would move them are not read.
 - A limb is three joints: a spine or a tail does not reach. A foot holds no place of its own, so what a
   blend slides it, it slides. A look turns no more than its joints: the body does not turn to follow.

@@ -4,7 +4,7 @@ description: 'Camera blends, the grade shortcut, near field'
 date: '2026-11-25'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-30'
     due: null
     dependencies: null
     references: null
@@ -16,8 +16,7 @@ What cinematics and grading still lack.
 
 ## What remains
 
-- A blend swings round one role's origin (`around`, `blendOutAround`), not round an obstacle's shape: a long thing is given the
-  berth of its origin alone. It wants the way round found from the thing's bounds, and a shot that shows the need.
+Nothing here. A blend round an obstacle's shape, for a shot that shows the need, is a row of [J27](../../01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)'s.
 
 ## Marks (set 2026-12-30, before any of it was built)
 
@@ -31,10 +30,10 @@ What cinematics and grading still lack.
   counts by). Drawn again in `lens-layers`, since every such program blends by dual source, which leaves no second target for a depth.
 - **Bloom is taken from the blurred frame:** `depth-of-field-mix` lays the blur over a copy of the frame before the bloom chain.
 - **The near field** is found by the widest circle of each tile and has a target of its own: a rod 4 mm thick spreads, the fringe is as strong as its
-  cover, a near thing also spreads over what is far behind the focus, and a small bright light is a disc and not a ring of dots.
+  cover, a near thing also spreads over what is far behind the focus, and a small bright light is a filled disc and not a ring of dots, which the render suite holds.
 - **The blend out** swings round a role too, if the sequence names one (`blendOutAround`); a line if not, as before.
-- **Against the marks:** 0.20 ms more (0.77 ms against 0.57 for the passes together, output's included), at 2560 × 1440 on the RTX 5060 Ti over the lens bench, on a
-  busy machine: to be timed again on a quiet one. Eight benches with no lens, transparent ones among them, are the same to the byte as the program before it drew. One level only,
+- **Against the marks:** 0.19 ms more (0.84 ms against 0.65 for the passes together, output's included, three pairs of runs), at 2560 × 1440 on the RTX 5060 Ti over
+  the lens bench, on a busy machine: to be timed again on a quiet one. Eight benches with no lens, transparent ones among them, are the same to the byte as the program before it drew. One level only,
   since the whole fits the everyday one.
 - **References:** `depth-of-field` and `depth-of-field-near` recorded again (the fringe, the glow and the taps); `lens` is new. No other view was seen to move.
 - **Limits kept:** a pixel has one circle, so what is seen through dense smoke is blurred with it, and what lies behind a blurred thing in front is guessed from round about it.
@@ -58,7 +57,7 @@ What cinematics and grading still lack.
   `graded` and `saves-de` (1 each), `grade-mix` (64), `post` and `post-rays` (107 each),
   `reflections` (45), `reflections-none` (40), `polished-hull` (13) and `polished-hull-rays` (55).
   They held a level that their first frame, until now always 1,080 lines high, had picked, as
-  [J37e](../../03-done/geometry-and-ray-tracing/p2-ft-j37e-levels-of-detail-for-model-files.md)
+  [J37e](../geometry-and-ray-tracing/p2-ft-j37e-levels-of-detail-for-model-files.md)
   recorded of `post`. Each drawn the old way with the remembered level off came out the new
   reference to the byte. The other 94 match as they were.
 - **Exit criterion as met:** 24 runs of `depth-of-field`, 12 with a resize asked for late, all the

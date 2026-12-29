@@ -4,7 +4,7 @@
 // Depth of field's blur (docs/rendering-effects.md, "Depth of field"), at half the frame's size, in two: each pixel
 // over its own circle, each tap counted as far as its own reaches the pixel (post.glsl); and the near field, what a
 // surface before the focus whose circle is wider spreads over it. depth_of_field_mix.frag lays them over the frame,
-// and takes the mean of four pixels, among which the taps are shared out.
+// and fills in between the taps, which four pixels share out.
 layout(set = 1, binding = 0) uniform sampler2D circles;
 layout(set = 1, binding = 1) uniform sampler2D tiles;
 
@@ -47,8 +47,8 @@ void main()
 			if (DofSpreads(here.a, tap.a))
 			{
 				// The nearest the most, and the brightest the least: a lamp beside the surface is not behind it.
-				behind += vec4(tap.rgb, 1.0) /
-				          ((1.0 + dot(offset, offset)) * (1.0 + max(tap.r, max(tap.g, tap.b))));
+				float far = 1.0 + dot(offset, offset);
+				behind += vec4(tap.rgb, 1.0) / (far * far * (1.0 + max(tap.r, max(tap.g, tap.b))));
 				seen += 1.0;
 			}
 			else if (!DofSpreads(tap.a, here.a))

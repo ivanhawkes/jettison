@@ -1504,6 +1504,7 @@ void Renderer::CreatePassList()
 	    {{m_depthOfFieldResource, Usage::SampledFragment},
 	     {m_bloomResources[0], Usage::SampledFragment},
 	     {m_lensCirclesResource, Usage::SampledFragment},
+	     {m_lensTilesResource, Usage::SampledFragment},
 	     {m_depthCopyResource, Usage::SampledFragment},
 	     {m_motionResource, Usage::SampledFragment},
 	     {m_stencilCopyResource, Usage::StencilRead},
@@ -2337,6 +2338,7 @@ void Renderer::WritePostSets()
 		    {kPostDepthOfFieldMix, 2, m_pView->targets.motion.view, false},
 		    {kPostDepthOfFieldMix, 3, m_pView->targets.bloom[0].view, true},
 		    {kPostDepthOfFieldMix, 4, m_pView->targets.lensCircles.view, false},
+		    {kPostDepthOfFieldMix, 5, m_pView->targets.lensTiles.view, false},
 		};
 		for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 		{

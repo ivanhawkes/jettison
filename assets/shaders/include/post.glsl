@@ -384,6 +384,16 @@ vec2 DofDiscSample(int index, int place)
 	return DiscSpiral(index * 4 + place, kDofSamples * 4);
 }
 
+// How far apart, in half-size pixels, the three by three samples lie whose mean the mix takes of a blur of this radius: as
+// wide as the gaps between its taps, so a small bright light is a filled disc and not the taps that found it, and no
+// wider than the four that share them out where the circle is small, whose edges it would soften.
+const float kDofFillLeast = 0.5f;
+const float kDofFillMost = 1.5f;
+float DofFillSpread(float radius)
+{
+	return clamp(radius / kDofMaxRadius * kDofFillMost, kDofFillLeast, kDofFillMost);
+}
+
 // How far a surface's circle reaches a pixel a distance from it, in pixels, softened over a pixel.
 float DofReaches(float radius, float distance)
 {

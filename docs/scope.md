@@ -33,7 +33,7 @@ The rows below that are Out only because no game needed them are being judged ag
 
 | Verdict | Meaning | Example |
 | --- | --- | --- |
-| In | Built. Open work on it is a backlog item, linked | Animation, with cinematics' leftovers still open ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
+| In | Built. Open work on it is a backlog item, linked | Animation, with a camera's blend round an obstacle's shape still open ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)) |
 | Open | Accepted but not built yet: a backlog item, linked | A prebuilt SDK ([J18](kanban/01-to-do/runtime-and-platform/p3-ft-j18-a-prebuilt-sdk.md)) |
 | Reframed | The need is real, but the usual solution is the wrong one here; the row says what serves it instead | Space's pathfinding: A* over graphs, not over navigation meshes |
 | Deferred | Possibly needed, but built only on measured evidence or when a consumer asks | Containers other than the standard ones, until a profile names one |
@@ -261,7 +261,7 @@ How: [rendering](rendering.md), and
 | Post-processing | In | HDR, tonemapping and a chain of passes, bloom first; more is [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) |
 | Ambient occlusion | In | From the depth prepass, darkening the image-based light only |
 | Stencil masks, object IDs, outlines | In | Crisp outlines, and post-processing kept off masked areas |
-| Colour grading | In | A 3D lookup table from a `.cube`, after the tonemap, so a graded screenshot is the graded frame ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
+| Colour grading | In | A 3D lookup table from a `.cube`, after the tonemap, so a graded screenshot is the graded frame ([J22](kanban/03-done/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
 
 ## UI, input and localisation
 
@@ -310,7 +310,7 @@ How: [animation and cinematics](animation.md).
 | A vehicle's moving parts | In | Landing gear and hatches driven by the simulation and shown by the model's clips, a foot carrying weight while it is out ([J20](kanban/03-done/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md)) |
 | Transform animation | In | Keyframed position, rotation and scale tracks on any scene entity |
 | Poses, forward kinematics | In | The hierarchy evaluation the sampler already does; not a public system |
-| Cinematics | In | Shots on camera rails, cut or blended, with a fade, letterbox and events, as data a mod replaces ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
+| Cinematics | In | Shots on camera rails, cut or blended, with a fade, letterbox and events, as data a mod replaces ([J22](kanban/03-done/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
 | Camera moves | In | Pans, tilts, dolly zooms, handheld, framing, loops and a camera animated in Blender, beside the rails there were ([J158](kanban/03-done/audio-and-animation/p3-ft-j158-every-camera-move-a-film-uses.md)) |
 | ozz-animation | Out | The engine's own sampler, extended to blends and layers, serves its characters; its two-bone IK is its own too ([J60](kanban/03-done/characters/p6-ft-j60-two-bone-ik-and-look-at.md)) |
 | Tag-based animation control | In | Tags on an entity choose clips, layers, shape and wrinkle weights through a control file ([J52d](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)) |
@@ -324,8 +324,6 @@ How: [animation and cinematics](animation.md).
 | Correctives driven by the pose | In | A mesh's shapes weighed by a joint's rotation, from poses authored in Blender, so blends and IK keep them ([J78](kanban/03-done/characters/p6-ft-j78-correctives-driven-by-the-pose.md)); a MetaHuman's are its DNA's |
 | Two-bone IK, look-at | In | Feet on the ground physics finds, hands on targets, and a neck, head and eyes that follow, as presentation ([J60](kanban/03-done/characters/p6-ft-j60-two-bone-ik-and-look-at.md)) |
 | Crowds of animated characters | Out | Each animated instance has its own vertices: dozens, not hundreds |
-
-More animation work is [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md).
 
 ## Runtime: core and platform
 

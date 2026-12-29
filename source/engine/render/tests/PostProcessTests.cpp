@@ -531,6 +531,71 @@ TEST_CASE("Post: what is transparent is blurred by its own depth, by how much of
 }
 
 
+TEST_CASE("Post: a small bright point out of focus is a filled disc, not the taps that found it")
+{
+	// A point two half-size pixels wide before the focus, of the widest circle, and how much of it each
+	// half-size pixel about it gathers, by the four that share the taps out.
+	constexpr int kSide = 32;
+	constexpr int kPoint = kSide / 2;
+	std::vector<float> covers;
+	for (int y = 0; y < kSide; ++y)
+		for (int x = 0; x < kSide; ++x)
+		{
+			float sum = 0.0f;
+			for (int index = 0; index < Glsl::kDofSamples; ++index)
+			{
+				const glm::vec2 offset =
+				    Glsl::DofDiscSample(index, (x & 1) + 2 * (y & 1)) * Glsl::kDofMaxRadius;
+				const glm::ivec2 found{
+				    glm::floor(glm::vec2{x, y} + 0.5f + 0.5f * offset) - glm::vec2{kPoint}};
+				if (found.x >= 0 && found.x < 2 && found.y >= 0 && found.y < 2)
+					sum += Glsl::DofNearCover(
+					    Glsl::kDofMaxRadius, glm::length(offset), Glsl::kDofMaxRadius);
+			}
+			covers.push_back(sum);
+		}
+
+	// What the mix shows within the disc, at the half-size pixels' corners, where a sample is the mean
+	// of the four about it.
+	const auto unevenness = [&covers](float spread)
+	{
+		const auto sample = [&covers](glm::vec2 at)
+		{
+			const glm::vec2 from = at - 0.5f;
+			const glm::ivec2 first{glm::floor(from)};
+			const glm::vec2 part = from - glm::vec2{first};
+			const auto cover = [&](int x, int y)
+			{ return covers[static_cast<std::size_t>((first.y + y) * kSide + first.x + x)]; };
+			return glm::mix(
+			    glm::mix(cover(0, 0), cover(1, 0), part.x), glm::mix(cover(0, 1), cover(1, 1), part.x),
+			    part.y);
+		};
+		float least = std::numeric_limits<float>::infinity();
+		float most = 0.0f;
+		for (int y = -5; y <= 5; ++y)
+			for (int x = -5; x <= 5; ++x)
+			{
+				if (x * x + y * y > 25)
+					continue;
+				float mean = 0.0f;
+				for (int down = -1; down <= 1; ++down)
+					for (int along = -1; along <= 1; ++along)
+						mean += sample(
+						            glm::vec2{kPoint + 1 + x, kPoint + 1 + y} +
+						            glm::vec2{along, down} * spread) /
+						        9.0f;
+				least = std::min(least, mean);
+				most = std::max(most, mean);
+			}
+		return most / least;
+	};
+	CHECK(unevenness(Glsl::DofFillSpread(Glsl::kDofMaxRadius)) < 3.0f);
+	// By the four that share the taps out alone, part of the disc has no light.
+	CHECK(std::isinf(unevenness(Glsl::DofFillSpread(0.0f))));
+	CHECK(Glsl::DofFillSpread(2.0f) == Glsl::kDofFillLeast);
+}
+
+
 TEST_CASE("Post: a near surface's blur spreads over the sharp pixels behind it by how much it covers")
 {
 	// A tap spreads where it is before the focus and nearer than the pixel by more than a texel's
