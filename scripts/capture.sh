@@ -128,10 +128,11 @@ done <"$frames_dir/views.txt"
 
 # A view a core at once, on the one display: a run spends most of its start-up transcoding the
 # planet's maps on one thread. Not all of them, and one run at a time on the machine, whatever
-# JETTISON_HEAVY_HELD says: a view holds about half a gigabyte, and two lanes' runs of every view
-# together took all of its memory (2026-12-24). Locked after the Xvfb started, so one left running
-# does not hold the lock.
-jobs="${CTEST_PARALLEL_LEVEL:-$(nproc)}"
+# JETTISON_HEAVY_HELD says: a view holds up to three gigabytes (2026-12-29), and two lanes' runs of
+# every view together took all of its memory (2026-12-24). So no more at once than the memory that is
+# free holds, whatever is asked. Locked after the Xvfb started, so one left running does not hold the
+# lock.
+view_kib=$((3 * 1024 * 1024))
 lock="${XDG_CACHE_HOME:-$HOME/.cache}/jettison/references.lock"
 mkdir -p "$(dirname "$lock")"
 exec 8>>"$lock"
@@ -139,6 +140,11 @@ if ! flock -n 8; then
 	echo "capture: waiting for $lock, held by another run of the reference views" >&2
 	flock 8
 fi
+jobs="${CTEST_PARALLEL_LEVEL:-$(nproc)}"
+room=$(($(awk '/^MemAvailable:/ {print $2}' /proc/meminfo) / view_kib))
+[ "$room" -ge 1 ] || room=1
+[ "$jobs" -le "$room" ] || jobs="$room"
+echo "capture: ${#names[@]} views, $jobs at once"
 pids=()
 for name in "${names[@]}"; do
 	# One job more than the views: the Xvfb.
