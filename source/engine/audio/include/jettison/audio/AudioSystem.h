@@ -136,6 +136,9 @@ using SoundRankSets = std::map<std::string, SoundRanks, std::less<>>;
 // What a level or a game asks for by name to have no ranks, whatever is in force.
 inline constexpr std::string_view kNoRanks = "none";
 
+// What headphones are heard by (AudioSystem::SetHeadphones), of the engine's own assets.
+inline constexpr std::string_view kEarsFile = "audio/ears.bin";
+
 // The most a sound is said to matter, or not to (AudioSystem::SetMatters), in decibels: past all that
 // can be heard, whatever its volume.
 inline constexpr float kMostMatters = 120.0f;
@@ -604,6 +607,17 @@ class AudioSystem
 	void SetReflected(std::size_t sounds);
 
 	std::size_t Reflected() const;
+
+	// Has each positioned sound come to the two ears as a head has it, from its own side, from ahead or
+	// behind, above or below, for whoever listens with headphones; on speakers it colours the sound.
+	// From the next Update, with no click, and off as it starts, when the mix is as it is without, to
+	// the bit. A flat sound, the wearer's own in their helmet, and what comes from no one side, the
+	// rooms' rings and the structure, are left as they are; so are the walls' first reflections and
+	// the echoes, each to its side by loudness alone. The first time on reads kEarsFile, and throws
+	// std::runtime_error where that is missing or not the ears of a head, nothing being changed.
+	void SetHeadphones(bool on);
+
+	bool Headphones() const;
 
 	// How much of a positioned sound rings in the room, from 0 to 1, as it starts: 0 for one heard
 	// by radio, say, or within a helmet. A flat sound rings in none.

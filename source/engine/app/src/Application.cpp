@@ -299,6 +299,9 @@ constexpr std::string_view kRoomsVolume = "rooms";
 // The setting of how many sounds the walls give back.
 constexpr std::string_view kReflectionsSetting = "audio.reflections";
 
+// Whether the player listens with headphones, off when unset.
+constexpr std::string_view kHeadphonesSetting = "audio.headphones";
+
 
 // A bus's volume in the settings, or the rooms': audio.master, audio.music, ...
 std::string VolumeKey(std::string_view name)
@@ -973,6 +976,12 @@ Application::Application(
 	    "name, or take it off: helmet [<name>|off]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    { WearHelmet(console, arguments); });
+	m_console.RegisterCommand(
+	    "headphones",
+	    "Says whether each sound comes to the two ears from its own side, for whoever listens with "
+	    "headphones, or sets and saves it: headphones [on|off]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    { UseHeadphones(console, arguments); });
 	m_console.RegisterCommand(
 	    "locomotion",
 	    "Sets the velocity, in metres a second on its model's axes (forward +Z), that the blend spaces "
@@ -2041,6 +2050,8 @@ void Application::InitAudio()
 	        m_settings ? m_settings->Values().GetNumber(kReflectionsSetting) : std::nullopt)
 		m_pAudio->SetReflected(
 		    static_cast<std::size_t>(std::max(0.0, std::min(*sounds, double{Audio::kMostReflected}))));
+	if (m_settings && m_settings->Values().GetBool(kHeadphonesSetting).value_or(false))
+		m_pAudio->SetHeadphones(true);
 
 	m_eventSounds.emplace(*m_soundDefinitions);
 	for (const std::string &name : m_eventSounds->CueNames())
@@ -3366,6 +3377,23 @@ void Application::WearHelmet(Console::Console &console, std::span<const std::str
 		    arguments[0] == "off" ? std::string_view{} : std::string_view{arguments[0]});
 	const std::string_view worn = m_pAudio->Helmet();
 	console.Print(std::format("helmet: {}", worn.empty() ? "none" : worn));
+}
+
+
+void Application::UseHeadphones(Console::Console &console, std::span<const std::string> arguments)
+{
+	if (!m_pAudio)
+		return;
+	if (!arguments.empty())
+	{
+		const std::optional<bool> on = Core::ParseSwitch(arguments[0]);
+		if (!on || arguments.size() > 1)
+			throw std::invalid_argument{"headphones [on|off]"};
+		m_pAudio->SetHeadphones(*on);
+		m_settings->Values().Set(kHeadphonesSetting, *on ? "true" : "false");
+		SaveSettings();
+	}
+	console.Print(std::format("headphones: {}", m_pAudio->Headphones() ? "on" : "off"));
 }
 
 

@@ -115,6 +115,7 @@ class LabShell final : public App::Shell
   public:
 	LabShell()
 	{
+		assets.AddMount({"assets", JETTISON_ASSET_SOURCE_DIR, false});
 		assets.AddMount({"base", JETTISON_SOUND_LAB_COOKED});
 		Animation::RegisterRigLoader(resources);
 		Audio::RegisterSurfaceSounds();
@@ -671,6 +672,32 @@ TEST_CASE("The lab: in a vacuum the cabin hears the engine by its frame alone, a
 	lab.Say("lab vacuum off");
 	lab.Frames(30);
 	CHECK(engine());
+}
+
+
+TEST_CASE("The lab: P puts the headphones on and takes them off, and the panel says so")
+{
+	Played lab;
+	lab.Say("lab go hall");
+	lab.Say("lab panel on");
+	lab.Frames(5);
+	const auto shown = [&] { return lab.game.BuildPanel(lab.shell).headphones; };
+	const auto press = [&]
+	{
+		lab.shell.input.SetButton(Input::Keys::Character('p'), true);
+		lab.Frames(1);
+		lab.shell.input.SetButton(Input::Keys::Character('p'), false);
+		lab.Frames(1);
+	};
+	CHECK_FALSE(shown());
+	press();
+	CHECK(lab.shell.audio->Headphones());
+	CHECK(shown());
+	press();
+	CHECK_FALSE(lab.shell.audio->Headphones());
+	CHECK_FALSE(shown());
+	lab.Say("lab headphones on");
+	CHECK(shown());
 }
 
 

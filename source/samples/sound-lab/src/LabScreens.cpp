@@ -180,6 +180,10 @@ constexpr std::array kTopics{
         "as I slide on, there is one every two seconds while a slider moves."},
     Topic{"door", "Doors", "How far each stands open, to listen with. It is not saved."},
     Topic{
+        "headphones", "Headphones",
+        "For headphones alone: each sound comes from its own side, and one behind you from behind. On "
+        "speakers it only colours the sound. Start a voice, turn your back on it, and press P."},
+    Topic{
         "compare", "A and B",
         "Change A only and leave B alone. X goes between the two at equal loudness, so the louder does "
         "not win."},
@@ -332,6 +336,7 @@ void RegisterScreens()
 		    .Field<&PanelScreen::prompt>("prompt")
 		    .Field<&PanelScreen::panel>("panel")
 		    .Field<&PanelScreen::helmet>("helmet")
+		    .Field<&PanelScreen::headphones>("headphones")
 		    .Field<&PanelScreen::vacuum>("vacuum");
 		RegisterType<RingRow>("SoundLab.RingRow")
 		    .Field<&RingRow::name>("name")
@@ -410,6 +415,7 @@ void LabGame::OpenUi(Ui::UiSystem &ui, App::Shell &shell)
 	on("claps", 0, [this](const Rml::VariantList &) { m_claps = !m_claps; });
 	on("wear", 0, [this, &shell](const Rml::VariantList &) { Wear(shell, !m_helmet); });
 	on("empty", 0, [this, &shell](const Rml::VariantList &) { Empty(shell, !m_vacuum); });
+	on("headphones", 0, [&shell](const Rml::VariantList &) { SwitchHeadphones(shell); });
 	on("swap", 0, [this, &shell](const Rml::VariantList &) { Swap(shell); });
 	on("away", 0,
 	   [this, &shell](const Rml::VariantList &)
@@ -489,6 +495,7 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 	screen.panel = m_panel;
 	screen.helmet = m_helmet;
 	screen.vacuum = m_vacuum;
+	screen.headphones = shell.Audio() != nullptr && shell.Audio()->Headphones();
 	if (const std::optional<Aim> aim = Aimed())
 	{
 		if (aim->door)

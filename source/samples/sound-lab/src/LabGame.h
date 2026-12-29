@@ -82,6 +82,7 @@ struct PanelScreen
 	bool panel{false};
 	bool helmet{false};
 	bool vacuum{false};
+	bool headphones{false};
 
 	bool operator==(const PanelScreen &) const = default;
 };
@@ -205,6 +206,8 @@ class LabGame final : public App::Game
 	void Talk(App::Shell &shell) const;
 	void Wear(App::Shell &shell, bool helmet);
 
+	static void SwitchHeadphones(App::Shell &shell);
+
 	// Lets the air out of the yard, or back.
 	void Empty(App::Shell &shell, bool vacuum);
 
@@ -268,6 +271,7 @@ class LabGame final : public App::Game
 		Input::ActionId talk;
 		Input::ActionId helmet;
 		Input::ActionId vacuum;
+		Input::ActionId headphones;
 		std::vector<Input::ActionId> places;
 	};
 	Actions m_actions;

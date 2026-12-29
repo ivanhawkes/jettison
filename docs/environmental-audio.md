@@ -186,7 +186,7 @@ Where no box is placed, rays give a rough size. The Division 2 is said to cast t
   is left out until an ear misses it.
 - **Headphones.** Filters of the head and ears (HRTF) put a sound outside the head. Measured: 12 µs a sound for two ears of 128 taps, so 0.5 ms for forty; through a shared field of sixteen channels the cost no longer
   grows with the sounds (inferred). SADIE II, of 20 heads, is Apache 2.0 [31]; MIT's KEMAR asks only to be cited [32]; SONICOM, of 300, does not state its terms where we looked [33]. Another's ears blur up from down and
-  front from back, less when the head is tracked [34]. Strictly a setting: on speakers it colours the sound and must be off.
+  front from back, less when the head is tracked [34]. Strictly a setting: on speakers it colours the sound and must be off. [Built](audio.md#headphones) by J190, on SADIE II's KU100: 64 taps do for 128, and forty sounds take some 0.2 ms, or 0.5 as the head turns.
 - **Speakers.** What the user listens on needs none of that, only that the ring has no phase tricks. Ours sums to one speaker with no loss, and the trials' two channels have as little in common.
 - **Surround.** The mix is stereo, and widening it touches every bus. Nothing asks for it yet.
 
@@ -266,7 +266,7 @@ Each is a card of [its epic](kanban/00-epics/audio-and-animation/p4-ep-j180-envi
 | 7 | [Rooms' numbers from their surfaces](kanban/02-in-progress/audio-and-animation/p4-ft-j187-rooms-numbers-from-their-surfaces.md) | Saves handwork once there are many rooms |
 | 8 | [The sound of a place at its best](kanban/01-to-do/audio-and-animation/p6-ft-j188-the-sound-of-a-place-at-its-best.md) | Only if it is heard |
 | 9 | [A hull heard from within, and a helmet](kanban/02-in-progress/audio-and-animation/p4-ft-j189-a-hull-heard-from-within-and-a-helmet.md) | As a game needs it |
-| 10 | [Headphones](kanban/01-to-do/audio-and-animation/p4-ft-j190-headphones.md) | A choice, off by default |
+| 10 | [Headphones](kanban/02-in-progress/audio-and-animation/p4-ft-j190-headphones.md) | A choice, off by default |
 
 ## How to judge
 

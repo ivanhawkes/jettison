@@ -415,6 +415,7 @@ loudspeaker or two and a **plinth**, whose screen says how large the room is, wh
 | T | Says something from your own mouth, or stops |
 | H | Puts on a [helmet](audio.md#a-helmet), or takes it off |
 | V | Lets the air out of doors out, so that there is a [vacuum](audio.md#a-vacuum-outside) about the cabin, or back in |
+| P | Has it heard by [headphones](audio.md#headphones), or by speakers again. Not saved here; the console's `headphones on` is |
 | 1 to 8 | Goes to a room, the yard or the cabin |
 | Tab | The panel, and the mouse with it; hold the right button to look about meanwhile |
 | X | Goes between A and B |
@@ -431,7 +432,7 @@ What each does, and numbers to start from, are in [the guide for artists](tuning
 
 **Clips of your own**, WAV, FLAC or MP3 and best mono, go in `audio/clips` in the lab's [data directory](app-shell.md#the-users-directories), `~/.local/share/jettison-sound-lab`; the script puts those of `build/show/cc0-clips` there. One whose name starts with `voice` is what is played as a voice.
 
-The console's `lab` does all of it by words, for a run with no hands on it: `lab go hall`, `lab line walls carpet`, `lab set seconds 3`, `lab swap`, `lab vacuum on`, `lab helmet on`, `lab say`.
+The console's `lab` does all of it by words, for a run with no hands on it: `lab go hall`, `lab line walls carpet`, `lab set seconds 3`, `lab swap`, `lab vacuum on`, `lab helmet on`, `lab headphones on`, `lab say`.
 
 **How it is made.** `src/Plan.cpp` is a table of the rooms, doors, plinths and loudspeakers, which the bodies, what is drawn and what is heard are all laid by; a door's opening is left out of both shells it goes through. `src/LabWorld.cpp` is the world, with a [character](physics.md) that walks and doors that slide; a slab has a shape for each surface, so that a room is lined anew by giving its bodies others. `src/LabGame.cpp` is the presentation, `src/LabScreens.cpp` its documents and `src/Tuning.cpp` A, B and the files. One cannot walk through a wall or a door, and can through the furniture.
 

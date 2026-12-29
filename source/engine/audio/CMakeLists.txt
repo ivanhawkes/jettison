@@ -59,6 +59,7 @@ jettison_add_module(audio
 	TESTS
 		tests/AudioTests.cpp
 		tests/EchoTests.cpp
+		tests/HeadphoneTests.cpp
 		tests/RankTests.cpp
 		tests/RoomTests.cpp
 	PUBLIC_LIBRARIES
@@ -73,7 +74,8 @@ jettison_add_module(audio
 # fixture writes with Epic's DNA library.
 if(TARGET jettison_audio_tests)
 	target_compile_definitions(jettison_audio_tests PRIVATE
-		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content")
+		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content"
+		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets")
 	target_include_directories(jettison_audio_tests PRIVATE
 		"${PROJECT_SOURCE_DIR}/source/engine/animation/tests")
 	target_link_libraries(jettison_audio_tests PRIVATE miniaudio openriglogic_dna)

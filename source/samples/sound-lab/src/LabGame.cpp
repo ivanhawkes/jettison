@@ -206,6 +206,7 @@ void LabGame::Register(App::Shell &shell)
 	m_actions.talk = button("lab_talk", Character('t'));
 	m_actions.helmet = button("lab_helmet", Character('h'));
 	m_actions.vacuum = button("lab_vacuum", Character('v'));
+	m_actions.headphones = button("lab_headphones", Character('p'));
 	for (std::size_t place = 0; place < Places().size(); ++place)
 		m_actions.places.push_back(
 		    button(std::format("lab_place_{}", place + 1), Character(static_cast<char>('1' + place))));
@@ -220,7 +221,7 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 	    "1>|"
 	    "speaker <n> <programme>|speaker <n> off|panel <on|off>|line <walls|floor|ceiling> <surface>|"
 	    "set <number> <value>|free <number>|back <number>|start <n>|more "
-	    "<on|off>|swap|away|save|say|talk|helmet <on|off>|vacuum <on|off>",
+	    "<on|off>|swap|away|save|say|talk|helmet <on|off>|vacuum <on|off>|headphones <on|off>",
 	    [this, &shell](Console::Console &on, std::span<const std::string> arguments)
 	    { Command(arguments, on, shell); });
 }
@@ -279,6 +280,8 @@ void LabGame::Command(
 		Wear(shell, *Core::ParseSwitch(arguments[1]));
 	else if (is("vacuum", 1) && Core::ParseSwitch(arguments[1]))
 		Empty(shell, *Core::ParseSwitch(arguments[1]));
+	else if (is("headphones", 1) && Core::ParseSwitch(arguments[1]) && shell.Audio() != nullptr)
+		shell.Audio()->SetHeadphones(*Core::ParseSwitch(arguments[1]));
 	else if (is("talk", 0))
 		Talk(shell);
 	else if (is("line", 2))
@@ -647,6 +650,8 @@ void LabGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 		Wear(shell, !m_helmet);
 	if (input.WasPressedThisFrame(m_actions.vacuum))
 		Empty(shell, !m_vacuum);
+	if (input.WasPressedThisFrame(m_actions.headphones))
+		SwitchHeadphones(shell);
 }
 
 
@@ -695,6 +700,13 @@ void LabGame::Wear(App::Shell &shell, bool helmet)
 	m_helmet = helmet;
 	if (Audio::AudioSystem *audio = shell.Audio())
 		audio->SetHelmet(helmet ? kHelmet : std::string_view{});
+}
+
+
+void LabGame::SwitchHeadphones(App::Shell &shell)
+{
+	if (Audio::AudioSystem *audio = shell.Audio())
+		audio->SetHeadphones(!audio->Headphones());
 }
 
 

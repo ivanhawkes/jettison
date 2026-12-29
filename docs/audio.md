@@ -525,6 +525,21 @@ Nothing is allocated or locked on the mixer's thread. With no structure about th
 
 So small a space has no echoes that could be told apart, only a few pitches, half a wave of each as long as it is wide, that die in some hundredths of a second. That is why it is modes and not a small [room](#rooms), whose reverb begins at half a metre across.
 
+### Headphones
+
+`AudioSystem::SetHeadphones(true)` has each placed sound come to the two ears as a head has it, for whoever listens with headphones: sooner and louder in the nearer ear, and coloured by its side, so that a voice behind is heard behind and one above above. On speakers that only colours the sound, so it is a player's setting, off unless chosen. Off, the mix is to the bit what it is without.
+
+- **What goes through the ears** is a placed sound itself, last of all: after the air, its muffle and what its way lets by. So one behind a wall is dull and still has its side, one in the next room is heard [from its door](#the-way-it-takes), and one outside a [helmet](#a-helmet) comes through the shell and from where it is.
+- **What does not:** what has no side, the rooms' rings and what comes by the [structure](#structures); the wearer's own within their helmet, which is in the head already; and what is flat, the music, the UI and a radio. Nor do the [first reflections](#first-reflections) and the [echoes](#outdoors), which come from a side by loudness alone, as on speakers: eight sounds' six are 48 filters more than the forty, for what lies 5 to 9 dB under them.
+- **A sound within 10 cm of the listener's eyes has no side**, and has all of one from 40 cm on, so that nothing leaps about as one walks through it.
+- **As the head or a sound turns** each ear's filter goes over to the next in 11 ms and its delay glides, so there is no step. On and off take 20 ms.
+
+**Whose ears.** `assets/audio/ears.bin`, 122 KB, of a dummy head, a Neumann KU100: subject D1 of the University of York's SADIE II database, under the Apache License 2.0. The file's terms, and what was changed of it, are beside it in `ears-Apache-2.0.txt`. In the study made with that database most preferred this head to their own ears, measured. `scripts/make-ears.py` makes the file from the database's archive: a filter of 64 taps and a delay for each 5 degrees round and 15 up, the two sides made mirror images. Against what was measured the filters are within 0.3 dB, rms by thirds of an octave, and a side blended between two is within 1. A mod with another `audio/ears.bin` has others hear by it.
+
+Another's ears blur up from down, and ahead from behind. Turning the head tells them apart, as it does out of doors.
+
+**What it costs**, roughly (3900X, Release, 2026-12-29, other work running, 40 sounds, the least of 3,000 mixes of 10 ms, by the suite's [benchmark](build-and-gates.md#benchmark)): 215 µs in all with the listener still, where speakers take 29, and 490 while they turn at every mix, when each sound has two filters an ear. So there is one level of it and no cheaper one. Off it costs nothing. Nothing is allocated or locked on the mixer's thread.
+
 ### Listening for a game
 
 Beyond a [vacuum outside a structure](#a-vacuum-outside), the engine has no rule for where sound carries. A game puts what it wants unheard on a
@@ -966,7 +981,7 @@ for (const Audio::HeardSound &sound : shell.Audio()->Heard())
 ### In the shell
 
 The shell makes the audio system at start-up with the content's duck rules, sound ranks and surfaces, sets each bus and the rooms from the settings (`audio.master`,
-`audio.music`, ..., `audio.rooms` in the config's user layer, 1 when unset) and how many sounds the walls give back (`audio.reflections`, 8 when unset), and plays `audio/music/drift.flac`
+`audio.music`, ..., `audio.rooms` in the config's user layer, 1 when unset) and how many sounds the walls give back (`audio.reflections`, 8 when unset), puts on the [headphones](#headphones) if `audio.headphones` is `true`, and plays `audio/music/drift.flac`
 if the content has it, as the test content does. These console commands drive it:
 
 ```text
@@ -974,6 +989,7 @@ volume                 # prints every bus's volume
 volume music 0.25      # sets the music bus, 0 to 4, and saves it in the settings
 volume rooms 0.5       # sets how loud rooms ring, the same way
 rooms reflections 2    # sets how many sounds the walls give back, 0 to 8, the same way
+headphones on          # has sounds heard by the ears, for headphones, or "off", and saves it in the settings
 helmet closed          # puts a helmet on the listener, by its definition's name; "helmet off" takes it off
 music off              # fades the music out over a second; "music on" fades it in, "music" toggles
 say guide audio/voice/hail.wav   # the scene's entity of that id says a line, its face moved by its clip
@@ -1011,6 +1027,8 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 - One structure is heard at once, and by whoever is in its rooms alone, not by one who stands on it or holds on to it. Two that touch, as docked ones do, pass nothing from the one to the other.
 - Sound crosses from air to a vacuum by all or nothing: air that thins as a hatch is opened is the game's to turn down.
 - A helmet changes how sounds come to the listener and not where the listener is: a camera behind its wearer hears as they do. The structure is heard through its shell as all else is, though feet and hands would bring it past that.
+- Headphones are one dummy head's for everyone, and nothing follows the wearer's own head but the camera.
+- With headphones on, first reflections and echoes are to a side by loudness alone, so they are heard within the head.
 - An echo is looked for round the listener and not round the sound, so a cliff that a far shot stands under answers only by where the listener is.
 - An echo is not muffled by what stands before it, nor by its sound's own muffling, and a sound that moves fast has no Doppler in it.
 - Two echoes at most, and one bounce: a valley does not roll.
@@ -1052,6 +1070,7 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/include/jettison/audio/Structures.h`: the structures' and the helmets' definitions; `src/ModesNode.h`, the one of each that is heard in the mix; `src/MuffleFilter.h`, how a sound is muffled, and the shell.
 - `source/engine/acoustics/include/jettison/acoustics/Modes.h`: what a thing with a few pitches of its own makes of a sound, with no mixer in it.
 - `source/engine/audio/include/jettison/audio/Echoes.h`: what answers round the listener; `src/EchoNode.h`, the two heard in the mix.
+- `source/engine/acoustics/include/jettison/acoustics/Ears.h`: what a head makes of a sound from each side, and the filter that gives it to the two ears; `source/engine/audio/tests/HeadphoneTests.cpp`, which sounds go by it.
 - `source/engine/acoustics/include/jettison/acoustics/Air.h`: what air takes from a sound, and the filter that takes it.
 - `source/engine/acoustics/include/jettison/acoustics/Reverb.h`: how a room rings, with no mixer in it, and
   `tests/ReverbTests.cpp`, its measures.

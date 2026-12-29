@@ -61,6 +61,12 @@ The frame's show in the cabin (key 8), and the helmet's wherever it is worn. V l
 
 Pitch sliders, and **The frame is dull over**, are silent while they are dragged. Let go, then listen.
 
+### Headphones
+
+**P**, or the panel's **Headphones**, is for whoever wears them: each sound then comes from its own side, and one behind you from behind. Leave it off on speakers, where it only colours the sound, and tune a room on speakers first.
+
+To judge it, start a voice in the hall, shut your eyes, turn with the mouse and stop. Point to where the voice is, then look. Behind and ahead are the ones to try: with it off they are the same.
+
 ## Rooms to start from
 
 **The game works out** is the ring from the size and materials alone, of an empty room with its doors shut. **Set by hand** is where to begin for the same room in use, with its furniture, shelves and people. Real rooms are nearly always shorter than empty ones, and bare concrete and stone are worked out with more rumble than is pleasant.

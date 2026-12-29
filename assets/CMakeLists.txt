@@ -1,13 +1,13 @@
 # The engine's own assets, what the shell needs to start and draw with no game's content mounted:
-# the shaders and their programs, the fonts, the saves screen and its stylesheet, and the strings of
-# the engine's modules. A game's content (the test content is source/test/content) mounts over them
-# as "base" (app/Mounts.h).
+# the shaders and their programs, the fonts, the saves screen and its stylesheet, what headphones are
+# heard by, and the strings of the engine's modules. A game's content (the test content is
+# source/test/content) mounts over them as "base" (app/Mounts.h).
 file(GLOB JETTISON_PROGRAM_DESCRIPTORS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.program.yaml")
 jettison_add_assets(jettison_assets
 	SOURCE "${CMAKE_CURRENT_SOURCE_DIR}"
 	OUTPUT "${CMAKE_CURRENT_BINARY_DIR}"
-	DIRECTORIES strings ui
+	DIRECTORIES audio strings ui
 	CONFIGURED fonts
 	FILES ${JETTISON_PROGRAM_DESCRIPTORS}
 )
@@ -268,6 +268,6 @@ endforeach()
 jettison_add_pack(jettison_assets_pack
 	SOURCE "${CMAKE_CURRENT_BINARY_DIR}"
 	OUTPUT "${CMAKE_CURRENT_BINARY_DIR}.pack"
-	DIRECTORIES fonts shaders strings ui
+	DIRECTORIES audio fonts shaders strings ui
 	DEPENDS jettison_assets
 )

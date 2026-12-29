@@ -10,6 +10,7 @@
 #include "ReflectionNode.h"
 #include "RoomNode.h"
 
+#include <jettison/acoustics/Ears.h>
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/SoundRanks.h>
 #include <jettison/audio/Structures.h>
@@ -166,6 +167,12 @@ std::array<float, kMixChannels> SidesOf(double right)
 	    static_cast<float>(std::numbers::sqrt2 * std::cos(turn)),
 	    static_cast<float>(std::numbers::sqrt2 * std::sin(turn))};
 }
+
+
+// Nearer than the first of these to the listener's eyes a sound is within the head, with no side to it,
+// and from the second on, in metres, wholly to one, by headphones.
+constexpr float kWithinHead = 0.1f;
+constexpr float kBesideHead = 0.4f;
 
 
 // The longest fade, in frames: miniaudio's fader holds its length as a 32-bit count and clamps
@@ -795,6 +802,10 @@ struct MuffleNode
 	// How many metres of air the sound comes through.
 	std::atomic<float> metres{0.0f};
 
+	// The ears it is heard by, with headphones on, null for none; and which way it is from them.
+	std::atomic<const Acoustics::Ears *> pEars{nullptr};
+	std::array<std::atomic<float>, 3> toward{};
+
 	// An echo it comes back by, written ahead into its line: how loud, as send is, and in how many
 	// frames. The rest is the mix thread's: how loud now, and the frames it is held at and goes to,
 	// which are crossed between so that no step is heard, crossed being how far.
@@ -851,6 +862,7 @@ struct MuffleNode
 	MuffleFilter rung;
 	MuffleFilter givenBack;
 	PassedGain passed;
+	Acoustics::EarFilter ears;
 	float sent{0.0f};
 	float let{0.0f};
 
@@ -904,6 +916,11 @@ struct MuffleNode
 		else
 			self.heard.Process(in, out, to);
 		self.passed.Process(out, self.way.load(std::memory_order_relaxed));
+		self.ears.Process(
+		    out, self.pEars.load(std::memory_order_acquire),
+		    {self.toward[0].load(std::memory_order_relaxed),
+		     self.toward[1].load(std::memory_order_relaxed),
+		     self.toward[2].load(std::memory_order_relaxed)});
 
 		// The distance's gain is undone in what rings and comes back, as it went over these frames, and
 		// not by what the main thread takes it for: a sound that comes near at a cut would ring as loud
@@ -1750,10 +1767,33 @@ class AudioState
 		ApplyVolume(source);
 		ma_sound_set_pitch(source.pSound.get(), PitchOf(source));
 		source.pMuffle->metres.store(DistanceOf(source), std::memory_order_relaxed);
+		HearByEars(source, relative);
 		ApplyMuffle(source);
 		SendToRooms(source);
 		SendToEchoes(source);
 		SendToModes(source);
+	}
+
+
+	// Has a sound heard by the ears, with headphones on, from where it comes. The wearer's own within
+	// their helmet has no side.
+	void HearByEars(const Source &source, const glm::vec3 &relative) const
+	{
+		MuffleNode &muffle = *source.pMuffle;
+		if (!m_headphones || WithinHelmet(source))
+		{
+			muffle.pEars.store(nullptr, std::memory_order_relaxed);
+			return;
+		}
+		const float metres = glm::length(relative);
+		const glm::vec3 toward =
+		    metres > kWithinHead
+		        ? relative / metres * Share((metres - kWithinHead) / (kBesideHead - kWithinHead))
+		        : glm::vec3{0.0f};
+		muffle.toward[0].store(toward.x, std::memory_order_relaxed);
+		muffle.toward[1].store(toward.y, std::memory_order_relaxed);
+		muffle.toward[2].store(-toward.z, std::memory_order_relaxed);
+		muffle.pEars.store(m_pEars.get(), std::memory_order_release);
 	}
 
 
@@ -2959,6 +2999,10 @@ class AudioState
 	const HelmetSound *m_pHelmet{nullptr};
 	std::uint64_t m_helmetWorn{0};
 	bool m_helmetHears{false};
+
+	// The ears headphones are heard by, once they have been asked for, and whether they are on.
+	std::unique_ptr<const Acoustics::Ears> m_pEars;
+	bool m_headphones{false};
 	bool m_logMade{false};
 	bool m_resourcesMade{false};
 	bool m_contextMade{false};
@@ -3344,6 +3388,25 @@ void AudioSystem::SetReflected(std::size_t sounds)
 std::size_t AudioSystem::Reflected() const
 {
 	return m_pState->m_mostReflected;
+}
+
+
+void AudioSystem::SetHeadphones(bool on)
+{
+	if (on && !m_pState->m_pEars)
+	{
+		const std::optional<std::vector<std::byte>> bytes = m_pState->m_vfs.pFiles->Read(kEarsFile);
+		if (!bytes)
+			throw std::runtime_error(std::format("there is no {}", kEarsFile));
+		m_pState->m_pEars = std::make_unique<const Acoustics::Ears>(*bytes);
+	}
+	m_pState->m_headphones = on;
+}
+
+
+bool AudioSystem::Headphones() const
+{
+	return m_pState->m_headphones;
 }
 
 

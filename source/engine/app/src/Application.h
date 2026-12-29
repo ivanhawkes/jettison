@@ -341,6 +341,9 @@ class Application final : private Shell
 	// is asked.
 	void WearHelmet(Console::Console &console, std::span<const std::string> arguments);
 
+	// The console's headphones command: whether they are listened with, once that is set and saved.
+	void UseHeadphones(Console::Console &console, std::span<const std::string> arguments);
+
 	// The console's decal command (Scene::LayDecal). Throws, saying why, for what is not as it asks.
 	void LayDecal(std::span<const std::string> arguments);
 

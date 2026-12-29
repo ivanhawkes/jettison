@@ -6,6 +6,8 @@
 
 #include <jettison/core/Assert.h>
 
+#include "Follow.h"
+
 namespace Jettison::Acoustics
 {
 namespace
@@ -32,13 +34,6 @@ constexpr float kLeastGain = 1e-4f;
 // with; and what is louder than the most, or no number, is left out: it would stay in them for good.
 constexpr float kSilence = 1e-9f;
 constexpr float kLoudest = 1000.0f;
-
-
-float Follow(float now, float to, float share, float least)
-{
-	const float next = now + share * (to - now);
-	return std::abs(to - next) < least ? to : next;
-}
 
 
 float ShareEachFrame(double hertz)
