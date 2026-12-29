@@ -867,7 +867,11 @@ std::optional<ParticleMaterial> MaterialCache::ResolvePicture(
 	const auto offset = static_cast<std::uint32_t>(parameters.size());
 	AppendBlock(material.slots, {}, material.resolved, time, parameters);
 	parameters.insert(parameters.end(), material.resolved.heat.begin(), material.resolved.heat.end());
-	return ParticleMaterial{offset, material.resolved.parameters.at(Glsl::kParticleVolume).x > 0.0f};
+	const bool volume = material.resolved.parameters.at(Glsl::kParticleVolume).x > 0.0f;
+	return ParticleMaterial{
+	    offset, volume,
+	    !volume && material.resolved.heat.empty() &&
+	        material.resolved.parameters.at(Glsl::kParticleSheet).z == 1.0f};
 }
 
 

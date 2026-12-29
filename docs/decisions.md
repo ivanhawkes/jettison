@@ -1699,6 +1699,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **What a particle leaves is born in a slot that is its own** (2026-12-29, J145c). Births on the GPU are counted as a rule by an atomic, and which comes first is
   then chance: another order, and another picture, each run. A slot for a slot needs no count, no indirect draw and nothing read back, at the price of one wisp
   at a time for each slot, and of slots that stand empty. [What a particle leaves](rendering-effects.md#what-a-particle-leaves)
+- **A ribbon's joints are the emitter's own particles** (2026-12-29, J145b). Each is joined to the next born, which the ring of slots already says, so a trail is stepped, pushed, culled and
+  lit as any emitter is, and adds one vertex shader. A list of places kept beside the pool was the other way, and would have had each of those again. The price is a strip no
+  smoother than its `rate`: a fast turn needs more of them. Best guesses, open to change (`ribbon.glsl`, `Particles.cpp`): the inside of a turn takes 0.4 of the shorter part, the outside a
+  square corner's length, and three births' time without one is a gap. [Ribbons](rendering-effects.md#ribbons)
 
 ## UI, input and localisation
 

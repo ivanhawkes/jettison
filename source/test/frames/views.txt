@@ -401,6 +401,9 @@ sparks --scene $CONTENT/scene/sparks.yaml --after-frames 120
 # Particles pushed and stopped (scene/pushed.yaml, J145c): a grinder's sparks that leave wisps on the deck, filings that slide off a
 # chute, embers in a whirl that lie where they come down, and dust in a lamp's shaft that a vent blows across.
 pushed --scene $CONTENT/scene/pushed.yaml --after-frames 120
+# Ribbons (scene/ribbons.yaml, J145b): a craft's exhaust round its ring, a lamp's trail that has just turned back on itself, and a
+# thread of smoke that an eddying air bends.
+ribbons --scene $CONTENT/scene/ribbons.yaml --after-frames 150
 # A fire and its smoke from sheets of pictures (scene/fire.yaml, J145a) a second and a half in: the flames lit by nothing,
 # the smoke's puffs by the flickering lamp below them, the low sun and the sky, and fading where they meet the wall.
 fire --scene $CONTENT/scene/fire.yaml --after-frames 90

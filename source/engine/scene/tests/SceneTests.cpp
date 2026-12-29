@@ -1184,6 +1184,39 @@ entities:
 }
 
 
+TEST_CASE("Scene: a ribbon loads, is saved as given, and is refused with what would leave holes in it")
+{
+	Scene scene;
+	scene.LoadText(R"(version: 3
+entities:
+  - id: trail
+    particles: {rate: 30, lifetime: 2, capacity: 60, ribbon: {repeat: 0.5}}
+  - id: plain
+    particles: {ribbon: {}}
+)");
+	for (const auto [entity, emitter] : scene.Registry().view<const ParticleEmitterComponent>().each())
+	{
+		REQUIRE(emitter.ribbon);
+		CHECK(emitter.ribbon->repeat == (emitter.rate == 30.0f ? 0.5f : 1.0f));
+	}
+	const std::string saved = scene.SaveText();
+	Scene again;
+	again.LoadText(saved);
+	CHECK(again.SaveText() == saved);
+
+	for (const auto &[fields, reason] :
+	     {std::pair{"ribbon: {repeat: 0}", "above 0"},
+	      {"ribbon: {}, rate: 0", "sent at a rate"},
+	      {"ribbon: {}, burst: 4", "has no burst"},
+	      {"ribbon: {}, burstOn: tube.strike", "has no burst"},
+	      {"ribbon: {}, lifetimeJitter: 0.1", "neither a lifetimeJitter"},
+	      {"ribbon: {}, stretch: 0.1", "nor a stretch"},
+	      {"ribbon: {}, rate: 100, lifetime: 3", "end would be cut off"}})
+		CheckRefused(scene, "  - id: a\n    particles: {" + std::string{fields} + "}\n", reason);
+	CheckRefused(scene, "  - id: a\n    particles: {ribbon: {width: 1}}\n", "width");
+}
+
+
 TEST_CASE("Scene: an emitter loads with its frame found, and is saved as it was given")
 {
 	Scene scene;

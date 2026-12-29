@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -231,6 +232,7 @@ struct ParticlesRecord
 	glm::vec4 colorEnd{ParticleEmitterComponent{}.colorEnd};
 	float opacity{ParticleEmitterComponent{}.opacity};
 	std::vector<ParticlePoint> overLife;
+	std::optional<ParticleRibbon> ribbon;
 	std::string material;
 	glm::vec3 albedo{ParticleEmitterComponent{}.albedo};
 	float soft{ParticleEmitterComponent{}.soft};
@@ -484,6 +486,8 @@ void RegisterTypes()
 		    .Field<&ParticlePoint::size>("size", kSaved, kNotNegative)
 		    .Field<&ParticlePoint::color>("color", kSaved, kNotNegative)
 		    .Field<&ParticlePoint::opacity>("opacity", kSaved, kShare);
+		RegisterType<ParticleRibbon>("Scene.ParticleRibbon")
+		    .Field<&ParticleRibbon::repeat>("repeat", kSaved, kPositive);
 		RegisterType<ForceFieldComponent>("Scene.ForceField")
 		    .Field<&ForceFieldComponent::kind>("kind", kSaved)
 		    .Field<&ForceFieldComponent::reach>("reach", kSaved, kPositive)
@@ -514,6 +518,7 @@ void RegisterTypes()
 		    .Field<&ParticlesRecord::colorEnd>("colorEnd", kSaved, kNotNegative)
 		    .Field<&ParticlesRecord::opacity>("opacity", kSaved, kShare)
 		    .Field<&ParticlesRecord::overLife>("overLife", kSaved)
+		    .Field<&ParticlesRecord::ribbon>("ribbon", kSaved)
 		    .Field<&ParticlesRecord::material>("material", kFile)
 		    .Field<&ParticlesRecord::albedo>("albedo", kSaved, kNotNegative)
 		    .Field<&ParticlesRecord::soft>("soft", kSaved, kNotNegative)
@@ -869,6 +874,23 @@ void CheckParticles(const ParticlesRecord &particles, const std::string &id)
 	        particles.overLife, std::ranges::greater_equal{}, &ParticlePoint::at) !=
 	    particles.overLife.end())
 		Refuse("Particles' points over their life are each after the last: " + id);
+	if (particles.ribbon)
+	{
+		if (particles.rate <= 0.0f || particles.burst != 0 || !particles.burstOn.empty())
+			Refuse(
+			    "A ribbon is sent at a rate and has no burst, whose particles are in one place: " + id);
+		if (particles.lifetimeJitter != 0.0f || particles.stretch != 0.0f)
+			Refuse(
+			    "A ribbon has neither a lifetimeJitter, which would leave holes in it, nor a "
+			    "stretch: " +
+			    id);
+		if (static_cast<double>(particles.capacity) <
+		    std::ceil(double{particles.rate} * double{particles.lifetime}))
+			Refuse(
+			    "A ribbon's capacity does not hold a lifetime at its rate, so its end would be cut "
+			    "off: " +
+			    id);
+	}
 }
 
 
@@ -1392,6 +1414,7 @@ ParticleEmitterComponent ToComponent(const ParticlesRecord &record)
 	emitter.colorEnd = record.colorEnd;
 	emitter.opacity = record.opacity;
 	emitter.overLife = record.overLife;
+	emitter.ribbon = record.ribbon;
 	emitter.material = record.material;
 	emitter.albedo = record.albedo;
 	emitter.soft = record.soft;
@@ -1431,6 +1454,7 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	record.colorEnd = emitter.colorEnd;
 	record.opacity = emitter.opacity;
 	record.overLife = emitter.overLife;
+	record.ribbon = emitter.ribbon;
 	record.material = emitter.material;
 	record.albedo = emitter.albedo;
 	record.soft = emitter.soft;

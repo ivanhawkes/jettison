@@ -359,18 +359,20 @@ struct GpuParticlePoint
 };
 static_assert(sizeof(GpuParticlePoint) == 32);
 
-// What an emitter's particles are drawn as (GpuEmitter::picture's z): round dots, flat pictures, or
-// volumes.
+// What an emitter's particles are drawn as (GpuEmitter::picture's z): round dots, flat pictures,
+// volumes, or a ribbon.
 inline constexpr std::uint32_t kParticleDot = 0;
 inline constexpr std::uint32_t kParticlePicture = 1;
 inline constexpr std::uint32_t kParticleVolume = 2;
+inline constexpr std::uint32_t kParticleRibbon = 3;
 
-// Where the block of a particle emitter's material is in the frame's material buffer, and whether its
-// frames are volumes (particle_volume.glsl) and no flat pictures.
+// Where the block of a particle emitter's material is in the frame's material buffer, whether its
+// frames are volumes (particle_volume.glsl) and no flat pictures, and whether it is one flat picture.
 struct ParticleMaterial
 {
 	std::uint32_t offset{0};
 	bool volume{false};
+	bool plain{false};
 };
 
 // One emitter this frame, std430: particles.glsl's Emitter. Render::ParticlePool (render/Particles.h)
@@ -424,7 +426,8 @@ struct GpuEmitter
 
 	// x: how many points its look goes through, 0 for the two ends above, y: where its picture's
 	// material is in the frame's, z: kParticlePicture or kParticleVolume when it has one, w: 1 when its
-	// light is worked out at each pixel; the last three the renderer's.
+	// light is worked out at each pixel; the last three the renderer's. Of a ribbon, z is
+	// kParticleRibbon and w 1 when it has a material.
 	glm::uvec4 picture{0u};
 
 	// x: the share of the wind that reaches its particles, y: how far a picture's top is carried over
@@ -436,12 +439,17 @@ struct GpuEmitter
 	// one more than which of the frame's emitters they leave particles in, 0 for none, w: where they
 	// do, a Scene::ParticleLeaving.
 	glm::uvec4 pushed{0u};
+
+	// Of a ribbon, x: the most seconds between two it joins, y: those its picture covers, z: how much
+	// of a picture has gone by at the emitter, w: 1 where it reaches to the emitter.
+	glm::vec4 form{0.0f};
 };
-static_assert(sizeof(GpuEmitter) == 512);
+static_assert(sizeof(GpuEmitter) == 528);
 static_assert(offsetof(GpuEmitter, origin) == 64);
 static_assert(offsetof(GpuEmitter, layering) == 208);
 static_assert(offsetof(GpuEmitter, slots) == 240);
 static_assert(offsetof(GpuEmitter, picture) == 272);
 static_assert(offsetof(GpuEmitter, points) == 304);
 static_assert(offsetof(GpuEmitter, pushed) == 496);
+static_assert(offsetof(GpuEmitter, form) == 512);
 } // namespace Jettison::Render

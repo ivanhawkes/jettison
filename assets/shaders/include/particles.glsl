@@ -87,7 +87,7 @@ struct Emitter
 	uvec4 spawn;
 	// x: how many points its particles' look goes through, 0 for the two ends above; y: where its picture's
 	// material is in the frame's (material_block.glsl); z: not 0 when it has one; w: 1 when its light is worked out at
-	// each pixel, or a volume gone through at each (Render::IRenderer::SetFineSmoke).
+	// each pixel, or a volume gone through at each (Render::IRenderer::SetFineSmoke), and of a ribbon when it has a material.
 	uvec4 picture;
 	// x: the share of the wind that reaches its particles; y: how far a picture's top is carried over its foot by a
 	// metre a second of it, as a share of its height.
@@ -96,6 +96,9 @@ struct Emitter
 	// x: the first of the frame's fields that reach its particles (fields.glsl), y: how many do; z: one more than which
 	// of the frame's emitters its own leave particles in, 0 for none; w: where they do, kLeavesLanding or kLeavesDeath.
 	uvec4 pushed;
+	// Of a ribbon (ribbon.glsl), x: the most seconds between two it joins, y: those its picture covers, z: how much of a picture
+	// has gone by at the emitter, w: 1 where it reaches to the emitter.
+	vec4 form;
 };
 
 // The workgroup particles.comp steps an emitter's slots in.

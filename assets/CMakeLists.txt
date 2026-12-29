@@ -31,6 +31,8 @@ jettison_compile_shaders(jettison_assets
 	shaders/particle.vert
 	shaders/particle.frag
 	shaders/particle_picture.frag
+	shaders/particle_ribbon.vert
+	shaders/particle_ribbon.frag
 	shaders/particle_volume.vert
 	shaders/particle_volume.frag
 	shaders/particles.comp
@@ -202,6 +204,8 @@ jettison_compile_shader_variant(jettison_assets
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.vert OUTPUT shaders/particle_picture_rays.vert DEFINES PICTURE RAY_QUERY)
 jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle_ribbon.vert OUTPUT shaders/particle_ribbon_rays.vert)
+jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.frag OUTPUT shaders/mesh_rays.frag DEFINES RAY_QUERY)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.frag OUTPUT shaders/mesh_triplanar_rays.frag DEFINES RAY_QUERY TRIPLANAR)
@@ -221,7 +225,7 @@ foreach(variant IN ITEMS "mesh_glossy" "mesh_triplanar_glossy TRIPLANAR")
 endforeach()
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/plant.vert OUTPUT shaders/plant_rays.vert DEFINES RAY_QUERY)
-foreach(program IN ITEMS glass picture planet particle particle_picture plant)
+foreach(program IN ITEMS glass picture planet particle particle_picture particle_ribbon plant)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_rays.frag DEFINES RAY_QUERY)
 endforeach()

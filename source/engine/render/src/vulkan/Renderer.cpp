@@ -2604,9 +2604,14 @@ void Renderer::CreatePipelines()
 	m_particleLightPipeline = m_pPipelines->Ask({"particle_light", particle, m_meshLayout});
 	m_particlePicturePipeline = m_pPipelines->Ask({"particle_picture", particle, m_meshLayout});
 	m_particleVolumePipeline = m_pPipelines->Ask({"particle_volume", particle, m_meshLayout});
+	m_ribbonPipeline = m_pPipelines->Ask({"particle_ribbon", particle, m_meshLayout});
 	if (m_rayShadows)
+	{
 		m_rayParticlePicturePipeline = m_pPipelines->Ask(
 		    {std::string{"particle_picture"} + kRayVariantSuffix, particle, m_rayMeshLayout});
+		m_rayRibbonPipeline = m_pPipelines->Ask(
+		    {std::string{"particle_ribbon"} + kRayVariantSuffix, particle, m_rayMeshLayout});
+	}
 	m_particleStepPipeline = m_pPipelines->AskCompute("particles", m_particleLayout);
 	m_landingParticleStepPipeline = m_pPipelines->AskCompute("particles_land", m_particleLayout);
 	m_pushedParticleStepPipeline = m_pPipelines->AskCompute("particles_pushed", m_particleLayout);
@@ -3824,14 +3829,24 @@ void Renderer::WriteEmitters(
 		if (const auto picture = m_particlePictures.find(draw.emitter->material);
 		    picture != m_particlePictures.end() && picture->second)
 		{
-			const auto [offset, volume] = *picture->second;
-			draw.gpu.picture = {
-			    draw.gpu.picture.x, offset, volume ? kParticleVolume : kParticlePicture,
-			    m_fineSmoke ? 1u : 0u};
+			const auto [offset, volume, plain] = *picture->second;
+			if (!draw.emitter->ribbon)
+				draw.gpu.picture = {
+				    draw.gpu.picture.x, offset, volume ? kParticleVolume : kParticlePicture,
+				    m_fineSmoke ? 1u : 0u};
+			else if (plain)
+				draw.gpu.picture = {draw.gpu.picture.x, offset, kParticleRibbon, 1u};
+			else if (!std::exchange(m_ribbonRefused, true))
+				Core::Log(
+				    Core::Severity::Warning, kRender,
+				    "material '{}' is laid along no ribbon: that takes one flat picture and no heat",
+				    draw.emitter->material);
 			// A volume is a box as wide as a picture, whose corners are out of a sphere so wide.
 			if (volume)
 				draw.bounds.radius *= std::numbers::sqrt3;
 		}
+		else if (draw.emitter->ribbon && draw.emitter->material.empty())
+			draw.gpu.picture.z = kParticleRibbon;
 		const glm::vec4 glow =
 		    GlowWith(sceneRegistry, draw.emitter->glowsWith, {m_presentationTime, m_reduceFlashing});
 		draw.gpu.colorStart *= glow;
@@ -7613,6 +7628,8 @@ void Renderer::RecordTransparent(
 		else if (picture == kParticlePicture)
 			pipeline =
 			    m_pView->frameRayShadows ? m_rayParticlePicturePipeline : m_particlePicturePipeline;
+		else if (picture == kParticleRibbon)
+			pipeline = m_pView->frameRayShadows ? m_rayRibbonPipeline : m_ribbonPipeline;
 		if (boundPipeline != pipeline)
 		{
 			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);

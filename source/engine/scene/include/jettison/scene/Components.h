@@ -848,6 +848,16 @@ struct ParticlePoint
 // The most points an emitter's particles go through (particles.glsl's kMostParticlePoints).
 inline constexpr std::size_t kMostParticlePoints = 6;
 
+// An emitter's particles drawn as one strip through them all, each to the one born after it and the
+// last to the emitter (docs/rendering-effects.md, "Ribbons"): the trail of what moves.
+struct ParticleRibbon
+{
+	// The seconds of its trail that its material's picture covers, before it is laid again.
+	float repeat{1.0f};
+
+	friend bool operator==(const ParticleRibbon &, const ParticleRibbon &) = default;
+};
+
 // A particle emitter (docs/rendering-effects.md, "Particles"): sprites simulated on the GPU, born about
 // the entity's position and sent along its -Z, as a spot shines, within a cone, then slowed by drag,
 // and drawn in the transparent pass as discs facing the camera that fade towards their edges. Each
@@ -934,6 +944,9 @@ struct ParticleEmitterComponent
 	// Two to kMostParticlePoints points of its life in place of the size, the colours and the opacity
 	// above, each mixed into the next; empty for those.
 	std::vector<ParticlePoint> overLife;
+
+	// A strip through them in place of a dot each: its width at each is that one's size.
+	std::optional<ParticleRibbon> ribbon;
 
 	// The picture each is drawn with, a material of the `particle` program (docs/rendering-effects.md,
 	// "Particles with pictures"); empty for a round dot.

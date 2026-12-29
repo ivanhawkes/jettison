@@ -1418,6 +1418,8 @@ class Renderer : private GradeTables
 	PipelineRef m_particlePicturePipeline;
 	PipelineRef m_rayParticlePicturePipeline;
 	PipelineRef m_particleVolumePipeline;
+	PipelineRef m_ribbonPipeline;
+	PipelineRef m_rayRibbonPipeline;
 	PipelineRef m_deformPipeline;
 	PipelineRef m_pyramidPipeline;
 
@@ -1496,6 +1498,9 @@ class Renderer : private GradeTables
 	// This frame's presentation time, which the lights' animations are evaluated at.
 	double m_presentationTime{0.0};
 	bool m_particlesRefused{false};
+
+	// Whether a ribbon has been told that its material is not one it can have.
+	bool m_ribbonRefused{false};
 
 	// Whether a skinned draw left at rest by the deform plan has been logged (PlanDeforms).
 	bool m_restDrawReported{false};

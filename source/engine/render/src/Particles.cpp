@@ -15,6 +15,7 @@ namespace Glsl
 {
 using namespace glm;
 #include "particles.glsl"
+#include "ribbon.glsl"
 } // namespace Glsl
 
 static_assert(Glsl::kParticleGroupSize == kParticleGroupSize);
@@ -45,6 +46,11 @@ constexpr double kRunsALifetime = 8.0;
 // How many times its own width a second a particle is sent at to be passing: most of its width a frame,
 // at sixty frames a second.
 constexpr float kPassingWidths = 50.0f;
+
+// The most births' time at its rate between two that a ribbon joins: a birth is at the end of its share
+// of its frame, so with a frame in which none is due they can be nearly so far apart. Past it the
+// emitter was not sending.
+constexpr float kRibbonGap = 3.0f;
 
 
 // The widest an emitter's particles come to, and the most any hides.
@@ -259,7 +265,10 @@ void ParticlePool::Update(
 			state.previous = at;
 		state.placed = true;
 		state.frameKey = input.frameKey;
-		const glm::dvec3 velocity = step > 0.0 ? (at - state.previous) / step : glm::dvec3{0.0};
+
+		// A ribbon's stay where the emitter was, and are not carried on by its speed.
+		const glm::dvec3 velocity =
+		    step > 0.0 && !emitter.ribbon ? (at - state.previous) / step : glm::dvec3{0.0};
 
 		// The seconds this frame's births are spread through: a warm emitter's first active frame's, a
 		// lifetime or as much of one as its slots hold at its rate, in which they were never stepped.
@@ -359,13 +368,22 @@ void ParticlePool::Update(
 			gpu.points.at(point) = {look.color, {look.at, look.size, look.opacity, 0.0f}};
 		}
 		gpu.wind = {emitter.wind, emitter.windLean, 0.0f, 0.0f};
+		const bool drawnTo = emitter.ribbon && emitter.active && emitter.rate > 0.0f;
+		if (emitter.ribbon)
+		{
+			const double repeat{emitter.ribbon->repeat};
+			gpu.form = {
+			    emitter.rate > 0.0f ? kRibbonGap / emitter.rate : emitter.lifetime,
+			    emitter.ribbon->repeat, static_cast<float>(std::fmod(m_clock, repeat) / repeat),
+			    drawnTo ? 1.0f : 0.0f};
+		}
 		gpu.pushed.w = static_cast<std::uint32_t>(emitter.leavesAt);
 		const bool lit = emitter.albedo.x > 0.0f || emitter.albedo.y > 0.0f || emitter.albedo.z > 0.0f;
 		gpu.albedo = glm::vec4{emitter.albedo, lit ? 1.0f : 0.0f};
 
 		// One that hides what is behind it is drawn furthest first; light alone adds up the same in
 		// any order, so it is not sorted.
-		const bool passing = emitter.speed > kPassingWidths * Widest(emitter);
+		const bool passing = !emitter.ribbon && emitter.speed > kPassingWidths * Widest(emitter);
 		gpu.layering = glm::vec4{
 		    opacity > 0.0f ? 1.0f : 0.0f, emitter.soft, passing ? 1.0f : 0.0f,
 		    static_cast<float>(emitter.landing)};
@@ -378,8 +396,9 @@ void ParticlePool::Update(
 		// it is, at the edge of its sphere, and sent at their fastest, with the emitter's own speed
 		// through the frame, which they keep or are left behind by, for their longest life. They join
 		// the latest run unless it is a share of a lifetime old; runs whose particles are all dead go.
+		// A ribbon is drawn to its emitter in the frames between its births too.
 		std::erase_if(state.births, [this](const Births &run) { return run.until <= m_clock; });
-		if (born != 0 || leaver)
+		if (born != 0 || leaver || drawnTo)
 		{
 			// A pull adds to its speed for all its life, and half of that to how far it goes in it.
 			const double pulled = double{glm::length(emitter.pull)} * double{emitter.lifetime};
@@ -427,7 +446,9 @@ void ParticlePool::Update(
 			    glm::max(box.max, run.box.max + run.pushed)};
 			fastest = std::max(fastest, run.fastest + run.blown + run.pulled);
 		}
-		const double drawn = 0.5 * double{Widest(emitter)} + fastest * double{emitter.stretch};
+		const double drawn =
+		    0.5 * double{Widest(emitter)} * double{emitter.ribbon ? Glsl::kRibbonMitre : 1.0f} +
+		    fastest * double{emitter.stretch};
 		draw.bounds = {
 		    glm::dvec3{toRender * glm::dvec4{0.5 * (box.min + box.max), 1.0}},
 		    0.5 * glm::distance(box.min, box.max) + drawn};

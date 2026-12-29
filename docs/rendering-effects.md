@@ -425,6 +425,36 @@ level, from above and all the way round. [How to make one](#a-flame-round-what-i
   one thing and does not know of another: put in another pan, it is cut out by it and does not part round it. For what moves, see
   [J145c](kanban/03-done/rendering/p4-ft-j145c-particles-pushed-and-stopped.md).
 
+#### Ribbons
+
+An emitter with a `ribbon` draws one strip through the places it has been, in place of a sprite for each: a wing's trail, an exhaust, a thread of smoke.
+
+```yaml
+particles:
+  ribbon: {repeat: 0.6}        # seconds of trail the material's picture covers before it is laid again
+  material: materials/effects/ribbon.material.yaml
+  frame: stage                 # what the trail is at rest in; its own entity, the default, would carry it along
+  rate: 40                     # joints a second
+  speed: 0
+  lifetime: 3                  # how long the trail is, in seconds
+  size: [0.16, 0.05]           # how wide, at the emitter and at its end
+  capacity: 128                # at least rate * lifetime
+```
+
+- **Its joints are its particles,** born, moved, pushed and lit as any are, each joined to the one born after it and the newest to the emitter itself, so nothing is
+  added to the pool. `size`, `color`, `opacity` and `overLife` go along the strip as they go through a life. Where the emitter was off for more than three
+  births' time there is a gap. Light is worked out once a joint.
+- **It does not fold.** At each joint the two parts beside it share one line across, halfway between their ways and square to the view (`ribbon.glsl`), so there is no
+  seam. On the inside of a turn that line takes no more than 0.4 of the shorter part, so two of them never cross; on the outside it is no longer than a square corner's, so
+  a trail that turns back on itself has a blunt end and not a spike. Each part is cut into its two triangles by the diagonal that leaves both the right way round.
+- **The picture** lies along it with its bottom to the emitter, and stays on the trail as it was laid. It is a material of program `particle` whose texture repeats top to bottom
+  (`scripts/make-ribbon-texture.py` makes one), of one frame: a sheet of more, depth, heat and shimmer are refused with a line in the log. With no material it is brightest along its middle.
+- **What it gives up:** its joints are born with the emitter's `speed` alone and not with what it is moving at, or the trail would be carried along. No `burst`, `stretch` or
+  `lifetimeJitter`, and a `capacity` that would cut its end off is refused. It is not sorted within itself, so smoke seen through its own loop may be laid the wrong way round, and
+  one that goes straight at the camera has nothing to show across it and is thin there.
+
+The `ribbons` reference view (`scene/ribbons.yaml`) has an exhaust round a ring, a lamp that turns back on itself, and smoke bent by an eddying air.
+
 ### Temporal anti-aliasing
 
 The one anti-aliasing there is. The scene is drawn with one sample a pixel, at another place
@@ -1111,5 +1141,5 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 | `source/engine/render/include/jettison/render/IRenderer.h` | `SetAmbientOcclusion`, `SetBloom`, `SetDepthOfField`, `RendererOptions` |
 | `source/engine/scene/include/jettison/scene/Components.h` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` |
 | `source/engine/render/src/vulkan/Renderer.cpp` | The passes, their order and recording |
-| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `particle_volume.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/particle_volume.glsl`, `include/particle_heat.glsl`, `include/puff_light.glsl` |
+| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `particle_volume.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/particle_volume.glsl`, `include/particle_heat.glsl`, `include/puff_light.glsl`, `particle_ribbon.vert`/`.frag`, `include/ribbon.glsl` |
 | `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `ColourGradeTests`, `GradeBlendTests` |

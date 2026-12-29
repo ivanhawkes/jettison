@@ -35,6 +35,7 @@ Field FieldOf(uint index);
 #undef LANDS
 #include "particle_sheet.glsl"
 #include "particle_volume.glsl"
+#include "ribbon.glsl"
 } // namespace Glsl
 
 using namespace Jettison::Render;
@@ -83,7 +84,8 @@ Glsl::Emitter ToShader(const GpuEmitter &emitter)
 	    emitter.picture,
 	    emitter.wind,
 	    {},
-	    emitter.pushed};
+	    emitter.pushed,
+	    emitter.form};
 	for (std::size_t point = 0; point < emitter.points.size(); ++point)
 		shader.points[point] = {emitter.points[point].color, emitter.points[point].look};
 	return shader;
@@ -1986,4 +1988,124 @@ TEST_CASE("Particles: a spark leaves a wisp where it lands, or where it goes out
 			        runs[0][frame], runs[1][frame], [](const GpuParticle &one, const GpuParticle &other)
 			        { return one.positionAge == other.positionAge; }));
 	}
+}
+
+
+TEST_CASE(
+    "Ribbons: a trail is whole and where its emitter was, at any frame rate, and has a gap where it "
+    "was off")
+{
+	for (const double rate : {24.0, 60.0, 144.0})
+	{
+		CAPTURE(rate);
+		ParticlePool pool{kParticleGroupSize};
+		std::vector<GpuParticle> slots(kParticleGroupSize);
+		ParticleEmitterComponent trail;
+		trail.ribbon.emplace();
+		trail.rate = 40.0f;
+		trail.lifetime = 1.5f;
+		trail.speed = 0.0f;
+		trail.size = {0.4f, 0.4f};
+		trail.capacity = 60;
+
+		// Round a ring of 5 m, once in three seconds, which turns it through 120 degrees a second.
+		const auto placed = [](double time)
+		{ return glm::dvec3{5.0 * std::cos(time * 2.1), 0.0, 5.0 * std::sin(time * 2.1)}; };
+		const int off = static_cast<int>(rate * 2.0);
+		const int on = static_cast<int>(rate * 2.5);
+		for (int frame = 0; frame < static_cast<int>(rate * 3.2); ++frame)
+		{
+			const double time = frame / rate;
+			trail.active = frame < off || frame >= on;
+			EmitterInput input = At(1, trail, placed(time));
+			input.frameKey = 2;
+			input.frame = glm::dmat4{1.0};
+			std::vector<EmitterDraw> draws;
+			pool.Update(std::vector{input}, glm::dvec3{0.0}, frame == 0 ? 0.0 : 1.0 / rate, draws);
+			if (draws.empty())
+				continue;
+			const GpuEmitter &gpu = draws[0].gpu;
+			Dispatch(slots, gpu);
+			CHECK(gpu.form.w == (trail.active ? 1.0f : 0.0f));
+
+			// From the oldest to the newest, and to the emitter where it goes on.
+			int gaps = 0;
+			int joints = 0;
+			float last = 0.0f;
+			for (std::uint32_t birth = 0; birth < gpu.slots.y; ++birth)
+			{
+				const std::uint32_t local = (gpu.slots.z + gpu.slots.w + birth) % gpu.slots.y;
+				const GpuParticle &particle = slots[gpu.slots.x + local];
+				if (!Alive(particle))
+					continue;
+				const float age = particle.positionAge.w;
+				const glm::dvec3 at{particle.positionAge};
+
+				// Off the ring by no more than a frame's straight way across it.
+				const double across = 2.1 / rate;
+				CHECK(glm::distance(at, placed(time - double{age})) < 5.0 * across * across);
+				CHECK(glm::distance(at, draws[0].bounds.centre) + 0.2 <= draws[0].bounds.radius);
+				if (joints++ != 0)
+					gaps += last - age > gpu.form.x ? 1 : 0;
+				last = age;
+			}
+			if (trail.active)
+				CHECK(
+				    glm::distance(glm::dvec3{gpu.origin}, draws[0].bounds.centre) + 0.2 <=
+				    draws[0].bounds.radius);
+			if (trail.active && frame < off && joints != 0)
+				CHECK(last <= gpu.form.x);
+			CHECK(gaps <= (frame < on ? 0 : 1));
+			if (time > 1.6 && frame < off)
+				CHECK(joints >= 58);
+			if (time > 2.7)
+				CHECK(gaps == 1);
+		}
+	}
+}
+
+
+TEST_CASE(
+    "Ribbons: no part is folded over, however sharply it turns, and a straight one keeps its width")
+{
+	const auto ahead = [](float x, float y) { return glm::vec3{x, y, -10.0f}; };
+	const Glsl::RibbonSides straight =
+	    Glsl::RibbonSidesAt(ahead(-1.0f, 0.0f), ahead(0.0f, 0.0f), ahead(1.0f, 0.0f), 0.25f);
+	CHECK(glm::distance(straight.left, ahead(0.0f, 0.25f)) < 1.0e-5f);
+	CHECK(glm::distance(straight.right, ahead(0.0f, -0.25f)) < 1.0e-5f);
+
+	// Three parts with every turn between them, of lengths down to a twentieth of the width, one end on
+	// among them; and the parts that go away from the camera or come at it.
+	const std::array lengths{0.0f, 0.05f, 0.4f, 1.0f, 6.0f};
+	for (int first = 0; first <= 36; ++first)
+		for (int second = 0; second <= 36; ++second)
+			for (const float middle : lengths)
+				for (const float end : lengths)
+					for (const float deep : {0.0f, 2.0f})
+					{
+						const float one = glm::radians(10.0f * static_cast<float>(first) - 180.0f);
+						const float two =
+						    one + glm::radians(10.0f * static_cast<float>(second) - 180.0f);
+						const glm::vec3 a = ahead(-1.0f, 0.0f);
+						const glm::vec3 b = ahead(0.0f, 0.0f);
+						const glm::vec3 c = b + glm::vec3{std::cos(one), std::sin(one), deep} * middle;
+						const glm::vec3 d = c + glm::vec3{std::cos(two), std::sin(two), -deep} * end;
+						if (!Glsl::RibbonShows(b, c))
+							continue;
+						const Glsl::RibbonSides from = Glsl::RibbonSidesAt(a, b, c, 0.5f);
+						const Glsl::RibbonSides to = Glsl::RibbonSidesAt(b, c, d, 0.5f);
+						const bool left = Glsl::RibbonCutLeft(from, to);
+						const float one2 = left ? Glsl::RibbonFacing(from.left, from.right, to.left)
+						                        : Glsl::RibbonFacing(from.left, from.right, to.right);
+						const float two2 = left ? Glsl::RibbonFacing(from.right, to.right, to.left)
+						                        : Glsl::RibbonFacing(from.left, to.right, to.left);
+						CAPTURE(first);
+						CAPTURE(second);
+						CAPTURE(middle);
+						CAPTURE(end);
+						CAPTURE(deep);
+						CHECK(std::min(one2, two2) >= -0.05f);
+						for (const glm::vec3 &side : {from.left, from.right})
+							CHECK(glm::distance(side, b) <= 0.5f * Glsl::kRibbonMitre + 1.0e-4f);
+					}
 }

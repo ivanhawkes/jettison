@@ -1,0 +1,6 @@
+# Wisps along a ribbon (docs/rendering-effects.md, "Ribbons"): one picture, laid again and again.
+version: 1
+program: particle
+textures:
+  - slot: mask
+    path: textures/effects/ribbon-mask.png
