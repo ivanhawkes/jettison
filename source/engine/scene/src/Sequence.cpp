@@ -173,6 +173,7 @@ struct SequenceRecord
 	float letterbox{};
 	std::optional<GradeRecord> grade;
 	double blendOut{};
+	std::string blendOutAround;
 	SequenceLoop loop{SequenceLoop::Once};
 	glm::vec3 fadeColor{0.0f};
 	std::vector<FadeKeyRecord> fade;
@@ -282,6 +283,7 @@ void RegisterTypes()
 		    .Field<&SequenceRecord::letterbox>("letterbox", Attribute::Saved)
 		    .Field<&SequenceRecord::grade>("grade", Attribute::Saved)
 		    .Field<&SequenceRecord::blendOut>("blendOut", Attribute::Saved)
+		    .Field<&SequenceRecord::blendOutAround>("blendOutAround", Attribute::Saved)
 		    .Field<&SequenceRecord::loop>("loop", Attribute::Saved)
 		    .Field<&SequenceRecord::fadeColor>("fadeColor", Attribute::Saved)
 		    .Field<&SequenceRecord::fade>("fade", Attribute::Saved)
@@ -998,6 +1000,7 @@ Sequence ReadSequence(std::string_view text, std::string_view name)
 	if (!std::isfinite(record.blendOut) || record.blendOut < 0.0 || record.blendOut > sequence.duration)
 		Refuse(name, "its blend out is longer than it is, or less than no time");
 	sequence.blendOut = record.blendOut;
+	sequence.blendOutAround = RoleIndex(sequence, record.blendOutAround);
 	sequence.loop = record.loop;
 	if (!(record.letterbox >= 0.0f) || !(record.letterbox < 0.5f))
 		Refuse(name, "its letterbox's bars are each from none to under half the frame");
@@ -1185,7 +1188,10 @@ SequenceView SampleSequence(
 	if (const double left = sequence.duration - time; play.ends && left < sequence.blendOut)
 	{
 		const double share = BlendShare(left, sequence.blendOut);
-		pose = Blend(GamePose(game, gameFovDegrees, pose), pose, share);
+		const glm::dvec3 around = FrameOf(sequence.blendOutAround, roles).position;
+		pose = Blend(
+		    GamePose(game, gameFovDegrees, pose), pose, share,
+		    sequence.blendOutAround != kNoRole ? &around : nullptr);
 		weight *= share;
 	}
 	view.pose = pose.pose;

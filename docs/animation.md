@@ -407,7 +407,7 @@ what lies between its ends, so its rail should start on the game camera's side o
 A blend round a role (`around: ship`) swings the camera on an arc about the role's origin instead:
 its direction from the origin turns from one end's to the other's, round the up where they are
 opposite, and its distance goes from one end's to the other's, so it is never nearer the role than
-the nearer end. Only a shot's own blend in swings; the blend out is a line.
+the nearer end. The blend out swings by a role of its own (`blendOutAround`).
 
 **Weight, bars and fade.** The weight is how much of the camera is the sequence's, from 0 (the
 game's) to 1, rising over the blend in and falling over the blend out; the letterbox bars and the
@@ -811,7 +811,7 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 ## Limits and open work
 
-- A blend swings round one role's origin, not round an obstacle's shape, and the blend out is a line:
+- A blend swings round one role's origin, not round an obstacle's shape:
   [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md).
 - A light is not keyed in Blender: a glTF's own lights and the `KHR_animation_pointer` that would move them are not read.
 - A limb is three joints: a spine or a tail does not reach. A foot holds no place of its own, so what a

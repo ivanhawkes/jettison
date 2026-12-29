@@ -41,6 +41,7 @@ namespace Jettison::Scene
 //     lut: grades/x.cube      # over the scene's by the weight, as the camera is; none for the
 //     strength: 1             # scene's alone; the strength is from 0 to 1, 1 if left out
 //   blendOut: 1.5             # seconds over the end of the last shot back to the game's camera
+//   blendOutAround: vehicle   # the role that blend swings round, as a shot's around; none for a line
 //   loop: back                # back and there again for as long as it is let, or round, from the start
 //                             # again; once if left out (SequenceLoop)
 //   fadeColor: [0, 0, 0]
@@ -299,6 +300,9 @@ struct Sequence
 	std::vector<SequenceShot> shots;
 	double duration{0.0};
 	double blendOut{0.0};
+
+	// An index into roles, or kNoRole.
+	std::size_t blendOutAround{kNoRole};
 	SequenceLoop loop{SequenceLoop::Once};
 	float letterbox{0.0f};
 
@@ -331,7 +335,7 @@ Sequence ReadSequence(std::string_view text, std::string_view name);
 // in over the first shot's blend and out over the blend out, by weight; each shot from the one before
 // over its own blend; the bars and the sequence's colour grade by the same weight, and a shot's depth
 // of field and its exposure by the share of it that is that shot's. A blend moves the camera along a
-// line, or on an arc round the role a shot's blend swings round, and the point it looks at along a
+// line, or on an arc round the role it names, and the point it looks at along a
 // line, so a shot's subject stays in view: the game camera's point is along its view, as far as the
 // shot's subject is from the shot's camera.
 struct SequenceView

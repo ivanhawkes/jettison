@@ -565,6 +565,15 @@ TEST_CASE("Sequence: a blend that swings round a role keeps off it, where a line
 	CheckNear(Forward(middle), {-1.0, 0.0, 0.0}, 1e-6);
 	CheckNear(SampleSequence(round, 1.0, roles, game, 45.0f).pose.position, {0.0, 0.0, -10.0}, 1e-6);
 
+	// The blend out goes back the same way, if it names the role; without, through the pad.
+	const std::string held =
+	    "duration: 2\n    frame: pad\n    rail: [[0, 0, -10]]\n    lookAt: [0, 0, 0]";
+	const Sequence straight = ReadSequence(OneShot(held, "blendOut: 1\n"), "straight");
+	const Sequence back = ReadSequence(OneShot(held, "blendOut: 1\nblendOutAround: pad\n"), "back");
+	CHECK(straight.blendOutAround == kNoRole);
+	CHECK(glm::length(SampleSequence(straight, 1.5, roles, game, 45.0f).pose.position) < 1e-9);
+	CheckNear(SampleSequence(back, 1.5, roles, game, 45.0f).pose.position, {10.0, 0.0, 0.0}, 1e-6);
+
 	// From 10 m to 20 m off it, a quarter turn apart, the distance goes between theirs.
 	const Sequence wider = ReadSequence(
 	    OneShot(

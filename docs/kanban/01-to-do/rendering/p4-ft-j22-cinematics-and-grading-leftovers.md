@@ -16,8 +16,8 @@ What cinematics and grading still lack.
 
 ## What remains
 
-- A blend swings round one role's origin (`around`), not round an obstacle's shape, and the blend
-  out is a line.
+- A blend swings round one role's origin (`around`, `blendOutAround`), not round an obstacle's shape: a long thing is given the
+  berth of its origin alone. It wants the way round found from the thing's bounds, and a shot that shows the need.
 
 ## Marks (set 2026-12-30, before any of it was built)
 
@@ -32,6 +32,7 @@ What cinematics and grading still lack.
 - **Bloom is taken from the blurred frame:** `depth-of-field-mix` lays the blur over a copy of the frame before the bloom chain.
 - **The near field** is found by the widest circle of each tile and has a target of its own: a rod 4 mm thick spreads, the fringe is as strong as its
   cover, a near thing also spreads over what is far behind the focus, and a small bright light is a disc and not a ring of dots.
+- **The blend out** swings round a role too, if the sequence names one (`blendOutAround`); a line if not, as before.
 - **Against the marks:** 0.20 ms more (0.77 ms against 0.57 for the passes together, output's included), at 2560 × 1440 on the RTX 5060 Ti over the lens bench, on a
   busy machine: to be timed again on a quiet one. Eight benches with no lens, transparent ones among them, are the same to the byte as the program before it drew. One level only,
   since the whole fits the everyday one.
