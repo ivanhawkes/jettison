@@ -50,6 +50,10 @@ depth-of-field --scene $CONTENT/scene/orbit.yaml --run sequence|focus
 # bench's wall, focused on it, and the top crate between, nearer than the focus, its blur spread past
 # its silhouette over the wall behind, where a pixel's own circle alone left its edge hard.
 depth-of-field-near --scene $CONTENT/scene/post.yaml --run sequence|near
+# What is transparent, by its own depth (scene/lens.yaml, J22), 2 s into a sequence with its focus on the crate: the near
+# flame, the lights in the glass ball and two thin rods blurred before it, sparks and the pane sharp beside it, and
+# the lamps behind it round.
+lens --scene $CONTENT/scene/lens.yaml --run sequence|lens --after-frames 120
 # Three grades mixed over the post bench 1 s into the changes (docs/rendering-effects.md, "Colour
 # grading"): the scene's cold-light half way through its 2 s cross-fade to ember, and the tinted
 # sequence's verdant over both at about half its weight, half way through its 2 s blend in. Its warm

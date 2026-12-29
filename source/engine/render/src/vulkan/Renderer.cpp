@@ -977,6 +977,8 @@ void Renderer::CreatePassList()
 	m_floodResources[0] = m_passes.AddImage("flood-a");
 	m_floodResources[1] = m_passes.AddImage("flood-b");
 	m_depthOfFieldResource = m_passes.AddImage("depth-of-field");
+	m_lensCirclesResource = m_passes.AddImage("lens-circles");
+	m_lensTilesResource = m_passes.AddImage("lens-tiles");
 	m_swapchainResource = m_passes.AddImage("swapchain");
 	m_uiStencilResource = m_passes.AddImage("ui-stencil");
 	m_clusterBoundsResource = m_passes.AddBuffer("cluster-bounds");
@@ -1477,18 +1479,31 @@ void Renderer::CreatePassList()
 		     {m_structuresResource, Usage::StructuresReadFragment}});
 
 	// A cinematic's depth of field: the finished frame gathered at half its size over each pixel's
-	// circle of confusion, from its depth, and laid over the copy of
-	// it before bloom is taken. Recorded in a frame a sequence shows one in.
-	m_depthOfFieldPass = m_passes.AddPass(
-	    "depth-of-field", PassKind::Graphics,
+	// circle of confusion, from its depth, and laid over the copy of it before bloom is taken. The near
+	// field is gathered apart, by how far it reaches into each tile, into bloom's first level, which
+	// bloom has not drawn yet. Recorded in a frame a sequence shows one in.
+	m_depthOfFieldCirclesPass = m_passes.AddPass(
+	    "depth-of-field-circles", PassKind::Graphics,
 	    readsFrame(
 	        {{m_hdrResource, Usage::SampledFragment},
 	         {m_depthCopyResource, Usage::SampledFragment},
 	         {m_motionResource, Usage::SampledFragment},
-	         {m_depthOfFieldResource, Usage::ColorAttachment}}));
+	         {m_lensCirclesResource, Usage::ColorAttachment}}));
+	m_depthOfFieldTilesPass = m_passes.AddPass(
+	    "depth-of-field-tiles", PassKind::Graphics,
+	    {{m_lensCirclesResource, Usage::SampledFragment},
+	     {m_lensTilesResource, Usage::ColorAttachment}});
+	m_depthOfFieldPass = m_passes.AddPass(
+	    "depth-of-field", PassKind::Graphics,
+	    {{m_lensCirclesResource, Usage::SampledFragment},
+	     {m_lensTilesResource, Usage::SampledFragment},
+	     {m_depthOfFieldResource, Usage::ColorAttachment},
+	     {m_bloomResources[0], Usage::ColorAttachment}});
 	m_depthOfFieldMixPass = m_passes.AddPass(
 	    "depth-of-field-mix", PassKind::Graphics,
 	    {{m_depthOfFieldResource, Usage::SampledFragment},
+	     {m_bloomResources[0], Usage::SampledFragment},
+	     {m_lensCirclesResource, Usage::SampledFragment},
 	     {m_depthCopyResource, Usage::SampledFragment},
 	     {m_motionResource, Usage::SampledFragment},
 	     {m_stencilCopyResource, Usage::StencilRead},
@@ -1754,6 +1769,12 @@ void Renderer::CreateTargets()
 	    std::max(extent.width / 2, 1u), std::max(extent.height / 2, 1u)};
 	m_pView->targets.depthOfField =
 	    target(m_pView->targets.depthOfFieldExtent, kHdrFormat, kRenderedAndRead, "depth-of-field");
+	m_pView->targets.lensCircles =
+	    target(m_pView->targets.depthOfFieldExtent, kHdrFormat, kRenderedAndRead, "lens-circles");
+	m_pView->targets.lensTilesExtent = {
+	    Math::DivideUp(extent.width, kLensTile), Math::DivideUp(extent.height, kLensTile)};
+	m_pView->targets.lensTiles =
+	    target(m_pView->targets.lensTilesExtent, kHdrFormat, kRenderedAndRead, "lens-tiles");
 }
 
 
@@ -2305,12 +2326,17 @@ void Renderer::WritePostSets()
 		    {kPostOutput, kPostGradeFromBinding, m_gradeFrom.view, true},
 		    {kPostOutput, kPostGradeFromBinding + 1, m_gradeTo.view, true},
 		    {kPostOutput, kPostGradeSequenceBinding, m_gradeSequence.view, true},
-		    {kPostDepthOfField, 0, hdr, true},
-		    {kPostDepthOfField, 1, m_pView->targets.depthCopySampleView, false},
-		    {kPostDepthOfField, 2, m_pView->targets.motion.view, false},
+		    {kPostDepthOfFieldCircles, 0, hdr, true},
+		    {kPostDepthOfFieldCircles, 1, m_pView->targets.depthCopySampleView, false},
+		    {kPostDepthOfFieldCircles, 2, m_pView->targets.motion.view, false},
+		    {kPostDepthOfFieldTiles, 0, m_pView->targets.lensCircles.view, false},
+		    {kPostDepthOfField, 0, m_pView->targets.lensCircles.view, true},
+		    {kPostDepthOfField, 1, m_pView->targets.lensTiles.view, false},
 		    {kPostDepthOfFieldMix, 0, m_pView->targets.depthOfField.view, true},
 		    {kPostDepthOfFieldMix, 1, m_pView->targets.depthCopySampleView, false},
 		    {kPostDepthOfFieldMix, 2, m_pView->targets.motion.view, false},
+		    {kPostDepthOfFieldMix, 3, m_pView->targets.bloom[0].view, true},
+		    {kPostDepthOfFieldMix, 4, m_pView->targets.lensCircles.view, false},
 		};
 		for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 		{
@@ -2432,7 +2458,7 @@ void Renderer::PresentFrom(bool sceneColour)
 	    m_linearSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo whole{m_outputSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	std::array<VkWriteDescriptorSet, 3> writes{};
-	constexpr std::array<PostSet, 3> kReaders{kPostBloomDown, kPostDepthOfField, kPostOutput};
+	constexpr std::array<PostSet, 3> kReaders{kPostBloomDown, kPostDepthOfFieldCircles, kPostOutput};
 	for (std::size_t index = 0; index < writes.size(); ++index)
 	{
 		VkWriteDescriptorSet &write = writes[index];
@@ -2751,13 +2777,17 @@ void Renderer::CreatePipelines()
 	outlines.blend = BlendMode::Opaque;
 	m_outlineMotionPipeline = m_pPipelines->Ask({"outlines_motion", outlines, m_postLayout});
 	post.colorFormat = kHdrFormat;
-	m_depthOfFieldPipeline = m_pPipelines->Ask({"depth_of_field", post, m_postLayout});
+	m_depthOfFieldCirclesPipeline = m_pPipelines->Ask({"depth_of_field_circles", post, m_postLayout});
+	m_depthOfFieldTilesPipeline = m_pPipelines->Ask({"depth_of_field_tiles", post, m_postLayout});
+	RenderState gather = post;
+	gather.secondColorFormat = kHdrFormat;
+	m_depthOfFieldPipeline = m_pPipelines->Ask({"depth_of_field", gather, m_postLayout});
 	RenderState mix = post;
 	mix.stencilFormat = m_depthFormat;
 	mix.stencilTest = true;
 	mix.stencilCompare = VK_COMPARE_OP_EQUAL;
 	mix.stencilCompareMask = kStencilUnprocessed;
-	mix.blend = BlendMode::Alpha;
+	mix.blend = BlendMode::Premultiplied;
 	m_depthOfFieldMixPipeline = m_pPipelines->Ask({"depth_of_field_mix", mix, m_postLayout});
 
 	RenderState output = post;
@@ -6385,6 +6415,10 @@ std::vector<BoundResource> Renderer::BoundResources(uint32_t imageIndex) const
 		    m_pView->targets.flood[index].image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_depthOfFieldResource.index] = {
 	    m_pView->targets.depthOfField.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_lensCirclesResource.index] = {
+	    m_pView->targets.lensCircles.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_lensTilesResource.index] = {
+	    m_pView->targets.lensTiles.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_hdrResource.index] = {Hdr(m_pView->turn).image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_motionResource.index] = {m_pView->targets.motion.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_lastDepthsResource.index] = {VK_NULL_HANDLE, 0, m_pView->targets.lastDepths.handle};
@@ -6644,8 +6678,10 @@ void Renderer::RecordPasses(
 			RecordOutlines(viewFrame, commandBuffer, false);
 		else if (planned.pass == m_lensLayersPass)
 			RecordLensLayers(viewFrame, commandBuffer);
-		else if (planned.pass == m_depthOfFieldPass || planned.pass == m_depthOfFieldMixPass)
-			RecordDepthOfField(viewFrame, commandBuffer, planned.pass == m_depthOfFieldMixPass);
+		else if (
+		    planned.pass == m_depthOfFieldCirclesPass || planned.pass == m_depthOfFieldTilesPass ||
+		    planned.pass == m_depthOfFieldPass || planned.pass == m_depthOfFieldMixPass)
+			RecordDepthOfField(viewFrame, commandBuffer, planned.pass);
 		else if (planned.pass == m_viewsPass)
 			RecordViews(frame, commandBuffer);
 		else if (planned.pass == m_viewOutputPass)
@@ -8234,19 +8270,43 @@ void Renderer::RecordLensLayers(const ViewFrame &frame, VkCommandBuffer commandB
 }
 
 
-void Renderer::RecordDepthOfField(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool mix) const
+void Renderer::RecordDepthOfField(
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const
 {
 	if (!HasLens())
 		return;
 	FullscreenPass pass;
-	pass.target = mix ? VkImageView{m_pView->targets.sceneColourView}
-	                  : VkImageView{m_pView->targets.depthOfField.view};
-	pass.extent = mix ? m_pView->targets.extent : m_pView->targets.depthOfFieldExtent;
-	pass.pipeline = mix ? m_depthOfFieldMixPipeline : m_depthOfFieldPipeline;
-	pass.set = mix ? kPostDepthOfFieldMix : kPostDepthOfField;
+	pass.extent = m_pView->targets.depthOfFieldExtent;
 	pass.first = {m_focus, m_fNumber, m_depthOfFieldShown, 0.0f};
-	pass.load = mix;
-	pass.stencil = mix;
+	if (passIndex == m_depthOfFieldCirclesPass)
+	{
+		pass.target = m_pView->targets.lensCircles.view;
+		pass.pipeline = m_depthOfFieldCirclesPipeline;
+		pass.set = kPostDepthOfFieldCircles;
+	}
+	else if (passIndex == m_depthOfFieldTilesPass)
+	{
+		pass.target = m_pView->targets.lensTiles.view;
+		pass.extent = m_pView->targets.lensTilesExtent;
+		pass.pipeline = m_depthOfFieldTilesPipeline;
+		pass.set = kPostDepthOfFieldTiles;
+	}
+	else if (passIndex == m_depthOfFieldPass)
+	{
+		pass.target = m_pView->targets.depthOfField.view;
+		pass.secondTarget = m_pView->targets.bloom[0].view;
+		pass.pipeline = m_depthOfFieldPipeline;
+		pass.set = kPostDepthOfField;
+	}
+	else
+	{
+		pass.target = m_pView->targets.sceneColourView;
+		pass.extent = m_pView->targets.extent;
+		pass.pipeline = m_depthOfFieldMixPipeline;
+		pass.set = kPostDepthOfFieldMix;
+		pass.load = true;
+		pass.stencil = true;
+	}
 	RecordFullscreen(frame, commandBuffer, pass);
 }
 

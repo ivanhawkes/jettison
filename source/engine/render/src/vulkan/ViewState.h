@@ -76,6 +76,8 @@ enum PostSet : std::uint32_t
 	kPostGlossyBlurAcross,
 	kPostGlossyBlur,
 	kPostHaze,
+	kPostDepthOfFieldCircles,
+	kPostDepthOfFieldTiles,
 	kPostDepthOfField,
 	kPostDepthOfFieldMix,
 	kPostOutput,
@@ -160,9 +162,14 @@ struct Targets
 	std::array<VkExtent2D, kBloomLevels> bloomExtents{};
 	std::array<Target, 2> flood{};
 
-	// Depth of field's blur, at half the frame's size.
+	// Depth of field's blur, at half the frame's size, whose near field bloom's first level holds until
+	// bloom takes it; the frame it is gathered from, with its circles; and how far the near field
+	// reaches, by tiles.
 	Target depthOfField;
 	VkExtent2D depthOfFieldExtent{0, 0};
+	Target lensCircles;
+	Target lensTiles;
+	VkExtent2D lensTilesExtent{0, 0};
 };
 
 // What the CPU writes of a view for one frame, and what the GPU leaves the CPU of it: one a turn, so

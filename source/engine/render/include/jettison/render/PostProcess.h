@@ -58,6 +58,9 @@ static_assert(offsetof(GpuOutline, lastFromNow) == 32);
 inline constexpr std::uint32_t kBloomLevels = 5;
 inline constexpr std::uint32_t kFloodSteps = 5;
 
+// The side in pixels of the tiles depth of field's near field is found by, as post.glsl has it.
+inline constexpr std::uint32_t kLensTile = 16;
+
 // The bloom chain's levels below a frame of this size, each half the one above, rounded down and
 // never under a pixel.
 std::vector<glm::uvec2> BloomExtents(glm::uvec2 frame);

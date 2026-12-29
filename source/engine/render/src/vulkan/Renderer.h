@@ -1237,9 +1237,10 @@ class Renderer : private GradeTables
 	// in, which nothing reads after the resolve.
 	void RecordLensLayers(const ViewFrame &frame, VkCommandBuffer commandBuffer);
 
-	// The blur, or its mixing over the frame's copy, which bloom and what follows read in the frame's
-	// place.
-	void RecordDepthOfField(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool mix) const;
+	// One of its four passes: the last mixes the blur over the frame's copy, which bloom and what
+	// follows read in the frame's place.
+	void RecordDepthOfField(
+	    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const;
 
 	// The outlines of the draws the view keeps, each draw's index among them, and their list into the
 	// slot's outline buffer.
@@ -1453,6 +1454,8 @@ class Renderer : private GradeTables
 	PipelineRef m_temporalDepthsPipeline;
 	PipelineRef m_exposurePipeline;
 	PipelineRef m_meterPipeline;
+	PipelineRef m_depthOfFieldCirclesPipeline;
+	PipelineRef m_depthOfFieldTilesPipeline;
 	PipelineRef m_depthOfFieldPipeline;
 	PipelineRef m_depthOfFieldMixPipeline;
 	PipelineRef m_skyPipeline;
@@ -1728,6 +1731,8 @@ class Renderer : private GradeTables
 	std::array<PassResource, kBloomLevelCount> m_bloomResources{};
 	std::array<PassResource, 2> m_floodResources{};
 	PassResource m_depthOfFieldResource;
+	PassResource m_lensCirclesResource;
+	PassResource m_lensTilesResource;
 	PassResource m_hdrResource;
 	PassResource m_swapchainResource;
 	PassResource m_uiStencilResource;
@@ -1807,6 +1812,8 @@ class Renderer : private GradeTables
 	uint32_t m_hazePass{kNoPass};
 	uint32_t m_shaftsPass{kNoPass};
 	uint32_t m_lensLayersPass{0};
+	uint32_t m_depthOfFieldCirclesPass{0};
+	uint32_t m_depthOfFieldTilesPass{0};
 	uint32_t m_depthOfFieldPass{0};
 	uint32_t m_depthOfFieldMixPass{0};
 	uint32_t m_viewsPass{0};

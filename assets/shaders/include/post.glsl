@@ -300,7 +300,8 @@ const float kDofSensorHeight = 0.024f;
 // The widest circle gathered, as a radius in pixels of the frame: a point further off the focus is
 // drawn with it.
 const float kDofMaxRadius = 16.0f;
-// The taps a half-size pixel gathers, on Vogel's spiral over its circle, a golden angle apart.
+// The taps a half-size pixel gathers of the four times as many it shares out with its neighbours, on Vogel's
+// spiral over its circle, a golden angle apart.
 const int kDofSamples = 32;
 // The radii in pixels over which a pixel turns from the frame's own to the gathered blur: a circle
 // within a pixel is the pixel.
@@ -370,27 +371,29 @@ float DofLayeredCircle(float depth, float layerDepth, float layerCounts, float n
 	return (share > 0.5f ? laid : behind) < 0.0f ? -radius : radius;
 }
 
-// The probes for a near surface's circle about a half-size pixel, on Vogel's spiral over the widest.
-const int kDofNearProbes = 16;
 // How much wider in pixels a near surface's circle is than a pixel's when it spreads over it: by a
 // texel of the half-size blur, no wider than the blur's own filtering.
 const float kDofNearRadius = 2.0f;
-// The near field's share of a pixel from which the mix shows the gathered blur alone, rather
-// than mixing it over the frame's own pixel.
-const float kDofNearOpaque = 0.25f;
+// The side in pixels of the tiles the near field's reach is found by: the widest circle's radius, so what
+// reaches a pixel is in its tile or one beside it.
+const int kDofTile = 16;
 
-// The i-th tap of the gather.
-vec2 DofDiscSample(int index)
+// The i-th tap of one of the four half-size pixels, two by two, that share out the disc's.
+vec2 DofDiscSample(int index, int place)
 {
-	return DiscSpiral(index, kDofSamples);
+	return DiscSpiral(index * 4 + place, kDofSamples * 4);
 }
 
-// How much a tap counts towards the pixel it lies a distance from, in pixels: as far as its own
-// circle reaches the pixel, softened over a pixel. A sharp surface before a blurred one is not
-// smeared over it.
-float DofTapWeight(float tapRadius, float distance)
+// How far a surface's circle reaches a pixel a distance from it, in pixels, softened over a pixel.
+float DofReaches(float radius, float distance)
 {
-	return clamp(tapRadius - distance + 1.0f, 0.0f, 1.0f);
+	return clamp(radius - distance + 1.0f, 0.0f, 1.0f);
+}
+
+// How much of a pixel of the four a half-size one stands for is taken with the nearest of them, by their circles.
+float DofAlike(float circle, float nearest)
+{
+	return clamp(1.0f - (circle - nearest) / kDofNearRadius, 0.0f, 1.0f);
 }
 
 // The share of the gathered blur in a pixel of the frame with a circle of this radius.
@@ -400,13 +403,13 @@ float DofBlend(float radius)
 	    (radius - kDofSharpRadius) / (kDofBlurredRadius - kDofSharpRadius), 0.0f, 1.0f);
 }
 
-// Whether a gather's tap of a circle spreads its surface's blur over the pixel of another, as a lens spreads
-// a near surface's over what is behind it. It is before the focus and wider than the pixel's by more than
-// kDofNearRadius, so a surface's own slope, whose circle changes little from pixel to pixel, is gathered as
-// the pixel's own.
+// Whether a gather's tap of a circle spreads its surface's blur over the pixel of another, as a lens spreads a near
+// surface's over all that is behind it: it is before the focus and nearer than the pixel by more than
+// kDofNearRadius, so a surface's own slope, whose circle changes little from pixel to pixel, is gathered as the
+// pixel's own.
 bool DofSpreads(float tapCircle, float circle)
 {
-	return -tapCircle > abs(circle) + kDofNearRadius;
+	return tapCircle < min(circle, 0.0f) - kDofNearRadius;
 }
 
 // How much of the pixel a spreading tap covers, of kDofSamples taps over a circle of radius reach: its
@@ -415,19 +418,7 @@ bool DofSpreads(float tapCircle, float circle)
 float DofNearCover(float tapRadius, float distance, float reach)
 {
 	float scale = reach / tapRadius;
-	return DofTapWeight(tapRadius, distance) * scale * scale / float(kDofSamples);
-}
-
-// The share of the gathered blur in a pixel of the frame with a circle of this radius and a near
-// surface's blur covering this much of it.
-//
-// shortcut: where the near field covers under kDofNearOpaque, the gathered blur is mixed over the
-// frame by its cover over kDofNearOpaque, so the near blur's thinnest fringe is fainter than its
-// cover and the sharp pixel under the rest is the half-size one; upgrade with a target of its own for
-// the near field if a shot shows the fringe.
-float DofShown(float radius, float nearCover)
-{
-	return max(DofBlend(radius), clamp(nearCover / kDofNearOpaque, 0.0f, 1.0f));
+	return DofReaches(tapRadius, distance) * scale * scale / float(kDofSamples);
 }
 
 // A grade's table is a 3D texture of its entries (render/ColourGrade.h), sampled with the colour on

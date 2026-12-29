@@ -1708,6 +1708,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   only between a quarter and three quarters of what counts, a best guess: mixed evenly, a clean window near the camera
   softened the subject seen through it. A layer of its own, blurred apart and laid over the frame, would have both right, and
   wants another image, another gather and temporal anti-aliasing of its own. [What is transparent](rendering-effects.md#what-is-transparent)
+- **Depth of field's near field has a target of its own and is found by tiles** (2026-12-30, J22), the widest circle over each tile and its
+  neighbours (McGuire and others, "A Reconstruction Filter for Plausible Motion Blur", 2012; Jimenez, "Next Generation Post Processing in Call of Duty:
+  Advanced Warfare", 2014), and four neighbours share out one spiral of taps. One level and not two: gathering from a half-size image that holds its circles takes 0.20 ms, and 0.11
+  to make that image and the tiles, where it took 0.48 from the frame itself, which pays for part of what was added.
+- **Bloom is taken from the blurred frame** (2026-12-30, J22): the blur goes over the copy the particles' light is drawn on, before the bloom chain, and not in the
+  output pass. [Depth of field](rendering-effects.md#depth-of-field)
 - **A particle lands on what the camera sees, by this frame's own depth and normals** (2026-12-27, J167, the user's sparks). The prepass is
   before the step, so no surface is a frame old. What decides is the surface's plane, crossed in the step, and not how deep behind the picture the
   particle is, which says pillar and floor alike and grows without end on a floor seen aslant. A ray for each was not needed: in the hall and in

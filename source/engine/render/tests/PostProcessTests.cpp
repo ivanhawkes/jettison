@@ -470,23 +470,27 @@ TEST_CASE("Post: depth of field's circle of confusion is a thin lens's, and its 
 	CHECK(Glsl::DofBlend(2.0f) == 1.0f);
 
 	// A tap counts as far as its own circle reaches the pixel.
-	CHECK(Glsl::DofTapWeight(4.0f, 2.0f) == 1.0f);
-	CHECK(Glsl::DofTapWeight(0.0f, 3.0f) == 0.0f);
-	CHECK(Glsl::DofTapWeight(2.5f, 3.0f) == doctest::Approx(0.5f));
+	CHECK(Glsl::DofReaches(4.0f, 2.0f) == 1.0f);
+	CHECK(Glsl::DofReaches(0.0f, 3.0f) == 0.0f);
+	CHECK(Glsl::DofReaches(2.5f, 3.0f) == doctest::Approx(0.5f));
 
-	// The taps fill the unit disc evenly: each inside it, the outermost near its edge, and their mean
-	// at its centre, as a gather over a flat image keeps it.
-	glm::vec2 sum{0.0f};
-	float outermost = 0.0f;
-	for (int index = 0; index < Glsl::kDofSamples; ++index)
+	// The taps of each of the four pixels that share them out fill the unit disc evenly: each inside
+	// it, the outermost near its edge, and their mean at its centre, as a gather over a flat image
+	// keeps it.
+	for (int place = 0; place < 4; ++place)
 	{
-		const glm::vec2 tap = Glsl::DofDiscSample(index);
-		CHECK(glm::length(tap) <= 1.0f);
-		outermost = std::max(outermost, glm::length(tap));
-		sum += tap;
+		glm::vec2 sum{0.0f};
+		float outermost = 0.0f;
+		for (int index = 0; index < Glsl::kDofSamples; ++index)
+		{
+			const glm::vec2 tap = Glsl::DofDiscSample(index, place);
+			CHECK(glm::length(tap) <= 1.0f);
+			outermost = std::max(outermost, glm::length(tap));
+			sum += tap;
+		}
+		CHECK(outermost > 0.95f);
+		CHECK(glm::length(sum / static_cast<float>(Glsl::kDofSamples)) < 0.05f);
 	}
-	CHECK(outermost > 0.95f);
-	CHECK(glm::length(sum / static_cast<float>(Glsl::kDofSamples)) < 0.05f);
 }
 
 
@@ -529,28 +533,36 @@ TEST_CASE("Post: what is transparent is blurred by its own depth, by how much of
 
 TEST_CASE("Post: a near surface's blur spreads over the sharp pixels behind it by how much it covers")
 {
-	// A tap spreads where it is before the focus and its circle wider than the pixel's by more than a
-	// texel.
+	// A tap spreads where it is before the focus and nearer than the pixel by more than a texel's
+	// circle, over a pixel far behind the focus too, whose own circle is the wider.
 	CHECK(Glsl::DofSpreads(-8.0f, 0.0f));
 	CHECK(Glsl::DofSpreads(-8.0f, 4.0f));
+	CHECK(Glsl::DofSpreads(-8.0f, 13.0f));
 	CHECK_FALSE(Glsl::DofSpreads(8.0f, 0.0f));
 	CHECK_FALSE(Glsl::DofSpreads(-8.0f, -8.0f));
 	CHECK_FALSE(Glsl::DofSpreads(-1.5f, 0.0f));
 	CHECK_FALSE(Glsl::DofSpreads(-5.0f, -4.0f));
 
 	// A near surface over x < 0, each of its pixels blurred over a circle of 8 pixels, before a sharp
-	// one: the cover the gather finds at a sharp pixel x from its edge, gathering over reach.
-	const auto cover = [](float x, float reach)
+	// one: the cover the gather finds at a sharp pixel x from its edge, gathering over reach, the mean
+	// of the four that share the taps out. Of a strip of it, how much of one lies in the disc.
+	const auto cover = [](float x, float reach, float width = std::numeric_limits<float>::infinity())
 	{
 		constexpr float kNear = 8.0f;
-		float sum = 0.0f;
-		for (int index = 0; index < Glsl::kDofSamples; ++index)
+		float mean = 0.0f;
+		for (int place = 0; place < 4; ++place)
 		{
-			const glm::vec2 offset = Glsl::DofDiscSample(index) * reach;
-			if (x + offset.x < 0.0f && Glsl::DofSpreads(-kNear, 0.0f))
-				sum += Glsl::DofNearCover(kNear, glm::length(offset), reach);
+			float sum = 0.0f;
+			for (int index = 0; index < Glsl::kDofSamples; ++index)
+			{
+				const glm::vec2 offset = Glsl::DofDiscSample(index, place) * reach;
+				const float at = x + offset.x;
+				if (at < 0.0f && at >= -width)
+					sum += Glsl::DofNearCover(kNear, glm::length(offset), reach);
+			}
+			mean += 0.25f * std::min(sum, 1.0f);
 		}
-		return std::min(sum, 1.0f);
+		return mean;
 	};
 
 	// Half at its edge, as a disc's blur of an edge has it, whether the gather reaches as far as the
@@ -561,11 +573,26 @@ TEST_CASE("Post: a near surface's blur spreads over the sharp pixels behind it b
 	CHECK(cover(9.5f, 8.0f) == 0.0f);
 	CHECK(cover(-12.0f, 16.0f) == 1.0f);
 
-	// A sharp pixel shows the gathered blur by the near field's cover, alone from kDofNearOpaque.
-	CHECK(Glsl::DofShown(0.0f, 0.0f) == 0.0f);
-	CHECK(Glsl::DofShown(0.0f, Glsl::kDofNearOpaque / 2.0f) == doctest::Approx(0.5f));
-	CHECK(Glsl::DofShown(0.0f, Glsl::kDofNearOpaque) == 1.0f);
-	CHECK(Glsl::DofShown(2.0f, 0.0f) == 1.0f);
+	// A strip two pixels wide, thinner than the gaps between the taps of one pixel, is missed nowhere
+	// its blur reaches, and covers what a disc's blur of it does: its area in the disc over the disc's.
+	for (float x = -7.0f; x <= 5.0f; x += 0.25f)
+	{
+		CAPTURE(x);
+		const float middle = x + 1.0f;
+		const float chord = 2.0f * std::sqrt(std::max(64.0f - middle * middle, 0.0f));
+		CHECK(
+		    cover(x, 8.0f, 2.0f) ==
+		    doctest::Approx(2.0f * chord / (glm::pi<float>() * 64.0f)).epsilon(0.5));
+	}
+
+	// The reach is found from a pixel's tile and those beside it, so a tile is no narrower than the
+	// widest circle.
+	CHECK(static_cast<float>(Glsl::kDofTile) >= Glsl::kDofMaxRadius);
+
+	// The nearest of the four pixels a half-size one stands for is taken with those blurred as it is.
+	CHECK(Glsl::DofAlike(-8.0f, -8.0f) == 1.0f);
+	CHECK(Glsl::DofAlike(-7.0f, -8.0f) == doctest::Approx(0.5f));
+	CHECK(Glsl::DofAlike(0.0f, -8.0f) == 0.0f);
 }
 
 

@@ -16,15 +16,6 @@ What cinematics and grading still lack.
 
 ## What remains
 
-- Depth of field: a transparent draw blurred by its own depth, not the opaque surface's behind it;
-  it has no depth of its own to read, so the transparent pass would write one (a target of the
-  nearest transparent depth, weighted by cover), a choice of which draws count. Bloom taken from
-  the blurred frame: the output pass mixes the blur in after the bloom chain has read the frame, so
-  it needs a full-size composite before the chain, a pass the frame does not have now.
-- The near field's shortcuts (`depth_of_field.frag`, `post.glsl`'s `DofShown`): its reach is
-  found by sixteen probes, so a thin near surface between them does not spread; below a quarter's
-  cover the fringe is fainter than its cover and the sharp pixel under it the half-size one. A pass
-  of each tile's widest near circle, and a target of its own, if a shot shows either.
 - A blend swings round one role's origin (`around`), not round an obstacle's shape, and the blend
   out is a line.
 
@@ -33,6 +24,19 @@ What cinematics and grading still lack.
 - At 2560 × 1440 on the RTX 5060 Ti, at the everyday level, while a shot has depth of field: 0.3 ms of the GPU more
   than the frame took before, for what is transparent, the bloom and the near field together.
 - A frame with no depth of field is the same to the byte, and nothing of it is recorded.
+
+## Done (2026-12-30)
+
+- **What is transparent is blurred by its own depth** ([what is transparent](../../../rendering-effects.md#what-is-transparent), with what each draw
+  counts by). Drawn again in `lens-layers`, since every such program blends by dual source, which leaves no second target for a depth.
+- **Bloom is taken from the blurred frame:** `depth-of-field-mix` lays the blur over a copy of the frame before the bloom chain.
+- **The near field** is found by the widest circle of each tile and has a target of its own: a rod 4 mm thick spreads, the fringe is as strong as its
+  cover, a near thing also spreads over what is far behind the focus, and a small bright light is a disc and not a ring of dots.
+- **Against the marks:** 0.20 ms more (0.77 ms against 0.57 for the passes together, output's included), at 2560 × 1440 on the RTX 5060 Ti over the lens bench, on a
+  busy machine: to be timed again on a quiet one. Eight benches with no lens, transparent ones among them, are the same to the byte as the program before it drew. One level only,
+  since the whole fits the everyday one.
+- **References:** `depth-of-field` and `depth-of-field-near` recorded again (the fringe, the glow and the taps); `lens` is new. No other view was seen to move.
+- **Limits kept:** a pixel has one circle, so what is seen through dense smoke is blurred with it, and what lies behind a blurred thing in front is guessed from round about it.
 
 ## Done (2026-12-24)
 

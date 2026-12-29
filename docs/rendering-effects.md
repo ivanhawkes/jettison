@@ -23,7 +23,7 @@ Every effect is [presentation](glossary.md#presentation): nothing the
 | Stencil mask | One byte per pixel in the depth target's stencil, written by every opaque draw: which pixels are the cockpit, outlined, left alone by post-processing, or marked by the game (`Scene::MaskComponent`). |
 | Object ID | A number per pixel, written by the depth prepass, naming the draw and the outline on it (`Render::ObjectId`, `render/PostProcess.h`). |
 | Outline | A line or a glow drawn on the screen round a mesh and everything under it (`Scene::OutlineComponent`). |
-| Depth of field | A sequence's shot drawn as a lens draws: sharp at its focus, blurred before and behind it by a thin lens's circle of confusion (`SequenceShot::fNumber`, `post.glsl`'s `DofRadius`). |
+| Depth of field | A sequence's shot drawn as a lens draws: sharp at its focus, blurred before and behind it by a thin lens's circle of confusion (`SequenceShot::fNumber`, `post.glsl`'s `DofCircle`). |
 | Colour grade | A 3D lookup table, read from a `.cube` file, that maps each displayed colour to a graded one (`Render::ColourLut`, `Scene::ColourGradeComponent`). |
 
 ## How it works
@@ -45,7 +45,7 @@ flowchart LR
     bloom["bloom-down-1..5<br/>bloom-up-4..1"]
     outlines["outline-seeds,<br/>outline-flood-16..1,<br/>outlines"]
     temporal["temporal-depths to<br/>temporal-resolve,<br/>lens-layers (a shot's lens),<br/>particle-light"]
-    dof["depth-of-field<br/>(half size, a shot's lens),<br/>depth-of-field-mix"]
+    dof["depth-of-field-circles,<br/>depth-of-field-tiles,<br/>depth-of-field<br/>(half size, a shot's lens),<br/>depth-of-field-mix"]
     output["output<br/>bloom mix,<br/>tonemap, grade, fade, bars, UI"]
     prepass --> particles --> ao --> opaque --> outlines --> temporal --> dof --> bloom --> output
     opaque -.-> copy -.-> transparent -.-> outlines
@@ -772,42 +772,41 @@ at *s* and stopped to *N*, blurs to a circle `f² / (N (s − f)) × |1 − s / 
 *s* × depth / near. The lens is kept as three factors, `f² / N`, `1 / (s − f)` and
 `s / (s − f)`, multiplied by the depth's term last. There is none at the focus; behind it
 the circle grows towards the one at infinity, which the sky has, and before it without bound, to a
-radius of 16 pixels (`kDofMaxRadius`). Four passes draw it:
+radius of 16 pixels (`kDofMaxRadius`). Six passes draw it:
 
 - **`lens-layers`**, at the frame's size, after the temporal resolve: [what is transparent](#what-is-transparent) drawn again for its depth alone.
-- **`depth-of-field`**, at half the frame's size, after the outlines: each pixel gathers the HDR
-  frame over its own circle, 32 taps on Vogel's spiral, a golden angle apart at the square root of
-  their share, each counted as far as its own circle reaches the pixel (`DofTapWeight`). A sharp
-  surface before a blurred one is not smeared over it. Then the near field: a surface before the
-  pixel whose circle is wider than the pixel's by more than 2 pixels (`DofSpreads`) spreads its
-  blur over the pixel beyond the pixel's own circle, as a lens spreads a near surface's over what is
-  behind it. Sixteen probes over the widest circle find the widest such circle about the pixel, and
-  32 taps over it gather the near surface's colour and how much of the pixel it covers: each tap
-  stands for its share of that circle, and the surface spreads each of its pixels over its own
-  circle, so a tap covers (reach / its radius)² of a tap's share where it reaches (`DofNearCover`).
-  The blur is the pixel's own mixed with the near colour by that cover, and the cover is the target's
-  alpha. The render suite holds the cover of an edge to a disc's blur of it: half at the edge, none
-  past the circle. A probe only finds what lies on it, so a near surface narrower than the gaps
-  between probes is missed by a pixel it would spread over.
-- **`depth-of-field-mix`** lays the blur over a copy of the frame by each full-size pixel's own circle, from none at a
-  radius of half a pixel to the blur alone at one and a half (`DofBlend`), or by the near field's
-  cover, the blur alone from a cover of a quarter (`DofShown`). Below a
-  quarter the near blur's thin fringe is mixed by its cover over a quarter, a little fainter than its
-  cover, which saves the near field a target of its own.
+- **`depth-of-field-circles`**, at half the frame's size, after the outlines: the frame's colour and its circle, signed, below zero before the focus.
+  Of the four pixels each stands for it takes the nearest, so a wire a pixel across is not lost, and those blurred as it is (`DofAlike`).
+- **`depth-of-field-tiles`**, a texel to 16 × 16 pixels: the widest circle of what is before the focus in the tile and the eight round it. No circle
+  is wider than a tile, so nothing that reaches a pixel is missed, however thin, and a tile that nothing reaches gathers nothing.
+- **`depth-of-field`**, at half the frame's size, 32 taps on Vogel's spiral, into two images. The first is each pixel's own blur, over its own circle:
+  each tap counts as far as its own circle reaches the pixel, so a sharp surface in front does not smear over what is blurred behind it, and what is nearer by
+  more than two pixels of circle does not count (`DofSpreads`). The second is the near field: over the tile's reach, how much of the pixel is covered by the surfaces
+  before it, each of whose pixels a lens spreads over its own circle (`DofNearCover`), and their colour. A pixel that is itself before the focus is of the near field by the
+  share of its circle its surface fills, and the first image has there what is guessed to be behind it, from round about, the nearest the most and the brightest the least, so a lamp beside a wire is not
+  seen through it. The near field is drawn into bloom's first level, which bloom has not reached yet.
+  Two by two, neighbours share out a spiral of 128 taps, and the mix takes the mean of the four: a small bright light is a disc and not a ring of dots.
+  The render suite holds the cover of an edge to a disc's blur of it, half at the edge and none past the circle, and of a strip two pixels wide to its area in the disc.
+- **`depth-of-field-mix`** lays both over a copy of the frame: the first by each full-size pixel's own circle, from none at a radius of half a pixel
+  to the blur alone at one and a half (`DofBlend`), and the near field over that by its cover.
   An edge in focus keeps the frame's own pixels. A pixel the stencil marks as unprocessed is left
   sharp. The copy is the one the particles that are light alone are drawn over, since the frame itself is what temporal
   anti-aliasing goes on from; bloom and the output pass read it in the frame's place.
+
+On an RTX 5060 Ti at 2560 × 1440, over the lens bench and with other work on the machine, all of it is about 0.70 ms, of which `lens-layers` is 0.24, and 0.20 ms more
+than the blur by opaque depths alone took: cheap enough that there is one level of it.
 
 The shell gives the renderer the playing sequence's lens each frame (`IRenderer::SetDepthOfField`):
 its focus, its f-number and how much of its blur is shown. That amount is blended as the camera is:
 in over the first shot's blend, out over the blend out, and between a shot with a lens and one
 without, the share of the blend that is the shot with one; between two lenses the focus and the
 f-number are blended. Outside a sequence the amount is 0, no pass of it records anything and what follows reads the frame, so the frame is the same to the bit. The render suite holds the arithmetic to
-a 50 mm lens at f/2 worked by hand, and the `depth-of-field` reference frame draws both passes: the
+a 50 mm lens at f/2 worked by hand, and the `depth-of-field` reference frame draws the far field: the
 test content's focus sequence, a 15-degree lens at f/1.4 on the orbit scene's shuttle, sharp, with
 the station and Ostra behind it blurred. The `depth-of-field-near` frame draws the near field: the
 near sequence's 40-degree lens at f/0.7 on the post bench's wall, the top crate before it spreading
-its blur past its silhouette.
+its blur past its silhouette. The `lens` frame draws the lens bench (`scene/lens.yaml`): what is transparent on both sides of the focus,
+lamps behind it, and two thin rods before it.
 
 #### What is transparent
 
@@ -1207,10 +1206,8 @@ canopy in each outline style's shape), which the `canopy` frame holds.
   is, not from where the light leaves the volume: [refraction](#refraction).
 - No pick from the object IDs; the UI is not under a mask; ambient occlusion has no cheaper
   half-size mode: [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
-- Depth of field's near field is found by probes, so a thin near surface between them does not
-  spread, and its fringe below a quarter's cover is faint; a pixel is blurred by one circle, so what is seen through
-  dense smoke or a bright reflection is blurred with it:
-  [depth of field](#depth-of-field).
+- Depth of field blurs a pixel by one circle, so what is seen through dense smoke or a bright reflection is blurred with it, and what lies behind
+  a blurred thing in front is a guess from round about it: [depth of field](#depth-of-field).
 - Rendering items not yet placed: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).
 - Screen-space reflections are out by decision, not open work.
 
@@ -1233,6 +1230,6 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 | `source/engine/render/include/jettison/render/IRenderer.h` | `SetAmbientOcclusion`, `SetBloom`, `SetDepthOfField`, `RendererOptions` |
 | `source/engine/scene/include/jettison/scene/Components.h` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` |
 | `source/engine/render/src/vulkan/Renderer.cpp` | The passes, their order and recording |
-| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `particle_volume.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/particle_volume.glsl`, `include/particle_heat.glsl`, `include/puff_light.glsl`, `particle_ribbon.vert`/`.frag`, `include/ribbon.glsl`, `include/lens.glsl`, `include/lens_layer.glsl` |
+| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `particle_volume.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field*.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/particle_volume.glsl`, `include/particle_heat.glsl`, `include/puff_light.glsl`, `particle_ribbon.vert`/`.frag`, `include/ribbon.glsl`, `include/lens.glsl`, `include/lens_layer.glsl` |
 | `source/engine/render/include/jettison/render/Debris.h` | `DebrisChips`, the pieces told apart and turned |
 | `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `ColourGradeTests`, `GradeBlendTests` |

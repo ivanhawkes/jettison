@@ -177,9 +177,9 @@ The passes, by the names `Renderer::CreatePassList` gives them:
     make the frame out of this one's samples and the last frame, the outlines' edges smoothed with the rest. While a sequence
     shows a lens **`lens-layers`** (graphics), before the last, lays the [depths of what is transparent](rendering-effects.md#what-is-transparent).
     **`exposure-meter`** (compute, `meter`) then measures it, where the scene's exposure adapts.
-12. **`depth-of-field`** and **`depth-of-field-mix`** (graphics). At half the frame's size, a cinematic's blur gathered over each
-    pixel's circle of confusion, from its depth, and a nearer surface's spread over it, its
-    cover in the alpha; then that over a copy of the frame. Recorded only while a sequence shows a lens
+12. **`depth-of-field-circles`**, **`depth-of-field-tiles`**, **`depth-of-field`** and **`depth-of-field-mix`** (graphics). At half the frame's
+    size, the frame with each pixel's circle of confusion, and how far what is before the focus spreads into each tile; a cinematic's blur gathered from those, a
+    pixel's own and a nearer surface's over it; then both over a copy of the frame. Recorded only while a sequence shows a lens
     ([depth of field](rendering-effects.md#depth-of-field)).
 13. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
 14. **`output`** (graphics). The tonemap into the sRGB swapchain image, with bloom added where the stencil allows; then the colour grade, the

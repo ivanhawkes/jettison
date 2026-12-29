@@ -15,6 +15,7 @@ using namespace glm;
 static_assert(Glsl::kNoSeed == 0xffffu);
 static_assert(Glsl::kBloomLevels == int{kBloomLevels});
 static_assert(Glsl::kFloodSteps == int{kFloodSteps});
+static_assert(Glsl::kDofTile == int{kLensTile});
 static_assert(Glsl::kStencilUnprocessed == kStencilUnprocessed);
 
 std::uint8_t StencilBits(const Scene::MaskComponent *mask, bool outlined)
