@@ -132,6 +132,9 @@ smoke_scenes=("" "$scenes/orbit.yaml" "$scenes/field.yaml")
 # finer levels (docs/rendering.md, "The geometry budget"): 6 MiB, its page pool 8 slots, of the 10
 # the field's view takes; from 6 to 9 the pool fills and evicts, on lavapipe and the 5060 Ti alike.
 budget_args=(--geometry-budget 6 --meshlet-pool 8)
+# The sound lab's own, which holds all of it: its planter alone pins 11 pages, and it is run for its walker and its
+# screens, not for what gives way.
+lab_budget_args=(--geometry-budget 64 --meshlet-pool 64)
 # The frame of the transmission run at which its balls are shown (run_app says why).
 refraction_frame=30
 
@@ -258,6 +261,7 @@ run_app() {
 			[ "$word" = "$executable" ] && word="$sample"
 			sample_command+=("$word")
 		done
+		[ "$sample" != "$lab" ] || sample_command+=("${lab_budget_args[@]}")
 		if ! "${sample_command[@]}" 2>&1 | tee -a "$app_log"; then
 			sample_status=${PIPESTATUS[0]}
 			[ "$sample_status" -ne 0 ] || sample_status=1
