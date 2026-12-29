@@ -86,6 +86,9 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// The probe volumes (probes.glsl), x: how many are read, 0 in a frame with none; y: the atlases' layer they are read
 	// from; z: the lights that follow the view's in the light list, for what rays meet.
 	uvec4 probes;
+	// xyz: what takes a place in this view's render space to that of the window's view, which the structures rays meet
+	// and the probe volumes are in, for every view reads the one; 0 for the window's.
+	vec4 toShared;
 } frame;
 
 // The exposure, which exposure.comp makes before anything is lit, and meter.comp counts the finished frame's light

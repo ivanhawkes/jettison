@@ -362,6 +362,30 @@ TEST_CASE("Pass list: a read in a layout the image has left is waited for again"
 }
 
 
+TEST_CASE("Pass list: what another plan has run is read as it left it, with no barrier")
+{
+	PassList list;
+	const PassResource shared = list.AddBuffer("shared");
+	const PassResource own = list.AddImage("own");
+	const std::uint32_t make =
+	    list.AddPass("make", PassKind::Compute, {{shared, Usage::StorageWriteCompute}});
+	list.AddPass(
+	    "draw", PassKind::Graphics,
+	    {{shared, Usage::StorageReadVertex}, {own, Usage::ColorAttachment}});
+	list.AddPass(
+	    "read", PassKind::Graphics,
+	    {{shared, Usage::StorageReadFragment}, {own, Usage::SampledFragment}});
+	const std::array before{make};
+	const PassPlan plan = list.Compile({}, before);
+	REQUIRE(plan.passes.size() == 3);
+	CHECK(plan.passes[0].barriers.empty());
+	CHECK(Find(plan.passes[1].barriers, shared) == nullptr);
+	CHECK(Find(plan.passes[2].barriers, shared) == nullptr);
+	CHECK(Find(plan.passes[2].barriers, own) != nullptr);
+	CHECK_THROWS_AS(list.Compile(before), std::logic_error);
+}
+
+
 TEST_CASE("Pass list: what cannot be planned is refused, naming the pass")
 {
 	PassList list;

@@ -1,0 +1,336 @@
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <string>
+
+#include <doctest/doctest.h>
+#include <glm/ext/matrix_transform.hpp>
+#include <glm/glm.hpp>
+
+#include <jettison/render/FrameStats.h>
+#include <jettison/render/Screen.h>
+#include <jettison/scene/Components.h>
+#include <jettison/test/LogCapture.h>
+
+#include "Stage.h"
+
+using namespace Jettison;
+using namespace Jettison::Render;
+
+namespace
+{
+constexpr std::uint32_t kScreenPixels = 128;
+constexpr Scene::ScreenHandle kScreen{0, 1};
+constexpr const char *kScreenPath = "materials/display.material.yaml";
+
+// How far off the room the other camera is in stands, so that nothing of it is in the window's view.
+constexpr double kAway = 300.0;
+
+// The box the stage's camera looks at shows a screen, and another camera looks at a green box far from
+// it.
+class ViewStage : public Stage
+{
+  public:
+	explicit ViewStage(const RendererOptions &options = StageOptions()) : Stage{options, 0}
+	{
+		if (!pRenderer)
+			return;
+		entt::registry &registry = scene.Registry();
+		Put(std::string{"base/"} + kScreenPath, "version: 1\nprogram: mesh\nparameters:\n"
+		                                        "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
+		                                        "  - {name: emissive, value: [1, 1, 1, 1000]}\n"
+		                                        "textures:\n  - {slot: emissive, screen: face}\n");
+		Put("base/materials/green.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
+		                                          "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
+		                                          "  - {name: emissive, value: [0, 1, 0, 1000]}\n");
+		registry.get<Scene::MeshComponent>(box).material = kScreenPath;
+		registry.emplace<Scene::ScreensComponent>(box).places = {{"face", kScreen}};
+		screens = {{kScreen, kScreenPixels, kScreenPixels}};
+		green = Box("materials/green.material.yaml", {kAway, 0.0, 0.0});
+		other = registry.create();
+		registry.emplace<Scene::CameraComponent>(
+		    other, Scene::CameraComponent{
+		               .position = {kAway, 0.0, 4.0},
+		               .rotation = glm::vec3{0.0f},
+		               .verticalFovDegrees = 60.0f,
+		               .active = false});
+		registry.emplace<Scene::ScreenCameraComponent>(
+		    other, Scene::ScreenCameraComponent{.screen = kScreen, .rate = 0.0f});
+	}
+
+
+	entt::entity Box(
+	    const char *material, const glm::dvec3 &at, const glm::dvec3 &halfSides = glm::dvec3{1.0})
+	{
+		entt::registry &registry = scene.Registry();
+		const entt::entity made = registry.create();
+		auto &mesh = registry.emplace<Scene::MeshComponent>(made);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material = material;
+		registry.emplace<Scene::WorldTransformComponent>(made).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, at), halfSides);
+		return made;
+	}
+
+
+	// How many views besides the window's so many frames draw.
+	std::uint32_t Drawn(int frames)
+	{
+		std::uint32_t drawn = 0;
+		for (int frame = 0; frame < frames; ++frame)
+		{
+			Frames(1);
+			drawn += pRenderer->GetFrameStats().otherViews;
+		}
+		return drawn;
+	}
+
+
+	// The middle of the frame, which the screen's box covers.
+	glm::ivec3 Middle()
+	{
+		const TextureData shot = Shot();
+		return {
+		    Channel(shot, shot.width / 2, shot.height / 2, 0),
+		    Channel(shot, shot.width / 2, shot.height / 2, 1),
+		    Channel(shot, shot.width / 2, shot.height / 2, 2)};
+	}
+
+	entt::entity green{entt::null};
+	entt::entity other{entt::null};
+	Test::LogCapture warnings{"render", Core::Severity::Warning};
+};
+
+
+bool Green(const glm::ivec3 &pixel)
+{
+	return pixel.g > 60 && pixel.g > 2 * std::max(pixel.r, pixel.b);
+}
+
+
+bool Black(const glm::ivec3 &pixel)
+{
+	return std::max({pixel.r, pixel.g, pixel.b}) < 8;
+}
+} // namespace
+
+
+TEST_CASE("Views: a screen shows what another camera sees, until that or the screen goes")
+{
+	ViewStage stage;
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	stage.Frames(ViewStage::kSettled);
+	CHECK(Green(stage.Middle()));
+
+	// Cut to where there is nothing, and back.
+	auto &camera = registry.get<Scene::CameraComponent>(stage.other);
+	camera.position.y = 100.0;
+	stage.Frames(2);
+	CHECK(Black(stage.Middle()));
+	camera.position.y = 0.0;
+	stage.Frames(2);
+	CHECK(Green(stage.Middle()));
+
+	// Taken away with frames in flight; and another camera onto the screen after it.
+	registry.remove<Scene::ScreenCameraComponent>(stage.other);
+	stage.Frames(2);
+	CHECK(Black(stage.Middle()));
+	registry.emplace<Scene::ScreenCameraComponent>(
+	    stage.other, Scene::ScreenCameraComponent{.screen = kScreen, .rate = 0.0f});
+	stage.Frames(3);
+	CHECK(Green(stage.Middle()));
+	registry.destroy(stage.other);
+	stage.Frames(2);
+	CHECK(stage.Drawn(4) == 0);
+	CHECK(Black(stage.Middle()));
+
+	// The screen gone from under its camera.
+	stage.other = registry.create();
+	registry.emplace<Scene::CameraComponent>(
+	    stage.other, Scene::CameraComponent{
+	                     .position = {kAway, 0.0, 4.0}, .rotation = glm::vec3{0.0f}, .active = false});
+	registry.emplace<Scene::ScreenCameraComponent>(
+	    stage.other, Scene::ScreenCameraComponent{.screen = kScreen});
+	CHECK(stage.Drawn(6) > 0);
+	stage.screens.clear();
+	CHECK(stage.Drawn(6) == 0);
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
+TEST_CASE("Views: one is drawn at its rate, one a frame of several, and only while its screen is seen")
+{
+	ViewStage stage;
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	stage.Frames(ViewStage::kLoaded);
+	CHECK(stage.Drawn(12) == 12);
+	registry.get<Scene::ScreenCameraComponent>(stage.other).rate = 20.0f;
+	stage.Frames(3);
+	CHECK(stage.Drawn(12) == 4);
+
+	// Another at the same rate, in the frames between.
+	constexpr Scene::ScreenHandle kSecond{1, 1};
+	stage.screens.push_back({kSecond, kScreenPixels, kScreenPixels});
+	const entt::entity beside = stage.Box(kScreenPath, {0.0, 1.2, 1.2}, glm::dvec3{0.2});
+	registry.emplace<Scene::ScreensComponent>(beside).places = {{"face", kSecond}};
+	const entt::entity third = registry.create();
+	registry.emplace<Scene::CameraComponent>(third, Scene::CameraComponent{.active = false});
+	registry.emplace<Scene::ScreenCameraComponent>(
+	    third, Scene::ScreenCameraComponent{.screen = kSecond});
+	stage.Frames(6);
+	for (int frame = 0; frame < 6; ++frame)
+	{
+		stage.Frames(1);
+		CHECK(stage.pRenderer->GetFrameStats().otherViews <= 1);
+	}
+	CHECK(stage.Drawn(12) == 8);
+
+	// Out of the window's view.
+	for (const entt::entity shows : {stage.box, beside})
+		registry.get<Scene::WorldTransformComponent>(shows).matrix[3].x = 500.0;
+	stage.Frames(1);
+	CHECK(stage.Drawn(12) == 0);
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
+TEST_CASE("Views: one that shows the screen it is drawn onto shows its last picture there")
+{
+	ViewStage stage;
+	if (!stage.pRenderer)
+		return;
+	auto &camera = stage.scene.Registry().get<Scene::CameraComponent>(stage.other);
+	stage.Box("materials/green.material.yaml", {2.2, 0.0, 0.0});
+	camera.position = {0.0, 0.0, 5.0};
+
+	// Dimmer than it is seen, or what is black would come round brighter each time.
+	stage.scene.Registry().get<Scene::ScreensComponent>(stage.box).places[0].brightness = 0.4f;
+	stage.Frames(ViewStage::kSettled);
+	CHECK(stage.Drawn(4) == 4);
+	const TextureData shot = stage.Shot();
+
+	// The box beside the screen, on the screen, right of its middle; and again within that, at the size
+	// the screen has on itself.
+	const double metre = ViewStage::kFocal / ViewStage::kFaceDistance;
+	const auto at = [&](double across)
+	{
+		return Channel(
+		    shot, static_cast<std::uint32_t>(shot.width / 2 + across * metre), shot.height / 2, 1);
+	};
+	const double scale = 1.0 / (4.0 * std::tan(glm::radians(30.0)));
+	CHECK(at(2.2 * scale) > 60);
+	CHECK(at(2.2 * scale * scale) > 60);
+	CHECK(at(0.0) < 40);
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
+TEST_CASE("Views: what stands in another view's light shadows it there, by rays and by maps")
+{
+	for (const bool rays : {false, true})
+	{
+		CAPTURE(rays);
+		RendererOptions options = StageOptions();
+		options.paths.rayShadows = rays;
+		ViewStage stage{options};
+		if (!stage.pRenderer)
+			return;
+		entt::registry &registry = stage.scene.Registry();
+		registry.get<Scene::ScreensComponent>(stage.box).places[0].brightness = 1.0f;
+		registry.destroy(stage.green);
+		registry.get<Scene::CameraComponent>(stage.other).position = {kAway, 0.0, 6.0};
+		const entt::entity sun = registry.create();
+		registry.emplace<Scene::SunComponent>(sun);
+		registry.emplace<Scene::WorldTransformComponent>(sun).matrix[3] = {1e11, 0.0, 1e11, 1.0};
+		stage.Put(
+		    "base/materials/grey.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
+		                                         "  - {name: baseColor, value: [0.5, 0.5, 0.5, 1]}\n");
+
+		// A wall, and before it to the right what throws a shadow on it to the left of the middle.
+		constexpr double kWallFace = -0.8;
+		constexpr glm::dvec2 kBlock{1.5, 2.0};
+		stage.Box("materials/grey.material.yaml", {kAway, 0.0, kWallFace - 0.2}, {6.0, 6.0, 0.2});
+		stage.Box("materials/grey.material.yaml", {kAway + kBlock.x, 0.0, kBlock.y}, glm::dvec3{0.5});
+		stage.Frames(ViewStage::kSettled);
+		CHECK(stage.pRenderer->GetFrameStats().otherViews == 1);
+		const TextureData shot = stage.Shot();
+
+		// Where a place on the wall is seen, in the frame, on the screen.
+		const double half = (6.0 - kWallFace) * std::tan(glm::radians(30.0));
+		const double side = ViewStage::kFocal / ViewStage::kFaceDistance;
+		const auto at = [&](double x, double y)
+		{
+			return Channel(
+			    shot, static_cast<std::uint32_t>(shot.width / 2 + x / half * side),
+			    static_cast<std::uint32_t>(shot.height / 2 - y / half * side), 1);
+		};
+		const double shaded = kBlock.x - (kBlock.y - kWallFace);
+		CHECK(at(shaded, 2.0) > 40);
+		CHECK(at(shaded, 0.0) < at(shaded, 2.0) / 3);
+		CHECK(stage.warnings.Messages().empty());
+	}
+}
+
+
+TEST_CASE("Views: the window's view is the same to the byte whether or not another is drawn")
+{
+	// With what the views share: shadows, by rays and by maps, lamps, particles and what is lit by
+	// them.
+	for (const bool rays : {false, true})
+	{
+		CAPTURE(rays);
+		std::array<TextureData, 2> shots;
+		for (const bool viewed : {false, true})
+		{
+			RendererOptions options = StageOptions();
+			options.paths.rayShadows = rays;
+			options.paths.rayOcclusion = rays;
+			options.paths.rayReflections = rays;
+			ViewStage stage{options};
+			if (!stage.pRenderer)
+				return;
+			entt::registry &registry = stage.scene.Registry();
+
+			// So dim that what it shows is black, whatever it is.
+			registry.get<Scene::ScreensComponent>(stage.box).places[0].brightness = 1e-6f;
+			if (!viewed)
+				registry.remove<Scene::ScreenCameraComponent>(stage.other);
+			registry.emplace<Scene::SunComponent>(registry.create());
+			const entt::entity lamp = registry.create();
+			registry.emplace<Scene::LightComponent>(lamp).castsShadows = true;
+			registry.emplace<Scene::WorldTransformComponent>(lamp).matrix[3] = {2.0, 2.0, 3.0, 1.0};
+			stage.Put(
+			    "base/materials/grey.material.yaml",
+			    "version: 1\nprogram: mesh\nparameters:\n"
+			    "  - {name: baseColor, value: [0.5, 0.5, 0.5, 1]}\n");
+			stage.Box("materials/grey.material.yaml", {0.0, -2.0, 0.0}, {6.0, 0.2, 6.0});
+			const entt::entity smoke = registry.create();
+			registry.emplace<Scene::ParticleEmitterComponent>(smoke);
+			registry.emplace<Scene::WorldTransformComponent>(smoke).matrix[3] = {-2.0, 0.0, 1.0, 1.0};
+			stage.Frames(ViewStage::kSettled);
+			CHECK((stage.Drawn(4) != 0) == viewed);
+			shots.at(viewed ? 1 : 0) = stage.Shot();
+		}
+
+		// But on the screen itself, whose pixels keep less of their history while its picture changes.
+		const auto half = static_cast<int>(ViewStage::kFocal / ViewStage::kFaceDistance) + 2;
+		int differ = 0;
+		for (std::uint32_t y = 0; y < shots[0].height; ++y)
+			for (std::uint32_t x = 0; x < shots[0].width; ++x)
+			{
+				const glm::ivec2 off{
+				    static_cast<int>(x) - static_cast<int>(shots[0].width / 2),
+				    static_cast<int>(y) - static_cast<int>(shots[0].height / 2)};
+				if (std::max(std::abs(off.x), std::abs(off.y)) <= half)
+					continue;
+				for (std::size_t channel = 0; channel < 3; ++channel)
+					differ += Channel(shots[0], x, y, channel) != Channel(shots[1], x, y, channel);
+			}
+		CHECK(differ == 0);
+	}
+}

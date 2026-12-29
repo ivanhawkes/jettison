@@ -281,6 +281,29 @@ struct ViewState
 		glm::mat4 projection{1.0f};
 	};
 
+	// Of a view that draws onto a screen (Scene::ScreenCameraComponent), the screen; null for the
+	// window's. Its camera, and that as this frame has it.
+	Scene::ScreenHandle screen;
+	entt::entity camera{entt::null};
+	CameraView cameraView;
+
+	// When it was last drawn, by the presentation's clock and by the renderer's count of frames, and
+	// the seconds since, which are the frame's for the window's view.
+	std::optional<double> drawnAt;
+	std::uint64_t drawnFrame{0};
+	double seconds{0.0};
+
+	// What it has of what costs the most, where the device has it: all of it, for the window's.
+	bool reflections{true};
+	bool softShadows{true};
+	bool ambientOcclusion{true};
+
+	// The screens its draws show, by their elements of the texture table.
+	std::vector<std::uint32_t> seenScreens;
+
+	// Whether a draw first drawn this frame is whole (Renderer::Render).
+	bool frameShowsWhole{false};
+
 	ViewFrame &Frame()
 	{
 		return frames[turn];
@@ -291,6 +314,9 @@ struct ViewState
 	std::uint32_t turn{0};
 	std::array<ViewFrame, kViewTurns> frames{};
 	Targets targets;
+
+	// Its frame sets and its post sets are freed with it.
+	Owned<VkDescriptorPool> descriptorPool;
 	std::array<std::array<VkDescriptorSet, kPostSetCount>, kViewTurns> postSets{};
 
 	// A turn's output set names tables replaced since its frame last ran.
@@ -426,6 +452,9 @@ struct ViewState
 
 	// Each draw's share of the deform pass this frame, in draw order.
 	std::vector<DeformRange> deformRanges;
+
+	// Those of them that are its own, and not the window's view's (Renderer::ShareDeforms).
+	std::vector<DeformRange> ownDeforms;
 	std::vector<HorizonOccluder> occluders;
 
 	// What it and each shadow map draw, whose instances are runs of the frame's instance buffer.
@@ -492,7 +521,9 @@ struct ViewState
 	std::vector<std::pair<entt::entity, float>> lightGives;
 	bool frameLightJumped{false};
 
-	// Each draw's entry among the frame's bodies, one more than its index, 0 for none.
+	// The bodies with air or rings, and each draw's entry among them, one more than its index, 0 for
+	// none.
+	std::vector<GpuBody> bodyScratch;
 	std::vector<std::uint32_t> drawBodies;
 
 	// The frame's meshlet check bits' address, which each meshlet draw pushes; 0 when it is off.

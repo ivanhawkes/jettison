@@ -660,7 +660,7 @@ mod can shadow any of it. It shows the simulation through [proxies](#proxy). See
 ### Screen in the world
 
 An image drawn as the game runs and shown on a model's surface where its material names a place for one,
-such as a cockpit's instrument: a UI document today. `Ui::UiSystem` makes it and hands out its
+such as a cockpit's instrument: a UI document, a film or what a camera sees. `Ui::UiSystem` makes it and hands out its
 `Scene::ScreenHandle`; an entity's `Scene::ScreensComponent` says which it shows. See
 [rendering](rendering.md#a-screen-in-the-world) and [the document on it](ui.md#a-document-on-a-screen).
 

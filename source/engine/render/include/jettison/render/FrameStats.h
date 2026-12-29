@@ -23,6 +23,9 @@ struct PassTiming
 // counted them in the last frame of this one's slot, a frame or two behind.
 struct FrameStats
 {
+	// The views drawn besides the window's (docs/rendering.md, "Views"), of which the rest here says
+	// nothing.
+	std::uint32_t otherViews{0};
 	std::uint32_t meshes{0};
 
 	// Left out of the view: outside the frustum, behind a planet's horizon, or too small to see.

@@ -208,10 +208,11 @@ jettison_add_module(render
 		tests/StillThingsTests.cpp
 		tests/TemporalTests.cpp
 		tests/TextureTests.cpp
+		tests/ViewTests.cpp
 		tests/WindowWaitTests.cpp
 	# The cases that draw whole frames, those of an effect with a history many of them.
 	TEST_PARTS
-		frames "Display state:*,Lights:*,Reflections:*,Screens:*"
+		frames "Display state:*,Lights:*,Reflections:*,Screens:*,Views:*"
 		glossy "Glossy reflections:*"
 		glossy_lights "Glossy reflections of a light:*"
 		glossy_over_time "Glossy reflections over time:*"

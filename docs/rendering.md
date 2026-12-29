@@ -218,6 +218,28 @@ The rule for a new effect: what is made from the camera, or kept for the next fr
 A view keeps two of whatever the CPU writes or the next frame reads, and goes from one to the other by its own turns (`ViewState::turn`),
 which for a view drawn every frame are the frames in flight.
 
+**A second view** draws what a camera sees onto [a screen](#a-screen-in-the-world): a security camera's picture in another room, a mirror on a
+card with no rays. The camera's entity says which (`Scene::ScreenCameraComponent`), and any material that names the screen's place shows it.
+The screen's size is the view's. The console's `camera <entity> <place> <camera> <width> <height>` makes one.
+
+- **When.** So many pictures a second, 20 unless the component says, by the presentation's clock; 0 is every frame. It is drawn only while its
+  screen is seen, in the window or on another screen that is. Of those that go by a rate only the one furthest behind is drawn in a frame, so
+  that several do not fall in the same one. Between pictures the screen shows the last. There are 4 at most; those past them draw nothing,
+  logged once.
+- **What it has.** Ambient occlusion, by depth and never by rays; reflections by rays and soft shadows only if the component asks. The game's
+  effects on the window are not on it: fade, letterbox, lens, a sequence's grade, held exposure. Its exposure is its own.
+- **What it shares.** The passes in `m_sharedPasses` run once, for all: deforms, structures, the particles' step, probes, screens. A draw's
+  level in the structures, and the level its vertices are deformed at, is the finest any view wants. A structure and a probe volume are placed
+  about the window's camera, and `FrameUBO::toShared` is the way there from this one. Only what is near the window's camera is in the
+  structures, so a view whose camera is more than half `kRayTracingRange` off has its shadows by maps.
+- **What streams** does by whichever view wants it finest: a texture's levels, a model's and its meshlets' pages.
+- **How it is recorded.** After the window's view is drawn and before its output pass, by a plan of its own of the same passes less the shared
+  ones (`PassList::Compile`), with a barrier against everything on either side. So the window's own plan is what it is with no second view,
+  and its picture the same to the byte.
+- **A view of a view** shows the other's last picture, and one that sees its own screen its own last, so none recurses.
+- **What it costs**, roughly, on the RTX 5070 Ti beside other work (2026-12-29): the lounge at 2560 x 1440 in 4.1 ms, and 1.1 more in a frame that
+  draws the corridor at 1280 x 720 as well, a tenth of a millisecond a frame at 20 a second. Ambient occlusion is a tenth of a millisecond of it.
+
 ### What a new effect keeps to
 
 Three rules (2026-12-27), so that what is planned can be added without taking apart what is built:
@@ -1522,7 +1544,7 @@ A [screen](glossary.md#screen-in-the-world) is an image drawn as the game runs, 
   with nothing redrawn, and at 0 is off.
 - **The frame's screens** are given to `IRenderer::Render` as `Render::ScreenSource`s
   (`render/Screen.h`): a handle, a size, an overlay to draw, its revision and a picture under it. At
-  most 16 of up to 3840 pixels a side. A screen is as large as whoever makes it asks: 3840 x 2160 is 42 MiB with its
+  most 16 of up to 3840 pixels a side. What a camera draws onto one ([views](#views)) is under its overlay, in place of the picture. A screen is as large as whoever makes it asks: 3840 x 2160 is 42 MiB with its
   levels, for one that fills a 4K frame, as [a recording](recording.md) may have; 2048 x 1152 is 12, and enough for a 1080p one.
 
 A place with no screen, a screen that is gone, or an entity with no component, is off: black, and lit as

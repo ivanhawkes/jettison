@@ -12,4 +12,7 @@ namespace Jettison::Render
 // frame origin an orbit camera's target gives it. The default view when the scene has no active
 // camera.
 CameraView ActiveCameraView(const entt::registry &registry);
+
+// The same of a camera, active or not; the default view for null.
+CameraView CameraViewOf(const entt::registry &registry, entt::entity cameraEntity);
 } // namespace Jettison::Render

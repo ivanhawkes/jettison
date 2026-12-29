@@ -655,6 +655,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 ## Rendering
 
+- **A second view is a camera that draws onto a screen, cheap unless told otherwise** (2026-12-29, J146). A material, a mirror and a panel
+  already show screens, so a view needs no target of its own kind, and a view of a view shows the last picture for nothing. It goes by a rate
+  on the presentation's clock and not by a count of frames, which would draw more the faster the machine; one of them a frame, since two in the
+  same frame are a hitch; and only while its screen is seen. It is recorded inside the window's frame between full barriers. Rejected: one plan
+  of all views' passes, which would change the window's barriers whenever a view came or went; structures of its own, a build a view for what
+  is nearly always the same rooms. [Rendering](rendering.md#views)
 - **A screen in the world is one image, and a draw that shows it has a material block of its own**
   (2026-12-13, J122). A component on the entity says which screen a place shows, so one material serves
   every model that names it. One image is rewritten behind a barrier however many frames are in flight,

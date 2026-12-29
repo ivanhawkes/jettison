@@ -24,6 +24,7 @@
 #include "vulkan/FrameMean.h"
 #include "vulkan/GpuProfiler.h"
 #include "vulkan/Owned.h"
+#include "vulkan/PassBarriers.h"
 #include "vulkan/PipelineCache.h"
 #include "vulkan/PlantRenderer.h"
 #include "vulkan/RayScene.h"
@@ -599,9 +600,7 @@ class Renderer : private GradeTables
 	// far off its pixels' middles it is drawn, which goes into the projection. seconds is how far the
 	// presentation clock moved: a fixed-step run holds it while anything loads, however many frames
 	// that takes, and what those leave is no history, so the frames after are the same in every run.
-	void PlanHistory(
-	    FrameUBO &constants, const entt::registry &sceneRegistry, const CameraView &camera,
-	    double seconds);
+	void PlanHistory(FrameUBO &constants, const CameraView &camera, double seconds);
 
 	// The frame's exposure, or what the GPU is to make it of. After PlanHistory, which knows whether
 	// the clock runs.
@@ -625,7 +624,7 @@ class Renderer : private GradeTables
 	// in flight reads.
 	void PresentFrom(bool sceneColour);
 
-	// Made for the swapchain's size, after what was there is freed.
+	// Made for the view's extent, after what was there is freed.
 	void CreateTargets();
 
 	void CreateUiStencil();
@@ -638,8 +637,65 @@ class Renderer : private GradeTables
 
 	void CreateFrames();
 
+	// The pool the view's frame sets and post sets are from, and the latter.
+	void CreateViewSets();
+
 	// The view's own, once the frames they share are there.
 	void CreateViewFrames();
+
+	// Its still things and its plants, once the pipelines are asked for.
+	void CreateViewRenderers();
+
+	// The views that draw onto screens (Scene::ScreenCameraComponent): those whose camera or screen is
+	// gone, or whose scene was replaced, let go, and those that are due a picture this frame, on a
+	// screen that the last frame showed, listed in m_drawnViews, and made with their first. Of those
+	// that are not drawn every frame, only the one that has waited the longest past its time, so that
+	// several do not all fall in one frame. After the screens follow the frame's sources.
+	void PlanViews(
+	    const entt::registry &registry, std::span<const ScreenSource> screens, bool sceneReplaced);
+
+	std::unique_ptr<ViewState> MakeView(entt::entity camera, const ScreenSource &screen);
+
+	bool IsWindowView() const
+	{
+		return m_pView == &m_view;
+	}
+
+	// Works on another view until it goes.
+	class ViewScope
+	{
+	  public:
+		ViewScope(Renderer &renderer, ViewState &view)
+		    : m_renderer{renderer}, m_pLast{std::exchange(renderer.m_pView, &view)}
+		{
+		}
+
+		ViewScope(const ViewScope &) = delete;
+
+		ViewScope &operator=(const ViewScope &) = delete;
+
+		~ViewScope()
+		{
+			m_renderer.m_pView = m_pLast;
+		}
+
+	  private:
+		Renderer &m_renderer;
+		ViewState *m_pLast;
+	};
+
+	// The same work on each of the other views drawn this frame.
+	template <typename Work> void ForOtherViews(const Work &work)
+	{
+		for (ViewState *pView : m_drawnViews)
+		{
+			const ViewScope scope{*this, *pView};
+			work(*pView);
+		}
+	}
+
+	// The view's draws and their levels of detail among the authored ones, by its camera.
+	void CollectView(const entt::registry &registry);
 
 	void WriteFrameSet(ViewFrame &frame);
 
@@ -777,11 +833,18 @@ class Renderer : private GradeTables
 	// The frame's debug lines into the slot's vertex buffer; how many are depth-tested.
 	uint32_t WriteLines(FrameData &frame, const DebugDraw &debugDraw, const glm::dvec3 &camera);
 
-	// The frame's constants, lights, bodies, emitters and instances; the seconds since the last frame
-	// step the particles.
+	// The view's constants, lights, bodies, emitters and instances for the frame, once its levels are
+	// chosen; and for the window's view, what they all share: the canopy, the probes, the deformed
+	// vertices, the particles' step, by the seconds since the last frame, and what rays meet.
 	void WriteFrame(
 	    ViewFrame &frame, const entt::registry &sceneRegistry, const CameraView &camera,
 	    const std::vector<SceneDrawCommand> &draws, double seconds);
+
+	// What another view deforms, after the window's draws: a draw that the window's view has at a level
+	// as fine or finer is that one's, and the rest are its own, into what is left of `most` vertices.
+	void ShareDeforms(
+	    ViewState &view, std::uint32_t most, std::vector<glm::mat4> &palette,
+	    std::uint32_t &vertices) const;
 
 	// The frame's cascades (ViewState::frameCascades), where the scene has a sun
 	// (ViewState::frameShadows).
@@ -797,13 +860,34 @@ class Renderer : private GradeTables
 	// Whether skin or hair is near enough for the close map to shadow (MaterialBinding::closeShadowed).
 	bool CloseMapReaches(const std::vector<SceneDrawCommand> &draws, const CameraView &camera) const;
 
-	// Each draw's named material, or null for the model's own, and the frame's parameters into the
-	// slot's material buffer. A draw whose named material is still on the way is taken out of draws.
-	void WriteMaterials(
-	    FrameData &frame, const entt::registry &registry, std::vector<SceneDrawCommand> &draws,
-	    const CameraView &camera, double time);
+	// Each draw's named material, or null for the model's own, and how large the textures of the rest
+	// are seen, the most over the views (m_modelPixels). A draw whose named material is still on the
+	// way is taken out of the view's.
+	void ResolveMaterials(double time);
+
+	// The models' own materials, for the view's draws that have no other, once every view's are
+	// resolved.
+	void PlaceMaterials(double time);
+
+	// What the views share of the materials, and the frame's parameters into the slot's material
+	// buffer.
+	void WriteMaterials(FrameData &frame, const entt::registry &registry, double time);
 
 	void Record(FrameData &frame, uint32_t imageIndex);
+
+	// The view's images and buffers, in the pass list's resource order.
+	std::vector<BoundResource> BoundResources(uint32_t imageIndex) const;
+
+	// The view's passes of the frame, with their barriers.
+	void RecordPasses(
+	    FrameData &frame, VkCommandBuffer commandBuffer, const PassPlan &plan,
+	    std::span<const BoundResource> bound, uint32_t imageIndex);
+
+	// The other views, each whole, after what the window's shares with them and before its output.
+	void RecordViews(FrameData &frame, VkCommandBuffer commandBuffer);
+
+	// A view's finished picture onto its screen.
+	void RecordViewOutput(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	void RecordShadows(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
@@ -995,8 +1079,7 @@ class Renderer : private GradeTables
 
 	// The frame's trees as they dim the light (Render::Canopy).
 	void WriteCanopy(
-	    FrameData &frame, FrameUBO &constants, const std::vector<SceneDrawCommand> &draws,
-	    const CameraView &camera);
+	    FrameData &frame, const std::vector<SceneDrawCommand> &draws, const CameraView &camera);
 
 	void RecordCanopy(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
@@ -1174,8 +1257,9 @@ class Renderer : private GradeTables
 	// The depth pyramid: the frame set, and the level a dispatch makes as a push constant.
 	Owned<VkPipelineLayout> m_pyramidPipelineLayout;
 
-	// The frame sets and the post sets are freed with it.
-	Owned<VkDescriptorPool> m_descriptorPool;
+	// The storage buffers and the images one frame set names.
+	std::uint32_t m_frameSetBuffers{0};
+	std::uint32_t m_frameSetImages{0};
 
 	// Texel for texel, and filtered (the bloom chain).
 	Owned<VkSampler> m_outputSampler;
@@ -1185,6 +1269,12 @@ class Renderer : private GradeTables
 	Owned<VkSampler> m_opaqueCopySampler;
 	PipelineRef m_outputPipeline;
 	RenderState m_outputState;
+
+	// The same onto a screen, for a view that is not the window's; and the states its plants are drawn
+	// by.
+	PipelineRef m_viewOutputPipeline;
+	RenderState m_plantPrepassState;
+	RenderState m_plantState;
 	PipelineRef m_ssaoPipeline;
 	PipelineRef m_ssaoBlurPipeline;
 
@@ -1279,8 +1369,7 @@ class Renderer : private GradeTables
 	std::string m_occlusionBy;
 	std::string m_reflectionsBy;
 
-	// Whether a draw first drawn this frame is whole (Render); and the screen fade of the frame before.
-	bool m_frameShowsWhole{false};
+	// The screen fade of the frame before.
 	float m_lastFade{0.0f};
 
 	// The view's and each cascade's batch inputs and instances, made at once and joined after.
@@ -1363,7 +1452,6 @@ class Renderer : private GradeTables
 	std::vector<std::uint32_t> m_decalSlabBits;
 	std::unordered_map<std::string_view, std::optional<std::uint32_t>> m_decalMaterials;
 
-	std::vector<GpuBody> m_bodyScratch;
 	float m_clusterRange{kDefaultClusterRange};
 	DebugView m_debugView{DebugView::Shaded};
 	bool m_checkClusters{false};
@@ -1426,6 +1514,11 @@ class Renderer : private GradeTables
 	std::array<Plans, 2> m_plans;
 	std::array<Plans, 2> m_rayPlans;
 	bool m_frameLandings{false};
+
+	// The frame of a view that is not the window's, whose shared passes that one's plan has run, which
+	// are these.
+	Plans m_viewPlans;
+	std::vector<std::uint32_t> m_sharedPasses;
 
 	// What the geometry budget leaves the acceleration structures this frame (WriteDeforms).
 	std::uint64_t m_rayRoom{0};
@@ -1540,6 +1633,8 @@ class Renderer : private GradeTables
 	uint32_t m_glossyBlurAcrossPass{kNoPass};
 	uint32_t m_glossyBlurPass{kNoPass};
 	uint32_t m_depthOfFieldPass{0};
+	uint32_t m_viewsPass{0};
+	uint32_t m_viewOutputPass{0};
 	uint32_t m_outputPass{0};
 	uint32_t m_clusterReadbackPass{0};
 
@@ -1579,6 +1674,21 @@ class Renderer : private GradeTables
 	// function that takes no other reads.
 	ViewState m_view;
 	ViewState *m_pView{&m_view};
+
+	// The views that draw onto screens, and those of them that this frame draws; and those let go, on
+	// the frame they were, which a frame in flight may still read.
+	std::vector<std::unique_ptr<ViewState>> m_otherViews;
+	std::vector<ViewState *> m_drawnViews;
+	std::vector<std::pair<std::uint64_t, std::unique_ptr<ViewState>>> m_retiredViews;
+	bool m_viewsRefused{false};
+
+	// The most cameras that draw onto screens at once; and how early a picture may be, in seconds, so
+	// that a rate that divides the frame's is not kept a frame longer by its rounding.
+	static constexpr std::size_t kMostOtherViews = 4;
+	static constexpr double kRateSlack = 0.0005;
+
+	// The probe volumes the frame reads (ProbeField::Write).
+	glm::uvec2 m_frameProbes{0u};
 
 	// The exposure value held over the scene's, and by how much; and the value the GPU last said it
 	// showed.

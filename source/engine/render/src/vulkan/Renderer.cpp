@@ -441,6 +441,7 @@ void Renderer::Init()
 	RegisterColourLutLoader(m_resources);
 
 	CreateLayouts();
+	CreateViewSets();
 	if (m_meshlets)
 	{
 		// picture.vert puts its four corners where they are seen, by their indices.
@@ -460,6 +461,7 @@ void Renderer::Init()
 	m_pProfiler =
 	    std::make_unique<GpuProfiler>(m_pDeviceContext, kFramesInFlight, std::move(passNames));
 	m_pProfiler->Init();
+	m_pView->targets.extent = m_pSwapchain->GetExtents();
 	CreateTargets();
 	CreateUiStencil();
 	CreateClusterBuffers();
@@ -827,31 +829,14 @@ void Renderer::CreateLayouts()
 	m_postLayout = {device, postLayout};
 	m_pDeviceContext->SetDebugName(m_postLayout, "post-pipeline-layout");
 
-	// One frame set per frame in flight, and a set for each post pass of each.
+	// What a view's sets take of a pool (CreateViewSets).
 	const auto bindingsOf = [&](VkDescriptorType type)
 	{
 		return static_cast<std::uint32_t>(
 		    std::ranges::count(frameBindings, type, &VkDescriptorSetLayoutBinding::descriptorType));
 	};
-	const std::array<VkDescriptorPoolSize, 3> poolSizes{{
-	    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
-	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-	     bindingsOf(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) * kFramesInFlight},
-	    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-	     (bindingsOf(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) + kPostBindings * kPostSetCount) *
-	         kFramesInFlight},
-	}};
-	VkDescriptorPoolCreateInfo poolInfo{};
-	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-	poolInfo.poolSizeCount = static_cast<uint32_t>(poolSizes.size());
-	poolInfo.pPoolSizes = poolSizes.data();
-	poolInfo.maxSets = kFramesInFlight + kFramesInFlight * kPostSetCount;
-	VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
-	if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &descriptorPool) != VK_SUCCESS)
-		throw std::runtime_error("failed to create the frame descriptor pool");
-	m_descriptorPool = {device, descriptorPool};
-	m_pDeviceContext->SetDebugName(m_descriptorPool, "frame-descriptor-pool");
-
+	m_frameSetBuffers = bindingsOf(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+	m_frameSetImages = bindingsOf(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
 	// The output pass reads the resolved target texel for texel.
 	VkSamplerCreateInfo samplerInfo{};
 	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -885,6 +870,30 @@ void Renderer::CreateLayouts()
 		throw std::runtime_error("failed to create the opaque copy's sampler");
 	m_opaqueCopySampler = {device, opaqueCopySampler};
 	m_pDeviceContext->SetDebugName(m_opaqueCopySampler, "opaque-copy-sampler");
+}
+
+
+void Renderer::CreateViewSets()
+{
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+
+	// One frame set for each of the view's turns, and a set for each post pass of each.
+	const std::array<VkDescriptorPoolSize, 3> poolSizes{{
+	    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kViewTurns},
+	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, m_frameSetBuffers * kViewTurns},
+	    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+	     (m_frameSetImages + kPostBindings * kPostSetCount) * kViewTurns},
+	}};
+	VkDescriptorPoolCreateInfo poolInfo{};
+	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+	poolInfo.poolSizeCount = static_cast<uint32_t>(poolSizes.size());
+	poolInfo.pPoolSizes = poolSizes.data();
+	poolInfo.maxSets = kViewTurns + kViewTurns * kPostSetCount;
+	VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
+	if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &descriptorPool) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the frame descriptor pool");
+	m_pView->descriptorPool = {device, descriptorPool};
+	m_pDeviceContext->SetDebugName(m_pView->descriptorPool, "frame-descriptor-pool");
 
 	const std::array<VkDescriptorSetLayout, kPostSetCount> postLayouts = [&]
 	{
@@ -894,10 +903,10 @@ void Renderer::CreateLayouts()
 	}();
 	VkDescriptorSetAllocateInfo allocInfo{};
 	allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-	allocInfo.descriptorPool = m_descriptorPool;
+	allocInfo.descriptorPool = m_pView->descriptorPool;
 	allocInfo.descriptorSetCount = kPostSetCount;
 	allocInfo.pSetLayouts = postLayouts.data();
-	for (std::uint32_t slot = 0; slot < kFramesInFlight; ++slot)
+	for (std::uint32_t slot = 0; slot < kViewTurns; ++slot)
 	{
 		if (vkAllocateDescriptorSets(device, &allocInfo, m_pView->postSets[slot].data()) != VK_SUCCESS)
 			throw std::runtime_error("failed to allocate the post descriptor sets");
@@ -1428,6 +1437,20 @@ void Renderer::CreatePassList()
 	        {{m_hdrResource, Usage::SampledFragment},
 	         {m_depthCopyResource, Usage::SampledFragment},
 	         {m_depthOfFieldResource, Usage::ColorAttachment}}));
+
+	// The other views, each with a plan of its own (m_viewPlans), with every pass of this one before it
+	// done and none after it begun: RecordViews orders that itself. And the last pass of theirs, their
+	// finished frame onto a screen, whose image ScreenRenderer orders.
+	m_viewsPass = m_passes.AddPass("views", PassKind::Graphics, {});
+	m_viewOutputPass = m_passes.AddPass(
+	    "view-output", PassKind::Graphics,
+	    readsFrame(
+	        {{m_hdrResource, Usage::SampledFragment},
+	         {m_bloomResources[0], Usage::SampledFragment},
+	         {m_stencilCopyResource, Usage::StencilRead},
+	         {m_depthOfFieldResource, Usage::SampledFragment},
+	         {m_depthCopyResource, Usage::SampledFragment},
+	         {m_exposureResource, Usage::StorageReadFragment}}));
 	m_outputPass = m_passes.AddPass(
 	    "output", PassKind::Graphics,
 	    readsFrame(
@@ -1463,6 +1486,7 @@ void Renderer::CreatePassList()
 			const auto plan = [&](std::vector<std::uint32_t> without)
 			{
 				without.push_back(otherParticles);
+				without.push_back(m_viewOutputPass);
 				without.insert(without.end(), withoutRays.begin(), withoutRays.end());
 				return m_passes.Compile(without);
 			};
@@ -1472,6 +1496,16 @@ void Renderer::CreatePassList()
 		};
 		return std::array{plans(m_landingParticlePass), plans(m_particlePass)};
 	};
+	m_sharedPasses = {
+	    m_screensPass, m_exposureReadbackPass, m_canopyPass,    m_deformPass,   m_structuresPass,
+	    m_probesPass,  m_landingParticlePass,  m_rayCheckPass,  m_raysViewPass, m_viewsPass,
+	    m_outputPass,  m_clusterReadbackPass,  m_screenshotPass};
+	std::erase(m_sharedPasses, kNoPass);
+	const auto viewPlan = [&](std::initializer_list<std::uint32_t> without)
+	{ return m_passes.Compile(std::vector<std::uint32_t>{without}, m_sharedPasses); };
+	m_viewPlans = {
+	    viewPlan({m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
+	    viewPlan({m_opaqueCopyPass, m_transparentPass}), viewPlan({m_softTransparentPass})};
 	if (!rays)
 	{
 		m_plans = compile({});
@@ -1489,8 +1523,7 @@ void Renderer::CreatePassList()
 
 void Renderer::CreateTargets()
 {
-	const VkExtent2D extent = m_pSwapchain->GetExtents();
-	m_pView->targets.extent = extent;
+	const VkExtent2D extent = m_pView->targets.extent;
 	const auto target =
 	    [&](VkExtent2D size, VkFormat format, VkImageUsageFlags usage, const std::string &name)
 	{
@@ -1903,7 +1936,7 @@ void Renderer::CreateViewFrames()
 
 		VkDescriptorSetAllocateInfo allocInfo{};
 		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-		allocInfo.descriptorPool = m_descriptorPool;
+		allocInfo.descriptorPool = m_pView->descriptorPool;
 		allocInfo.descriptorSetCount = 1;
 		allocInfo.pSetLayouts = m_frameSetLayout.Address();
 		if (vkAllocateDescriptorSets(device, &allocInfo, &frame.frameSet) != VK_SUCCESS)
@@ -1917,7 +1950,10 @@ void Renderer::CreateViewFrames()
 void Renderer::WriteFrameSet(ViewFrame &frame)
 {
 	const std::uint32_t slot = &frame == &m_pView->frames[0] ? 0 : 1;
-	const FrameData &shared = m_frames[slot];
+
+	// The window's view has its turns with the frame's slots; another is written whenever it is drawn.
+	const std::uint32_t sharedSlot = IsWindowView() ? slot : m_currentFrame;
+	const FrameData &shared = m_frames[sharedSlot];
 	const VkDescriptorBufferInfo constants{frame.constants.handle, 0, sizeof(FrameUBO)};
 	const VkDescriptorBufferInfo joints{shared.joints.handle, 0, shared.joints.size};
 	const VkDescriptorBufferInfo deformed{shared.deformed.handle, 0, shared.deformed.size};
@@ -1961,7 +1997,7 @@ void Renderer::WriteFrameSet(ViewFrame &frame)
 	const VkDescriptorImageInfo prepassNormals{
 	    m_outputSampler, m_pView->targets.normals.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	// Temporal anti-aliasing's own; the other slot's deformed vertices once that slot has them.
-	const FrameData &other = m_frames[1 - slot];
+	const FrameData &other = m_frames[1 - sharedSlot];
 	frame.lastDeformed = other.deformed.handle;
 	const VkDescriptorBufferInfo motions{frame.motions.handle, 0, frame.motions.size};
 	const VkDescriptorBufferInfo lastDeformed{other.deformed.handle, 0, other.deformed.size};
@@ -2079,7 +2115,7 @@ void Renderer::WriteFrameSet(ViewFrame &frame)
 	add(kDecalSlabsBinding, decalSlabs);
 	const VkDescriptorBufferInfo fields{shared.fields.handle, 0, shared.fields.size};
 	add(kFieldsBinding, fields);
-	const VkDescriptorBufferInfo probeVolumes = m_pProbes->Volumes(slot);
+	const VkDescriptorBufferInfo probeVolumes = m_pProbes->Volumes(sharedSlot);
 	add(kProbeVolumesBinding, probeVolumes);
 	VkWriteDescriptorSet image = writes[23];
 	image.dstBinding = 27;
@@ -2465,16 +2501,10 @@ void Renderer::CreatePipelines()
 	m_pModels->Init(
 	    m_meshlets, m_meshletPoolSlots, m_geometryBudget,
 	    m_pDeviceContext->Paths().opacityMicromaps.enabled);
-	m_pView->pPlants = std::make_unique<PlantRenderer>(
-	    m_pDeviceContext, *m_pPipelines, *m_pModels, *m_pMaterials, kFramesInFlight);
-	RenderState plant = mesh;
-	plant.stencilTest = false;
-	m_pView->pPlants->Init(
-	    {m_frameSetLayout, m_textureSetLayout, m_meshLayout, m_rayMeshLayout, m_drawStages}, prepass,
-	    plant);
-
-	m_pView->pStills =
-	    std::make_unique<StillRenderer>(m_pDeviceContext, *m_pPipelines, kFramesInFlight);
+	m_plantPrepassState = prepass;
+	m_plantState = mesh;
+	m_plantState.stencilTest = false;
+	CreateViewRenderers();
 
 	// The particles: their quads generated from the vertex index, on the transparent draws' terms but
 	// for their faces, which turn whichever way.
@@ -2591,6 +2621,19 @@ void Renderer::CreatePipelines()
 	output.stencilFormat = m_uiStencilFormat;
 	m_outputPipeline = m_pPipelines->Ask({"output", output, m_postLayout});
 	m_outputState = output;
+	output.colorFormat = ScreenRenderer::kFormat;
+	m_viewOutputPipeline = m_pPipelines->Ask({"output", output, m_postLayout});
+}
+
+
+void Renderer::CreateViewRenderers()
+{
+	m_pView->pPlants = std::make_unique<PlantRenderer>(
+	    m_pDeviceContext, *m_pPipelines, *m_pModels, *m_pMaterials, kViewTurns);
+	m_pView->pPlants->Init(
+	    {m_frameSetLayout, m_textureSetLayout, m_meshLayout, m_rayMeshLayout, m_drawStages},
+	    m_plantPrepassState, m_plantState);
+	m_pView->pStills = std::make_unique<StillRenderer>(m_pDeviceContext, *m_pPipelines, kViewTurns);
 }
 
 
@@ -2629,6 +2672,7 @@ bool Renderer::RecreateSwapchain()
 	m_pView->targets = {};
 	m_pMean.reset();
 	m_pOverlay->ReleaseTargets();
+	m_pView->targets.extent = m_pSwapchain->GetExtents();
 	CreateTargets();
 	CreateUiStencil();
 	WritePostSets();
@@ -2886,24 +2930,28 @@ void Renderer::WriteFrame(
 	constants.projection = ReversedInfinitePerspective(
 	    camera.verticalFov, static_cast<float>(extent.width) / static_cast<float>(extent.height),
 	    camera.nearPlane);
-	PlanHistory(constants, sceneRegistry, camera, seconds);
+	PlanHistory(constants, camera, seconds);
 	PlanExposure(constants, sceneRegistry, seconds);
 	const float pixelAngle =
 	    2.0f * std::tan(camera.verticalFov * 0.5f) / static_cast<float>(std::max(extent.height, 1u));
 	constants.environment = glm::vec4(
 	    m_pEnvironment->GetMaxSpecularLevel(), pixelAngle, 0.0f, m_cinematicHair ? 1.0f : 0.0f);
 
-	// The lens is checked once the frame's field of view gives its focal length.
-	const bool lensRefused =
-	    m_depthOfField > 0.0f && !Post::LensSupported(m_fNumber, m_focus, constants.projection[1][1]);
+	// The lens is checked once the frame's field of view gives its focal length. It is the window's
+	// view's alone.
+	const bool lensRefused = IsWindowView() && m_depthOfField > 0.0f &&
+	                         !Post::LensSupported(m_fNumber, m_focus, constants.projection[1][1]);
 	if (lensRefused && !m_lensRefused)
 		Core::Log(
 		    Core::Severity::Warning, kRender,
 		    "Depth of field is not drawn: f/{} focused at {} m with a vertical field of view of {} "
 		    "degrees is no real camera's lens (docs/rendering-effects.md, \"Depth of field\")",
 		    m_fNumber, m_focus, glm::degrees(camera.verticalFov));
-	m_lensRefused = lensRefused;
-	m_depthOfFieldShown = lensRefused ? 0.0f : m_depthOfField;
+	if (IsWindowView())
+	{
+		m_lensRefused = lensRefused;
+		m_depthOfFieldShown = lensRefused ? 0.0f : m_depthOfField;
+	}
 	if (const Scene::SkyComponent *pSky = FindSky(sceneRegistry))
 		constants.sky = PackSky(*pSky);
 
@@ -2928,29 +2976,36 @@ void Renderer::WriteFrame(
 	m_frameStats.textureBudget = m_pMaterials->TextureBudget();
 	m_pView->frameFrustum =
 	    ViewFrustum(camera, double{viewport.x} / double{std::max(viewport.y, 1.0f)});
-	{
-		ZoneScopedN("render.lods");
-		SelectLods(draws);
-	}
+	const bool window = IsWindowView();
+	constants.toShared = glm::vec4{glm::vec3{camera.position - m_view.cameraView.position}, 0.0f};
+	if (window)
 	{
 		ZoneScopedN("render.canopy");
-		WriteCanopy(m_frames[m_currentFrame], constants, draws, camera);
+		WriteCanopy(m_frames[m_currentFrame], draws, camera);
 	}
-	if (m_pProbes->Place(sceneRegistry, camera.position, m_sceneGeneration.value_or(0)))
-		for (ViewFrame &each : m_pView->frames)
-			WriteFrameSet(each);
-	m_frameFillsProbes =
-	    m_pRays && m_paths.rayTracing.enabled && m_pProbes->Wanting() && ModelsIn(sceneRegistry);
+	if (!m_canopy.Empty())
+	{
+		constants.canopy = m_canopy.Squares(camera.position);
+		constants.canopyBeside = {m_canopy.Beside(), m_canopy.Over(camera.position), 0.0f, 0.0f};
+	}
+	if (window)
+	{
+		if (m_pProbes->Place(sceneRegistry, camera.position, m_sceneGeneration.value_or(0)))
+			for (ViewFrame &each : m_pView->frames)
+				WriteFrameSet(each);
+		m_frameFillsProbes =
+		    m_pRays && m_paths.rayTracing.enabled && m_pProbes->Wanting() && ModelsIn(sceneRegistry);
+	}
 	WriteLights(frame, sceneRegistry, camera);
-	constants.probes = {
-	    m_pProbes->Write(m_currentFrame, camera.position, m_frameFillsProbes),
-	    m_pView->mirroredLights.size(), 0u};
+	if (window)
+		m_frameProbes = m_pProbes->Write(m_currentFrame, camera.position, m_frameFillsProbes);
+	constants.probes = {m_frameProbes, m_pView->mirroredLights.size(), 0u};
 	WriteDecals(frame, sceneRegistry, camera);
 	constants.counts.x = static_cast<uint32_t>(m_pView->lightScratch.size());
 	constants.counts.y = static_cast<uint32_t>(m_debugView);
 	WriteBodies(frame, draws);
-	constants.counts.w = static_cast<uint32_t>(m_bodyScratch.size());
-	if (m_checkClusters)
+	constants.counts.w = static_cast<uint32_t>(m_pView->bodyScratch.size());
+	if (m_checkClusters && window)
 	{
 		frame.checkView = m_pView->frameClusterView;
 		frame.checkViewMatrix = glm::mat3(constants.view);
@@ -2969,7 +3024,7 @@ void Renderer::WriteFrame(
 	ChooseRays(draws, camera);
 	constants.sunDisc.w = m_pView->frameSoftShadows ? 1.0f : 0.0f;
 	constants.clusterDepth.z = m_pView->frameSoftLamps ? 1.0f : 0.0f;
-	if (m_pView->frameRayShadows || m_frameFillsProbes)
+	if (m_pView->frameRayShadows || (m_frameFillsProbes && window))
 		constants.environment.z =
 		    pixelAngle * (m_meshlets ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels);
 	if (m_pView->frameShadows)
@@ -2989,11 +3044,12 @@ void Renderer::WriteFrame(
 			    MakeCascadeMeshletView(m_pView->frameCascades.cascades[cascade], m_pView->frameLods);
 	}
 	constants.meshletViews[0] = MakeMeshletView(m_pView->frameFrustum, m_pView->frameLods);
-	if (m_checkMeshlets)
+	if (m_checkMeshlets && window)
 		std::ranges::copy(constants.meshletViews, frame.meshletCheckViews.begin());
 
 	constants.closeShadow.z = m_pView->pPlants->Distance();
-	WriteDeforms(m_frames[m_currentFrame], draws);
+	if (window)
+		WriteDeforms(m_frames[m_currentFrame], draws);
 	WriteEmitters(frame, sceneRegistry, camera, seconds);
 	{
 		ZoneScopedN("render.instances");
@@ -3007,7 +3063,8 @@ void Renderer::WriteFrame(
 		    static_cast<float>(m_pView->jitterIndex % Glsl::kGlossyTurns), kGlossyReach,
 		    static_cast<float>(quality.raySide), static_cast<float>(quality.blurTaps)};
 	}
-	WriteRays(m_frames[m_currentFrame], draws, pixelAngle);
+	if (window)
+		WriteRays(m_frames[m_currentFrame], draws, pixelAngle);
 	WriteOutlines(frame);
 
 	// The camera's meshlets, if any, are drawn in two phases about this frame's pyramid, the first
@@ -3031,7 +3088,7 @@ void Renderer::WriteFrame(
 	}
 
 	// What this frame runs, now that the view's outlines are known.
-	m_pView->frameAmbientOcclusion = m_ambientOcclusion;
+	m_pView->frameAmbientOcclusion = m_ambientOcclusion && m_pView->ambientOcclusion;
 	m_pView->frameGlows = std::ranges::any_of(
 	    m_pView->outlineScratch, [](const GpuOutline &outline) { return outline.style.x != 0.0f; });
 	constants.effects = glm::uvec4{
@@ -3045,8 +3102,7 @@ void Renderer::WriteFrame(
 
 
 void Renderer::WriteCanopy(
-    FrameData &frame, FrameUBO &constants, const std::vector<SceneDrawCommand> &draws,
-    const CameraView &camera)
+    FrameData &frame, const std::vector<SceneDrawCommand> &draws, const CameraView &camera)
 {
 	m_canopyTrees.clear();
 	for (std::size_t index = 0; index < draws.size(); ++index)
@@ -3064,11 +3120,7 @@ void Renderer::WriteCanopy(
 	const auto still = m_pView->pStills->Trees(!m_canopy.Stays(camera.position));
 	if (m_canopy.Draw(camera.position, m_canopyTrees, still))
 		++m_canopyVersion;
-	if (m_canopy.Empty())
-		return;
-	constants.canopy = m_canopy.Squares(camera.position);
-	constants.canopyBeside = {m_canopy.Beside(), m_canopy.Over(camera.position), 0.0f, 0.0f};
-	if (frame.canopyVersion == m_canopyVersion)
+	if (m_canopy.Empty() || frame.canopyVersion == m_canopyVersion)
 		return;
 	const std::span<const std::byte> texels = m_canopy.Texels();
 	if (frame.canopy.size < texels.size())
@@ -3080,10 +3132,9 @@ void Renderer::WriteCanopy(
 }
 
 
-void Renderer::PlanHistory(
-    FrameUBO &constants, const entt::registry &sceneRegistry, const CameraView &camera, double seconds)
+void Renderer::PlanHistory(FrameUBO &constants, const CameraView &camera, double seconds)
 {
-	m_pView->frameView = {camera, Scene::ActiveCamera(sceneRegistry), constants.projection};
+	m_pView->frameView = {camera, m_pView->camera, constants.projection};
 	const bool held = seconds <= 0.0 && !m_sample;
 	const bool wasHeld = std::exchange(m_pView->lastHeld, held);
 	m_pView->clockRuns = !held && !wasHeld;
@@ -3099,7 +3150,7 @@ void Renderer::PlanHistory(
 	m_pView->jitter = m_debugView == DebugView::Rays ? glm::vec2{0.0f}
 	                  : MeansSamples()               ? SampleJitter(m_sample->index)
 	                                                 : TemporalJitter(m_pView->jitterIndex);
-	if (MeansSamples())
+	if (MeansSamples() && IsWindowView())
 		PlanMean(camera, seconds);
 	const VkExtent2D extent = m_pView->targets.extent;
 	constants.projection = Jittered(
@@ -3136,9 +3187,12 @@ void Renderer::PlanExposure(FrameUBO &constants, const entt::registry &sceneRegi
 	    m_pView->frameMeters,
 	    adapts && (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear));
 	const bool follows = adapts && !changed && wasMetered && m_pView->clockRuns;
+
+	// One held is the window's view's: another sees by what is before it.
+	const float share = IsWindowView() ? m_exposureShare : 0.0f;
 	constants.exposing = {
-	    adapts ? 0.0f : ExposureOf(std::lerp(scene.value, m_heldExposure, m_exposureShare)),
-	    m_heldExposure, m_exposureShare, follows ? static_cast<float>(seconds) : 0.0f};
+	    adapts ? 0.0f : ExposureOf(std::lerp(scene.value, m_heldExposure, share)), m_heldExposure,
+	    share, follows ? static_cast<float>(seconds) : 0.0f};
 	constants.exposureRange = {scene.value, scene.least, scene.most, adapts && !changed ? 0.0f : 1.0f};
 }
 
@@ -3366,6 +3420,8 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 		    draw.model->Name(), kMaxDeformDrawVertices, kMaxPaletteJoints);
 	}
 	ReportGivenWay(draws);
+	for (ViewState *pView : m_drawnViews)
+		ShareDeforms(*pView, maxVertices, palette, vertices);
 
 	// At least one of each, so the buffers the frame set names are never empty.
 	if (palette.empty())
@@ -3380,12 +3436,74 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 	    "deformed-vertices", MemoryUse::Device,
 	    VkDeviceSize{std::max(maxVertices, std::uint32_t{1})} * sizeof(GpuDeformedVertex));
 
-	m_frameStats.deformedDraws = static_cast<std::uint32_t>(std::ranges::count_if(
-	    m_pView->deformRanges, [](const DeformRange &range) { return range.vertices != 0; }));
+	const auto deformed = [](const std::vector<DeformRange> &ranges)
+	{
+		return static_cast<std::uint32_t>(std::ranges::count_if(
+		    ranges, [](const DeformRange &range) { return range.vertices != 0; }));
+	};
+	m_frameStats.deformedDraws = deformed(m_pView->deformRanges);
+	for (const ViewState *pView : m_drawnViews)
+		m_frameStats.deformedDraws += deformed(pView->ownDeforms);
 	m_frameStats.deformedVertices = vertices;
 	for (const FrameData &slot : m_frames)
 		m_frameStats.deformedBytes += slot.deformed.size;
 	m_rayRoom = room > m_frameStats.deformedBytes ? room - m_frameStats.deformedBytes : 0;
+}
+
+
+void Renderer::ShareDeforms(
+    ViewState &view, std::uint32_t most, std::vector<glm::mat4> &palette, std::uint32_t &vertices) const
+{
+	const std::vector<SceneDrawCommand> &draws = view.drawCollection.draws;
+	const std::vector<SceneDrawCommand> &shared = m_view.drawCollection.draws;
+	view.deformRanges.assign(draws.size(), {});
+	view.ownDeforms.clear();
+
+	// The window's posed draws by their keys, made for the first that is not at its own place there.
+	std::unordered_map<std::uint64_t, std::size_t> places;
+	const auto placeOf = [&](std::size_t index)
+	{
+		const std::uint64_t key = DrawKey(draws[index]);
+		if (index < shared.size() && DrawKey(shared[index]) == key)
+			return index;
+		if (places.empty())
+			for (std::size_t place = 0; place < shared.size(); ++place)
+				if (shared[place].pose != nullptr)
+					places.emplace(DrawKey(shared[place]), place);
+		const auto found = places.find(key);
+		return found != places.end() ? found->second : shared.size();
+	};
+	std::vector<std::size_t> own;
+	std::vector<SceneDrawCommand> ownDraws;
+	std::vector<std::uint32_t> ownLods;
+	for (std::size_t index = 0; index < draws.size(); ++index)
+	{
+		if (draws[index].model == nullptr || draws[index].pose == nullptr)
+			continue;
+		const std::size_t place = placeOf(index);
+		if (place < shared.size() && shared[place].model == draws[index].model &&
+		    m_view.drawLods[place] <= view.drawLods[index])
+		{
+			view.deformRanges[index] = m_view.deformRanges[place];
+			if (view.deformRanges[index].vertices != 0)
+				view.drawLods[index] = m_view.drawLods[place];
+			continue;
+		}
+		own.push_back(index);
+		ownDraws.push_back(draws[index]);
+		ownLods.push_back(view.drawLods[index]);
+	}
+	if (own.empty())
+		return;
+	const std::uint32_t taken =
+	    PlanDeforms(ownDraws, ownLods, most - std::min(most, vertices), view.ownDeforms, palette);
+	for (std::size_t index = 0; index < own.size(); ++index)
+	{
+		view.ownDeforms[index].firstVertex += vertices;
+		view.deformRanges[own[index]] = view.ownDeforms[index];
+		view.drawLods[own[index]] = ownLods[index];
+	}
+	vertices += taken;
 }
 
 
@@ -3455,7 +3573,9 @@ void Renderer::WriteRays(
 	m_pRays->Write(
 	    m_currentFrame, draws, m_pView->drawLods, whole, lifts, stillLift, m_pView->deformRanges,
 	    frame.deformed, m_pView->frameTowardsSun,
-	    m_pView->frameLightsCast || m_pView->frameRayReflections || m_frameFillsProbes, m_rayRoom);
+	    m_pView->frameLightsCast || m_pView->frameRayReflections || m_frameFillsProbes ||
+	        !m_otherViews.empty(),
+	    m_rayRoom);
 	m_pRays->Report(m_frameStats);
 	m_pView->pStills->Trace(m_pRays->Stills());
 }
@@ -3543,6 +3663,24 @@ void Renderer::CollectEmitters(const entt::registry &sceneRegistry)
 void Renderer::WriteEmitters(
     ViewFrame &frame, const entt::registry &sceneRegistry, const CameraView &camera, double seconds)
 {
+	if (!IsWindowView())
+	{
+		// The window's, which were stepped by its camera, from this one's.
+		m_pView->emitterDraws = m_view.emitterDraws;
+		const glm::dvec3 apart = m_view.cameraView.position - camera.position;
+		m_emitterScratch.clear();
+		for (EmitterDraw &draw : m_pView->emitterDraws)
+		{
+			draw.gpu.frameToRender[3] += glm::vec4{glm::vec3{apart}, 0.0f};
+			draw.bounds.centre += apart;
+			m_emitterScratch.push_back(draw.gpu);
+		}
+		const VkDeviceSize bytes = m_emitterScratch.size() * sizeof(GpuEmitter);
+		EnsureCapacity(frame.emitters, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "emitters");
+		if (bytes != 0)
+			m_pDeviceContext->WriteBuffer(frame.emitters, m_emitterScratch.data(), bytes);
+		return;
+	}
 	CollectEmitters(sceneRegistry);
 	m_pView->emitterDraws.clear();
 	m_particlePool.Update(
@@ -3674,8 +3812,8 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	}
 
 	// A draw not drawn last frame fades in from now, unless nothing it appears over has been seen
-	// (m_frameShowsWhole; docs/rendering.md, "Fading in what loads late").
-	const double newlyShown = m_frameShowsWhole ? kShownWhole : m_presentationTime;
+	// (ViewState::frameShowsWhole; docs/rendering.md, "Fading in what loads late").
+	const double newlyShown = m_pView->frameShowsWhole ? kShownWhole : m_presentationTime;
 
 	// Each draw's level on the workers, which write only the draw's own.
 	m_workers.ParallelFor(
@@ -4589,6 +4727,10 @@ float Renderer::DrawStray(const SceneDrawCommand &draw, std::uint32_t drawIndex,
 	if (draw.dither.x > 0.0f)
 		return static_cast<float>(
 		    kStandInStrayPixels * glm::length(draw.bounds.centre) / m_pView->frameLods.pixelsPerRadian);
+
+	// What rays meet is by the window's draws, so another view's go by their models.
+	if (!IsWindowView())
+		return m_pRays->StrayOf(*draw.model, drawnLod) * static_cast<float>(draw.scale);
 	return m_pRays->Stray(
 	    drawIndex, drawnLod,
 	    m_pView->deformRanges[drawIndex].vertices != 0 ? std::optional{m_pView->drawLods[drawIndex]}
@@ -4661,8 +4803,9 @@ void Renderer::WriteLights(
 		    std::ranges::none_of(
 		        m_pView->occluders,
 		        [&](const HorizonOccluder &occluder) { return Occludes(occluder, reach); });
-		const bool lightsMirrored =
-		    (m_paths.rayReflections.enabled || m_frameFillsProbes) && reachesTraced;
+		const bool lightsMirrored = ((m_paths.rayReflections.enabled && m_pView->reflections) ||
+		                             (m_frameFillsProbes && IsWindowView())) &&
+		                            reachesTraced;
 		if (!lightsView && !lightsMirrored)
 			continue;
 		m_pView->frameLightJumped |= std::abs(gives - gave) > kLightJump * std::max(gives, gave);
@@ -4710,7 +4853,7 @@ void Renderer::WriteLights(
 
 void Renderer::WriteBodies(ViewFrame &frame, const std::vector<SceneDrawCommand> &draws)
 {
-	m_bodyScratch.clear();
+	m_pView->bodyScratch.clear();
 	m_pView->drawBodies.assign(draws.size(), 0u);
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
@@ -4727,13 +4870,13 @@ void Renderer::WriteBodies(ViewFrame &frame, const std::vector<SceneDrawCommand>
 		                                             : PackAirless(centre, radius);
 		if (draw.rings != nullptr)
 			body.rings = PackRings(*draw.rings, draw.spinAxis);
-		m_bodyScratch.push_back(body);
-		m_pView->drawBodies[drawIndex] = static_cast<std::uint32_t>(m_bodyScratch.size());
+		m_pView->bodyScratch.push_back(body);
+		m_pView->drawBodies[drawIndex] = static_cast<std::uint32_t>(m_pView->bodyScratch.size());
 	}
-	const VkDeviceSize bytes = m_bodyScratch.size() * sizeof(GpuBody);
+	const VkDeviceSize bytes = m_pView->bodyScratch.size() * sizeof(GpuBody);
 	EnsureCapacity(frame.bodies, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "bodies");
 	if (bytes != 0)
-		m_pDeviceContext->WriteBuffer(frame.bodies, m_bodyScratch.data(), bytes);
+		m_pDeviceContext->WriteBuffer(frame.bodies, m_pView->bodyScratch.data(), bytes);
 }
 
 
@@ -4776,7 +4919,7 @@ void Renderer::PlanMeshletCheck(ViewFrame &frame)
 	frame.meshletCheckInstances.clear();
 	m_pView->meshletKeptAddress = 0;
 	m_pView->meshletPrepassKeptAddress = 0;
-	if (!m_checkMeshlets)
+	if (!m_checkMeshlets || !IsWindowView())
 		return;
 
 	// Each instance a batch draws by meshlets is in one view's batches alone, and the prepass and the
@@ -4832,7 +4975,7 @@ void Renderer::PlanMeshletCheck(ViewFrame &frame)
 void Renderer::ClearMeshletCounts(ViewFrame &frame)
 {
 	m_pView->meshletCountsAddress = 0;
-	if (!m_meshlets)
+	if (!m_meshlets || !IsWindowView())
 		return;
 
 	// Cleared by the host before the frame is submitted, as the check's bits are.
@@ -4984,34 +5127,48 @@ bool Renderer::CloseMapReaches(
 
 void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const CameraView &camera)
 {
-	const bool viewed = m_paths.rayTracing.enabled && (m_checkRays || m_debugView == DebugView::Rays);
+	// Another view traces against what was built for the window's, about that one's camera: from much
+	// further off it has the shadow maps. It has ambient occlusion by its own depth, whose rays start
+	// off each surface by the window's draws. shortcut: a view past half of kRayTracingRange from the
+	// window's, trace it by a structure of its own if one is wanted.
+	const bool window = IsWindowView();
+	const bool traces =
+	    window || (m_view.frameRays &&
+	               glm::distance(camera.position, m_view.cameraView.position) < kRayTracingRange / 2.0);
+	const bool forOthers = window && !m_otherViews.empty() && m_paths.rayShadows.enabled;
+	const bool viewed =
+	    window && m_paths.rayTracing.enabled && (m_checkRays || m_debugView == DebugView::Rays);
 	const bool sun = m_pView->frameShadows;
-	const bool reflections = m_paths.rayReflections.enabled;
-	const bool shadows = m_paths.rayShadows.enabled && (sun || m_pView->frameLightsCast || reflections);
-	const bool occlusion = m_paths.rayOcclusion.enabled && m_ambientOcclusion;
-	if (m_pRays && (viewed || shadows || occlusion || m_frameFillsProbes))
+	const bool reflections = m_paths.rayReflections.enabled && m_pView->reflections;
+	const bool shadows =
+	    traces && m_paths.rayShadows.enabled && (sun || m_pView->frameLightsCast || reflections);
+	const bool occlusion = window && m_paths.rayOcclusion.enabled && m_ambientOcclusion;
+	if (window && m_pRays && (viewed || shadows || occlusion || m_frameFillsProbes || forOthers))
 		m_pRays->Gather(draws, m_pView->drawMaterials, m_pView->pStills->Traced());
 
 	m_pView->frameRayShadows = shadows && m_debugView != DebugView::ShadowCascades;
 	m_pView->frameRayReflections = m_pView->frameRayShadows && reflections;
 	m_pView->frameRayOcclusion = occlusion;
 	m_pView->frameRays = m_pRays && (viewed || m_pView->frameRayShadows || m_pView->frameRayOcclusion ||
-	                                 m_frameFillsProbes);
+	                                 (window && m_frameFillsProbes) || forOthers);
 	m_pView->frameFirstMap = m_pView->frameRayShadows ? kCloseShadowMap : 0;
 	if (m_pView->frameRayShadows)
 		m_pView->frameShadows = sun && CloseMapReaches(draws, camera);
 	m_frameStats.raySun = m_pView->frameRayShadows && sun;
 	m_pView->lastSoftShadows = m_pView->frameSoftShadows;
-	m_pView->frameSoftShadows =
-	    m_paths.softShadows.enabled && m_frameStats.raySun && m_pView->frameHistory;
+	m_pView->frameSoftShadows = m_paths.softShadows.enabled && m_pView->softShadows &&
+	                            m_frameStats.raySun && m_pView->frameHistory;
 	m_frameStats.softSun = m_pView->frameSoftShadows;
 	m_frameStats.rayLights = m_pView->frameRayShadows && m_pView->frameLightsCast;
 	m_pView->lastSoftLamps = m_pView->frameSoftLamps;
-	m_pView->frameSoftLamps = m_paths.softShadows.enabled && m_pView->frameRayShadows &&
-	                          m_pView->frameLampsSized && m_pView->frameHistory;
+	m_pView->frameSoftLamps = m_paths.softShadows.enabled && m_pView->softShadows &&
+	                          m_pView->frameRayShadows && m_pView->frameLampsSized &&
+	                          m_pView->frameHistory;
 	m_frameStats.softLights = m_pView->frameSoftLamps;
 	m_frameStats.rayOcclusion = m_pView->frameRayOcclusion;
 	m_frameStats.rayReflections = m_pView->frameRayReflections;
+	if (!window)
+		return;
 	const auto report = [](std::string &last, const char *what, std::string how)
 	{
 		if (how == last)
@@ -5048,17 +5205,14 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 }
 
 
-void Renderer::WriteMaterials(
-    FrameData &frame, const entt::registry &registry, std::vector<SceneDrawCommand> &draws,
-    const CameraView &camera, double time)
+void Renderer::ResolveMaterials(double time)
 {
+	std::vector<SceneDrawCommand> &draws = m_pView->drawCollection.draws;
 	// What each draw's streamed textures are wanted by (docs/rendering.md, "Streaming textures").
 	const TexelView texelView = MakeTexelView(
-	    camera, static_cast<double>(m_pView->targets.extent.width),
+	    m_pView->cameraView, static_cast<double>(m_pView->targets.extent.width),
 	    static_cast<double>(m_pView->targets.extent.height));
 	m_pView->drawMaterials.assign(draws.size(), nullptr);
-	m_modelPixels.clear();
-	m_pictures.clear();
 	std::vector<std::size_t> coming;
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
@@ -5123,27 +5277,6 @@ void Renderer::WriteMaterials(
 		m_pView->drawMaterials.resize(kept);
 	}
 
-	// A draw with no material of its own to draw, or one that failed, draws its model's, which are
-	// placed once a frame: a draw whose model a draw before it placed, in the slot its address
-	// picks, skips the lookup.
-	std::array<const Model *, kPlacedModels> placed{};
-	const auto place = [&](const Model *model)
-	{
-		const Model *&slot =
-		    placed[(std::bit_cast<std::uintptr_t>(model) / alignof(Model)) % kPlacedModels];
-		if (slot == model)
-			return;
-		const TexelPixels &pixels = m_modelPixels[model];
-		m_pMaterials->EnsureModel(*model, time, m_materialParameters, pixels.view, pixels.cast);
-		for (const Model *pPart : model->m_parts)
-			m_pMaterials->EnsureModel(*pPart, time, m_materialParameters, pixels.view, pixels.cast);
-		if (m_pPictureSquare != nullptr && !model->m_pictures.empty())
-			if (const MaterialBinding *pPictures = m_pMaterials->Resolve(
-			        model->m_pictures, *m_pPictureSquare, time, m_materialParameters, pixels.view))
-				m_pictures.emplace(model, pPictures);
-		slot = model;
-	};
-
 	// None of what the GPU chooses is masked, whose shadow alone would sample a texture.
 	{
 		ZoneScopedN("render.stills");
@@ -5169,13 +5302,44 @@ void Renderer::WriteMaterials(
 			pMost->view = std::max(pMost->view, m_stillPixels[run]);
 		}
 	}
+}
+
+
+void Renderer::PlaceMaterials(double time)
+{
+	// A draw with no material of its own to draw, or one that failed, draws its model's, which are
+	// placed once a frame: a draw whose model a draw before it placed, in the slot its address
+	// picks, skips the lookup.
+	std::array<const Model *, kPlacedModels> placed{};
+	const auto place = [&](const Model *model)
+	{
+		const Model *&slot =
+		    placed[(std::bit_cast<std::uintptr_t>(model) / alignof(Model)) % kPlacedModels];
+		if (slot == model)
+			return;
+		const TexelPixels &pixels = m_modelPixels[model];
+		m_pMaterials->EnsureModel(*model, time, m_materialParameters, pixels.view, pixels.cast);
+		for (const Model *pPart : model->m_parts)
+			m_pMaterials->EnsureModel(*pPart, time, m_materialParameters, pixels.view, pixels.cast);
+		if (m_pPictureSquare != nullptr && !model->m_pictures.empty())
+			if (const MaterialBinding *pPictures = m_pMaterials->Resolve(
+			        model->m_pictures, *m_pPictureSquare, time, m_materialParameters, pixels.view))
+				m_pictures.emplace(model, pPictures);
+		slot = model;
+	};
+
+	const std::vector<SceneDrawCommand> &draws = m_pView->drawCollection.draws;
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 		if (draws[drawIndex].model != nullptr && m_pView->drawMaterials[drawIndex] == nullptr)
 			place(draws[drawIndex].model);
 	for (const StillRenderer::Run *pRun : m_pView->pStills->Runs())
 		place(pRun->model);
 	m_pView->pStills->Dress([this](const Model &model) { return StillLook(model); });
+}
 
+
+void Renderer::WriteMaterials(FrameData &frame, const entt::registry &registry, double time)
+{
 	// The particles' pictures, each placed once a frame, whether or not anything is alive to show it,
 	// so a burst's is in by its cue.
 	m_particlePictures.clear();
@@ -5187,11 +5351,16 @@ void Renderer::WriteMaterials(
 			    emitter.material,
 			    m_pMaterials->ResolvePicture(emitter.material, time, m_materialParameters));
 	ResolveDecals(registry, time);
-	const VkExtent2D extent = m_pView->targets.extent;
-	m_pView->pPlants->Collect(
-	    m_pView->turn, m_plantDetail, registry, camera,
-	    double{static_cast<float>(extent.width) / static_cast<float>(std::max(extent.height, 1u))},
-	    time, m_materialParameters, m_workers);
+	const auto collectPlants = [&](ViewState &view)
+	{
+		const VkExtent2D extent = view.targets.extent;
+		view.pPlants->Collect(
+		    view.turn, m_plantDetail, registry, view.cameraView,
+		    double{static_cast<float>(extent.width) / static_cast<float>(std::max(extent.height, 1u))},
+		    time, m_materialParameters, m_workers);
+	};
+	collectPlants(m_view);
+	ForOtherViews(collectPlants);
 	m_pMaterials->PlanTextures();
 	if (m_materialParameters.size() > std::numeric_limits<uint32_t>::max())
 		throw std::runtime_error("The frame's material parameters exceed the Vulkan draw offset range");
@@ -5217,12 +5386,19 @@ std::vector<Scene::ScreenHandle> Renderer::SeenScreens() const
 
 std::optional<std::uint32_t> Renderer::DrawnLevel(entt::entity entity) const
 {
-	const EntityLevel *found = Core::FindSorted(
-	    m_pView->drawnLevels, entt::to_integral(entity),
-	    [](const EntityLevel &entry) { return entt::to_integral(entry.entity); });
-	if (!found)
-		return std::nullopt;
-	return found->level;
+	// The finest of the views', for a character has one pose for them all.
+	std::optional<std::uint32_t> finest;
+	const auto look = [&](const ViewState &view)
+	{
+		if (const EntityLevel *found = Core::FindSorted(
+		        view.drawnLevels, entt::to_integral(entity),
+		        [](const EntityLevel &entry) { return entt::to_integral(entry.entity); }))
+			finest = finest ? std::min(*finest, found->level) : found->level;
+	};
+	look(m_view);
+	for (const std::unique_ptr<ViewState> &pView : m_otherViews)
+		look(*pView);
+	return finest;
 }
 
 
@@ -5322,6 +5498,137 @@ bool Renderer::ModelsIn(const entt::registry &registry)
 }
 
 
+void Renderer::CollectView(const entt::registry &registry)
+{
+	const CameraView &camera = m_pView->cameraView;
+	FitShadows(registry, camera);
+	StillChoice byGpu;
+	if (m_stillsByGpu && m_meshlets)
+		byGpu = [this](const DrawCollection::Drawn &item) { return StillByGpu(item); };
+	const bool whole = m_pView->frameShowsWhole;
+	{
+		ZoneScopedN("render.collect");
+		CollectDraws(
+		    registry, camera.position, {m_presentationTime, m_reduceFlashing},
+		    whole || m_fadeInSeconds == 0.0f ? 1.0f
+		                                     : static_cast<float>(m_pView->seconds) / m_fadeInSeconds,
+		    *m_pModels, m_workers, m_pView->drawCollection, byGpu);
+	}
+	m_pView->pStills->Collect(
+	    m_pView->drawCollection.things, camera.position, m_presentationTime,
+	    whole ? kShownWhole : m_presentationTime, m_fadeInSeconds);
+
+	// The levels of detail are chosen in the view's pixels; an entity's authored levels first, of
+	// which only the one its distance picks is drawn, deformed or shadowed.
+	m_pView->frameLods = MakeLodSelection(
+	    camera, double{static_cast<float>(m_pView->targets.extent.height)}, double{m_lodThreshold});
+	m_pView->lastGroupLevels.swap(m_pView->groupLevels);
+	SelectAuthoredLevels(
+	    m_pView->drawCollection.draws, m_pView->frameLods, m_pView->lastGroupLevels,
+	    m_pView->groupLevels);
+	FinestDrawnLevels(m_pView->drawCollection.draws, m_pView->drawnLevels);
+}
+
+
+std::unique_ptr<ViewState> Renderer::MakeView(entt::entity camera, const ScreenSource &screen)
+{
+	auto pView = std::make_unique<ViewState>();
+	pView->camera = camera;
+	pView->screen = screen.screen;
+	pView->targets.extent = {screen.width, screen.height};
+	const ViewScope scope{*this, *pView};
+	CreateViewSets();
+	CreateTargets();
+	CreateClusterBuffers();
+	CreateViewFrames();
+	WritePostSets();
+	CreateViewRenderers();
+	return pView;
+}
+
+
+void Renderer::PlanViews(
+    const entt::registry &registry, std::span<const ScreenSource> screens, bool sceneReplaced)
+{
+	m_drawnViews.clear();
+	const auto asked =
+	    registry.view<const Scene::ScreenCameraComponent, const Scene::CameraComponent>();
+	const auto gone = std::stable_partition(
+	    m_otherViews.begin(), m_otherViews.end(),
+	    [&](const std::unique_ptr<ViewState> &pView)
+	    {
+		    return !sceneReplaced && registry.valid(pView->camera) && asked.contains(pView->camera) &&
+		           asked.get<const Scene::ScreenCameraComponent>(pView->camera).screen ==
+		               pView->screen &&
+		           m_pScreens->Element(pView->screen) != kNoTexture;
+	    });
+	for (auto view = gone; view != m_otherViews.end(); ++view)
+		m_retiredViews.emplace_back(m_frameNumber, std::move(*view));
+	m_otherViews.erase(gone, m_otherViews.end());
+
+	// By the clock, not by a count of frames, so that a fixed-step run draws the same pictures however
+	// many frames it held its clock for as it loaded; in those, all of them, as the window's view is.
+	const bool held = m_view.seconds <= 0.0;
+	std::vector<Scene::ScreenHandle> viewed;
+	ViewState *pLongest = nullptr;
+	double longest = 0.0;
+	for (const auto [entity, onto, camera] : asked.each())
+	{
+		const auto source = std::ranges::find(screens, onto.screen, &ScreenSource::screen);
+		if (source == screens.end() || m_pScreens->Element(onto.screen) == kNoTexture ||
+		    std::ranges::find(viewed, onto.screen) != viewed.end())
+			continue;
+		viewed.push_back(onto.screen);
+		if (std::ranges::find(m_pScreens->Seen(), onto.screen) == m_pScreens->Seen().end())
+			continue;
+		auto found = std::ranges::find(m_otherViews, entity, &ViewState::camera);
+		if (found == m_otherViews.end())
+		{
+			if (m_otherViews.size() == kMostOtherViews)
+			{
+				if (!std::exchange(m_viewsRefused, true))
+					Core::Log(
+					    Core::Severity::Warning, kRender,
+					    "more than {} cameras draw onto screens: those past them draw nothing",
+					    kMostOtherViews);
+				continue;
+			}
+			found = m_otherViews.insert(m_otherViews.end(), MakeView(entity, *source));
+		}
+		ViewState &view = **found;
+		view.reflections = onto.reflections;
+		view.softShadows = onto.softShadows;
+		view.ambientOcclusion = onto.ambientOcclusion;
+		const double since = view.drawnAt ? m_presentationTime - *view.drawnAt : 0.0;
+		if (!view.drawnAt || held || onto.rate <= 0.0f)
+			m_drawnViews.push_back(&view);
+		else if (const double late = since + kRateSlack - 1.0 / double{onto.rate};
+		         late >= 0.0 && (pLongest == nullptr || late > longest))
+		{
+			pLongest = &view;
+			longest = late;
+		}
+	}
+	if (pLongest != nullptr)
+		m_drawnViews.push_back(pLongest);
+	m_pScreens->SetViews(viewed);
+
+	for (ViewState *pView : m_drawnViews)
+	{
+		pView->cameraView = CameraViewOf(registry, pView->camera);
+		pView->seconds = pView->drawnAt ? std::max(m_presentationTime - *pView->drawnAt, 0.0) : 0.0;
+		pView->frameShowsWhole = !pView->drawnAt || m_view.frameShowsWhole;
+
+		// The vertices its last frame drew are the other slot's only where that was the last frame.
+		if (pView->drawnFrame + 1 != m_frameNumber)
+			pView->lastDeforms.assign(pView->lastDeforms.size(), {});
+		pView->drawnAt = m_presentationTime;
+		pView->drawnFrame = m_frameNumber;
+		pView->pStills->BeginFrame(m_frameNumber, pView->turn);
+	}
+}
+
+
 bool Renderer::Render(
     const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
     std::span<const ScreenSource> screens, double presentationTime)
@@ -5358,6 +5665,9 @@ bool Renderer::Render(
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
 	if (m_pRays)
 		m_pRays->BeginFrame(m_frameNumber);
+	std::erase_if(
+	    m_retiredViews,
+	    [&](const auto &retired) { return retired.first + kFramesInFlight <= m_frameNumber; });
 	m_pView->pStills->BeginFrame(m_frameNumber, m_pView->turn);
 	ReadSlot(m_currentFrame);
 
@@ -5445,7 +5755,7 @@ bool Renderer::Render(
 	// scene's first frame, under a whole screen fade, and on the first frame after one, which shows
 	// what loaded while it held (the shell's prefetch lifts its fade on the frame its last model is
 	// in).
-	m_frameShowsWhole = sceneFirstFrame || m_fade >= 1.0f || m_lastFade >= 1.0f;
+	m_pView->frameShowsWhole = sceneFirstFrame || m_fade >= 1.0f || m_lastFade >= 1.0f;
 	m_lastFade = m_fade;
 
 	// A replaced scene's emitters are other emitters, whatever their entities are numbered.
@@ -5464,35 +5774,12 @@ bool Renderer::Render(
 	m_presentationTime = presentationTime;
 
 	const CameraView camera = ActiveCameraView(scene.Registry());
-	FitShadows(scene.Registry(), camera);
-
-	StillChoice byGpu;
-	if (m_stillsByGpu && m_meshlets)
-		byGpu = [this](const DrawCollection::Drawn &item) { return StillByGpu(item); };
+	m_pView->camera = Scene::ActiveCamera(scene.Registry());
+	m_pView->cameraView = camera;
+	m_pView->seconds = seconds;
 	m_stillModels.clear();
-	{
-		ZoneScopedN("render.collect");
-		CollectDraws(
-		    scene.Registry(), camera.position, {presentationTime, m_reduceFlashing},
-		    m_frameShowsWhole || m_fadeInSeconds == 0.0f
-		        ? 1.0f
-		        : static_cast<float>(seconds) / m_fadeInSeconds,
-		    *m_pModels, m_workers, m_pView->drawCollection, byGpu);
-	}
-	m_pView->pStills->Collect(
-	    m_pView->drawCollection.things, camera.position, presentationTime,
-	    m_frameShowsWhole ? kShownWhole : presentationTime, m_fadeInSeconds);
-
-	// The levels of detail are chosen in the view's pixels; an entity's authored levels first, of
-	// which only the one its distance picks is drawn, deformed or shadowed.
-	m_pView->frameLods = MakeLodSelection(
-	    camera, double{static_cast<float>(m_pView->targets.extent.height)}, double{m_lodThreshold});
-	m_pView->lastGroupLevels.swap(m_pView->groupLevels);
-	SelectAuthoredLevels(
-	    m_pView->drawCollection.draws, m_pView->frameLods, m_pView->lastGroupLevels,
-	    m_pView->groupLevels);
+	CollectView(scene.Registry());
 	const std::vector<SceneDrawCommand> &draws = m_pView->drawCollection.draws;
-	FinestDrawnLevels(draws, m_pView->drawnLevels);
 	UpdateEnvironment(scene.Registry(), sceneReplaced, camera, draws);
 	UpdateGrade(scene.Registry(), seconds);
 
@@ -5501,11 +5788,23 @@ bool Renderer::Render(
 	{
 		ZoneScopedN("render.materials");
 		m_pMaterials->SetFadeClock(
-		    presentationTime, m_frameShowsWhole ? kShownWhole : presentationTime, m_fadeInSeconds);
+		    presentationTime, m_pView->frameShowsWhole ? kShownWhole : presentationTime,
+		    m_fadeInSeconds);
 		m_pMaterials->SetCalm(m_reduceFlashing);
 		m_pScreens->Follow(screens, m_frameNumber);
-		WriteMaterials(
-		    frame, scene.Registry(), m_pView->drawCollection.draws, camera, presentationTime);
+		PlanViews(scene.Registry(), screens, sceneReplaced);
+		m_modelPixels.clear();
+		m_pictures.clear();
+		ResolveMaterials(presentationTime);
+		ForOtherViews(
+		    [&](ViewState &)
+		    {
+			    CollectView(scene.Registry());
+			    ResolveMaterials(presentationTime);
+		    });
+		PlaceMaterials(presentationTime);
+		ForOtherViews([&](ViewState &) { PlaceMaterials(presentationTime); });
+		WriteMaterials(frame, scene.Registry(), presentationTime);
 	}
 	if (sceneReplaced)
 	{
@@ -5515,11 +5814,39 @@ bool Renderer::Render(
 	}
 	{
 		ZoneScopedN("render.write");
+
+		// The other views' levels before the frame is written, whose deformed vertices are for them
+		// all; and the rest of theirs after it, by what it settled of what they share.
+		{
+			ZoneScopedN("render.lods");
+			SelectLods(draws);
+		}
+		ForOtherViews([&](ViewState &view) { SelectLods(view.drawCollection.draws); });
 		WriteFrame(viewFrame, scene.Registry(), camera, draws, seconds);
+		const FrameStats windowStats = m_frameStats;
+		ForOtherViews(
+		    [&](ViewState &view)
+		    {
+			    WriteFrame(
+			        view.Frame(), scene.Registry(), view.cameraView, view.drawCollection.draws,
+			        view.seconds);
+		    });
+		m_frameStats = windowStats;
+		m_frameStats.otherViews = static_cast<std::uint32_t>(m_drawnViews.size());
 	}
 	if (!screens.empty())
 		PrepareScreens();
 	WriteMotions(viewFrame, draws);
+	ForOtherViews(
+	    [&](ViewState &view)
+	    {
+		    WriteMotions(view.Frame(), view.drawCollection.draws);
+
+		    // Its turn's set names what is the slot's too, which is another's than when it was last
+		    // drawn.
+		    WriteFrameSet(view.Frame());
+		    m_pScreens->PrepareView(m_currentFrame, view.screen);
+	    });
 	m_testedLineVertices = WriteLines(frame, debugDraw, camera.position);
 	if (m_checkClusters && viewFrame.gridReadback.handle == VK_NULL_HANDLE)
 	{
@@ -5588,17 +5915,42 @@ bool Renderer::Render(
 
 void Renderer::PrepareScreens()
 {
-	m_seenScreens.clear();
-	const auto see = [this](const DrawBatch &batch)
+	const auto look = [](ViewState &view)
 	{
-		const auto *pMaterial = static_cast<const MaterialBinding *>(batch.key.material);
-		if (pMaterial != nullptr && pMaterial->screen != kNoTexture)
-			m_seenScreens.push_back(pMaterial->screen);
+		view.seenScreens.clear();
+		const auto see = [&view](const DrawBatch &batch)
+		{
+			const auto *pMaterial = static_cast<const MaterialBinding *>(batch.key.material);
+			if (pMaterial != nullptr && pMaterial->screen != kNoTexture)
+				view.seenScreens.push_back(pMaterial->screen);
+		};
+		std::ranges::for_each(view.viewBatches, see);
+		for (const SortedBatch &sorted : view.transparentBatches)
+			if (!sorted.particles)
+				see(sorted.batch);
 	};
-	std::ranges::for_each(m_pView->viewBatches, see);
-	for (const SortedBatch &sorted : m_pView->transparentBatches)
-		if (!sorted.particles)
-			see(sorted.batch);
+	look(m_view);
+	std::ranges::for_each(m_drawnViews, [&](ViewState *pView) { look(*pView); });
+
+	// And what another view last showed, on a screen that is itself seen: not two that see only each
+	// other's.
+	m_seenScreens = m_view.seenScreens;
+	std::vector<const ViewState *> unseen;
+	for (const std::unique_ptr<ViewState> &pView : m_otherViews)
+		unseen.push_back(pView.get());
+	for (bool found = true; std::exchange(found, false);)
+		std::erase_if(
+		    unseen,
+		    [&](const ViewState *pView)
+		    {
+			    if (std::ranges::find(m_seenScreens, m_pScreens->Element(pView->screen)) ==
+			        m_seenScreens.end())
+				    return false;
+			    m_seenScreens.insert(
+			        m_seenScreens.end(), pView->seenScreens.begin(), pView->seenScreens.end());
+			    found = true;
+			    return true;
+		    });
 	m_frameStats.screensDrawn = m_pScreens->Prepare(m_currentFrame, m_seenScreens);
 }
 
@@ -5633,6 +5985,8 @@ bool Renderer::Present()
 
 	m_currentFrame = (m_currentFrame + 1) % kFramesInFlight;
 	m_pView->turn = (m_pView->turn + 1) % kViewTurns;
+	for (ViewState *pView : m_drawnViews)
+		pView->turn = (pView->turn + 1) % kViewTurns;
 	++m_frameNumber;
 	if (outOfDate)
 	{
@@ -5646,7 +6000,6 @@ bool Renderer::Present()
 void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 {
 	const VkCommandBuffer commandBuffer = frame.commandBuffer;
-	ViewFrame &viewFrame = m_pView->Frame();
 	if (vkResetCommandBuffer(commandBuffer, 0) != VK_SUCCESS)
 		throw std::runtime_error("failed to reset command buffer");
 	VkCommandBufferBeginInfo beginInfo{};
@@ -5670,7 +6023,22 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	}
 	m_stagedGrades.clear();
 
-	// This frame's images, in the pass list's resource order.
+	const Plans &plans = (m_pView->frameRays ? m_rayPlans : m_plans).at(m_frameLandings ? 1 : 0);
+	const PassPlan &plan = m_pView->frameRefraction ? plans.refraction
+	                       : m_pView->frameSoft     ? plans.soft
+	                                                : plans.plain;
+	RecordPasses(frame, commandBuffer, plan, BoundResources(imageIndex), imageIndex);
+	m_pModels->RecordFeedback(commandBuffer);
+	RecordMeshletReadback(m_pView->Frame(), commandBuffer);
+
+	m_pDeviceContext->EndDebugLabel(commandBuffer);
+	if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS)
+		throw std::runtime_error("failed to record command buffer");
+}
+
+
+std::vector<BoundResource> Renderer::BoundResources(uint32_t imageIndex) const
+{
 	std::vector<BoundResource> bound(m_passes.ResourceCount());
 	bound[m_shadowMapResource.index] = {m_shadowMap.handle, VK_IMAGE_ASPECT_DEPTH_BIT};
 	bound[m_canopyResource.index] = {m_canopyImage.handle, VK_IMAGE_ASPECT_COLOR_BIT};
@@ -5732,12 +6100,22 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	bound[m_decalClustersResource.index] = {VK_NULL_HANDLE, 0, m_pView->decalClusters.handle};
 	bound[m_particlesResource.index] = {VK_NULL_HANDLE, 0, m_particles.handle};
 	bound[m_particleOrderResource.index] = {VK_NULL_HANDLE, 0, m_particleOrder.handle};
-	bound[m_deformedResource.index] = {VK_NULL_HANDLE, 0, frame.deformed.handle};
+	bound[m_deformedResource.index] = {VK_NULL_HANDLE, 0, m_frames[m_currentFrame].deformed.handle};
 	if (m_meshlets)
-		bound[m_pyramidResource.index] = {VK_NULL_HANDLE, 0, viewFrame.pyramid.handle};
+		bound[m_pyramidResource.index] = {
+		    VK_NULL_HANDLE, 0, m_pView->frames[m_pView->turn].pyramid.handle};
 	if (m_pRays)
 		bound[m_structuresResource.index] = {.allMemory = true};
+	return bound;
+}
 
+
+void Renderer::RecordPasses(
+    FrameData &frame, VkCommandBuffer commandBuffer, const PassPlan &plan,
+    std::span<const BoundResource> bound, uint32_t imageIndex)
+{
+	const bool window = IsWindowView();
+	ViewFrame &viewFrame = m_pView->Frame();
 	if (std::exchange(m_pView->opaqueCopyFresh, false) &&
 	    m_pView->targets.opaqueCopy.handle != VK_NULL_HANDLE)
 		RecordImageBarrier(
@@ -5771,22 +6149,23 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 				ready((*images)[other].image.handle);
 	}
 
-	const Plans &plans = (m_pView->frameRays ? m_rayPlans : m_plans).at(m_frameLandings ? 1 : 0);
-	const PassPlan &plan = m_pView->frameRefraction ? plans.refraction
-	                       : m_pView->frameSoft     ? plans.soft
-	                                                : plans.plain;
 	for (const PlannedPass &planned : plan.passes)
 	{
+		// A pass that the window's view has run for them all has no barriers in another's plan.
+		if (!window && std::ranges::find(m_sharedPasses, planned.pass) != m_sharedPasses.end())
+			continue;
 		RecordBarriers(commandBuffer, planned.barriers, bound);
 		m_pDeviceContext->BeginDebugLabel(commandBuffer, std::string{m_passes.PassName(planned.pass)});
 
 		// A GPU zone per declared pass, on Tracy's timeline when it is compiled in, and a timestamp
-		// either side for the engine's own timings. The pass list's names are std::strings, so the
-		// view's data is terminated. Not active without a context: a queue with no timestamps has none.
+		// either side for the engine's own timings, the other views' together as one pass's. The pass
+		// list's names are std::strings, so the view's data is terminated. Not active without a
+		// context: a queue with no timestamps has none.
 		TracyVkZoneTransient(
 		    m_pProfiler->TracyContext(), passZone, commandBuffer,
 		    m_passes.PassName(planned.pass).data(), m_pProfiler->TracyContext() != nullptr);
-		m_pProfiler->BeginPass(commandBuffer, m_currentFrame, planned.pass);
+		if (window)
+			m_pProfiler->BeginPass(commandBuffer, m_currentFrame, planned.pass);
 		if (planned.pass == m_screensPass)
 			m_pScreens->Record(commandBuffer, m_currentFrame);
 		else if (planned.pass == m_canopyPass)
@@ -5865,7 +6244,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			RecordClusterLights(viewFrame, commandBuffer);
 			RecordClusterDecals(viewFrame, commandBuffer);
 		}
-		else if (planned.pass == (m_frameLandings ? m_landingParticlePass : m_particlePass))
+		else if (planned.pass == (window && m_frameLandings ? m_landingParticlePass : m_particlePass))
 			RecordParticles(viewFrame, commandBuffer);
 		else if (planned.pass == m_ssaoPass)
 			RecordAmbientOcclusion(viewFrame, commandBuffer, false);
@@ -5927,22 +6306,85 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			RecordOutlines(viewFrame, commandBuffer, false);
 		else if (planned.pass == m_depthOfFieldPass)
 			RecordDepthOfField(viewFrame, commandBuffer);
+		else if (planned.pass == m_viewsPass)
+			RecordViews(frame, commandBuffer);
+		else if (planned.pass == m_viewOutputPass)
+		{
+			if (!window)
+				RecordViewOutput(viewFrame, commandBuffer);
+		}
 		else if (planned.pass == m_outputPass)
 			RecordOutput(viewFrame, commandBuffer, imageIndex);
 		else if (planned.pass == m_clusterReadbackPass)
 			RecordClusterReadback(viewFrame, commandBuffer);
 		else if (planned.pass == m_screenshotPass)
 			RecordScreenshot(frame, commandBuffer, imageIndex);
-		m_pProfiler->EndPass(commandBuffer, m_currentFrame, planned.pass);
+		if (window)
+			m_pProfiler->EndPass(commandBuffer, m_currentFrame, planned.pass);
 		m_pDeviceContext->EndDebugLabel(commandBuffer);
 	}
 	RecordBarriers(commandBuffer, plan.final, bound);
-	m_pModels->RecordFeedback(commandBuffer);
-	RecordMeshletReadback(viewFrame, commandBuffer);
+}
 
-	m_pDeviceContext->EndDebugLabel(commandBuffer);
-	if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS)
-		throw std::runtime_error("failed to record command buffer");
+
+void Renderer::RecordViews(FrameData &frame, VkCommandBuffer commandBuffer)
+{
+	if (m_drawnViews.empty())
+		return;
+
+	// Everything before the views' passes against everything in them, one view against the next, for
+	// they draw into the one set of shadow maps, and the last against everything after, this frame's
+	// and the next one's: their plans say nothing of one another.
+	const auto wait = [&]
+	{
+		VkMemoryBarrier2 all{};
+		all.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+		all.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+		all.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+		all.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+		all.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+		VkDependencyInfo dependency{};
+		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+		dependency.memoryBarrierCount = 1;
+		dependency.pMemoryBarriers = &all;
+		vkCmdPipelineBarrier2(commandBuffer, &dependency);
+	};
+	wait();
+	ForOtherViews(
+	    [&](ViewState &view)
+	    {
+		    const PassPlan &plan = view.frameRefraction ? m_viewPlans.refraction
+		                           : view.frameSoft     ? m_viewPlans.soft
+		                                                : m_viewPlans.plain;
+		    RecordPasses(
+		        frame, commandBuffer, plan, BoundResources(m_presentImageIndex), m_presentImageIndex);
+		    wait();
+	    });
+}
+
+
+void Renderer::RecordViewOutput(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
+{
+	const std::array<VkDescriptorSet, 2> sets{
+	    frame.frameSet, m_pView->postSets[m_pView->turn][kPostOutput]};
+
+	// The scene's grade and bloom, and none of what is over the window's view alone: a fade, a
+	// cinematic's bars, lens and grade. The image encodes what is written.
+	const PostPushConstants output{
+	    glm::vec4{0.0f}, glm::vec4{0.0f, m_bloom, 0.0f, m_grade.Strength()},
+	    glm::vec4{0.0f, m_grade.FromStrength(), m_grade.Mix(), 0.0f}, glm::vec4{0.0f}, glm::vec4{0.0f}};
+	m_pScreens->RecordView(
+	    commandBuffer, m_currentFrame, m_pView->screen,
+	    [&]
+	    {
+		    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_viewOutputPipeline);
+		    vkCmdBindDescriptorSets(
+		        commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_postLayout, 0,
+		        static_cast<uint32_t>(sets.size()), sets.data(), 0, nullptr);
+		    vkCmdPushConstants(
+		        commandBuffer, m_postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(output), &output);
+		    vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+	    });
 }
 
 
@@ -6434,12 +6876,14 @@ void Renderer::RecordParticles(const ViewFrame &frame, VkCommandBuffer commandBu
 	// Every emitter, in view or not: what it made goes on moving while the camera looks away. Each
 	// dispatch touches its own share of the pool alone, so none waits on another, but for those that
 	// others leave particles in, which are the last and wait on all the rest.
+	// Once a frame, by the window's view.
+	const std::size_t stepped = IsWindowView() ? m_pView->emitterDraws.size() : 0;
 	std::size_t left = m_pView->emitterDraws.size();
 	for (const EmitterDraw &draw : m_pView->emitterDraws)
 		if (draw.gpu.pushed.z != 0u)
 			left = std::min(left, std::size_t{draw.gpu.pushed.z} - 1);
 	VkPipeline bound = VK_NULL_HANDLE;
-	for (std::size_t emitter = 0; emitter < m_pView->emitterDraws.size(); ++emitter)
+	for (std::size_t emitter = 0; emitter < stepped; ++emitter)
 	{
 		if (emitter == left)
 			vkCmdPipelineBarrier2(commandBuffer, &dependency);
@@ -6500,6 +6944,8 @@ void Renderer::RecordDeform(const ViewFrame &frame, VkCommandBuffer commandBuffe
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_deformLayout, 0, 1, &frame.frameSet, 0,
 	    nullptr);
 	RecordDeformDispatches(commandBuffer, m_deformLayout, m_pView->deformRanges);
+	for (const ViewState *pView : m_drawnViews)
+		RecordDeformDispatches(commandBuffer, m_deformLayout, pView->ownDeforms);
 }
 
 
@@ -6700,7 +7146,7 @@ void Renderer::RecordOpaque(const ViewFrame &frame, VkCommandBuffer commandBuffe
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_skyPipeline);
 	vkCmdDraw(commandBuffer, 3, 1, 0, 0);
 	m_pDeviceContext->EndDebugLabel(commandBuffer);
-	if (!m_bodyScratch.empty())
+	if (!m_pView->bodyScratch.empty())
 	{
 		m_pDeviceContext->BeginDebugLabel(commandBuffer, "atmosphere");
 		vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_atmospherePipeline);
@@ -6738,7 +7184,8 @@ void Renderer::RecordOverOpaque(
 		m_pDeviceContext->EndDebugLabel(commandBuffer);
 	}
 
-	if (m_lineVertices != 0)
+	// From the window's camera.
+	if (m_lineVertices != 0 && IsWindowView())
 	{
 		const VkDeviceSize offset = 0;
 		vkCmdBindVertexBuffers(commandBuffer, 0, 1, &m_frames[m_currentFrame].lines.handle, &offset);
@@ -7338,7 +7785,7 @@ void Renderer::RecordFlood(
 
 void Renderer::RecordDepthOfField(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
-	if (m_depthOfFieldShown <= 0.0f)
+	if (m_depthOfFieldShown <= 0.0f || !IsWindowView())
 		return;
 	FullscreenPass pass;
 	pass.target = m_pView->targets.depthOfField.view;

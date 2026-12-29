@@ -283,6 +283,17 @@ class Application final : private Shell
 	// does and for a film refused (Video::Film::Film), leaving what the place showed.
 	void PlayFilm(std::span<const std::string> arguments);
 
+	// The console's camera command: what a camera of the scene's sees, drawn onto a screen of its own
+	// at a place of the scene's entity of that id (Scene::ScreenCameraComponent). Throws, saying why,
+	// as SetDisplay does and for an entity that is no camera.
+	void ShowCamera(std::span<const std::string> arguments);
+
+	// A screen a console command made, shown at a place of the scene's entity of that id; the one a
+	// command put there before goes.
+	void PutScreen(
+	    const std::string &id, const std::string &place, entt::entity entity,
+	    Scene::ScreenHandle screen, float brightness);
+
 	// The scene's entity of that id; throws std::invalid_argument, saying so, for one it lacks.
 	entt::entity SceneEntity(std::string_view id) const;
 

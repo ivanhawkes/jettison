@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <memory>
 #include <numbers>
+#include <vector>
 
 #include <doctest/doctest.h>
 #include <glm/glm.hpp>
@@ -18,6 +19,7 @@
 #include <jettison/render/DebugDraw.h>
 #include <jettison/render/IRenderer.h>
 #include <jettison/render/Overlay.h>
+#include <jettison/render/Screen.h>
 #include <jettison/render/Texture.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
@@ -100,7 +102,7 @@ class Stage : public Test::Scratch
 			resources.Update();
 			pRenderer->BeginUi();
 			pRenderer->EndUi();
-			pRenderer->Render(scene, {}, frameUi, {}, seconds);
+			pRenderer->Render(scene, {}, frameUi, screens, seconds);
 		}
 	}
 
@@ -128,6 +130,7 @@ class Stage : public Test::Scratch
 	Resource::ResourceManager resources{files, worker, {.hotReload = false}};
 	Scene::Scene scene{&resources};
 	Overlay frameUi;
+	std::vector<ScreenSource> screens;
 	double seconds{0.0};
 	entt::entity camera{entt::null};
 	entt::entity box{entt::null};

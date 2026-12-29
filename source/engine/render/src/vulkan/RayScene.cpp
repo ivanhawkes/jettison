@@ -326,12 +326,12 @@ float RayScene::Stray(
 }
 
 
-float RayScene::StrayOf(const Model &model) const
+float RayScene::StrayOf(const Model &model, std::optional<std::uint32_t> drawnLod) const
 {
 	// Of the model's own materials, or the first of another's.
 	const auto found = m_known.lower_bound({&model, nullptr});
 	return found != m_known.end() && found->first.first == &model
-	           ? RayStray(model.m_lods, std::nullopt, m_surfaces[found->second].lod, 1.0f)
+	           ? RayStray(model.m_lods, drawnLod, m_surfaces[found->second].lod, 1.0f)
 	           : 0.0f;
 }
 

@@ -52,18 +52,21 @@ film.
   so a view of itself does not recurse.
 - What it keeps goes by its own turns and not the frame's slot: one drawn every third frame still finds its last.
 
-**Built.** `ViewState` holds what is a view's, with one view (step 2). Twenty-five views are the same to the byte on the
-5070 Ti, ray-traced ones among them.
+**Built.**
+
+- `ViewState` holds what is a view's (step 2).
+- A second view onto a screen (step 3): `Scene::ScreenCameraComponent` on a camera, the console's `camera` command, and
+  the rules in [views](../../../rendering.md#views). `ViewTests.cpp` has it drawn at its rate, only while seen, cut, taken
+  away with its camera or its screen in the middle, showing itself, and shadowed far from the window's camera by rays and by
+  maps; and the window's picture the same to the byte beside it.
+- Twenty-five views are the same to the byte on the 5070 Ti after each step, ray-traced ones among them.
 
 ## What remains
 
-- **A view** as a thing the renderer is asked for: a camera, a size, what it draws to, which effects it has, and how
-  often it is drawn.
-- **Onto a texture** a material reads, so a security screen, a mirror on a card with no rays, and an item turning in a
-  panel are all one thing.
 - **Side by side** for two players at one machine. Input and sound for two are the game's and the shell's.
-- **Shared by all views:** the deformed vertices, the ray structures, the particles' step and the textures.
-- **A cheap view** by default: no reflections, no soft shadows, drawn every few frames.
+- **In a panel:** an item turning in one, by a screen the UI shows.
+- **A lounge screen** in the two rooms' own scene, once its dressing is settled: it was tried on a copy.
+- **Costs** on a quiet machine, on both cards.
 
 **Done when** a screen in the lounge shows the corridor, a figure turns in a panel, two views fill halves of the
 window, one view alone costs what it did, and a second's cost is measured.

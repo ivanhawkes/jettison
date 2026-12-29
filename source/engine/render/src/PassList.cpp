@@ -257,8 +257,15 @@ void PassList::Export(PassResource resource, Usage final)
 }
 
 
-PassPlan PassList::Compile(std::span<const std::uint32_t> without) const
+PassPlan PassList::Compile(
+    std::span<const std::uint32_t> without, std::span<const std::uint32_t> before) const
 {
+	std::vector<bool> given(m_resources.size(), false);
+	for (const std::uint32_t pass : before)
+		for (const PassUse &use : m_passes.at(pass).uses)
+			if (IsWrite(use.usage))
+				given[use.resource.index] = true;
+
 	// Twice through: the first walk finds each resource's state at the end of a frame, which is
 	// what the second walk's first uses wait on, because every frame runs this plan.
 	std::vector<State> endOfFrame(m_resources.size());
@@ -270,7 +277,8 @@ PassPlan PassList::Compile(std::span<const std::uint32_t> without) const
 		for (std::uint32_t pass = 0; pass < m_passes.size(); ++pass)
 		{
 			PlannedPass planned{pass, {}};
-			if (std::ranges::find(without, pass) != without.end())
+			if (std::ranges::find(without, pass) != without.end() ||
+			    std::ranges::find(before, pass) != before.end())
 			{
 				plan.passes.push_back(std::move(planned));
 				continue;
@@ -278,7 +286,10 @@ PassPlan PassList::Compile(std::span<const std::uint32_t> without) const
 			for (const PassUse &use : m_passes[pass].uses)
 			{
 				State &state = states[use.resource.index];
-				if (state.empty() && !IsWrite(use.usage))
+				const bool unwritten = state.empty() && !IsWrite(use.usage);
+				if (unwritten && given[use.resource.index])
+					continue;
+				if (unwritten)
 					throw std::logic_error(
 					    "Pass '" + m_passes[pass].name + "' reads '" +
 					    m_resources[use.resource.index].name +

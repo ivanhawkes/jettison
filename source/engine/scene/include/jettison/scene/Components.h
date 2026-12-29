@@ -497,6 +497,23 @@ struct ScreensComponent
 	std::vector<ScreenPlace> places;
 };
 
+// A camera that draws onto a screen as well as, or without being, the one the window shows
+// (docs/rendering.md, "Views"): beside its CameraComponent, whose active says nothing of this. The
+// screen shows the last picture drawn. Runtime state, not written to the scene file: the game sets it,
+// and one taken away, or whose screen is gone, is drawn no more.
+struct ScreenCameraComponent
+{
+	ScreenHandle screen;
+
+	// How many pictures a second, 0 for one every frame; and none while no view shows the screen.
+	float rate{20.0f};
+
+	// What costs the most of a picture, the first two off unless asked for.
+	bool reflections{false};
+	bool softShadows{false};
+	bool ambientOcclusion{true};
+};
+
 // A model file's rig (animation/Rig.h), which its clip player samples and which places the mesh
 // within the file. Runtime state, not written to the scene file: the scene loads it for every
 // model mesh, and releases it with the scene. The revision is the rig's that the entity's clip was

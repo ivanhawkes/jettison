@@ -26,7 +26,7 @@ namespace
 // Encoded, so a document's colours keep the steps they were chosen in and a sample reads light. The
 // specification requires every device to draw and blend into it, sample it linearly and blit it
 // linearly ("Required Format Support", its table of 4-byte formats, read 2026-12-13).
-constexpr VkFormat kScreenFormat = VK_FORMAT_R8G8B8A8_SRGB;
+constexpr VkFormat kScreenFormat = ScreenRenderer::kFormat;
 constexpr std::uint64_t kScreenTexelBytes = 4;
 constexpr VkImageAspectFlags kDepthStencil = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
 
@@ -189,6 +189,10 @@ struct ScreenRenderer::Target
 
 	// Whether the frame drawing it again has its picture in the slot's staging.
 	bool pictureCopied{false};
+
+	// Whether a view of the scene draws onto it, and the frame one last did.
+	bool viewed{false};
+	std::optional<std::uint64_t> viewDrawn;
 };
 
 struct ScreenRenderer::Retired
@@ -359,6 +363,28 @@ std::uint32_t ScreenRenderer::Element(Scene::ScreenHandle screen) const
 }
 
 
+void ScreenRenderer::SetViews(std::span<const Scene::ScreenHandle> screens)
+{
+	for (Target &target : m_targets)
+		if (const bool viewed = std::ranges::find(screens, target.source.screen) != screens.end();
+		    std::exchange(target.viewed, viewed) && !viewed)
+			target.drawn.reset();
+}
+
+
+void ScreenRenderer::PrepareView(std::uint32_t slot, Scene::ScreenHandle screen)
+{
+	Target &target =
+	    *std::ranges::find(m_targets, screen, [](const Target &each) { return each.source.screen; });
+	static const Overlay kNoOverlay;
+	target.pOverlay->Prepare(
+	    slot, target.source.overlay != nullptr ? *target.source.overlay : kNoOverlay,
+	    {target.source.width, target.source.height});
+	target.drawn = target.source.revision;
+	target.viewDrawn = m_frameNumber;
+}
+
+
 std::uint32_t ScreenRenderer::Prepare(std::uint32_t slot, std::span<const std::uint32_t> seen)
 {
 	m_seen.clear();
@@ -369,7 +395,8 @@ std::uint32_t ScreenRenderer::Prepare(std::uint32_t slot, std::span<const std::u
 		    target.texture != kNoTexture && std::ranges::find(seen, target.texture) != seen.end();
 		if (inView)
 			m_seen.push_back(target.source.screen);
-		if (target.texture == kNoTexture || target.drawn == target.source.revision)
+		if (target.texture == kNoTexture || target.drawn == target.source.revision ||
+		    (target.viewed && target.drawn))
 			continue;
 		// A screen with only a picture is drawn over no overlay, which draws nothing.
 		static const Overlay kNoOverlay;
@@ -400,8 +427,16 @@ std::uint32_t ScreenRenderer::Prepare(std::uint32_t slot, std::span<const std::u
 
 bool ScreenRenderer::Draws(std::uint32_t element) const
 {
+	// A view's picture is drawn after what samples it, so it shows from the next frame.
 	return std::ranges::any_of(
-	    m_drawing, [&](std::size_t index) { return m_targets[index].texture == element; });
+	           m_drawing, [&](std::size_t index) { return m_targets[index].texture == element; }) ||
+	       std::ranges::any_of(
+	           m_targets,
+	           [&](const Target &target)
+	           {
+		           return target.texture == element && target.viewDrawn &&
+		                  *target.viewDrawn + 1 == m_frameNumber;
+	           });
 }
 
 
@@ -510,13 +545,26 @@ void ScreenRenderer::Record(VkCommandBuffer commandBuffer, std::uint32_t slot) c
 }
 
 
+void ScreenRenderer::RecordView(
+    VkCommandBuffer commandBuffer, std::uint32_t slot, Scene::ScreenHandle screen,
+    const std::function<void()> &under) const
+{
+	RecordOne(
+	    commandBuffer, slot,
+	    *std::ranges::find(
+	        m_targets, screen, [](const Target &target) { return target.source.screen; }),
+	    under);
+}
+
+
 void ScreenRenderer::RecordOne(
-    VkCommandBuffer commandBuffer, std::uint32_t slot, const Target &target) const
+    VkCommandBuffer commandBuffer, std::uint32_t slot, const Target &target,
+    const std::function<void()> &under) const
 {
 	const VkExtent2D extent{target.source.width, target.source.height};
 	const std::uint32_t levels = Levels(target.source);
 	const VkImage image = target.image.handle;
-	if (target.pictureCopied)
+	if (!under && target.pictureCopied)
 		RecordUpload(commandBuffer, slot, *target.pPlanes);
 
 	// The frames before this one may still be sampling the image: they were submitted to this same
@@ -578,7 +626,9 @@ void ScreenRenderer::RecordOne(
 	    VK_IMAGE_ASPECT_COLOR_BIT, 0, {.color = {.float32 = {0.0f, 0.0f, 0.0f, 1.0f}}}};
 	const VkClearRect everywhere{whole, 0, 1};
 	vkCmdClearAttachments(commandBuffer, 1, &black, 1, &everywhere);
-	if (target.pictureCopied)
+	if (under)
+		under();
+	else if (target.pictureCopied)
 	{
 		RecordPicture(commandBuffer, target, extent);
 		vkCmdSetViewport(commandBuffer, 0, 1, &viewport);

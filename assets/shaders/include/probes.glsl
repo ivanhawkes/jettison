@@ -68,6 +68,7 @@ ProbesAbout ProbesAt(vec3 at, vec3 normal, vec3 facing, vec3 mirrored)
 	ProbesAbout about = ProbesAbout(0.0, vec3(0.0), vec3(0.0));
 	if ((kFitsLights & kFitsProbes) == 0u)
 		return about;
+	at += frame.toShared.xyz;
 	uvec2 found = uvec2(0u);
 	vec2 inward = vec2(-1.0e9);
 	for (uint index = probesRead.x; index < probesRead.x + probesRead.y; ++index)

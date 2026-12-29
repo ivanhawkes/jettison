@@ -359,7 +359,7 @@ bool BodyBefore(vec3 origin, vec3 direction, float distance)
 {
 	for (uint body = 0u; body < uint(rayBodies.length()); ++body)
 	{
-		vec3 toBody = rayBodies[body].xyz - origin;
+		vec3 toBody = rayBodies[body].xyz - frame.toShared.xyz - origin;
 		float along = dot(toBody, direction);
 		float off = length(toBody - direction * along);
 		float radius = rayBodies[body].w;

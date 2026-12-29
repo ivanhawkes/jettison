@@ -309,7 +309,8 @@ bool TraceRay(
 
 	// By the mask too, as a micromap has the most of a cut-out opaque.
 	uint seen = (flags & gl_RayFlagsCullNoOpaqueEXT) != 0u ? kWholeInstances : kEveryInstance;
-	rayQueryInitializeEXT(query, rayScene, flags, seen, origin, least, direction, most);
+	rayQueryInitializeEXT(
+	    query, rayScene, flags, seen, origin + frame.toShared.xyz, least, direction, most);
 	uint crossed = 0u;
 	bool light = (flags & gl_RayFlagsTerminateOnFirstHitEXT) != 0u;
 	cameThrough = 1.0;
@@ -326,6 +327,7 @@ bool TraceRay(
 		met.barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, false);
 		met.front = rayQueryGetIntersectionFrontFaceEXT(query, false);
 		met.toRender = rayQueryGetIntersectionObjectToWorldEXT(query, false);
+		met.toRender[3] -= frame.toShared.xyz;
 		float breadth = starts + spread * met.distance * frame.environment.y;
 		float stopped = CutOutStops(met, breadth);
 		cameThrough *= 1.0 - stopped;
@@ -344,6 +346,7 @@ bool TraceRay(
 	hit.barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
 	hit.front = rayQueryGetIntersectionFrontFaceEXT(query, true);
 	hit.toRender = rayQueryGetIntersectionObjectToWorldEXT(query, true);
+	hit.toRender[3] -= frame.toShared.xyz;
 	return true;
 }
 
@@ -364,7 +367,8 @@ float TraceOccluder(vec3 origin, vec3 direction, float most, float nearEnough, u
 	rayQueryEXT query;
 	rayQueryInitializeEXT(
 	    query, rayScene, gl_RayFlagsNoneEXT,
-	    !HairAtBest() && ((place + ray) & 1u) != 0u ? kWholeInstances : kEveryInstance, origin, 0.0,
+	    !HairAtBest() && ((place + ray) & 1u) != 0u ? kWholeInstances : kEveryInstance,
+	    origin + frame.toShared.xyz, 0.0,
 	    direction, most);
 	float share = HairAtBest() ? kCutOutShare : kCutOutShareOfHalf;
 	while (rayQueryProceedEXT(query))
@@ -407,7 +411,7 @@ bool BodyBlocks(vec3 origin, vec3 toLight, float end)
 {
 	for (uint body = 0u; body < uint(rayBodies.length()); ++body)
 	{
-		vec3 toBody = rayBodies[body].xyz - origin;
+		vec3 toBody = rayBodies[body].xyz - frame.toShared.xyz - origin;
 		float along = dot(toBody, toLight);
 		if (along > 0.0 && along < end && length(toBody - toLight * along) < rayBodies[body].w)
 			return true;

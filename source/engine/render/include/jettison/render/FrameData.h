@@ -115,8 +115,12 @@ struct FrameUBO
 	// x: the probe volumes read, y: their atlases' layer (Render::ProbeField), z: the lights that
 	// follow the view's in the light list.
 	alignas(16) glm::uvec4 probes{0u};
+
+	// xyz: what takes a place in the view's render space to the window's view's, which what all views
+	// share is in; 0 for that view.
+	alignas(16) glm::vec4 toShared{0.0f};
 };
-static_assert(sizeof(FrameUBO) == 1888);
+static_assert(sizeof(FrameUBO) == 1904);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorLux) == 144);

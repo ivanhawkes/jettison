@@ -7,9 +7,14 @@ namespace Jettison::Render
 {
 CameraView ActiveCameraView(const entt::registry &registry)
 {
+	return CameraViewOf(registry, Scene::ActiveCamera(registry));
+}
+
+
+CameraView CameraViewOf(const entt::registry &registry, entt::entity cameraEntity)
+{
 	using Scene::CameraComponent;
 	CameraView view;
-	const entt::entity cameraEntity = Scene::ActiveCamera(registry);
 	if (cameraEntity != entt::null)
 		view.nearPlane = registry.get<CameraComponent>(cameraEntity).nearPlane;
 	Scene::CameraSetting camera = Scene::CameraOf(registry, cameraEntity);

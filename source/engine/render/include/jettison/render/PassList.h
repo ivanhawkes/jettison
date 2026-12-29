@@ -132,7 +132,11 @@ class PassList
 	// of its uses count, so it must record nothing. A frame may run any of the plans one list compiles
 	// only while each resource's first and last uses in a frame are the same in every plan that uses
 	// it, since the barriers at a frame's start are compiled against its own plan's end.
-	PassPlan Compile(std::span<const std::uint32_t> without = {}) const;
+	//
+	// A pass in `before` is left out as those are, but has run already, in another plan of the frame:
+	// what it wrote may be read, with no barrier, as that plan left it.
+	PassPlan Compile(
+	    std::span<const std::uint32_t> without = {}, std::span<const std::uint32_t> before = {}) const;
 
 	std::string_view PassName(std::uint32_t pass) const;
 

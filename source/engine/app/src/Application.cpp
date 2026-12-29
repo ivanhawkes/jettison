@@ -592,6 +592,15 @@ Application::Application(
 	    "film <entity> <place> <file> <width> <height> [from seconds]",
 	    [this](Console::Console &, std::span<const std::string> arguments) { PlayFilm(arguments); });
 	m_console.RegisterCommand(
+	    "camera",
+	    "Shows what the scene's camera of that id sees at the place the scene's entity of that id "
+	    "shows a "
+	    "screen, on a screen of that size in pixels, so many times a second, 20 unless said and 0 for "
+	    "every frame, with what is named of what costs the most: "
+	    "camera <entity> <place> <camera> <width> <height> [rate] [reflections] [soft_shadows] "
+	    "[no_occlusion]",
+	    [this](Console::Console &, std::span<const std::string> arguments) { ShowCamera(arguments); });
+	m_console.RegisterCommand(
 	    "volume",
 	    "Sets a bus's volume and saves the settings, or says what the volumes are: volume [bus] [0 to "
 	    "4], a bus being master, music, effects, ui or voice, or rooms for how loud rooms ring",
@@ -1344,7 +1353,7 @@ void Application::RegisterFrameSystems()
 	     Access::Of<
 	         MeshComponent, Scene::StillThingsComponent, WorldTransformComponent, SkeletonComponent,
 	         CameraComponent, LightComponent, Scene::LightLevelComponent, Scene::OutlineComponent,
-	         Scene::MaskComponent, Scene::ScreensComponent>(),
+	         Scene::MaskComponent, Scene::ScreensComponent, Scene::ScreenCameraComponent>(),
 	     {},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
@@ -2996,14 +3005,59 @@ void Application::SetDisplay(std::span<const std::string> arguments)
 		throw;
 	}
 
-	// The one the command put there before goes with it, and the film command's film.
 	if (m_pFilms)
 		m_pFilms->Stop(std::exchange(m_consoleFilms[{arguments[0], arguments[1]}], {}));
-	Scene::ScreenHandle &shown = m_consoleScreens[{arguments[0], arguments[1]}];
+	PutScreen(arguments[0], arguments[1], entity, screen, *brightness);
+}
+
+
+void Application::PutScreen(
+    const std::string &id, const std::string &place, entt::entity entity, Scene::ScreenHandle screen,
+    float brightness)
+{
+	Scene::ScreenHandle &shown = m_consoleScreens[{id, place}];
 	m_pUi->DestroyScreen(std::exchange(shown, screen));
 	auto &places = m_pScene->Registry().get_or_emplace<Scene::ScreensComponent>(entity).places;
-	std::erase_if(places, [&](const Scene::ScreenPlace &place) { return place.place == arguments[1]; });
-	places.push_back({arguments[1], screen, *brightness});
+	std::erase_if(places, [&](const Scene::ScreenPlace &each) { return each.place == place; });
+	places.push_back({place, screen, brightness});
+}
+
+
+void Application::ShowCamera(std::span<const std::string> arguments)
+{
+	constexpr std::size_t kNamed = 5;
+	if (arguments.size() < kNamed)
+		throw std::invalid_argument{"takes an entity, a place, a camera, a width and a height"};
+	if (!m_pUi)
+		throw std::runtime_error{"this run has no UI"};
+	const entt::entity entity = SceneEntity(arguments[0]);
+	const entt::entity camera = SceneEntity(arguments[2]);
+	if (!m_pScene->Registry().all_of<Scene::CameraComponent>(camera))
+		throw std::invalid_argument{std::format("'{}' is no camera", arguments[2])};
+	const std::optional<int> width = Core::ParseNumber<int>(arguments[3]);
+	const std::optional<int> height = Core::ParseNumber<int>(arguments[4]);
+	if (!width || !height)
+		throw std::invalid_argument{"takes whole numbers of pixels"};
+	Scene::ScreenCameraComponent onto;
+	for (const std::string &argument : arguments.subspan(kNamed))
+	{
+		if (argument == "reflections")
+			onto.reflections = true;
+		else if (argument == "soft_shadows")
+			onto.softShadows = true;
+		else if (argument == "no_occlusion")
+			onto.ambientOcclusion = false;
+		else if (const std::optional<float> rate = Core::ParseNumber<float>(argument);
+		         rate && *rate >= 0.0f)
+			onto.rate = *rate;
+		else
+			throw std::invalid_argument{std::format("'{}' is neither a rate nor an effect", argument)};
+	}
+	onto.screen = m_pUi->CreateScreen(*width, *height);
+	m_pScene->Registry().emplace_or_replace<Scene::ScreenCameraComponent>(camera, onto);
+	if (m_pFilms)
+		m_pFilms->Stop(std::exchange(m_consoleFilms[{arguments[0], arguments[1]}], {}));
+	PutScreen(arguments[0], arguments[1], entity, onto.screen, 1.0f);
 }
 
 
@@ -3036,12 +3090,7 @@ void Application::PlayFilm(std::span<const std::string> arguments)
 		throw;
 	}
 
-	// The screen the command put there before goes with it; its film, if any, shows on nothing.
-	Scene::ScreenHandle &shown = m_consoleScreens[{arguments[0], arguments[1]}];
-	m_pUi->DestroyScreen(std::exchange(shown, screen));
-	auto &places = m_pScene->Registry().get_or_emplace<Scene::ScreensComponent>(entity).places;
-	std::erase_if(places, [&](const Scene::ScreenPlace &place) { return place.place == arguments[1]; });
-	places.push_back({arguments[1], screen, 1.0f});
+	PutScreen(arguments[0], arguments[1], entity, screen, 1.0f);
 }
 
 

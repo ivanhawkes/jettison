@@ -4,6 +4,7 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -37,6 +38,9 @@ glm::vec4 FitPicture(VkExtent2D screen, std::uint32_t width, std::uint32_t heigh
 class ScreenRenderer
 {
   public:
+	// The images', which is encoded as it is written.
+	static constexpr VkFormat kFormat = VK_FORMAT_R8G8B8A8_SRGB;
+
 	// Asks for its pipelines, which are waited for before a frame draws (PipelineCache::Require).
 	ScreenRenderer(
 	    std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines,
@@ -57,11 +61,21 @@ class ScreenRenderer
 	// image.
 	std::uint32_t Element(Scene::ScreenHandle screen) const;
 
+	// After Follow: the screens that a view of the scene draws onto (docs/rendering.md, "Views"), which
+	// Prepare leaves alone once they have been drawn at all. One that is no longer among them is drawn
+	// again from its overlay.
+	void SetViews(std::span<const Scene::ScreenHandle> screens);
+
+	// A view is drawn onto a screen this frame, which has been drawn before: its overlay is made ready,
+	// to go over the view's picture.
+	void PrepareView(std::uint32_t slot, Scene::ScreenHandle screen);
+
 	// After the frame's draws are chosen, with the elements of the screens they show: picks the screens
 	// the frame draws again, and returns how many.
 	std::uint32_t Prepare(std::uint32_t slot, std::span<const std::uint32_t> seen);
 
-	// Whether the frame draws the screen of that element of the texture table again.
+	// Whether the screen of that element of the texture table shows another picture than in the last
+	// frame.
 	bool Draws(std::uint32_t element) const;
 
 	// Every screen's image is stale, whatever its revision: each is drawn again in the next frame whose
@@ -76,6 +90,12 @@ class ScreenRenderer
 
 	// Outside any rendering, before anything in the frame samples them.
 	void Record(VkCommandBuffer commandBuffer, std::uint32_t slot) const;
+
+	// Outside any rendering, after everything in the frame that samples it: what `under` draws, in one
+	// over the whole screen with kFormat's colour and the UI's stencil, and the overlay over it.
+	void RecordView(
+	    VkCommandBuffer commandBuffer, std::uint32_t slot, Scene::ScreenHandle screen,
+	    const std::function<void()> &under) const;
 
   private:
 	struct Target;
@@ -94,7 +114,10 @@ class ScreenRenderer
 	std::unique_ptr<Planes> MakePlanes(
 	    std::uint32_t width, std::uint32_t height, const std::string &name);
 
-	void RecordOne(VkCommandBuffer commandBuffer, std::uint32_t slot, const Target &target) const;
+	// Under the overlay, what `under` draws, or without one the target's picture, if it has one.
+	void RecordOne(
+	    VkCommandBuffer commandBuffer, std::uint32_t slot, const Target &target,
+	    const std::function<void()> &under = {}) const;
 
 	// Outside any rendering: the slot's staging copied into the planes, left for the fragment stage.
 	void RecordUpload(VkCommandBuffer commandBuffer, std::uint32_t slot, const Planes &planes) const;
