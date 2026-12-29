@@ -40,6 +40,7 @@ jettison_add_module(audio
 		src/Follow.h
 		src/LightSounds.cpp
 		src/Line.h
+		src/MixClock.h
 		src/ModesNode.cpp
 		src/ModesNode.h
 		src/MuffleFilter.h
@@ -58,6 +59,7 @@ jettison_add_module(audio
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AudioTests.cpp
+		tests/ClockTests.cpp
 		tests/EchoTests.cpp
 		tests/HeadphoneTests.cpp
 		tests/RankTests.cpp

@@ -252,6 +252,39 @@ and so are asked for by name. They need no window; the one with two of a model n
 build/clang-debug/source/engine/app/jettison_app_tests -ns -tc='Pad device*' -tce='*two of one model*'
 ```
 
+### MIDI
+
+What is played on a piano, or any instrument that speaks MIDI, is not an action: a game judges when and how hard, so it is
+given each message with its time (`Input::MidiInput`, `input/Midi.h`). A game that wants it makes one and takes what has come once a frame:
+
+```cpp
+Input::MidiInput midi;
+midi.Open("MidiSport 4x4 MIDI 1"); // one of midi.Ports()
+for (const Input::MidiMessage &message : midi.Take())
+	if (const std::optional<Input::MidiNote> note = Input::NoteOf(message); note && note->on)
+		Judge(note->key, note->strength, message.at);
+```
+
+- **A message** is its bytes, whole, as MIDI 1.0 has them, the port it came from and when it came. `NoteOf` reads a note struck or let
+  go, with its strength, and `PedalOf` the sustain, sostenuto and soft pedals. All else is given too, an instrument's
+  clock and its sign of life several times a second among it, so a game passes over what it does not know.
+- **None is lost.** A thread of its own takes each as it comes and keeps it until `Take`, however long a frame is. The kernel
+  holds 2000 for that thread; if ever it runs out, the log says so.
+- **The time** is the kernel's as the instrument's bytes came in, by the steady clock, whenever the game looks. Of 5000
+  messages, in each of nine runs, half were stamped within 0.6 µs of being sent, 99 in 100 within 4, and the worst of all 64 (2026-12-30, by a port of the test's own on a busy machine). Before that is
+  the instrument's cable, which takes 0.96 ms over a message of three bytes, and USB, which is asked every millisecond.
+  Where the music was then is [the mixer's to say](audio.md#the-time-of-a-note).
+- **A port is kept by its name** through being unplugged and put back; one not there yet is taken up when it is.
+  `Connected` says whether it is there. Keys held as one goes are let go by no message, so a game lets go of them
+  itself. Two instruments of one model have the same names, and a name is both of them.
+- **A performance is fed** with `Feed`, message by message, each with a time of its own, by a test or from a recording. A `MidiInput` touches
+  nothing of the machine's until `Ports` or `Open`.
+- **A machine with no MIDI** has no ports, and says so in a warning only as one is opened.
+
+It is the kernel's sequencer, `/dev/snd/seq` ([why](decisions.md#ui-input-and-localisation)): every instrument by USB or a sound card, and
+every program that plays MIDI by ALSA. A Bluetooth instrument that PipeWire alone has, or a program that has only JACK's MIDI, is not heard.
+The [sound lab](sample-game.md#the-sound-lab) shows what comes.
+
 ### Bindings as settings
 
 Bindings are written as text, which is what the settings file and the console's `bind` hold:
@@ -1036,7 +1069,7 @@ to be is in [history](history.md).
 
 - Module `input` (`source/engine/input`): `input/Actions.h` (`InputSystem`, actions and
   contexts), `input/InputCode.h` (codes, `Binding`, the text form), `input/Joysticks.h`
-  (`JoystickMap`). Tests: `InputTests.cpp`, `JoystickTests.cpp`.
+  (`JoystickMap`), `input/Midi.h` (`MidiInput`), `src/MidiSequencer.h` (the kernel's). Tests: `InputTests.cpp`, `JoystickTests.cpp`, `MidiTests.cpp`.
 - Rumble, in `app`: `app/Rumble.h` (`Shake`, `Rumble`), `src/PadMotors.h`. Tests: `RumbleTests.cpp`, `PadMotorsTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
   `ui/DataModel.h`, `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),

@@ -68,7 +68,7 @@ jettison/
     │   ├── spatial/            octree and per-frame spatial indices, queries
     │   ├── scene/              the presentation scene, its file, its systems, camera rigs,
     │   │                       sequences, proxies of the simulation's entities
-    │   ├── input/              actions, contexts, bindings, devices
+    │   ├── input/              actions, contexts, bindings, devices, MIDI
     │   ├── physics/            Jolt integration: bodies, frames, flight, picking
     │   ├── ai/                 utility AI, behaviour trees, graph pathfinding, navigation meshes
     │   │                       and walking, courses, steering

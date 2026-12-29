@@ -1732,6 +1732,26 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   sound for the same cue and not a field of the sound, since one may be had without the other. The mixing is the engine's and not
   the kernel's, whose rumble has neither a fade nor a bound a player sets. The strength is listed among the display settings, as the
   subtitles' are, so a game's settings screen shows it with no code. The numbers are best guesses. [Rumble](ui.md#rumble)
+- **MIDI is the kernel's own sequencer, by a small client of ours, and neither a library nor JACK** (2026-12-30, J207). What decides it is a
+  message's time: a game judges a player by it. Read in the sources that day:
+  - **By JACK the time comes late.** PipeWire's JACK hands a message on one whole cycle after it came (`diff` and `offset` in its 1.6.12
+    `alsa-seq.c`): 21.3 ms at the user's 1024 frames, and from 0.7 to 43 as other programs change that. It takes the messages from this same sequencer.
+    A program that is JACK's client besides needs a JACK there.
+  - **libremidi 5.4.3** does hand on JACK's index in its block, alone or as nanoseconds, but not the cycle it is late by. Over the sequencer
+    it either stamps a message as its own thread wakes, or by the kernel from a start it has to be asked for; it loses messages with a line in
+    a debug log; and sending ahead (`schedule_message`) is not implemented there: it sends at once. Its headers for it, ALSA's, are not in the devenv.
+  - **The sequencer** stamps each message as the instrument's bytes come in, tells of ports that come and go in the same
+    stream, and its interface is the kernel's own header (`sound/asequencer.h`). It takes 400 lines and no dependency.
+    A sanitised run meets none of the leaks of PipeWire's JACK.
+
+  **Sending** is why it stays the choice (the user's, 2026-12-30: "it will need to send MIDI eventually"). The kernel keeps what it is given ahead and
+  sends each at its time with the program asleep, and takes back what has not gone (`SNDRV_SEQ_IOCTL_REMOVE_EVENTS`). It looks at its queue 1000
+  times a second unless asked for more, to 6250: 400 ticks of a MIDI clock given ahead, to a port of our own, went at most 0.84 ms late at the first
+  and 0.16 at the second. A message to send is the one there is, with its time and its port. Windows wants another way in, libremidi's perhaps.
+  [MIDI](ui.md#midi)
+- **MIDI is in `input`, and its messages are the game's to take** (2026-12-30, J207). It needs the mixer's clock for nothing, each having its time by the
+  steady one, so `audio` and `input` do not know each other. It is no `InputSystem` device: an action is read once a frame and has no time.
+  The shell makes none, so a game that wants none has no thread and no port for it. [MIDI](ui.md#midi)
 - **A game replaces the shell's defaults, and its own screen edits the bindings** (2026-12-13, the
   user's; J120). The shell's actions are ordinary ones in the input system, so a game sets its
   defaults and lists them among its own controls; the engine has no controls screen.
@@ -1882,6 +1902,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   is mixed until it has eased out, so for some 0.3 s more are mixed than have places: the other choices were a click, or a shot that waits. Rejected: raising the few that stand for a quiet crowd to be as loud as all of it, for a crowd is better one loop. The test content has no ranks, as its hall would have changed. [Audio](audio.md#the-sounds-that-matter-first)
 - **How far sounds are ranked is the author's to say, by level and by moment** (2026-12-28, J191; the user's, by ear: a tight fight is clearer for it, a large battle lost its chaos). A level names a set as its default, and a part of the play may ask for another over it and let go. One thing is asked for at a time and not
   a stack of them, and a new level drops it, so a part that forgets to let go spoils no more than its own level. The two sets to begin from are best guesses. [Audio](audio.md#which-set-is-in-force)
+- **A note and the music are set against each other by the machine's steady clock, not by a sound card's samples** (2026-12-30, J207). A piano's
+  MIDI has no part in the card's clock, and JACK's own time is this one too (`jack_get_time`, PipeWire 1.6.12), so blocks of live sound will fit it. The mixer's place by it is
+  the mean of when its blocks came, since a sound server asks for them in bursts. Rejected: the time of the last block alone, which is out by half of one and more.
+  [The time of a note](audio.md#the-time-of-a-note)
+- **Tempo is a clock of its own, which whoever leads sets** (2026-12-30, J207; the user's, that the engine leads other gear or follows it). It is a list of when the
+  tempo changed and in `time`, where neither `audio` nor `input` is needed: a player is judged by where the music was, and what is sent ahead by when
+  it will be somewhere. A follower and a leader are then the same to all that go by it. [The time of a note](audio.md#the-time-of-a-note)
 - **A room tuned as it is heard goes over to another ring, and two settings are compared at one loudness** (2026-12-29, J200, best guesses, open to change). A ring set up anew while it rings clicks, so the changed room takes a free one and the two cross in 50 ms, as two rooms do. A structure or a helmet has one set of pitches and no spare, so with others it fades out and comes back. The [sound lab](sample-game.md#the-sound-lab)
   brings B to be as loud as A by the energy of all that is heard where one stands, since the louder of two always seems the better, and writes nothing until its button is pressed: then only the keys that changed, a line each, in the files of the source tree. It is a sample of its own and not a part of the ground sample,
   whose keys drive a vehicle and whose hills would be loaded each time. [Audio](audio.md#tuning-by-ear)

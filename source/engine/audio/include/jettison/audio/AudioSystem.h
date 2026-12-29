@@ -5,6 +5,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -341,6 +342,10 @@ struct AudioCounters
 	// Sounds playing that cannot be heard, or that the ranks have no place for, and so are left out of
 	// the mix (Update).
 	std::size_t resting{0};
+
+	// How far from its time a block of the device's comes, in seconds, on the mean of the last few
+	// seconds' as of the last Update: what PlayPositionAt's clock evens out. 0 with no device.
+	double clockSpread{0.0};
 };
 
 // What a sound says, for whoever reads it (AudioSystem::SetWords), each a key of the string tables.
@@ -706,6 +711,13 @@ class AudioSystem
 	// nothing mixes, so what follows it keeps with what is heard through a late start or a stall. 0 for
 	// a handle that names nothing.
 	double PlayPosition(SourceHandle source) const;
+
+	// The same as it was, or will be if the sound goes on as it is, at a time: where in the music a
+	// note was struck (Input::MidiMessage::at), to a part of a sample and not to a block. Less than 0
+	// for a time before the sound began. It is what was being mixed then: what was heard then was mixed
+	// earlier, by as long as the device holds it, which is the same from one note to the next. With no
+	// device the mixer began with the clock: a time is the seconds of output mixed since its epoch.
+	double PlayPositionAt(SourceHandle source, std::chrono::steady_clock::time_point time) const;
 
 	// What the sound says. A line needs none: one that plays once on the voice bus is one.
 	void SetWords(SourceHandle source, Words words);

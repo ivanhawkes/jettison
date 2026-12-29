@@ -4,6 +4,7 @@
 #include "DuckNode.h"
 #include "EchoNode.h"
 #include "MiniaudioAllocator.h"
+#include "MixClock.h"
 #include "ModesNode.h"
 #include "MuffleFilter.h"
 #include "PitchResampler.h"
@@ -1279,6 +1280,8 @@ class AudioState
 		engine.noDevice = device ? MA_FALSE : MA_TRUE;
 		engine.defaultVolumeSmoothTimeInPCMFrames = kVolumeEaseFrames;
 		engine.pitchResampling = PitchResampler();
+		engine.dataCallback = OnDevice;
+		engine.pProcessUserData = &m_clock;
 		const ma_backend null = ma_backend_null;
 		if (options.output == Output::Null)
 		{
@@ -1368,6 +1371,30 @@ class AudioState
 			ma_resource_manager_uninit(&m_resources);
 		if (m_logMade)
 			ma_log_uninit(&m_log);
+	}
+
+
+	// miniaudio's own callback, and what the clock goes by.
+	static void OnDevice(ma_device *pDevice, void *pOut, const void *, ma_uint32 frames)
+	{
+		auto *pEngine = static_cast<ma_engine *>(pDevice->pUserData);
+		auto &clock = *static_cast<MixClock *>(pEngine->pProcessUserData);
+		clock.Begin(ma_engine_get_time_in_pcm_frames(pEngine), MixClock::Clock::now());
+		ma_engine_read_pcm_frames(pEngine, pOut, frames, nullptr);
+		clock.End();
+	}
+
+
+	// How many frames of a sound have been mixed, or would have been. By the node's clock, not the
+	// sound's cursor, which the mix thread writes unguarded. At rest that stands, and the mixer's goes
+	// on.
+	std::int64_t PlayedFrames(const Source &source) const
+	{
+		return source.resting
+		           ? static_cast<std::int64_t>(
+		                 ma_engine_get_time_in_pcm_frames(&m_engine) - source.startedAt)
+		           : static_cast<std::int64_t>(ma_sound_get_time_in_pcm_frames(source.pSound.get())) +
+		                 source.behind;
 	}
 
 
@@ -2924,6 +2951,7 @@ class AudioState
 	ma_log m_log{};
 	ma_resource_manager m_resources{};
 	ma_context m_context{};
+	MixClock m_clock{kMixRate};
 	ma_engine m_engine{};
 	Groups m_buses{};
 
@@ -3640,16 +3668,25 @@ double AudioSystem::PlayPosition(SourceHandle source) const
 	const Detail::Source *pSource = m_pState->Find(source);
 	if (pSource == nullptr)
 		return 0.0;
+	return static_cast<double>(m_pState->PlayedFrames(*pSource)) / m_pState->m_sampleRate;
+}
 
-	// The node's clock, not the sound's cursor, which the mix thread writes unguarded. At rest that
-	// stands, and the mixer's goes on.
-	const std::int64_t played =
-	    pSource->resting
-	        ? static_cast<std::int64_t>(
-	              ma_engine_get_time_in_pcm_frames(&m_pState->m_engine) - pSource->startedAt)
-	        : static_cast<std::int64_t>(ma_sound_get_time_in_pcm_frames(pSource->pSound.get())) +
-	              pSource->behind;
-	return static_cast<double>(played) / ma_engine_get_sample_rate(&m_pState->m_engine);
+
+double AudioSystem::PlayPositionAt(
+    SourceHandle source, std::chrono::steady_clock::time_point time) const
+{
+	const Detail::Source *pSource = m_pState->Find(source);
+	if (pSource == nullptr)
+		return 0.0;
+
+	// Both of one moment: while a block is mixed the sound's own clock is ahead of the mixer's.
+	const double began = m_pState->m_clock.Between(
+	    [&]
+	    {
+		    return static_cast<double>(ma_engine_get_time_in_pcm_frames(&m_pState->m_engine)) -
+		           static_cast<double>(m_pState->PlayedFrames(*pSource));
+	    });
+	return (m_pState->m_clock.FrameAt(time) - began) / m_pState->m_sampleRate;
 }
 
 
@@ -3759,6 +3796,7 @@ void AudioSystem::Update()
 			m_pState->SendToModes(source);
 	}
 	++m_pState->m_updates;
+	m_pState->m_counters.clockSpread = m_pState->m_clock.Spread();
 	m_pState->m_roomsChanged = false;
 	m_pState->AskObstructions();
 	if (!m_pState->m_playlist.empty())

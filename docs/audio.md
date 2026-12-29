@@ -615,6 +615,42 @@ The [game](glossary.md#game) chooses which simulation events the player hears. T
 `Game::Hears` for each event it takes, and sends it as a cue only when the game says yes: the player's own trades,
 say, and not every trader's. The default answers no. Nothing else goes through `Hears`.
 
+### The time of a note
+
+A note played by [MIDI](ui.md#midi), a frame and a place in the music are set against each other by one clock, the
+machine's steady one (`std::chrono::steady_clock`). A note has its time by it, and the mixer says where a sound was at any time of it:
+
+```cpp
+const double place = audio.PlayPositionAt(music, note.at); // seconds into the music as the key was struck
+```
+
+`PlayPosition` steps on a block at a time, some 10 ms, and is where the mixer is now. `PlayPositionAt` is to a part of a sample, for a
+time gone by or to come. The device asks for its blocks in bursts and late, so the mixer's clock (`MixClock`) takes the
+mean of when the last 256 of them, some seconds, came, and starts again where a device has stood still for a tenth of a second.
+
+What it is exact to:
+
+| What | How exact | How it was found |
+| --- | --- | --- |
+| A note's time | 4 µs, at worst 64 | [Measured](ui.md#midi), 2026-12-30 |
+| The mixer's clock, from one note to the next | 0.08 ms, of blocks out by 5.4 | The suite: blocks as a sound server asks for them, 1024 frames at a time and up to 3 ms late, from a card 100 parts in a million fast |
+| The same on miniaudio's null device, in its first second, on a busy machine | 1.9 ms | Measured, 2026-12-30: the mean is of few blocks yet |
+| A real sound card's blocks | `AudioCounters::clockSpread` | Shown by the [sound lab](sample-game.md#the-sound-lab); not measured yet |
+| What was mixed against what is heard | Not known | Constant while the device runs: its buffers, some tens of milliseconds by how they are set. A game has its player tap along to find it, until JACK says ([J207](kanban/02-in-progress/audio-and-animation/p1-ft-j207-instruments-by-jack-and-midi.md)) |
+
+**Tempo** is `Time::MusicClock`: where the music is in crotchets at any time, how fast it goes, and when it will be at a place,
+which is what a note to be sent ahead needs. Whoever leads sets it, and whoever goes by it need not know who that is: a game playing a recording whose
+tempo it knows, from `PlayPositionAt`, or another's clock that is followed.
+
+```cpp
+Time::MusicClock clock;
+clock.Set(now, audio.PlayPositionAt(music, now) * tempo / 60.0, tempo);
+clock.SetTempo(*clock.TimeOf(64.0), 96.0); // slower from the 64th crotchet, with no jump
+```
+
+With no device the mixer begins with the clock, so a fed note's time is the seconds of output mixed since the clock's epoch,
+and a suite judges the same performance the same way each run.
+
 ### Sounds on entities
 
 `Audio::SoundSources` plays the presentation world's `SoundComponent`s, each a sound
@@ -1062,6 +1098,7 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/include/jettison/audio/DuckRules.h`: the duck rules' definitions; `src/DuckNode.h`, what
   lowers the buses in the mix.
 - `source/engine/audio/include/jettison/audio/SoundRanks.h`: the ranks' definition; `tests/RankTests.cpp`, their suite.
+- `source/engine/audio/src/MixClock.h`: the frame the mixer is at by the steady clock; `source/engine/time/include/jettison/time/MusicClock.h`, tempo and place in the music.
 - `source/engine/audio/src/PitchResampler.h`: what the mixer pitches a sound with, miniaudio's own sums in less time.
 - `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions, their doors, and what is heard of them where the listener is;
   `src/RoomNode.h`, the three heard in the mix.
@@ -1076,7 +1113,7 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
   `tests/ReverbTests.cpp`, its measures.
 - `source/engine/scene/include/jettison/scene/SimProxies.h`: `CarriedBy` and `CameraCarriedBy`.
 - `source/engine/app/include/jettison/app/Obstruction.h`: what stands before a sound, by a ray.
-- `source/engine/audio/tests/AudioTests.cpp`, `RoomTests.cpp` and `EchoTests.cpp`: the suite, mixed with no device.
+- `source/engine/audio/tests/AudioTests.cpp`, `ClockTests.cpp`, `RoomTests.cpp` and `EchoTests.cpp`: the suite, mixed with no device.
 - `source/engine/app/src/Application.cpp`: the shell's use (`InitAudio`, `DeliverCues`,
   `UpdateAudio`, the `volume` and `music` commands).
 - `source/external/CMakeLists.txt`: miniaudio's version and build options.
