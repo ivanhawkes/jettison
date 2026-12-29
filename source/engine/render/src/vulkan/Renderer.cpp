@@ -140,23 +140,20 @@ constexpr std::string_view kPictureSquare = "picture-square";
 constexpr std::size_t kPictureCorners = 4;
 
 // Every post program's push constants, and the output's: five vec4s, which each program reads as its
-// own (ssao.frag's parameters, output.frag's fade, settings, frame, lens and sequence grade, and so
-// on).
+// own (ssao.frag's parameters, output.frag's fade, settings, frame and sequence grade, and so on).
 struct PostPushConstants
 {
 	glm::vec4 first{0.0f};
 	glm::vec4 second{0.0f};
 	glm::vec4 third{0.0f};
 	glm::vec4 fourth{0.0f};
-	glm::vec4 fifth{0.0f};
 };
-static_assert(sizeof(PostPushConstants) == 80);
+static_assert(sizeof(PostPushConstants) == 64);
 static_assert(offsetof(PostPushConstants, first) == 0);
 static_assert(offsetof(PostPushConstants, second) == 16);
 static_assert(offsetof(PostPushConstants, third) == 32);
 static_assert(offsetof(PostPushConstants, fourth) == 48);
-static_assert(offsetof(PostPushConstants, fifth) == 64);
-constexpr std::uint32_t kPostBindings = 9;
+constexpr std::uint32_t kPostBindings = 7;
 
 // The first of the three of the soft shadows' in the frame's set (lighting.glsl).
 constexpr std::uint32_t kSoftShadowBinding = 28;
@@ -171,11 +168,7 @@ constexpr glm::vec2 kPixelCentre{0.5f, 0.5f};
 // The output pass's grade tables in its set: the scene's grade blended from, the one it blends to,
 // and the sequence's own.
 constexpr std::uint32_t kPostGradeFromBinding = 3;
-constexpr std::uint32_t kPostGradeSequenceBinding = 7;
-
-// The output pass's depth of field in its set: the gathered blur, and the copied depth.
-constexpr std::uint32_t kPostDepthOfFieldBinding = 5;
-constexpr std::uint32_t kPostLensLayersBinding = 8;
+constexpr std::uint32_t kPostGradeSequenceBinding = 5;
 
 // temporal_depths.comp's workgroup, pixels on a side.
 constexpr std::uint32_t kTemporalDepthsGroup = 8;
@@ -1449,7 +1442,8 @@ void Renderer::CreatePassList()
 	// The particles that are light alone, over a copy of the frame the resolve made: the next frame's
 	// history is without them, so what they pass over keeps its own. The copy is made where the scene
 	// was drawn, which nothing reads after the resolve, and the passes after read it in the frame's
-	// place (PresentFrom). Recorded in a frame with any.
+	// place (PresentFrom). Recorded in a frame with any, and the copy in one with a lens, whose blur is
+	// laid over it.
 	m_lightCopyPass = m_passes.AddPass(
 	    "particle-light-copy", PassKind::Transfer,
 	    {{m_hdrResource, Usage::TransferRead}, {m_sceneColourResource, Usage::TransferWrite}});
@@ -1482,6 +1476,24 @@ void Renderer::CreatePassList()
 		     {m_deformedResource, Usage::StorageReadFragment},
 		     {m_structuresResource, Usage::StructuresReadFragment}});
 
+	// A cinematic's depth of field: the finished frame gathered at half its size over each pixel's
+	// circle of confusion, from its depth, and laid over the copy of
+	// it before bloom is taken. Recorded in a frame a sequence shows one in.
+	m_depthOfFieldPass = m_passes.AddPass(
+	    "depth-of-field", PassKind::Graphics,
+	    readsFrame(
+	        {{m_hdrResource, Usage::SampledFragment},
+	         {m_depthCopyResource, Usage::SampledFragment},
+	         {m_motionResource, Usage::SampledFragment},
+	         {m_depthOfFieldResource, Usage::ColorAttachment}}));
+	m_depthOfFieldMixPass = m_passes.AddPass(
+	    "depth-of-field-mix", PassKind::Graphics,
+	    {{m_depthOfFieldResource, Usage::SampledFragment},
+	     {m_depthCopyResource, Usage::SampledFragment},
+	     {m_motionResource, Usage::SampledFragment},
+	     {m_stencilCopyResource, Usage::StencilRead},
+	     {m_sceneColourResource, Usage::ColorAttachment}});
+
 	// Bloom: down the chain from the frame, then back up it, each level adding the one below. Each
 	// step is a pass of its own, so the plan orders a level's reads after its writes; recorded in a
 	// frame with bloom on.
@@ -1500,17 +1512,6 @@ void Renderer::CreatePassList()
 		    {{m_bloomResources[level + 1], Usage::SampledFragment},
 		     {m_bloomResources[level], Usage::ColorAttachment}});
 
-	// A cinematic's depth of field: the finished frame gathered at half its size over each pixel's
-	// circle of confusion, from its depth, which the output pass mixes in. Recorded in a
-	// frame a sequence shows one in.
-	m_depthOfFieldPass = m_passes.AddPass(
-	    "depth-of-field", PassKind::Graphics,
-	    readsFrame(
-	        {{m_hdrResource, Usage::SampledFragment},
-	         {m_depthCopyResource, Usage::SampledFragment},
-	         {m_motionResource, Usage::SampledFragment},
-	         {m_depthOfFieldResource, Usage::ColorAttachment}}));
-
 	// The other views, each with a plan of its own (m_viewPlans), with every pass of this one before it
 	// done and none after it begun: RecordViews orders that itself. And the last pass of theirs, their
 	// finished frame onto a screen, whose image ScreenRenderer orders.
@@ -1521,9 +1522,6 @@ void Renderer::CreatePassList()
 	        {{m_hdrResource, Usage::SampledFragment},
 	         {m_bloomResources[0], Usage::SampledFragment},
 	         {m_stencilCopyResource, Usage::StencilRead},
-	         {m_depthOfFieldResource, Usage::SampledFragment},
-	         {m_depthCopyResource, Usage::SampledFragment},
-	         {m_motionResource, Usage::SampledFragment},
 	         {m_exposureResource, Usage::StorageReadFragment}}));
 	m_outputPass = m_passes.AddPass(
 	    "output", PassKind::Graphics,
@@ -1531,9 +1529,6 @@ void Renderer::CreatePassList()
 	        {{m_hdrResource, Usage::SampledFragment},
 	         {m_bloomResources[0], Usage::SampledFragment},
 	         {m_stencilCopyResource, Usage::StencilRead},
-	         {m_depthOfFieldResource, Usage::SampledFragment},
-	         {m_depthCopyResource, Usage::SampledFragment},
-	         {m_motionResource, Usage::SampledFragment},
 	         {m_exposureResource, Usage::StorageReadFragment},
 	         {m_swapchainResource, Usage::ColorAttachment},
 	         {m_uiStencilResource, Usage::StencilAttachment}}));
@@ -2310,12 +2305,12 @@ void Renderer::WritePostSets()
 		    {kPostOutput, kPostGradeFromBinding, m_gradeFrom.view, true},
 		    {kPostOutput, kPostGradeFromBinding + 1, m_gradeTo.view, true},
 		    {kPostOutput, kPostGradeSequenceBinding, m_gradeSequence.view, true},
-		    {kPostOutput, kPostDepthOfFieldBinding, m_pView->targets.depthOfField.view, true},
-		    {kPostOutput, kPostDepthOfFieldBinding + 1, m_pView->targets.depthCopySampleView, false},
 		    {kPostDepthOfField, 0, hdr, true},
 		    {kPostDepthOfField, 1, m_pView->targets.depthCopySampleView, false},
 		    {kPostDepthOfField, 2, m_pView->targets.motion.view, false},
-		    {kPostOutput, kPostLensLayersBinding, m_pView->targets.motion.view, false},
+		    {kPostDepthOfFieldMix, 0, m_pView->targets.depthOfField.view, true},
+		    {kPostDepthOfFieldMix, 1, m_pView->targets.depthCopySampleView, false},
+		    {kPostDepthOfFieldMix, 2, m_pView->targets.motion.view, false},
 		};
 		for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 		{
@@ -2757,6 +2752,13 @@ void Renderer::CreatePipelines()
 	m_outlineMotionPipeline = m_pPipelines->Ask({"outlines_motion", outlines, m_postLayout});
 	post.colorFormat = kHdrFormat;
 	m_depthOfFieldPipeline = m_pPipelines->Ask({"depth_of_field", post, m_postLayout});
+	RenderState mix = post;
+	mix.stencilFormat = m_depthFormat;
+	mix.stencilTest = true;
+	mix.stencilCompare = VK_COMPARE_OP_EQUAL;
+	mix.stencilCompareMask = kStencilUnprocessed;
+	mix.blend = BlendMode::Alpha;
+	m_depthOfFieldMixPipeline = m_pPipelines->Ask({"depth_of_field_mix", mix, m_postLayout});
 
 	RenderState output = post;
 	output.colorFormat = m_pSwapchain->GetImageFormat();
@@ -3122,7 +3124,9 @@ void Renderer::WriteFrame(
 	if (IsWindowView())
 	{
 		m_lensRefused = lensRefused;
-		m_depthOfFieldShown = lensRefused ? 0.0f : m_depthOfField;
+
+		// The rays' debug view is drawn over the frame, and not over its copy.
+		m_depthOfFieldShown = lensRefused || m_debugView == DebugView::Rays ? 0.0f : m_depthOfField;
 	}
 	if (const Scene::SkyComponent *pSky = FindSky(sceneRegistry))
 		constants.sky = PackSky(*pSky);
@@ -4613,7 +4617,7 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 	m_frameStats.transparentBatches = static_cast<std::uint32_t>(m_pView->transparentBatches.size());
 	m_pView->viewInstances = m_pView->instanceDraws.size();
 	TakeOutParticleLight(draws);
-	PresentFrom(m_pView->frameParticleLight);
+	PresentFrom(m_pView->frameParticleLight || HasLens());
 	for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 		join(m_pView->shadowBatches[cascade], m_listInstances[1 + cascade]);
 
@@ -6511,7 +6515,7 @@ void Renderer::RecordPasses(
 		}
 		else if (planned.pass == m_lightCopyPass)
 		{
-			if (m_pView->frameParticleLight)
+			if (m_pView->frameParticleLight || HasLens())
 				RecordFrameCopy(commandBuffer);
 		}
 		else if (planned.pass == m_particleLightPass)
@@ -6640,8 +6644,8 @@ void Renderer::RecordPasses(
 			RecordOutlines(viewFrame, commandBuffer, false);
 		else if (planned.pass == m_lensLayersPass)
 			RecordLensLayers(viewFrame, commandBuffer);
-		else if (planned.pass == m_depthOfFieldPass)
-			RecordDepthOfField(viewFrame, commandBuffer);
+		else if (planned.pass == m_depthOfFieldPass || planned.pass == m_depthOfFieldMixPass)
+			RecordDepthOfField(viewFrame, commandBuffer, planned.pass == m_depthOfFieldMixPass);
 		else if (planned.pass == m_viewsPass)
 			RecordViews(frame, commandBuffer);
 		else if (planned.pass == m_viewOutputPass)
@@ -6711,7 +6715,7 @@ void Renderer::RecordViewOutput(const ViewFrame &frame, VkCommandBuffer commandB
 	// cinematic's bars, lens and grade. The image encodes what is written.
 	const PostPushConstants output{
 	    glm::vec4{0.0f}, glm::vec4{0.0f, m_bloom, 0.0f, m_grade.Strength()},
-	    glm::vec4{0.0f, m_grade.FromStrength(), m_grade.Mix(), 0.0f}, glm::vec4{0.0f}, glm::vec4{0.0f}};
+	    glm::vec4{0.0f, m_grade.FromStrength(), m_grade.Mix(), 0.0f}, glm::vec4{0.0f}};
 	m_pScreens->RecordView(
 	    commandBuffer, m_currentFrame, m_pView->screen,
 	    [&]
@@ -7866,7 +7870,6 @@ void Renderer::RecordOutput(const ViewFrame &frame, VkCommandBuffer commandBuffe
 	    glm::vec4{
 	        m_letterbox, m_grade.FromStrength(), m_grade.Mix(),
 	        mean && m_pMean->Restarts() ? 1.0f : 0.0f},
-	    glm::vec4{m_focus, m_fNumber, m_depthOfFieldShown, 0.0f},
 	    glm::vec4{m_grade.SequenceStrength(), m_grade.SequenceWeight(), 0.0f, 0.0f}};
 	if (mean)
 	{
@@ -7907,8 +7910,7 @@ void Renderer::RecordOutput(const ViewFrame &frame, VkCommandBuffer commandBuffe
 		        static_cast<float>(half.extent.height), 0.0f, 1.0f};
 		    vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 		    vkCmdSetScissor(commandBuffer, 0, 1, &half);
-		    output.fourth = glm::vec4{0.0f};
-		    output.fifth.z = viewport.x;
+		    output.fourth = glm::vec4{0.0f, 0.0f, viewport.x, 0.0f};
 		    const std::array<VkDescriptorSet, 2> own{
 		        view.frames[view.turn].frameSet, view.postSets[view.turn][kPostOutput]};
 		    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_outputPipeline);
@@ -8232,16 +8234,19 @@ void Renderer::RecordLensLayers(const ViewFrame &frame, VkCommandBuffer commandB
 }
 
 
-void Renderer::RecordDepthOfField(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordDepthOfField(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool mix) const
 {
 	if (!HasLens())
 		return;
 	FullscreenPass pass;
-	pass.target = m_pView->targets.depthOfField.view;
-	pass.extent = m_pView->targets.depthOfFieldExtent;
-	pass.pipeline = m_depthOfFieldPipeline;
-	pass.set = kPostDepthOfField;
-	pass.first = {m_focus, m_fNumber, 0.0f, 0.0f};
+	pass.target = mix ? VkImageView{m_pView->targets.sceneColourView}
+	                  : VkImageView{m_pView->targets.depthOfField.view};
+	pass.extent = mix ? m_pView->targets.extent : m_pView->targets.depthOfFieldExtent;
+	pass.pipeline = mix ? m_depthOfFieldMixPipeline : m_depthOfFieldPipeline;
+	pass.set = mix ? kPostDepthOfFieldMix : kPostDepthOfField;
+	pass.first = {m_focus, m_fNumber, m_depthOfFieldShown, 0.0f};
+	pass.load = mix;
+	pass.stencil = mix;
 	RecordFullscreen(frame, commandBuffer, pass);
 }
 

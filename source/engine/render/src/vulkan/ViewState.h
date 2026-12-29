@@ -77,6 +77,7 @@ enum PostSet : std::uint32_t
 	kPostGlossyBlur,
 	kPostHaze,
 	kPostDepthOfField,
+	kPostDepthOfFieldMix,
 	kPostOutput,
 	kPostSetCount
 };

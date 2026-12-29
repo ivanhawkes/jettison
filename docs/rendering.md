@@ -120,7 +120,7 @@ flowchart TD
     exposure["exposure,<br/>exposure-readback"]
     cpu --> screens --> exposure --> deform --> shadows --> stills --> prepass --> pyramid --> plants --> reset --> bounds --> lights --> particles --> ao --> opaque
     particles -.-> shafts -.-> opaque
-    opaque --> outlines --> temporal --> bloom --> dof --> output --> readback
+    opaque --> outlines --> temporal --> dof --> bloom --> output --> readback
     opaque -.-> copy -.-> outlines
 ```
 
@@ -177,13 +177,12 @@ The passes, by the names `Renderer::CreatePassList` gives them:
     make the frame out of this one's samples and the last frame, the outlines' edges smoothed with the rest. While a sequence
     shows a lens **`lens-layers`** (graphics), before the last, lays the [depths of what is transparent](rendering-effects.md#what-is-transparent).
     **`exposure-meter`** (compute, `meter`) then measures it, where the scene's exposure adapts.
-12. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
-13. **`depth-of-field`** (graphics). At half the frame's size, a cinematic's blur gathered over each
+12. **`depth-of-field`** and **`depth-of-field-mix`** (graphics). At half the frame's size, a cinematic's blur gathered over each
     pixel's circle of confusion, from its depth, and a nearer surface's spread over it, its
-    cover in the alpha; recorded only while a sequence shows a lens
+    cover in the alpha; then that over a copy of the frame. Recorded only while a sequence shows a lens
     ([depth of field](rendering-effects.md#depth-of-field)).
-14. **`output`** (graphics). The tonemap into the sRGB swapchain image, with the depth
-    of field's blur mixed in and bloom added where the stencil allows; then the colour grade, the
+13. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
+14. **`output`** (graphics). The tonemap into the sRGB swapchain image, with bloom added where the stencil allows; then the colour grade, the
     fade and a cinematic's letterbox; then the game UI's overlay, clipped where RmlUi masks it by a
     stencil of the pass's own ([clipping](ui.md#the-game-ui)), and the dev tools over it. A frame
     whose UI has layers draws the scene into a target of the overlay's instead, composites the

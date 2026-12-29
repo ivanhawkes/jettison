@@ -290,8 +290,8 @@ uint ObjectOutline(float objectId)
 
 // Depth of field (a cinematic's, docs/rendering-effects.md, "Depth of field"): a thin lens's circle of
 // confusion, the disc a point off the focus blurs to, from its depth. A pass at half the
-// frame's size gathers the frame over each pixel's circle, and the output pass mixes that over the
-// frame by each pixel's own. The lens is a camera's with a full-frame sensor whose focal length gives
+// frame's size gathers the frame over each pixel's circle, and depth_of_field_mix.frag mixes that over
+// the frame by each pixel's own. The lens is a camera's with a full-frame sensor whose focal length gives
 // the projection's vertical field of view, stopped down to an f-number, as a cinematographer sets it.
 
 // The sensor's height in metres: a full-frame still camera's, 36 x 24 mm, so an f-number blurs a field
@@ -375,7 +375,7 @@ const int kDofNearProbes = 16;
 // How much wider in pixels a near surface's circle is than a pixel's when it spreads over it: by a
 // texel of the half-size blur, no wider than the blur's own filtering.
 const float kDofNearRadius = 2.0f;
-// The near field's share of a pixel from which the output pass shows the gathered blur alone, rather
+// The near field's share of a pixel from which the mix shows the gathered blur alone, rather
 // than mixing it over the frame's own pixel.
 const float kDofNearOpaque = 0.25f;
 

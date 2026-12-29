@@ -45,9 +45,9 @@ flowchart LR
     bloom["bloom-down-1..5<br/>bloom-up-4..1"]
     outlines["outline-seeds,<br/>outline-flood-16..1,<br/>outlines"]
     temporal["temporal-depths to<br/>temporal-resolve,<br/>lens-layers (a shot's lens),<br/>particle-light"]
-    dof["depth-of-field<br/>(half size, a shot's lens)"]
-    output["output<br/>depth of field and bloom mix,<br/>tonemap, grade, fade, bars, UI"]
-    prepass --> particles --> ao --> opaque --> outlines --> temporal --> bloom --> dof --> output
+    dof["depth-of-field<br/>(half size, a shot's lens),<br/>depth-of-field-mix"]
+    output["output<br/>bloom mix,<br/>tonemap, grade, fade, bars, UI"]
+    prepass --> particles --> ao --> opaque --> outlines --> temporal --> dof --> bloom --> output
     opaque -.-> copy -.-> transparent -.-> outlines
     opaque -.-> transparent
 ```
@@ -585,8 +585,8 @@ checks the view position recovered from reversed depth, the occlusion of a flat 
 corner, the bloom filters, the jump flood against a search of every seed, and depth of field's
 circle of confusion.
 
-A cinematic's depth of field is mixed in by the output pass before the tonemap; the colour grade and
-its letterbox bars belong to the output pass after it.
+A cinematic's depth of field is mixed over the frame before the bloom chain reads it, so a lamp out of focus glows as wide as it is drawn; the
+colour grade and its letterbox bars belong to the output pass after both.
 
 ### Ambient occlusion
 
@@ -772,7 +772,7 @@ at *s* and stopped to *N*, blurs to a circle `f² / (N (s − f)) × |1 − s / 
 *s* × depth / near. The lens is kept as three factors, `f² / N`, `1 / (s − f)` and
 `s / (s − f)`, multiplied by the depth's term last. There is none at the focus; behind it
 the circle grows towards the one at infinity, which the sky has, and before it without bound, to a
-radius of 16 pixels (`kDofMaxRadius`). Three passes draw it:
+radius of 16 pixels (`kDofMaxRadius`). Four passes draw it:
 
 - **`lens-layers`**, at the frame's size, after the temporal resolve: [what is transparent](#what-is-transparent) drawn again for its depth alone.
 - **`depth-of-field`**, at half the frame's size, after the outlines: each pixel gathers the HDR
@@ -789,20 +789,20 @@ radius of 16 pixels (`kDofMaxRadius`). Three passes draw it:
   alpha. The render suite holds the cover of an edge to a disc's blur of it: half at the edge, none
   past the circle. A probe only finds what lies on it, so a near surface narrower than the gaps
   between probes is missed by a pixel it would spread over.
-- **`output`** mixes the blur over the frame by each full-size pixel's own circle, from none at a
+- **`depth-of-field-mix`** lays the blur over a copy of the frame by each full-size pixel's own circle, from none at a
   radius of half a pixel to the blur alone at one and a half (`DofBlend`), or by the near field's
-  cover, the blur alone from a cover of a quarter (`DofShown`), before bloom is added. Below a
+  cover, the blur alone from a cover of a quarter (`DofShown`). Below a
   quarter the near blur's thin fringe is mixed by its cover over a quarter, a little fainter than its
   cover, which saves the near field a target of its own.
   An edge in focus keeps the frame's own pixels. A pixel the stencil marks as unprocessed is left
-  sharp.
+  sharp. The copy is the one the particles that are light alone are drawn over, since the frame itself is what temporal
+  anti-aliasing goes on from; bloom and the output pass read it in the frame's place.
 
 The shell gives the renderer the playing sequence's lens each frame (`IRenderer::SetDepthOfField`):
 its focus, its f-number and how much of its blur is shown. That amount is blended as the camera is:
 in over the first shot's blend, out over the blend out, and between a shot with a lens and one
 without, the share of the blend that is the shot with one; between two lenses the focus and the
-f-number are blended. Outside a sequence the amount is 0, the pass records nothing and the output
-pass reads none of it, so the frame is the same to the bit. The render suite holds the arithmetic to
+f-number are blended. Outside a sequence the amount is 0, no pass of it records anything and what follows reads the frame, so the frame is the same to the bit. The render suite holds the arithmetic to
 a 50 mm lens at f/2 worked by hand, and the `depth-of-field` reference frame draws both passes: the
 test content's focus sequence, a 15-degree lens at f/1.4 on the orbit scene's shuttle, sharp, with
 the station and Ostra behind it blurred. The `depth-of-field-near` frame draws the near field: the
@@ -1209,7 +1209,7 @@ canopy in each outline style's shape), which the `canopy` frame holds.
   half-size mode: [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
 - Depth of field's near field is found by probes, so a thin near surface between them does not
   spread, and its fringe below a quarter's cover is faint; a pixel is blurred by one circle, so what is seen through
-  dense smoke or a bright reflection is blurred with it; bloom is taken from the frame before its blur:
+  dense smoke or a bright reflection is blurred with it:
   [depth of field](#depth-of-field).
 - Rendering items not yet placed: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).
 - Screen-space reflections are out by decision, not open work.

@@ -10,19 +10,13 @@
 // The resolved HDR target, linear light in the display's whites (exposure.glsl); the bloom chain's top level, which holds every level's
 // light (post.glsl's ApplyBloom); the stencil, where post-processing leaves a pixel alone; and the
 // colour grade's tables, from the display's encoded colours to the graded ones (render/ColourGrade.h):
-// the scene's grade blended from, and the one it blends to; depth of field's blur, at half size
-// (depth_of_field.frag), and the depth it is mixed in by; and a sequence's own grade.
+// the scene's grade blended from, and the one it blends to; and a sequence's own grade.
 layout(set = 1, binding = 0) uniform sampler2D hdrColor;
 layout(set = 1, binding = 1) uniform sampler2D bloom;
 layout(set = 1, binding = 2) uniform usampler2D stencil;
 layout(set = 1, binding = 3) uniform sampler3D gradeFrom;
 layout(set = 1, binding = 4) uniform sampler3D grade;
-layout(set = 1, binding = 5) uniform sampler2D depthOfField;
-layout(set = 1, binding = 6) uniform sampler2D sceneDepth;
-layout(set = 1, binding = 7) uniform sampler3D sequenceGrade;
-// How deep what is transparent is (lens_layer.glsl).
-layout(set = 1, binding = 8) uniform sampler2D lensLayers;
-#include "lens.glsl"
+layout(set = 1, binding = 5) uniform sampler3D sequenceGrade;
 
 #if defined(ADDS_SAMPLE) || defined(SHOWS_MEAN)
 // A recorded frame's samples, their light summed as it was before any exposure, and how many they are in alpha
@@ -41,8 +35,6 @@ layout(push_constant) uniform Output
 	// from, 0 for none; z: the share of the grade blended to in the mix, 1 for all of it; w: 1 where a
 	// sample is the first of its mean.
 	vec4 frame;
-	// Depth of field: x the focus in metres, y the f-number, z how much of it is shown, 0 for none.
-	vec4 lens;
 	// A sequence's own grade: x its strength, y its weight over the scene's, 0 for none; z: where in the
 	// window its picture starts, in pixels from the left, 0 but for the second of two halves.
 	vec4 sequenceGrade;
@@ -51,26 +43,13 @@ layout(push_constant) uniform Output
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out vec4 outColor;
 
-// The scene's light through the lens and with its bloom, in the display's whites.
+// The scene's light with its bloom, in the display's whites.
 vec3 SceneLight(ivec2 pixel)
 {
 	vec3 scene = texture(hdrColor, fragUv).rgb;
 	float strength = outputSettings.settings.y;
-	float lensShown = outputSettings.lens.z;
-	if ((strength > 0.0 || lensShown > 0.0) &&
-	    (texelFetch(stencil, pixel, 0).r & kStencilUnprocessed) == 0u)
-	{
-		// The blur by this pixel's own circle, so an edge in focus is as sharp as the frame's.
-		if (lensShown > 0.0)
-		{
-			vec3 lens = LensOf(outputSettings.lens.x, outputSettings.lens.y);
-			float radius = abs(CircleAt((vec2(pixel) + 0.5) / vec2(textureSize(sceneDepth, 0)), lens));
-			vec4 blur = texture(depthOfField, fragUv);
-			scene = mix(scene, blur.rgb, DofShown(radius, blur.a) * lensShown);
-		}
-		if (strength > 0.0)
-			scene = ApplyBloom(scene, texture(bloom, fragUv).rgb, strength);
-	}
+	if (strength > 0.0 && (texelFetch(stencil, pixel, 0).r & kStencilUnprocessed) == 0u)
+		scene = ApplyBloom(scene, texture(bloom, fragUv).rgb, strength);
 	return max(scene, vec3(0.0));
 }
 

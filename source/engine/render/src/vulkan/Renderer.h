@@ -1237,7 +1237,9 @@ class Renderer : private GradeTables
 	// in, which nothing reads after the resolve.
 	void RecordLensLayers(const ViewFrame &frame, VkCommandBuffer commandBuffer);
 
-	void RecordDepthOfField(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
+	// The blur, or its mixing over the frame's copy, which bloom and what follows read in the frame's
+	// place.
+	void RecordDepthOfField(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool mix) const;
 
 	// The outlines of the draws the view keeps, each draw's index among them, and their list into the
 	// slot's outline buffer.
@@ -1452,6 +1454,7 @@ class Renderer : private GradeTables
 	PipelineRef m_exposurePipeline;
 	PipelineRef m_meterPipeline;
 	PipelineRef m_depthOfFieldPipeline;
+	PipelineRef m_depthOfFieldMixPipeline;
 	PipelineRef m_skyPipeline;
 
 	// The bodies' air and rings over the sky, after it (atmosphere.frag).
@@ -1805,6 +1808,7 @@ class Renderer : private GradeTables
 	uint32_t m_shaftsPass{kNoPass};
 	uint32_t m_lensLayersPass{0};
 	uint32_t m_depthOfFieldPass{0};
+	uint32_t m_depthOfFieldMixPass{0};
 	uint32_t m_viewsPass{0};
 	uint32_t m_viewOutputPass{0};
 	uint32_t m_outputPass{0};
