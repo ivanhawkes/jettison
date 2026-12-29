@@ -1,4 +1,5 @@
 #include <jettison/input/Midi.h>
+#include <jettison/input/MidiFollower.h>
 
 #include <doctest/doctest.h>
 
@@ -321,4 +322,34 @@ TEST_CASE("MIDI: two instruments of one name are both heard, and the one that is
 	CHECK(midi.Connected(port));
 	right.Note(false, 80, 64);
 	CHECK(TakeAll(midi, 1).size() == 1);
+}
+
+
+TEST_CASE("MIDI: a clock that comes by a port is followed")
+{
+	if (!HasSequencer())
+	{
+		MESSAGE("not checked: the machine has no MIDI sequencer");
+		return;
+	}
+	const std::string name = NameOf("drums");
+	const Instrument drums{name};
+	MidiInput midi;
+	MidiFollower follower{midi.Open(name + " MIDI 1")};
+	constexpr int kTicks = 96;
+	drums.Control(SNDRV_SEQ_EVENT_START, 0, 0);
+	const Clock::time_point start = Clock::now() + 1ms;
+	for (int tick = 0; tick < kTicks; ++tick)
+	{
+		std::this_thread::sleep_until(start + tick * 5ms);
+		drums.Control(SNDRV_SEQ_EVENT_CLOCK, 0, 0);
+	}
+	for (const MidiMessage &message : TakeAll(midi, kTicks + 1))
+		follower.Hear(message);
+	CHECK(follower.Runs());
+	CHECK(follower.Locked());
+
+	// Roughly, for this process may have been kept waiting.
+	CHECK(follower.Tempo() == doctest::Approx(500.0).epsilon(0.1));
+	CHECK(follower.Music().PlaceAt(start + kTicks * 5ms).value() == doctest::Approx(4.0).epsilon(0.05));
 }

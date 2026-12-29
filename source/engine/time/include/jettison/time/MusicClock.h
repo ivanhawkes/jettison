@@ -36,7 +36,8 @@ class MusicClock
 	// back and will be there again. Nothing where it never is, as for one past where it stands.
 	std::optional<Clock::time_point> TimeOf(double place) const;
 
-	// A leader that corrects itself each crotchet is remembered for two minutes at 120 a minute.
+	// A leader that corrects itself each crotchet is remembered for two minutes at 120 a minute, and
+	// another's MIDI clock, at each of its ticks, for five seconds.
 	static constexpr std::size_t kKept = 256;
 
   private:

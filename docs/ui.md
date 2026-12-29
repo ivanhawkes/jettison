@@ -285,6 +285,59 @@ It is the kernel's sequencer, `/dev/snd/seq` ([why](decisions.md#ui-input-and-lo
 every program that plays MIDI by ALSA. A Bluetooth instrument that PipeWire alone has, or a program that has only JACK's MIDI, is not heard.
 The [sound lab](sample-game.md#the-sound-lab) shows what comes.
 
+### Following another's clock
+
+A drum machine or a sequencer leads by a MIDI clock: 24 ticks a crotchet, with start, stop, continue and song position. `Input::MidiFollower` (`input/MidiFollower.h`)
+makes of one port's a tempo and a place in the music, a [`Time::MusicClock`](audio.md#the-time-of-a-note), by which a note is judged or a sound given its time as by the game's own:
+
+```cpp
+Input::MidiFollower follower{midi.Open("MidiSport 4x4 MIDI 2"), Input::WhenLost::Stop};
+const auto now = std::chrono::steady_clock::now(); // before the Take
+for (const Input::MidiMessage &message : midi.Take())
+	follower.Hear(message);
+follower.Update(now);
+follower.Music().TimeOf(16.0); // when the 17th crotchet will be, once it was started
+```
+
+- **One tempo of many ticks.** A line is fitted to them: at first to all there have been, and from two crotchets on it is a phase-locked loop of the second order. It is
+  `Locked` from half a crotchet on.
+- **A tick far off the line is left out until three say why**: ticks were lost, and are counted, or the tempo has changed, and the line is laid anew from where it did.
+- **The music never jumps for it.** It goes a little faster or slower and is where the clock has it within a semiquaver or two. It jumps by what it is told alone: the first tick after a start is its beginning, after
+  a continue the tick after the last before the stop, and after a song position that place, as MIDI 1.0 has them. `PlaceAt` is nothing until then; the tempo is known before, from gear that ticks as it stands.
+- **No tick for half a second**, by its fault or the cable's, is warned of once. `WhenLost::GoOn` keeps the last tempo, and as ticks come again counts those there would have been, so that it is on the beat
+  still if the gear kept its tempo; `WhenLost::Stop` stands until a start or a continue. Gear that was stopped first may be silent.
+- **Never lead on a port that is followed**: MIDI output is not there yet, and is to refuse it.
+
+How far the music is from the gear's own, by the suite, in milliseconds, over eight runs of 2000 ticks at 120 a minute (2026-12-30):
+
+| What is fed | Mostly (root mean square) | At worst |
+| --- | --- | --- |
+| Even ticks | 0.00 | 0.00 |
+| A sequencer's, each up to 0.3 out (the [worst sent by a Pioneer Squid](https://www.innerclocksystems.com/litmus)) | 0.04 | 0.14 |
+| The same by USB, which asks each millisecond and so is half of one late | 0.50 | 0.78 |
+| A computer's, spread by 1 ([the middle of 15 programs](https://simntonic.com/blogs/blog/how-much-does-u-sync-2-0-reduce-your-daw-s-midi-clock-jitter)) | 0.24 | 0.95 |
+| A computer's, spread by 2.1 | 0.50 | 2.0 |
+| A computer's, spread by 5, the worst of them | 1.2 | 4.8 |
+| Ten ticks lost, up to six in a row, by USB; of a computer's, 1; and 2.1 | 0.51; 0.24; 0.50 | 0.78; 0.95; 2.0 |
+
+A change of tempo, by USB and of a computer's with 1 ms, in the time it takes and two crotchets after; from then on it is as above but for the longer ones, 1.2 and 1.9 at worst:
+
+| Tempo | At worst, by USB | At worst, a computer's |
+| --- | --- | --- |
+| At once, 120 to 125 | 3.6 | 4.5 |
+| At once, 120 to 140 | 8.1 | 10 |
+| At once, 140 to 100 | 29 | 30 |
+| At once, 60 to 120 | 31 | 32 |
+| At once, 120 to 60 | 124 | 125 |
+| In 4 crotchets, 100 to 140 | 4.5 | 6.8 |
+| In 16 crotchets, 100 to 140 | 2.9 | 4.6 |
+| In 64 crotchets, 140 to 100 | 1.4 | 3.4 |
+
+At a steady tempo the music's speed strays by 0.14 % by USB and 0.5 % by a computer's, at worst: 2 and 8 cents, were a recording to be played by it.
+
+What it cannot do: half the tempo at once looks like lost ticks until the third, so the music is ahead by then. A tick lost in the first half crotchet is not seen, and leaves the music one behind until the next start.
+Gear that ticks only once it is started has no tempo at its first tick, and the music stands until the second.
+
 ### Bindings as settings
 
 Bindings are written as text, which is what the settings file and the console's `bind` hold:
@@ -1069,7 +1122,7 @@ to be is in [history](history.md).
 
 - Module `input` (`source/engine/input`): `input/Actions.h` (`InputSystem`, actions and
   contexts), `input/InputCode.h` (codes, `Binding`, the text form), `input/Joysticks.h`
-  (`JoystickMap`), `input/Midi.h` (`MidiInput`), `src/MidiSequencer.h` (the kernel's). Tests: `InputTests.cpp`, `JoystickTests.cpp`, `MidiTests.cpp`.
+  (`JoystickMap`), `input/Midi.h` (`MidiInput`), `input/MidiFollower.h`, `src/MidiSequencer.h` (the kernel's). Tests: `InputTests.cpp`, `JoystickTests.cpp`, `MidiTests.cpp`, `MidiFollowerTests.cpp`.
 - Rumble, in `app`: `app/Rumble.h` (`Shake`, `Rumble`), `src/PadMotors.h`. Tests: `RumbleTests.cpp`, `PadMotorsTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
   `ui/DataModel.h`, `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),

@@ -237,6 +237,7 @@ flowchart TB
     scene --> animation
     scene --> sim
     input --> core
+    input --> time
     geometry --> math
     geometry --> serialise
     serialise --> reflect

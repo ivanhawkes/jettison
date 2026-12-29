@@ -640,7 +640,7 @@ What it is exact to:
 
 **Tempo** is `Time::MusicClock`: where the music is in crotchets at any time, how fast it goes, and when it will be at a place,
 which is what a note to be sent ahead needs. Whoever leads sets it, and whoever goes by it need not know who that is: a game playing a recording whose
-tempo it knows, from `PlayPositionAt`, or another's clock that is followed.
+tempo it knows, from `PlayPositionAt`, or [another's clock that is followed](ui.md#following-anothers-clock).
 
 ```cpp
 Time::MusicClock clock;

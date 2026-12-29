@@ -1752,6 +1752,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **MIDI is in `input`, and its messages are the game's to take** (2026-12-30, J207). It needs the mixer's clock for nothing, each having its time by the
   steady one, so `audio` and `input` do not know each other. It is no `InputSystem` device: an action is read once a frame and has no time.
   The shell makes none, so a game that wants none has no thread and no port for it. [MIDI](ui.md#midi)
+- **Another's MIDI clock is followed by a line fitted to its ticks, and what is off it is explained before it is believed** (2026-12-30, J207; that the engine follows is the user's). The line is the least squares one, tick by tick,
+  which with its gains held is a phase-locked loop of the second order: it locks as fast as can be, and is steady after. That loop alone will not do: one steady against a computer's jitter
+  is 10 ms and more late in a change of tempo, and a lost tick pulls it out for a crotchet and leaves the place wrong for good. So Page's test (1954) finds that ticks are out by more than jitter, and whether they
+  are late by whole ticks or by more each time says which it is. The noise is measured, since gear's goes from 0.04 ms to 5. Its numbers are best guesses, tried on simulated gear and not yet on any real.
+  It is in `input`, which so needs `time`, and `time` stays free of MIDI. A clock that falls silent leaves the music going unless the game asks otherwise: a loose cable should not end a performance. One that asks
+  for a stop has it stand until it is started again, where the gear got to meanwhile being a guess. [Following another's clock](ui.md#following-anothers-clock)
 - **A game replaces the shell's defaults, and its own screen edits the bindings** (2026-12-13, the
   user's; J120). The shell's actions are ordinary ones in the input system, so a game sets its
   defaults and lists them among its own controls; the engine has no controls screen.
