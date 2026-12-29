@@ -2621,14 +2621,13 @@ void Application::Tick()
 		    Core::Severity::Info, kShell, "Screenshot at frame {}, fixed time {:.6f} s{}", m_frameIndex,
 		    m_fixedTime, sequences);
 	}
-	FinishFrame();
+	FinishFrame(Profile::EndFrame());
 	FrameMark;
 }
 
 
-void Application::FinishFrame()
+void Application::FinishFrame(const Profile::Frame &frame)
 {
-	const Profile::Frame frame = Profile::EndFrame();
 	const bool amongSlowest =
 	    m_arguments.benchmarkFrames != 0 && m_benchmarkFrame > kBenchmarkWarmUp &&
 	    (m_slowestFrames.size() < kSlowestFramesSaid || frame.seconds > m_slowestFrames.back().first);

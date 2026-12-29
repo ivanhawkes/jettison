@@ -23,7 +23,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -187,19 +186,15 @@ struct ApplicationProbe
 	}
 
 
-	// A frame that does nothing but wait this long under an event, ended as Tick ends one: the last of
-	// so many of a benchmark's.
+	// Ends a frame as Tick does, the last of so many of a benchmark's. It is said to have taken so
+	// long, all of it one event's, and not timed: a machine that is busy makes any frame a slow one.
 	static void FinishFrameOf(
-	    Application &shell, std::string_view name, std::chrono::milliseconds wait,
+	    Application &shell, std::string name, std::chrono::duration<double> took,
 	    std::uint32_t benchmarkFrame = 0)
 	{
 		shell.m_benchmarkFrame = benchmarkFrame;
-		Profile::StartFrame();
-		{
-			const Profile::ScopedEvent event{"pipelines", name};
-			std::this_thread::sleep_for(wait);
-		}
-		shell.FinishFrame();
+		const std::array events{Profile::FrameEvent{"pipelines", std::move(name), took.count()}};
+		shell.FinishFrame({took.count(), events});
 	}
 
 

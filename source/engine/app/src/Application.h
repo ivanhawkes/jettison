@@ -79,6 +79,11 @@ namespace Jettison::Scene
 {
 class Scene;
 }
+namespace Jettison::Profile
+{
+struct Frame;
+}
+
 namespace Jettison::Physics
 {
 class PhysicsWorld;
@@ -406,7 +411,7 @@ class Application final : private Shell
 
 	// The frame's end: what took it is said if it took too long, and kept if it is among a benchmark's
 	// slowest.
-	void FinishFrame();
+	void FinishFrame(const Profile::Frame &frame);
 
 	void AdvanceBenchmark();
 
