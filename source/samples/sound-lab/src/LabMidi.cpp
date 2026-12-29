@@ -6,6 +6,8 @@
 #include <format>
 #include <utility>
 
+#include "LabMusic.h"
+
 namespace Jettison::SoundLab
 {
 namespace
@@ -21,7 +23,7 @@ constexpr double kLit = 0.25;
 // How long after the last of the lab's clock some of it may still come back.
 constexpr std::chrono::seconds kComesBack{1};
 
-constexpr std::string_view kMusic = "audio/lab/drift-mono.flac";
+constexpr double kSecondsPerMinute = 60.0;
 
 
 double Seconds(std::chrono::steady_clock::duration duration)
@@ -58,12 +60,11 @@ std::string_view PedalName(Input::MidiPedalKind kind)
 } // namespace
 
 
-void LabMidi::Listen(Listening listening, Audio::AudioSystem *pAudio)
+void LabMidi::Listen(Listening listening)
 {
 	if (listening == m_listening)
 		return;
 	m_listening = listening;
-	PlayMusic(pAudio);
 	if (listening != Listening::Off)
 		return OpenAll();
 	Close();
@@ -117,28 +118,13 @@ void LabMidi::Follow(const Input::MidiMessage &message)
 }
 
 
-void LabMidi::SetSending(bool sending, Audio::AudioSystem *pAudio)
-{
-	m_sending = sending;
-	PlayMusic(pAudio);
-}
-
-
-void LabMidi::PlayMusic(Audio::AudioSystem *pAudio)
-{
-	const bool wanted = m_sending || m_listening == Listening::Along;
-	if (pAudio == nullptr || wanted == (m_music != Audio::SourceHandle{}))
-		return;
-	if (!wanted)
-		pAudio->Stop(m_music);
-	m_music = wanted ? pAudio->PlayMusic(kMusic) : Audio::SourceHandle{};
-}
-
-
 const Time::MusicClock *LabMidi::Followed() const
 {
 	for (const auto &[port, clock] : m_clocks)
 		if (clock.Runs())
+			return &clock.Music();
+	for (const auto &[port, clock] : m_clocks)
+		if (clock.Music().PlaceAt(Clock::now()))
 			return &clock.Music();
 	return nullptr;
 }
@@ -156,7 +142,7 @@ void LabMidi::OpenAll()
 }
 
 
-void LabMidi::Update(const Audio::AudioSystem *pAudio)
+void LabMidi::Update(const Time::MusicClock *pMusic)
 {
 	const Clock::time_point now = Clock::now();
 	if (m_listening != Listening::Off && now - m_looked.value_or(now) >= kLook)
@@ -192,8 +178,9 @@ void LabMidi::Update(const Audio::AudioSystem *pAudio)
 			m_first = message.at;
 		row.time = std::format("{:.4f}", Seconds(message.at - *m_first));
 		row.shown = Milliseconds(now - message.at);
-		if (pAudio != nullptr && pAudio->IsPlaying(m_music))
-			row.music = std::format("{:.4f}", pAudio->PlayPositionAt(m_music, message.at));
+		if (const std::optional<double> place =
+		        pMusic != nullptr ? pMusic->PlaceAt(message.at) : std::nullopt)
+			row.music = std::format("{:.4f}", *place * kSecondsPerMinute / LabMusic::kTempo);
 		row.from = PortName(message.port);
 		m_rows.push_front(std::move(row));
 		if (m_rows.size() > kMostRows)

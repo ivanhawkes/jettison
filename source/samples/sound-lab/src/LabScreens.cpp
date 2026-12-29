@@ -349,6 +349,7 @@ void RegisterScreens()
 		    .Field<&PanelScreen::notes>("notes")
 		    .Field<&PanelScreen::clocks>("clocks")
 		    .Field<&PanelScreen::send>("send")
+		    .Field<&PanelScreen::music>("music")
 		    .Field<&PanelScreen::live>("live")
 		    .Field<&PanelScreen::meter>("meter")
 		    .Field<&PanelScreen::warning>("warning")
@@ -534,6 +535,7 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 	screen.notes = m_midi.Rows();
 	screen.clocks = m_midi.Clocks();
 	screen.send = m_send.Said();
+	screen.music = m_music.Said(shell.Audio(), m_midi.Followed());
 	const LabKeys::Clock::time_point now = LabKeys::Clock::now();
 	if (!screen.midi.empty())
 		screen.played.push_back(m_midi.Keys().Shown("Received", false, now));

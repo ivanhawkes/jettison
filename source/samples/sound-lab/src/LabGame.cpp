@@ -82,6 +82,9 @@ constexpr float kGainStep = 3.0f;
 
 // How far a key turns how late a MIDI port is sent to.
 constexpr std::chrono::milliseconds kDelayStep{5};
+
+// Into how many a key parts the music's own tempo, to turn it by one.
+constexpr double kSpeedSteps = 20.0;
 constexpr std::string_view kOwnVoice = "audio/voice/hail.wav";
 
 // The frames after a swap in which its loudness is matched, the first of which still hear what was: the
@@ -236,6 +239,9 @@ void LabGame::Register(App::Shell &shell)
 	m_actions.clock = button("lab_clock", Character('c'));
 	m_actions.earlier = button("lab_earlier", Character(','));
 	m_actions.later = button("lab_later", Character('.'));
+	m_actions.drums = button("lab_drums", Character('l'));
+	m_actions.slower = button("lab_slower", Character('['));
+	m_actions.faster = button("lab_faster", Character(']'));
 	for (std::size_t place = 0; place < Places().size(); ++place)
 		m_actions.places.push_back(
 		    button(std::format("lab_place_{}", place + 1), Character(static_cast<char>('1' + place))));
@@ -258,7 +264,7 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 	    "Shows what is played on the instruments plugged in: midi <off|on|along>, along with music; "
 	    "and "
 	    "midi feed <byte> ..., in hexadecimal, as if one had sent that message",
-	    [this, &shell](Console::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
 		    if (arguments.size() > 1 && arguments[0] == "feed")
 		    {
@@ -281,8 +287,7 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    m_midi.Listen(
 		        what == "off"  ? Listening::Off
 		        : what == "on" ? Listening::On
-		                       : Listening::Along,
-		        shell.Audio());
+		                       : Listening::Along);
 	    });
 	console.RegisterCommand(
 	    "send",
@@ -312,6 +317,21 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 			    throw std::invalid_argument{
 			        "takes next, off, test, open and a port, pattern or clock and on "
 			        "or off, or delay and milliseconds"};
+	    });
+	console.RegisterCommand(
+	    "drums",
+	    "Plays drums and a held chord by the lab's clock, or by one that is followed: drums "
+	    "<on|off>|speed <0.8 to 1.25>, as a share of their own tempo",
+	    [this](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() == 1 && Core::ParseSwitch(arguments[0]))
+			    m_music.SetDrums(*Core::ParseSwitch(arguments[0]));
+		    else if (
+		        arguments.size() == 2 && arguments[0] == "speed" &&
+		        Core::ParseNumber<double>(arguments[1]))
+			    m_music.SetSpeed(*Core::ParseNumber<double>(arguments[1]));
+		    else
+			    throw std::invalid_argument{"takes on, off, or speed and a number"};
 	    });
 	console.RegisterCommand(
 	    "live",
@@ -720,13 +740,12 @@ void LabGame::GoTo(App::Shell &shell, std::size_t place)
 void LabGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 {
 	MatchLoudness(shell);
-	m_midi.Update(shell.Audio());
+	m_midi.Update(m_music.By(m_midi.Followed()));
 	if (input.WasPressedThisFrame(m_actions.listen))
 		m_midi.Listen(
 		    m_midi.IsListening() == Listening::Off  ? Listening::On
 		    : m_midi.IsListening() == Listening::On ? Listening::Along
-		                                            : Listening::Off,
-		    shell.Audio());
+		                                            : Listening::Off);
 	PollSend(input, shell.Audio());
 	if (Audio::AudioSystem *audio = shell.Audio())
 		PollLive(input, *audio);
@@ -811,11 +830,24 @@ void LabGame::PollSend(const Input::InputSystem &input, Audio::AudioSystem *pAud
 	if (input.WasPressedThisFrame(m_actions.later))
 		m_send.TurnDelay(kDelayStep);
 
-	// Gear that leads is gone by, and the lab's own music would be out of time with it.
+	if (input.WasPressedThisFrame(m_actions.drums))
+		m_music.SetDrums(!m_music.Drums());
+	if (input.WasPressedThisFrame(m_actions.slower))
+		TurnSpeed(-1);
+	if (input.WasPressedThisFrame(m_actions.faster))
+		TurnSpeed(1);
+
 	const Time::MusicClock *pFollowed = m_midi.Followed();
-	m_midi.SetSending(m_send.Sends() && pFollowed == nullptr, pAudio);
-	m_send.Update(pAudio, m_midi.Music(), pFollowed);
+	m_music.Update(pAudio, pFollowed, m_send.Sends() || m_midi.IsListening() == Listening::Along);
+	m_send.Update(m_music.By(pFollowed), pFollowed != nullptr);
 	m_midi.SetLed(m_send.Clocks() ? std::string_view{m_send.Port()} : std::string_view{});
+}
+
+
+void LabGame::TurnSpeed(int steps)
+{
+	// By whole steps, so that its own tempo is come back to and not only nearly.
+	m_music.SetSpeed((std::round(m_music.Speed() * kSpeedSteps) + steps) / kSpeedSteps);
 }
 
 

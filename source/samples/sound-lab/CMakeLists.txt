@@ -9,6 +9,8 @@ add_library(jettison_sample_sound_lab STATIC
 	src/LabLive.h
 	src/LabMidi.cpp
 	src/LabMidi.h
+	src/LabMusic.cpp
+	src/LabMusic.h
 	src/LabScreens.cpp
 	src/LabSend.cpp
 	src/LabSend.h

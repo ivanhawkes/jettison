@@ -57,8 +57,7 @@ enum class Listening : std::uint8_t
 class LabMidi
 {
   public:
-	// Null where there is no sound, and then there is no music.
-	void Listen(Listening listening, Audio::AudioSystem *pAudio);
+	void Listen(Listening listening);
 
 	Listening IsListening() const
 	{
@@ -69,22 +68,11 @@ class LabMidi
 	// is that one sent back, and is not followed.
 	void SetLed(std::string_view port);
 
-	// Has the music play while something is sent in time with it, whether it is listened along to or
-	// not.
-	void SetSending(bool sending, Audio::AudioSystem *pAudio);
-
-	// The music, while it plays.
-	Audio::SourceHandle Music() const
-	{
-		return m_music;
-	}
-
-
-	// The first clock that comes and runs, null for none.
+	// The first clock that comes and runs, or else that was started and stands, null for none.
 	const Time::MusicClock *Followed() const;
 
-	// Once a frame.
-	void Update(const Audio::AudioSystem *pAudio);
+	// Once a frame, with what the lab's music goes by, null for none.
+	void Update(const Time::MusicClock *pMusic);
 
 	// Empty for one that is off and has been given nothing.
 	std::string Said(const Audio::AudioSystem *pAudio) const;
@@ -111,12 +99,10 @@ class LabMidi
 
 	void Close();
 	void OpenAll();
-	void PlayMusic(Audio::AudioSystem *pAudio);
 	void Follow(const Input::MidiMessage &message);
 	std::string PortName(std::uint32_t port) const;
 
 	Listening m_listening{Listening::Off};
-	bool m_sending{false};
 	std::string m_led;
 	Clock::time_point m_ledUntil;
 	std::optional<Input::MidiInput> m_midi{std::in_place};
@@ -125,7 +111,6 @@ class LabMidi
 	std::vector<std::string> m_ports;
 	std::map<std::uint32_t, Input::MidiFollower> m_clocks;
 	std::optional<Clock::time_point> m_looked;
-	Audio::SourceHandle m_music;
 	std::optional<Clock::time_point> m_first;
 	std::optional<Clock::time_point> m_struck;
 	std::deque<MidiRow> m_rows;

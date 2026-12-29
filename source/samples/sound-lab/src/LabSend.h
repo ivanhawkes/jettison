@@ -6,7 +6,6 @@
 #include <string>
 #include <string_view>
 
-#include <jettison/audio/AudioSystem.h>
 #include <jettison/input/MidiOutput.h>
 #include <jettison/time/MusicClock.h>
 
@@ -62,11 +61,9 @@ class LabSend
 	}
 
 
-	// Once a frame, with the lab's music, or the clock of other gear that is followed instead, null for
-	// none.
-	void Update(
-	    const Audio::AudioSystem *pAudio, Audio::SourceHandle music, const Time::MusicClock *pFollowed,
-	    Clock::time_point now = Clock::now());
+	// Once a frame, with what the lab's music goes by, null for none, and whether that is the clock of
+	// other gear.
+	void Update(const Time::MusicClock *pClock, bool follows, Clock::time_point now = Clock::now());
 
 	// Empty for no port.
 	std::string Said() const;
@@ -91,9 +88,5 @@ class LabSend
 	bool m_follows{false};
 	std::string m_trouble;
 	std::chrono::milliseconds m_delay{0};
-
-	// The lab's music, and the sound it is of.
-	Time::MusicClock m_music;
-	Audio::SourceHandle m_source;
 };
 } // namespace Jettison::SoundLab

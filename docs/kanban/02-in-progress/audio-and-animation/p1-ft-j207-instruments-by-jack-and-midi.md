@@ -47,6 +47,11 @@ Then MIDI sent, for backing parts and to keep other gear in time (the user's, 20
 - **The sound lab** sends to a port chosen by N: a pattern by B, a clock by C, earlier and later by the comma and the full stop.
 - **MIDI seen at a glance** (the user's, 2026-12-30): in [the sound lab](../../../sample-game.md#the-sound-lab) the keys held, channels, pedals, bend and modulation, and the last other message in words, what is received apart from what is sent.
 
+Then recorded music by whichever clock (the user's, 2026-12-30).
+
+- **[Music by a clock](../../../audio.md#music-by-a-clock)**, `AudioSystem::SetMusicClock`: a piece that says its tempo and first beat, by `defs/music`, is played at the clock's tempo and place, whether the engine leads or a `MidiFollower` does. Resampled, so its pitch goes with it ([why](../../../decisions.md#audio)); small errors taken up slowly, and a jump only where the clock has one.
+- **The sound lab**'s own music goes by its clock, or by one that comes; L plays drums over a chord, and [ and ] turn the tempo.
+
 **Met by test**, by the suites `input`, `audio`, `time`, `platform` and `sample-sound-lab`, an instrument being a port the suite makes:
 
 - 5000 messages far faster than a cable brings them, with nobody taking them, came whole and in order, stamped 0.6 µs after they were sent or less (median) and 64 at worst, in nine runs.
@@ -58,6 +63,7 @@ Then MIDI sent, for backing parts and to keep other gear in time (the user's, 20
 - 14,400 ticks given ahead in five minutes went at most 0.24 ms late, and following another's clock that jitters by 1 ms, 0.86 ([the figures](../../../ui.md#midi-output)).
 - Every note of a part went once and was let go, by 30 random runs of stops, jumps, tempos, delays and long frames, and at a port's closing, a crash, an abort, SIGINT, SIGTERM and SIGHUP.
 - An input whose own sound was fed back to it, 11 to 200 ms later and 1.2 to 6 times as loud, by one pitch or all, was cut in each of 18 ways and let nothing out over 3 dB under full scale. It had come to that for 0.4 s or less by then, but for the slowest, 1.2 times as loud each 200 ms: 1.3 s. A held chord and a struck one, a note with a tremolo, drums and a swelling roll, their peaks at full scale, were not cut in 12 s of each.
+- Music by a clock had its beats within 0.01 ms of a steady one's at 0.8 to 1.25 of its tempo, 0.32 of one that jitters by 1 ms, and 2.0 through steps and ramps between 100 and 140 a minute, [and was back on it after](../../../audio.md#music-by-a-clock); by the suite's JACK as each beat left the card, 200 ms of delay counted. With no clock it is its file, to the bit.
 - On the user's machine the ports are listed by their names, and `MidiSport 4x4 MIDI 1` opened and was listened to for three seconds, with nothing played on it.
 
 ## What remains
@@ -129,12 +135,14 @@ Nothing has yet been sent to a real instrument. The lab sends to none until N ch
 5. Heard and played on at once: press M, and play along with the pattern. What you play is on the left at the foot of the screen and what is sent on the right, and none of yours is missing. Take your hands off: if the left lights by itself, the piano sends back what it is sent. Tell us whether it does.
 6. With both on, press the key that the pattern holds, and tell us whether its release cuts your note short.
 
-### Following another's clock: what goes by it
+### Music at another tempo, by the user's ear
 
-The clock is followed, and MIDI out goes by it. What is left is to have what the engine plays go by it as by its own: its music, and the sounds it has set times for. The engine leads or follows by a setting (the user's, 2026-12-30).
+1. `scripts/sound-lab.sh`, and press L: drums over a held chord, at their own tempo.
+2. Press ] once and again, up to 1.25, and [ down to 0.8. Each press bends it to the new tempo with no click, a beat lost or a beat doubled, and its pitch goes with it. Tell us from which number on the pitch is wrong to you.
+3. With N and C the Triton follows it as it is turned.
+4. With the drum machine leading, as below, and M pressed, the drums of L go by it: on its beat, silent when it stops, and on from where it was at a continue. Tell us whether the two are ever apart to the ear, with `--jack`, since any other output's own delay is not known.
 
-**To settle:** a recording changes its speed by resampling, which the mixer has (`SetPitch`) and which moves its pitch, a semitone for 6 % and 17 cents for 1 %; or by stretching,
-which keeps the pitch, softens what is struck, and needs a stretcher we have not got.
+The engine has no way to give a sound a time of its own yet (a click on a beat to come), so there is nothing else of it that could go by a clock.
 
 ### The user's drum machine
 

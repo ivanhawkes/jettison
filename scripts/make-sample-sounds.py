@@ -384,3 +384,32 @@ clap = fade_ends(normalise(clap, 0.9), 0.0005)
 for content in (GROUND, ROOT):
     write(os.path.join(content, 'effects', 'clap.wav'), 1, clap)
     print('Wrote the clap to', os.path.normpath(content))
+
+# Four bars at 120 of drums over two held chords, mono, for the sound lab's music to be heard at another tempo by: what is
+# struck and what is held each show what a change of tempo does to them. It is written to the current directory, and encoded with
+#
+#   flac --best --force --silent -o source/samples/sound-lab/assets/audio/lab/drums-and-chord.flac drums-and-chord.wav
+CROTCHET = 0.5
+drums = [0.0] * int(16 * CROTCHET * RATE)
+kick = [math.sin(2 * math.pi * (48 * i / RATE + 3.3 * (1 - math.exp(-i / (0.03 * RATE))))) * math.exp(-i / (0.12 * RATE))
+        for i in range(int(0.35 * RATE))]
+mix_into(kick, [s * math.exp(-i / 40) for i, s in enumerate(noise(0.004))], 0.0, 0.3)
+snare = [0.8 * s * math.exp(-i / (0.07 * RATE)) + 0.5 * math.sin(2 * math.pi * 185 * i / RATE) * math.exp(-i / (0.05 * RATE))
+         for i, s in enumerate(highpass(noise(0.25), 1200))]
+hat = [s * math.exp(-i / (0.018 * RATE)) for i, s in enumerate(highpass(highpass(noise(0.08), 7000), 7000))]
+for bar in range(4):
+    for struck, gain, crotchets in ((kick, 0.7, (0, 1.5, 2)), (snare, 0.45, (1, 3)), (hat, 0.35, [k / 2 for k in range(8)])):
+        for crotchet in crotchets:
+            mix_into(drums, struck, (bar * 4 + crotchet) * CROTCHET, gain)
+held = [0.0] * len(drums)
+for bar, notes in ((0, (45, 57, 60, 64)), (2, (41, 57, 60, 65))):
+    chord = [0.0] * (len(drums) // 2)
+    for note in notes:
+        for partial in range(1, 9):
+            turn = 2 * math.pi * midi(note) * partial / RATE
+            for i in range(len(chord)):
+                chord[i] += math.sin(turn * i + partial) / partial ** 1.4
+    mix_into(held, fade_ends(chord, 0.05), bar * 4 * CROTCHET, 1.0)
+write('drums-and-chord.wav', 1,
+      [d + h for d, h in zip(normalise(drums, 0.6), normalise(held, 0.25))])
+print('Wrote drums-and-chord.wav here; encode it with flac.')

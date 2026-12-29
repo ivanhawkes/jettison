@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <format>
 #include <stdexcept>
@@ -13,11 +12,8 @@ namespace Jettison::SoundLab
 {
 namespace
 {
-// The lab's music has four chords of eight seconds each (scripts/make-sample-sounds.py, "Drift"): so
-// fast it has 16 crotchets to a chord.
-constexpr double kTempo = 120.0;
+// The lab's quiet music has four chords of eight seconds each (scripts/make-sample-sounds.py, "Drift").
 constexpr int kCrotchetsAChord = 16;
-constexpr double kSecondsPerMinute = 60.0;
 
 // A minor, F, C and G, of which the pattern is one note a crotchet, up and down.
 constexpr std::array<std::array<std::uint8_t, 3>, 4> kChords{
@@ -30,9 +26,6 @@ constexpr double kHeld = 0.75;
 
 // shortcut: the pattern is an hour long, and then ends; a part that repeats if anybody listens longer.
 constexpr int kPatternCrotchets = 7200;
-
-// How far the music may be from where the clock has it before that is told anew, in seconds.
-constexpr double kOut = 0.001;
 
 constexpr std::chrono::milliseconds kMostDelay{500};
 
@@ -138,33 +131,11 @@ void LabSend::TurnDelay(std::chrono::milliseconds by)
 }
 
 
-void LabSend::Update(
-    const Audio::AudioSystem *pAudio, Audio::SourceHandle music, const Time::MusicClock *pFollowed,
-    Clock::time_point now)
+void LabSend::Update(const Time::MusicClock *pClock, bool follows, Clock::time_point now)
 {
-	m_follows = pFollowed != nullptr;
-	if (!m_output)
-		return;
-	if (pFollowed != nullptr)
-		return m_output->Update(*pFollowed, now);
-	if (pAudio == nullptr || !pAudio->IsPlaying(music))
-	{
-		// It stands, and whatever is next begins anew.
-		m_source = {};
-		m_music = {};
-	}
-	else
-	{
-		const double place =
-		    pAudio->PlayPositionAt(music, now - pAudio->OutputDelay()) * kTempo / kSecondsPerMinute;
-		if (music != m_source)
-			m_music = {};
-		m_source = music;
-		const std::optional<double> was = m_music.PlaceAt(now);
-		if (!was || std::abs(place - *was) * kSecondsPerMinute / kTempo > kOut)
-			m_music.Set(now, place, kTempo);
-	}
-	m_output->Update(m_music, now);
+	m_follows = follows;
+	if (m_output)
+		m_output->Update(pClock != nullptr ? *pClock : Time::MusicClock{}, now);
 }
 
 

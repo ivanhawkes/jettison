@@ -1,0 +1,4 @@
+# Drums and a held chord, to hear another tempo by (scripts/make-sample-sounds.py).
+version: 1
+sound: audio/lab/drums-and-chord.flac
+tempo: 120

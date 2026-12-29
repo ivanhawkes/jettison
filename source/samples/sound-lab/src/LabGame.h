@@ -20,6 +20,7 @@
 #include "LabKeys.h"
 #include "LabLive.h"
 #include "LabMidi.h"
+#include "LabMusic.h"
 #include "LabSend.h"
 #include "Plan.h"
 #include "Tuning.h"
@@ -94,6 +95,7 @@ struct PanelScreen
 
 	// What is said of the port that is sent to, empty for none.
 	std::string send{};
+	std::string music{};
 
 	// What is said of the input that is listened to by JACK, a line each, and its meter, from 0 to 1.
 	std::vector<std::string> live;
@@ -200,6 +202,12 @@ class LabGame final : public App::Game
 	}
 
 
+	LabMusic &Music()
+	{
+		return m_music;
+	}
+
+
 	LabSend &Send()
 	{
 		return m_send;
@@ -246,6 +254,7 @@ class LabGame final : public App::Game
 	void Wear(App::Shell &shell, bool helmet);
 	void PollLive(const Input::InputSystem &input, Audio::AudioSystem &audio);
 	void PollSend(const Input::InputSystem &input, Audio::AudioSystem *pAudio);
+	void TurnSpeed(int steps);
 
 	static void SwitchHeadphones(App::Shell &shell);
 
@@ -324,6 +333,9 @@ class LabGame final : public App::Game
 		Input::ActionId clock;
 		Input::ActionId earlier;
 		Input::ActionId later;
+		Input::ActionId drums;
+		Input::ActionId slower;
+		Input::ActionId faster;
 		std::vector<Input::ActionId> places;
 	};
 	Actions m_actions;
@@ -360,6 +372,7 @@ class LabGame final : public App::Game
 	bool m_left{false};
 
 	LabMidi m_midi;
+	LabMusic m_music;
 	LabSend m_send;
 	LabLive m_live;
 

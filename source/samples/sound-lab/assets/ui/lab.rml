@@ -39,7 +39,7 @@
 		input.range sliderarrowdec, input.range sliderarrowinc { width: 0; height: 0; }
 		.file { margin-top: 2dp; font-size: 13dp; }
 		#listen { position: absolute; left: 24dp; top: 54dp; line-height: 24dp; font-size: 17dp; font-effect: glow(2dp #11111b); }
-		#midi { position: absolute; left: 24dp; top: 132dp; width: 960dp; font-size: 17dp; font-effect: glow(2dp #11111b); }
+		#midi { position: absolute; left: 24dp; top: 180dp; width: 960dp; font-size: 17dp; font-effect: glow(2dp #11111b); }
 		#midi .note { display: flex; margin-top: 3dp; }
 		#midi .note span { flex: 0 0 140dp; white-space: nowrap; }
 		#midi .note .what { flex: 0 0 190dp; }
@@ -77,7 +77,9 @@
 	<div id="listen">
 		<div class="muted">M  hears instruments by MIDI, again with music, again off · I  the next live input · O  hear it, with headphones on · - and =  its gain · K  whether the sound comes back to it, and how late</div>
 		<div class="muted">N  the next MIDI port to send to · B  a pattern played on it · C  a clock for it to follow · , and .  5 ms earlier or later</div>
+		<div class="muted">L  drums and a chord · [ and ]  the music slower or faster, 0.8 to 1.25 of its tempo, its pitch with it</div>
 		<div id="send">{{screen.send}}</div>
+		<div>{{screen.music}}</div>
 	</div>
 	<div id="midi" data-if="screen.midi != ''">
 		<div>{{screen.midi}}</div>

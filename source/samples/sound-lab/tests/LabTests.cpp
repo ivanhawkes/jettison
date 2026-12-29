@@ -1017,7 +1017,7 @@ TEST_CASE("The lab: a pattern and a clock go to a port once each is asked for, i
 	Vfs::FileSystem files;
 	files.AddMount({"base", JETTISON_SOUND_LAB_COOKED});
 	Audio::AudioSystem audio{files, {.output = Audio::Output::None}};
-	const Audio::SourceHandle music = audio.PlayMusic("audio/lab/drift-mono.flac");
+	LabMusic music;
 	std::vector<Input::MidiMessage> sent;
 	LabSend send;
 	CHECK(send.Said().empty());
@@ -1028,15 +1028,15 @@ TEST_CASE("The lab: a pattern and a clock go to a port once each is asked for, i
 	// With no device the music's time is what has been mixed.
 	std::vector<float> mixed(Audio::kMixChannels * Audio::kMixRate / 100);
 	int blocks = 0;
-	const auto play = [&](int count)
+	const auto play = [&](int count, const Time::MusicClock *pFollowed)
 	{
 		for (const int until = blocks + count; blocks < until; ++blocks)
 		{
+			const std::chrono::steady_clock::time_point now{blocks * std::chrono::milliseconds{10}};
+			music.Update(&audio, pFollowed, true, now);
+			send.Update(music.By(pFollowed), pFollowed != nullptr, now);
 			audio.Update();
 			audio.Mix(mixed);
-			send.Update(
-			    &audio, music, nullptr,
-			    std::chrono::steady_clock::time_point{(blocks + 1) * std::chrono::milliseconds{10}});
 		}
 	};
 	const auto count = [&](std::uint8_t status)
@@ -1044,32 +1044,30 @@ TEST_CASE("The lab: a pattern and a clock go to a port once each is asked for, i
 		return std::ranges::count_if(
 		    sent, [status](const Input::MidiMessage &message) { return message.bytes[0] == status; });
 	};
-	play(200);
+	play(200, nullptr);
 	CHECK(sent.empty());
+	CHECK(audio.IsPlaying(music.Source()));
 	send.SetPattern(true);
 	send.SetClock(true);
 	CHECK(send.Said() == "Sending to no port, to be seen here: pattern on, clock on, 20 ms early");
-	play(400);
+	play(400, nullptr);
 	CHECK(count(0x90) == 8);
 	CHECK(count(0xFB) == 1);
-	const double began = audio.PlayPositionAt(music, {});
 	for (const Input::MidiMessage &message : sent)
 		if (message.bytes[0] == 0x90)
 		{
-			const double at =
-			    std::chrono::duration<double>{message.at.time_since_epoch()}.count() + 0.02;
-			const double crotchets = (began + at) * 2.0;
-			CHECK(std::abs(crotchets - std::round(crotchets)) < 0.03);
+			const std::optional<double> place =
+			    music.By(nullptr)->PlaceAt(message.at + std::chrono::milliseconds{20});
+			REQUIRE(place);
+			CHECK(std::abs(*place - std::round(*place)) < 0.001);
 		}
 
-	// By another's clock instead, a third slower.
+	// By another's clock instead, a third slower, and what is heard with it.
 	Time::MusicClock other;
 	other.Set(std::chrono::steady_clock::time_point{std::chrono::milliseconds{6100}}, 0.0, 80.0);
 	sent.clear();
-	for (const int until = blocks + 300; blocks < until; ++blocks)
-		send.Update(
-		    &audio, music, &other,
-		    std::chrono::steady_clock::time_point{(blocks + 1) * std::chrono::milliseconds{10}});
+	play(300, &other);
+	CHECK(std::abs(audio.Counters().musicLate) < 0.0001);
 	CHECK(send.Said().ends_with("By the clock that is followed"));
 	CHECK(count(0x90) == 4);
 	CHECK(count(0xFA) == 1);
@@ -1121,6 +1119,59 @@ TEST_CASE("The lab: its clock that comes back is not followed, and none is sent 
 }
 
 
+TEST_CASE("The lab: drums and a chord go by its clock, turned by the keys, or by one that is followed")
+{
+	Played lab;
+	const auto shown = [&] { return lab.game.BuildPanel(lab.shell).music; };
+	const auto press = [&](char key, int times)
+	{
+		for (int time = 0; time < times; ++time)
+			for (const bool down : {true, false})
+			{
+				lab.shell.input.SetButton(Input::Keys::Character(key), down);
+				lab.Frames(1);
+			}
+	};
+	LabMusic &music = lab.game.Music();
+	CHECK(shown().empty());
+	press('l', 1);
+	CHECK(lab.shell.audio->IsPlaying(music.Source()));
+	CHECK(shown().starts_with("Drums and a chord at 1.00 of its tempo, 120 a minute. "));
+	press('[', 9);
+	CHECK(music.Speed() == 0.8);
+	press(']', 1);
+	CHECK(shown().starts_with("Drums and a chord at 0.85 of its tempo, 102 a minute. "));
+	CHECK(
+	    music.By(nullptr)->TempoAt(std::chrono::steady_clock::now() + std::chrono::seconds{1}) ==
+	    102.0);
+	press(']', 3);
+	CHECK(music.Speed() == 1.0);
+	press(']', 9);
+	CHECK(music.Speed() == 1.25);
+
+	// Another's clock, once it has begun, and when it has stopped too.
+	Input::MidiInput &port = lab.game.Midi().Port();
+	const auto now = [] { return std::chrono::steady_clock::now(); };
+	for (int tick = 0; tick < 3; ++tick)
+		port.Feed({.at = now(), .port = 0, .bytes = {0xF8}});
+	lab.Frames(1);
+	CHECK(lab.game.Midi().Followed() == nullptr);
+	for (const std::uint8_t byte : std::array<std::uint8_t, 3>{0xFA, 0xF8, 0xFC})
+	{
+		port.Feed({.at = now(), .port = 0, .bytes = {byte}});
+		lab.Frames(1);
+		if (byte != 0xFA)
+			CHECK(shown().starts_with("Drums and a chord by the clock that is followed. "));
+	}
+	press('l', 1);
+	CHECK_FALSE(lab.shell.audio->IsPlaying(music.Source()));
+	lab.Say("drums speed 1");
+	CHECK(shown().empty());
+	lab.Say("drums on");
+	CHECK(music.Drums());
+}
+
+
 TEST_CASE("The lab: nothing is sent to as it starts, and the keys turn on what a port is sent")
 {
 	Played lab;
@@ -1140,7 +1191,7 @@ TEST_CASE("The lab: nothing is sent to as it starts, and the keys turn on what a
 	press('b');
 	press('.');
 	CHECK(shown() == "Sending to no port, to be seen here: pattern on, clock off, 5 ms late");
-	CHECK(lab.shell.audio->IsPlaying(lab.game.Midi().Music()));
+	CHECK(lab.shell.audio->IsPlaying(lab.game.Music().Source()));
 	press('c');
 	press('b');
 	press(',');
@@ -1149,7 +1200,7 @@ TEST_CASE("The lab: nothing is sent to as it starts, and the keys turn on what a
 	lab.Say("send off");
 	lab.Frames(1);
 	CHECK(shown().empty());
-	CHECK_FALSE(lab.shell.audio->IsPlaying(lab.game.Midi().Music()));
+	CHECK_FALSE(lab.shell.audio->IsPlaying(lab.game.Music().Source()));
 }
 
 
@@ -1208,8 +1259,8 @@ TEST_CASE("The lab: what is held and turned by MIDI is seen, what came apart fro
 	Time::MusicClock music;
 	const auto now = std::chrono::steady_clock::now();
 	music.Set(now, 0.0, 120.0);
-	lab.game.Send().Update(nullptr, {}, &music, now);
-	lab.game.Send().Update(nullptr, {}, &music, now + std::chrono::milliseconds{100});
+	lab.game.Send().Update(&music, true, now);
+	lab.game.Send().Update(&music, true, now + std::chrono::milliseconds{100});
 	CHECK(shown().back().last == "Start");
 	CHECK(shown().front().last == "Controller 123 at 0, channel 2");
 	lab.Say("send off");

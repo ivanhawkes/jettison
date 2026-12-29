@@ -1,0 +1,4 @@
+# The lab's quiet music, four chords of eight seconds (scripts/make-sample-sounds.py, "Drift").
+version: 1
+sound: audio/lab/drift-mono.flac
+tempo: 120
