@@ -35,12 +35,28 @@ To settle first, by a trial of one coat on the walker:
 
 Then:
 
-- **Authored in Blender:** the garment is its own mesh, and a painted layer says how free each vertex is, from held to the skin to hanging. How stiff, how heavy and how airy it is are a few plain numbers in a file, with some cloths to start from: wool, silk, leather, canvas.
+- **Authored in Blender**, or [cut in Marvelous Designer](#clothes-from-marvelous-designer) and finished there: the garment is its own mesh, and a painted layer says how free each vertex is, from held to the skin to hanging. How stiff, how heavy and how airy it is are a few plain numbers in a file, with some cloths to start from: wool, silk, leather, canvas.
 - **A coarse mesh is simulated** and the fine one follows it, as the detail of a garment is far more than a solver needs.
 - **The body in its way** by capsules on the bones, and by the backstop behind each vertex. Two layers of one outfit do not pass through one another where it shows.
 - **Wind** from the scene's [fields](../../../rendering-effects.md#fields), as plants and particles have it.
 - **Two levels:** full for whoever is close, and skinned as now for the rest, with no step on going from one to the other. Off by a setting.
 - **What breaks cloth:** a teleport, a camera's cut, a long frame, a pause and a clip that starts elsewhere each leave it hanging right, and none makes it burst.
 - **Flags and curtains** are the same work with no body, if they come nearly free.
+
+## Clothes from Marvelous Designer
+
+The user asked what it takes (2026-12-29). Its support pages refuse to be read by a program, so what it writes is told here from searches and Epic's guide, and is **to be checked on a real file**.
+
+- **By Blender**, the user's choice (2026-12-29): no reader of its files in the engine or the cook. The Blender here (5.3.1) opens USD, keeping the attributes on a mesh, and its Python has USD's own library for what the importer leaves out.
+- **It writes** OBJ, FBX, Alembic and USD. None of the lists found has glTF, which is what the cook reads, and Blender reads all four and is where a person is finished anyway.
+- **As a garment that is skinned**, it needs nothing new in the engine: weld the seams, bring it down from its many triangles and bake them to a normal map, take the skin weights from the body, hide the skin beneath. It is the same for every garment, so a script does it: `source/tools/blender` beside the export add-on.
+- **As cloth that moves**, its USD can carry what it was simulated with (*Include garment simulation data*). Unreal takes from it the simulated mesh and the flat pattern, and adds the rest itself: weights from the body, a painted map of how far each vertex may go, stiffness and weight set again by hand ([Epic's guide](https://dev.epicgames.com/documentation/en-us/uefn/create-your-clothing-asset-in-unreal-engine-in-unreal-editor-for-fortnite), read 2026-12-29). So would we:
+  - its triangles are the coarse mesh, made at a wide particle distance, and the finished garment follows them;
+  - **the flat pattern gives each edge its length at rest**, so that a skirt has the fullness it was cut with and not only the shape it was last draped in. Jolt takes a length for each edge;
+  - its fabrics are matched by eye to ours, as no source says what its numbers are in.
+- **A recorded drape** for one shot, by Alembic, has nothing to play it in the engine. Only if a cinematic asks.
+- **Its avatar must be our body**, or nothing fits. It is said to open a MetaHuman's `.dna` since 2025.2, which is the body [the engine draws](../../../characters.md).
+
+**First:** one garment from the user, a long coat on the MetaHuman's body: USD with its simulation data, thin, and the same as FBX, welded. Opened in Blender, it says what is there.
 
 **Done when** a person in a long coat walks, runs, turns sharply, sits and stops, and the coat follows with no leg through it that a viewer would notice; a teleport leaves it still; a run with no such garment is the same to the byte and costs nothing; and one close up and twenty about are measured, with a mark of 0.5 ms for the one, a best guess.
