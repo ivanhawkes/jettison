@@ -1,0 +1,10 @@
+# A short circuit's zap (docs/rendering.md, "Two rooms"), a failing tube's.
+version: 1
+cue: short
+sounds:
+  - audio/effects/tube-strike-1.wav
+  - audio/effects/tube-strike-2.wav
+  - audio/effects/tube-strike-3.wav
+volume: 0.6
+minDistance: 2
+maxDistance: 30

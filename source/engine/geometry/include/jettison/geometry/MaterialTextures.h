@@ -13,7 +13,7 @@ struct Material;
 namespace Jettison::Geometry
 {
 // The material extensions the cook takes, and the reader enables; it refuses a model that uses any
-// other. _diffuse_transmission is taken and ignored, so a file carrying it reads.
+// other. _diffuse_transmission's textures alone are ignored.
 inline constexpr std::array kTakenMaterialExtensions{
     std::string_view{"KHR_materials_emissive_strength"},
     std::string_view{"KHR_materials_ior"},

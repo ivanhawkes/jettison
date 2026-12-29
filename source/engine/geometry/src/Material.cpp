@@ -20,6 +20,9 @@ namespace
 // The parameters that are light a surface gives of itself, in every program.
 constexpr std::array<std::string_view, 4> kGlows{"emissive", "emissiveStrength", "color", "night"};
 
+// mesh's variant for a leaf, which light comes through.
+constexpr std::string_view kThroughVariant = "through";
+
 // The shaders' own source, as C++: where alpha_test.glsl's masked depth programs read a masked
 // material's base colour and cutoff, and what a pipeline reads of its vertices.
 namespace Glsl
@@ -618,7 +621,11 @@ ResolvedMaterial ResolveMaterial(
 	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
 		if (std::ranges::any_of(program.variants[bit].parameters, moved) ||
 		    std::ranges::any_of(program.variants[bit].textures, filled))
+		{
 			resolved.variants |= 1u << bit;
+			if (program.hit == ProgramHit::Surface && program.variants[bit].name == kThroughVariant)
+				resolved.hit = ProgramHit::Leaf;
+		}
 	return resolved;
 }
 
@@ -724,7 +731,7 @@ std::uint32_t VertexReads(
 	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
 	{
 		const std::string &name = program.variants[bit].name;
-		const bool through = name == "through";
+		const bool through = name == kThroughVariant;
 		leaf = leaf || (through && (material.variants & (1u << bit)) != 0);
 		if (through || name == "doubleSided")
 			lobes &= ~(1u << bit);

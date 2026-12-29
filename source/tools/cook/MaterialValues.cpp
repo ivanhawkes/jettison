@@ -28,6 +28,8 @@ constexpr std::string_view kDoubleSided = "doubleSided";
 constexpr std::string_view kBaseColor = "baseColor";
 constexpr std::string_view kMetallicRoughness = "metallicRoughness";
 constexpr std::string_view kEmissive = "emissive";
+constexpr std::string_view kThrough = "through";
+constexpr std::string_view kThroughColor = "throughColor";
 
 // The mesh program's default base colour, white, which a glTF material equal to it leaves as it is.
 constexpr std::array kDefaultBaseColor{1.0f, 1.0f, 1.0f, 1.0f};
@@ -41,6 +43,10 @@ constexpr float kDefaultIor = 1.5f;
 
 // A vec4's unused channels.
 constexpr float kUnused = 0.0f;
+
+// The most of a surface's diffuse light that is taken to come through it: `through` is for what the
+// surface sends back, and is 1 at the most, so what lets through more than half is as one of a half.
+constexpr float kMostThrough = 0.5f;
 
 // alphaBlend's x for a material that blends, and doubleSided's for one whose back faces are drawn.
 constexpr float kBlends = 1.0f;
@@ -58,8 +64,13 @@ std::vector<MaterialValue> MaterialValues(
 {
 	std::vector<MaterialValue> values;
 	const auto &pbr = material.pbrData;
-	const std::array baseColor{
+	std::array baseColor{
 	    pbr.baseColorFactor[0], pbr.baseColorFactor[1], pbr.baseColorFactor[2], pbr.baseColorFactor[3]};
+	const auto &diffuse = material.diffuseTransmission;
+	const float through = diffuse ? std::min(diffuse->diffuseTransmissionFactor, kMostThrough) : 0.0f;
+	if (through > 0.0f)
+		for (std::size_t channel = 0; channel < 3; ++channel)
+			baseColor.at(channel) *= 1.0f - through;
 	if (baseColor != kDefaultBaseColor)
 		values.push_back({kBaseColor, baseColor, {}, {}});
 	if (pbr.metallicFactor != kDefaultMetallic || pbr.roughnessFactor != kDefaultRoughness)
@@ -127,6 +138,12 @@ std::vector<MaterialValue> MaterialValues(
 		      volume->attenuationDistance},
 		     {},
 		     {}});
+	}
+	if (through > 0.0f)
+	{
+		values.push_back({kThrough, {through / (1.0f - through), kUnused, kUnused, kUnused}, {}, {}});
+		const auto &colour = diffuse->diffuseTransmissionColorFactor;
+		values.push_back({kThroughColor, {colour[0], colour[1], colour[2], 1.0f}, {}, {}});
 	}
 	if (subsurface && subsurface->weight > 0.0f)
 		values.push_back(

@@ -55,11 +55,20 @@ struct Surroundings
 	ProbesAbout probes;
 };
 
+// The share of the light on its back that comes through a thin surface, by colour, 0 for any other: set before one is lit,
+// by a program for what it draws and by a ray for what it hits.
+vec3 backThrough = vec3(0.0);
+
 // Of a surface with a normal, or of a place alone, whose normal is 0, for the light on what faces a way, and along another
-// where a lobe mirrors: the probes are read for the two at once.
+// where a lobe mirrors: the probes are read for the two at once. For a thin surface they are read for its back in place of
+// what it mirrors, which is as what falls on its front.
 Surroundings SurroundingsAt(vec3 renderPosition, vec3 normal, vec3 facing, vec3 mirrored, bool seen)
 {
-	return Surroundings(ShelterAt(renderPosition, seen), ProbesAt(renderPosition, normal, facing, mirrored));
+	bool thin = backThrough != vec3(0.0);
+	ProbesAbout probes = ProbesAt(renderPosition, normal, facing, thin ? -facing : mirrored);
+	if (thin)
+		probes = ProbesAbout(probes.share, probes.facing + probes.mirrored * backThrough, probes.facing);
+	return Surroundings(ShelterAt(renderPosition, seen), probes);
 }
 
 // The one way in for light that comes straight from no lamp and not from the sun, in nits: over pi on a surface that

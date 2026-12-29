@@ -427,3 +427,10 @@ two-rooms-corridor --scene $CONTENT/scene/two-rooms.yaml --run sequence|two-room
 two-rooms-door --scene $CONTENT/scene/two-rooms.yaml --run sequence|two-rooms|6.4 --ray-shadows --ambient-occlusion
 two-rooms-lounge --scene $CONTENT/scene/two-rooms.yaml --run sequence|two-rooms|14 --ray-shadows --ray-reflections --ambient-occlusion
 two-rooms-window --scene $CONTENT/scene/two-rooms.yaml --run sequence|two-rooms|20 --ray-shadows --ray-reflections --ambient-occlusion
+# The lounge's plants from near (J133e), and the sparks of a short on the corridor's deck (J145c): each burst a cue's, the first
+# lying where it fell.
+two-rooms-plants --scene $CONTENT/scene/two-rooms.yaml --run orbit|0.35|0.25|1.1|planter/lily --ray-shadows --ambient-occlusion
+two-rooms-sparks --scene $CONTENT/scene/two-rooms.yaml --run orbit|0.9|0.35|1.6|service-short --run @0.1s|cue|short|service-short --run @0.5s|cue|short|service-short --run @0.8s|cue|short|service-short --ray-shadows --ambient-occlusion --after-frames 50
+# Light through a leaf (scene/leaves.yaml, J133e): one before a ball, a panel and a lamp with no shape glows, one behind does not,
+# nor does one before them that lets nothing through; and the mirror sees them from the other side.
+leaves --scene $CONTENT/scene/leaves.yaml --ray-shadows --ray-reflections

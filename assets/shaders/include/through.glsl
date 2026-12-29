@@ -11,9 +11,9 @@ const float kLeastFacing = 0.15;
 const float kThroughNarrow = 4.0;
 const float kThroughBright = 2.5;
 
-// How much brighter the sun is for a surface that lets the share given of it through, seen against it. What comes
-// through is then lit as the rest is, and shadowed with it. Its normal is turned to face the sun by the least. Front
-// is how much the sun is on the side seen, which alone mirrors it.
+// How much brighter the sun is for a surface that lets the share given of it through, seen against it, over what it is.
+// What comes through is then lit as the rest is, and shadowed with it. Its normal is turned to face the sun by the least.
+// Front is how much the sun is on the side seen, which alone mirrors it.
 float SunThrough(inout vec3 normal, vec3 renderPosition, vec3 toSun, float through, out float front)
 {
 	float facing = dot(normal, toSun);
@@ -21,7 +21,7 @@ float SunThrough(inout vec3 normal, vec3 renderPosition, vec3 toSun, float throu
 	normal = normalize(normal + toSun * max(kLeastFacing - facing, 0.0));
 	facing = max(facing, kLeastFacing);
 	float against = pow(max(dot(normalize(renderPosition), toSun), 0.0), kThroughNarrow);
-	return 1.0 + through * kThroughBright * against / max(facing, 0.3);
+	return through * kThroughBright * against / max(facing, 0.3);
 }
 
 #endif

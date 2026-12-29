@@ -52,9 +52,9 @@ void main()
 #endif
 
 	float front;
-	vec3 sunlight = vec3(open) * SunThrough(
-	                                 normal, fragRenderPosition, frame.sunDirection.xyz,
-	                                 fragPlant.y * fragPlant.x, front);
+	vec3 sunlight = vec3(open) * (1.0 + SunThrough(
+	                                        normal, fragRenderPosition, frame.sunDirection.xyz,
+	                                        fragPlant.y * fragPlant.x, front));
 
 	Surface surface = Surface(colour, 0.0, clamp(MaterialParameter(kMetallicRoughness).y, 0.0, 1.0));
 	Lobes lobes = NoLobes();

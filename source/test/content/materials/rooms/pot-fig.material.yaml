@@ -1,0 +1,17 @@
+# A weeping fig's leaves (scripts/make-pot-plants.py), as pot-lily is.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.38, 0, 0]
+  - name: doubleSided
+    value: [1, 0, 0, 0]
+  - name: through
+    value: [0.5, 0, 0, 0]
+  - name: throughColor
+    value: [1.4, 1.2, 0.5, 1]
+textures:
+  - slot: baseColor
+    path: textures/rooms/pot-fig/pot-fig-color.png
+  - slot: normal
+    path: textures/rooms/pot-fig/pot-fig-normal.png

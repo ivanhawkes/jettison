@@ -1,0 +1,63 @@
+# A lamp's light through a leaf (docs/rendering.md, "Light through a leaf", J133e): a ball on the left and a panel on the
+# right, each with a leaf before it, one behind it, and by either's side the same with no light through it. Before a lamp
+# the leaf glows and its twin is dark; behind it the two are as one. The mirror at the back has the far ones from behind,
+# where it is they that glow.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 5}
+  - id: middle
+    transform: {translation: [0, 0.27, 0]}
+  - id: floor
+    transform: {translation: [0, -0.02, 0], scale: [0.9, 0.02, 0.9]}
+    mesh: {shape: box, color: [0.12, 0.12, 0.13]}
+  - id: between
+    transform: {translation: [0, 0.35, 0], scale: [0.01, 0.35, 0.6]}
+    mesh: {shape: box, color: [0.05, 0.05, 0.05]}
+  - id: mirror
+    transform: {translation: [0, 0.35, -0.62], scale: [0.9, 0.35, 0.01]}
+    mesh: {shape: box, color: [0.95, 0.95, 0.95], material: materials/debug/mirror.material.yaml}
+  - id: ball
+    transform: {translation: [-0.32, 0.27, 0]}
+    light: {shape: ball, size: 0.05, color: [1, 0.9, 0.78], lumens: 500, range: 3, castsShadows: true}
+  - id: globe
+    parent: ball
+    transform: {scale: [0.025, 0.025, 0.025]}
+    mesh: {shape: sphere, color: [1, 0.9, 0.78], material: materials/effects/fitting.material.yaml, emissiveScale: [1, 0.9, 0.78, 3000]}
+  # It shines to the back, at the far pair, and a lamp with no shape stands behind the near one.
+  - id: panel
+    transform: {translation: [0.32, 0.30, 0.02]}
+    light: {shape: panel, length: 0.2, width: 0.1, color: [0.85, 0.92, 1], lumens: 250, range: 3, castsShadows: true}
+  - id: point
+    transform: {translation: [0.32, 0.25, 0.08]}
+    light: {type: point, color: [1, 0.8, 0.55], lumens: 250, range: 0.6, castsShadows: true}
+  - id: ball-before
+    transform: {translation: [-0.42, 0, 0.3]}
+    mesh: {model: models/rooms/pot-leaf.glb}
+  - id: ball-before-opaque
+    transform: {translation: [-0.22, 0, 0.3]}
+    mesh: {model: models/rooms/pot-leaf.glb, material: materials/debug/leaf-opaque.material.yaml}
+  - id: ball-behind
+    transform: {translation: [-0.42, 0.28, -0.3]}
+    mesh: {model: models/rooms/pot-leaf.glb}
+  - id: ball-behind-opaque
+    transform: {translation: [-0.22, 0.28, -0.3]}
+    mesh: {model: models/rooms/pot-leaf.glb, material: materials/debug/leaf-opaque.material.yaml}
+  - id: panel-before
+    transform: {translation: [0.22, 0, 0.3]}
+    mesh: {model: models/rooms/pot-leaf.glb}
+  - id: panel-before-opaque
+    transform: {translation: [0.42, 0, 0.3]}
+    mesh: {model: models/rooms/pot-leaf.glb, material: materials/debug/leaf-opaque.material.yaml}
+  - id: panel-behind
+    transform: {translation: [0.22, 0.28, -0.3]}
+    mesh: {model: models/rooms/pot-leaf.glb}
+  - id: panel-behind-opaque
+    transform: {translation: [0.42, 0.28, -0.3]}
+    mesh: {model: models/rooms/pot-leaf.glb, material: materials/debug/leaf-opaque.material.yaml}
+  - id: camera
+    camera:
+      fov: 40
+      near: 0.05
+      active: true
+      orbit: {target: middle, distance: 1.7, yaw: 0, pitch: 0.12, minDistance: 0.3}

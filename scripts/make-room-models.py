@@ -10,6 +10,7 @@
 import contextlib
 import math
 import os
+import random
 import struct
 import zlib
 
@@ -633,7 +634,7 @@ def dining_chair():
 
 
 def planter():
-	# 1.6 m of trough, boarded upright under its rim, with earth in it and nothing planted.
+	# 1.6 m of trough, boarded upright under its rim, with earth in it, crumbs and chips of bark on that.
 	outer, inner = rounded((-0.80, -0.20), (0.80, 0.20), 0.03), rounded((-0.765, -0.165), (0.765, 0.165), 0.02)
 	box('room-dark', (-0.74, 0.0, -0.15), (0.74, 0.06, 0.15), 0.005)
 	ring('room-cream', inner, outer, (0, 0), 1, (0.475, 0.52), 0.007)
@@ -648,13 +649,28 @@ def planter():
 		for side in (-1, 1):
 			box('room-wood', (min(side * 0.774, side * 0.794), 0.055, z + 0.0015), (max(side * 0.774, side * 0.794), 0.470, z + 0.0565), 0.004)
 	shape = bmesh.new()
-	count = (56, 12)
-	soil = [[shape.verts.new((-0.77 + 1.54 * x / count[0], 0.455 + 0.010 * math.sin(x * 0.5 + z * 0.9) * math.cos(x * 0.21 - z * 0.7) + 0.003 * math.sin(x * 1.3 + z * 1.1),
-	                          -0.17 + 0.34 * z / count[1])) for x in range(count[0] + 1)] for z in range(count[1] + 1)]
+	count = (150, 34)
+	rough = random.Random(5)
+
+	def high(x, z):
+		return 0.455 + 0.010 * math.sin(x * 18 + z * 32) * math.cos(x * 7.6 - z * 25) + 0.004 * math.sin(x * 47 + z * 39) + 0.003 * math.sin(x * 71 - z * 90)
+
+	soil = [[shape.verts.new((x, high(x, z) + rough.gauss(0, 0.0013), z)) for x in (-0.77 + 1.54 * step / count[0] for step in range(count[0] + 1))]
+	        for z in (-0.17 + 0.34 * step / count[1] for step in range(count[1] + 1))]
 	for z in range(count[1]):
 		for x in range(count[0]):
 			shape.faces.new((soil[z][x], soil[z + 1][x], soil[z + 1][x + 1], soil[z][x + 1]))
-	take('dirt', shape)
+	take('dirt', shape, True)
+	for index in range(420):
+		chip = index % 3 == 0
+		x, z, size = rough.uniform(-0.75, 0.75), rough.uniform(-0.155, 0.155), rough.uniform(0.003, 0.008) * (1.5 if chip else 1)
+		shape = bmesh.new()
+		bmesh.ops.create_icosphere(shape, subdivisions=1, radius=size)
+		turn = Matrix.Rotation(rough.uniform(0, 6.28), 3, 'Y') @ Matrix.Rotation(rough.gauss(0, 0.35), 3, 'X')
+		for vertex in shape.verts:
+			place = vertex.co * rough.uniform(0.72, 1.2)
+			vertex.co = turn @ Vector((place.x * 1.7, place.y * 0.38, place.z * 0.9) if chip else place) + Vector((x, high(x, z) + size * 0.25, z))
+		take('pot-fig-bark' if chip else 'dirt', shape, not chip)
 	export('planter')
 
 
@@ -803,23 +819,24 @@ def make_textures():
 	png('wear', 'orm', numpy.stack([numpy.ones_like(shine), shine, numpy.ones_like(shine)], -1))
 
 
-make_textures()
-bay(False)
-bay(True)
-doorway()
-corridor_end()
-lounge()
-panes()
-panel_fitting('corridor-panel', 1.2, 0.3)
-panel_fitting('lounge-panel', 0.6, 0.6)
-tube_fitting()
-pendant()
-sofa()
-armchair()
-low_table()
-dining_table()
-dining_chair()
-planter()
-sideboard()
-picture()
-table_things()
+if __name__ == '__main__':
+	make_textures()
+	bay(False)
+	bay(True)
+	doorway()
+	corridor_end()
+	lounge()
+	panes()
+	panel_fitting('corridor-panel', 1.2, 0.3)
+	panel_fitting('lounge-panel', 0.6, 0.6)
+	tube_fitting()
+	pendant()
+	sofa()
+	armchair()
+	low_table()
+	dining_table()
+	dining_chair()
+	planter()
+	sideboard()
+	picture()
+	table_things()

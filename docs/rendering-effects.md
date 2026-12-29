@@ -424,7 +424,7 @@ level, from above and all the way round. [How to make one](#a-flame-round-what-i
 - **`soft`** fades it over that many metres before a surface: 1 to 2 cm keeps what the texels smear through a thin wall off its other side.
 - **What it does not do.** It gives light and takes none, so it has no `albedo`; `turn`, `heatEnd` and `windLean` are for flat pictures. The flame was burnt round
   one thing and does not know of another: put in another pan, it is cut out by it and does not part round it. For what moves, see
-  [J145c](kanban/01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md).
+  [J145c](kanban/03-done/rendering/p4-ft-j145c-particles-pushed-and-stopped.md).
 
 ### Temporal anti-aliasing
 

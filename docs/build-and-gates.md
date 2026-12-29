@@ -1355,6 +1355,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/make-test-models.py` | Rebuilds the test models in Blender, headless (`blender -b --factory-startup --python ...`) |
 | `scripts/red-wall-reference.py` | Draws the red-wall scene by Cycles in Blender, headless: some eight minutes on eight threads; given a frame of the engine's, compares the two by parts ([rooms lit by probes](rendering.md#rooms-lit-by-probes)) |
 | `scripts/make-room-models.py` | Rebuilds the test content's [two rooms](rendering.md#two-rooms), their models and textures, in Blender, headless: some twenty seconds |
+| `scripts/make-pot-plants.py` | Rebuilds the lounge's [pot plants](rendering.md#pot-plants), their rigs, clips and textures, in Blender, headless: some forty seconds |
 | `scripts/make-plant-models.py` | Rebuilds the ground sample's [plants](terrain.md#plants) in Blender, headless |
 | `scripts/make-tree-models.py` | Makes the ground sample's [tree](trees.md#the-first-tree), its model and textures, in Blender, headless: some twenty seconds, or `-- tree` or `-- textures` alone |
 | `scripts/make-particle-sheets.py` | Makes the test content's sheets of [smoke and flames](rendering-effects.md#a-particle-with-a-picture) in Blender, headless; `-- smoke` or `-- camp-fire` for one |

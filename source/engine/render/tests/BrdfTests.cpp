@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <numbers>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -510,6 +511,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	// Last, a leaf's light through it, mesh.frag's kVariantThrough, by its kThrough parameter.
 	CHECK(program.variants[12].name == "through");
 	CHECK(program.parameters.at(26).name == "through");
+	CHECK(program.parameters.at(28).name == "throughColor");
 	CHECK(Jettison::Geometry::BlendOf(program, bit(12)) == ProgramBlend::Opaque);
 }
 
@@ -721,6 +723,25 @@ TEST_CASE("BRDF: the light inside skin comes out where it is lit, and through it
 	CHECK(Glsl::SkinCrossed(ball, -grazing, grazing) == Approx(2.0f * 0.1f * 0.002f / 0.04f));
 	CHECK(Glsl::SkinThrough(surface, ball, up, grazing) == glm::vec3{0.0f});
 	CHECK(Glsl::SkinCrossed(ball, up, grazing) == -1.0f);
+}
+
+
+TEST_CASE("BRDF: a leaf lets through a share of the light behind it, as even as what it sends back")
+{
+	const Glsl::Surface leaf{glm::vec3{0.2f, 0.4f, 0.1f}, 0.0f, 0.5f};
+	const glm::vec3 through{0.6f, 0.5f, 0.2f};
+	const glm::vec3 up{0.0f, 1.0f, 0.0f};
+	const glm::vec3 slanted = glm::normalize(glm::vec3{1.0f, -1.0f, 0.0f});
+	CheckColour(
+	    Glsl::EvaluateThrough(leaf, through, up, -up),
+	    glm::vec3{0.12f, 0.2f, 0.02f} / std::numbers::pi_v<float>);
+	CheckColour(
+	    Glsl::EvaluateThrough(leaf, through, up, slanted),
+	    glm::vec3{0.12f, 0.2f, 0.02f} / std::numbers::pi_v<float> / std::numbers::sqrt2_v<float>);
+
+	// None of the light on its front.
+	CHECK(Glsl::EvaluateThrough(leaf, through, up, up) == glm::vec3{0.0f});
+	CHECK(Glsl::EvaluateThrough(leaf, through, up, -slanted) == glm::vec3{0.0f});
 }
 
 

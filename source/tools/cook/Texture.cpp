@@ -12,11 +12,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <jettison/geometry/TextureMap.h>
 #include <jettison/jobs/WorkerPool.h>
@@ -115,6 +118,39 @@ TextureLevel Narrow(const Level<std::uint16_t> &level)
 		narrow.pixels.push_back(
 		    static_cast<std::uint8_t>(((value * kByteLargest) + (kWordLargest / 2)) / kWordLargest));
 	return narrow;
+}
+
+
+// Scales the alpha of each level under the first, for as much of it to be at a cutoff or over as of the
+// first's (TextureSettings::cutoff).
+void KeepCoverage(std::span<TextureLevel> levels, float cutoff)
+{
+	const auto passes = static_cast<std::uint8_t>(std::ceil(cutoff * static_cast<float>(kByteLargest)));
+	double covered = 0.0;
+	for (TextureLevel &level : levels)
+	{
+		std::vector<std::uint8_t> alphas;
+		for (std::size_t at = kRgbaChannels - 1; at < level.pixels.size(); at += kRgbaChannels)
+			alphas.push_back(level.pixels[at]);
+		const auto texels = static_cast<double>(alphas.size());
+		if (&level == levels.data())
+		{
+			covered = static_cast<double>(std::ranges::count_if(
+			              alphas, [&](std::uint8_t alpha) { return alpha >= passes; })) /
+			          texels;
+			continue;
+		}
+
+		// The least of as many as are to pass is to be at the cutoff.
+		std::ranges::sort(alphas, std::greater{});
+		const auto wanted = static_cast<std::size_t>(std::lround(covered * texels));
+		if (wanted == 0 || alphas[wanted - 1] == 0)
+			continue;
+		const float scale = static_cast<float>(passes) / static_cast<float>(alphas[wanted - 1]);
+		for (std::size_t at = kRgbaChannels - 1; at < level.pixels.size(); at += kRgbaChannels)
+			level.pixels[at] = static_cast<std::uint8_t>(std::min(
+			    std::lround(static_cast<float>(level.pixels[at]) * scale), long{kByteLargest}));
+	}
 }
 
 
@@ -340,6 +376,8 @@ std::vector<std::byte> EncodeTexture(
 		for (Level<std::uint8_t> &level :
 		     Levels(pPixels.get(), width, height, channels, colourSpace, settings.mipmaps))
 			levels.push_back({level.width, level.height, std::move(level.pixels)});
+		if (settings.cutoff > 0.0f && channels == kRgbaChannels)
+			KeepCoverage(levels, settings.cutoff);
 	}
 
 	return Encoded(levels, channels, name, colourSpace, settings);

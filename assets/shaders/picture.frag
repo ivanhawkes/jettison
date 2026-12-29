@@ -45,7 +45,7 @@ void main()
 	if (seen.leaf)
 	{
 		float front;
-		sunlight *= SunThrough(normal, seen.at, frame.sunDirection.xyz, leaf.z, front);
+		sunlight += SunThrough(normal, seen.at, frame.sunDirection.xyz, leaf.z, front);
 		lobes.dielectricF0 *= front;
 		lobes.dielectricF90 *= front;
 		leafThrough = kLeafLetsThrough;

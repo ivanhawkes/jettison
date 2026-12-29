@@ -1,0 +1,17 @@
+# A sword fern's leaflets and ribs (scripts/make-pot-plants.py), as pot-lily is.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.55, 0, 0]
+  - name: doubleSided
+    value: [1, 0, 0, 0]
+  - name: through
+    value: [0.6, 0, 0, 0]
+  - name: throughColor
+    value: [1.3, 1.15, 0.5, 1]
+textures:
+  - slot: baseColor
+    path: textures/rooms/pot-fern/pot-fern-color.png
+  - slot: normal
+    path: textures/rooms/pot-fern/pot-fern-normal.png

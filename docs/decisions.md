@@ -1277,6 +1277,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   The two levels are to be J135b's, by its rays a frame. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
 - **The two rooms have no lamp that stands for bounced light** (2026-12-29, J133a), however dark that left them until their probes (J135a).
   Their lamps have the lumens of fittings that are sold. [Two rooms](rendering.md#two-rooms)
+- **A pot plant's leaves are triangles, not cut-outs** (2026-12-29, J133e). A few plants are seen from near and by the hundred thousand triangles at most, which their levels of detail thin with distance; a cut-out has no edge to
+  anti-alias, costs every ray that crosses it a test, and thins out as its texture shrinks. The cook can keep a cut-out's cover for what does use one (`cutoff`), and does so only where it is asked, since it changes
+  every such texture. Plants by the thousand are [J136b](kanban/01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md)'s to judge. [Pot plants](rendering.md#pot-plants)
+- **A lamp lights a leaf's back by the leaf's own normal, and the sun keeps its rule** (2026-12-29, J133e). The sun's bends the normal to it, which was matched to a path tracer's wood; for a lamp near by it would light a leaf the same from
+  every side. Changing the sun's would have moved every view with a tree in it. [Light through a leaf](rendering.md#light-through-a-leaf)
+- **A glTF leaf lets half its light through at the most** (2026-12-29, J133e). `through` is a share of what the front sends back, and a `diffuseTransmissionFactor` of 1 would leave no front for it to be a share of.
+  [Light through a leaf](rendering.md#light-through-a-leaf)
+- **A plant sways by a clip on a rig, each at its own speed** (2026-12-29, J133e), so that the motion, the shadows and the mirrors need nothing new and no two keep time. Wind that bends plants is J136b's. [Pot plants](rendering.md#pot-plants)
 - **A bevel in their models shares no corner with the flat it rounds** (2026-12-29, J133a): its faces are mapped one repeat along. Where they shared one, a coarser
   level of detail moved the flat's corner to the bevel's and shaded a whole wall panel by a normal that was the bevel's, seen from 5 m. [Two rooms](rendering.md#two-rooms)
 - **Glossy reflections are traced in a pass of their own, not in the lit programs** (2026-12-26, J49c). The forward opaque pass is
@@ -1616,7 +1624,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   before the step, so no surface is a frame old. What decides is the surface's plane, crossed in the step, and not how deep behind the picture the
   particle is, which says pillar and floor alike and grows without end on a floor seen aslant. A ray for each was not needed: in the hall and in
   `scene/sparks.yaml` what a screen does not know is not missed. It stays with
-  [J145c](kanban/01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md) for a view that does miss it. Best guesses, open to change (`particle_landing.glsl`): of its
+  [J145c](kanban/03-done/rendering/p4-ft-j145c-particles-pushed-and-stopped.md) for a view that does miss it. Best guesses, open to change (`particle_landing.glsl`): of its
   speed into the surface a spark keeps 0.2 to 0.4 and of its speed along it 0.65, is thrown aside by up to 0.35 of the first, keeps 0.6 of the life it had left at each
   landing, and lies where a hop would last less than 0.05 s. [Particles that land](rendering-effects.md#particles-that-land)
 - **What pushes particles is a field of its own, that knows nothing of them** (2026-12-29, J145c). `fields.glsl` says what the air does at a place and what pulls there,

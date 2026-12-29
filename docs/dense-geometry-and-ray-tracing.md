@@ -322,7 +322,8 @@ at build time below. As built:
   `Geometry::LodSettings`), `meshlets` (`maxVertices`, `maxTriangles`, and `leaves`, for a model that is
   [leaves](rendering.md#the-meshlet-page-file)), `tree`, for a model that is a [tree of
   parts](trees.md#a-trees-file), and `textures` (`quality`, `rdo`, `zstdLevel`, `mipmaps`: UASTC level
-  2, rate-distortion optimised, zstd 19, mipmapped, the import script's `ktx create` line), and
+  2, rate-distortion optimised, zstd 19, mipmapped, the import script's `ktx create` line; and `cutoff`, for a colour texture that
+  cuts out its shape, its material's `alphaTest` cutoff, by which each level's alpha is scaled to cover as much as the first's), and
   `uvSets` and `colorSets`, the roles of a model's sets in their order, at most eight each and none
   twice ([texture coordinate sets](rendering.md#texture-coordinate-sets)), and `feet` (`left`,
   `right`), the joints whose paths give a model's clips their foot contacts and speed, Blender's

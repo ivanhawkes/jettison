@@ -1,0 +1,11 @@
+# A weeping fig's bark (scripts/make-pot-plants.py), the texture's U round the stem.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.75, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/rooms/pot-fig-bark/pot-fig-bark-color.png
+  - slot: normal
+    path: textures/rooms/pot-fig-bark/pot-fig-bark-normal.png

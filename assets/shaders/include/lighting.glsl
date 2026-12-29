@@ -83,6 +83,11 @@ float leafThrough = 0.0;
 // Whether the surface is a tree's leaf, among the others of its branch.
 bool leafOfTree = false;
 
+// A thin surface's own normal and lobes, set before it is lit (backThrough): for the sun's light, and the sky's, its normal
+// is turned to the sun (SunThrough).
+vec3 thinNormal = vec3(0.0);
+Lobes thinLobes = NoLobes();
+
 // The environment's light on a surface: the base's by the split sum (EnvironmentBase), the specular
 // lobe's prefiltered radiance along the reflection, about its bent normal where it is anisotropic. The
 // sheen is the radiance prefiltered at its roughness, by its colour and albedo, over what it leaves the
@@ -173,10 +178,16 @@ vec3 EnvironmentLighting(
 		    -toViewer, AnisotropicBentNormal(
 		                   normal, toViewer, cross(normal, lobes.anisotropyDirection),
 		                   lobes.anisotropy, surface.roughness));
-	Surroundings around = SurroundingsAt(renderPosition, normal, normal, reflected, true);
+	vec3 facing = backThrough != vec3(0.0) ? thinNormal : normal;
+	Surroundings around = SurroundingsAt(renderPosition, facing, facing, reflected, true);
 	Shelter shelter = around.shelter;
 	if (around.probes.share > 0.0)
 	{
+		if (backThrough != vec3(0.0))
+		{
+			lobes.dielectricF0 = mix(lobes.dielectricF0, thinLobes.dielectricF0, around.probes.share);
+			lobes.dielectricF90 = mix(lobes.dielectricF90, thinLobes.dielectricF90, around.probes.share);
+		}
 		float colour = dot(surface.baseColor, vec3(1.0 / 3.0)) * (1.0 - surface.metallic);
 		access = mix(access, ProbeAccess(access, colour), around.probes.share);
 	}
@@ -528,7 +539,10 @@ vec3 ShapedLighting(
 	if ((lobes.mask & kLobeClearcoat) != 0u)
 		coatLobe = textureLod(
 		    lightLobes, LtcCoordinate(dot(lobes.clearcoatNormal, toViewer), lobes.clearcoatRoughness), 0.0);
-	return (EvaluateShape(
+	vec3 through = vec3(0.0);
+	if (backThrough != vec3(0.0))
+		through = backThrough * DiffuseColor(surface) * OutlineShare(outline, mat3(1.0), -normal).w;
+	return (through + EvaluateShape(
 	            surface, lobes, normal, toViewer, outline, way, share,
 	            textureLod(brdfLut, vec2(nDotV, roughness), 0.0).rg,
 	            textureLod(lightLobes, LtcCoordinate(nDotV, roughness), 0.0), coatLobe) +
@@ -545,7 +559,10 @@ vec3 LocalLighting(
 	LightArrival arrival = ArrivalOf(light, renderPosition);
 	if ((lobes.mask & kLobeSkin) != 0u)
 		lobes.skinDiffusion = SkinDiffusion(lobes, normal, arrival.direction);
-	return (EvaluatePrincipled(surface, lobes, normal, toViewer, arrival.direction) +
+	vec3 through = vec3(0.0);
+	if (backThrough != vec3(0.0))
+		through = EvaluateThrough(surface, backThrough, normal, arrival.direction);
+	return (through + EvaluatePrincipled(surface, lobes, normal, toViewer, arrival.direction) +
 	        SkinThrough(surface, lobes, toViewer, arrival.direction)) *
 	       light.colorCandelas.rgb * (light.colorCandelas.a * arrival.attenuation);
 }
@@ -558,7 +575,7 @@ vec3 LocalLighting(
 vec3 ShadowNormal(Lobes lobes, vec3 normal, vec3 toLight)
 {
 	float nDotL = dot(normal, toLight);
-	if ((lobes.mask & kLobeTransmission) != 0u && nDotL < 0.0)
+	if (((lobes.mask & kLobeTransmission) != 0u || backThrough != vec3(0.0)) && nDotL < 0.0)
 		return -normal;
 	if ((lobes.mask & (kLobeSkin | kLobeHair)) != 0u && nDotL < 0.0)
 		return normal - 2.0 * nDotL * toLight;
@@ -572,7 +589,7 @@ const uint kLobesLitThrough = kLobeTransmission | kLobeSkin | kLobeHair;
 // The horizon of a surface shaded with a normal (SortLight).
 vec3 SurfaceHorizon(Lobes lobes, vec3 normal)
 {
-	if ((lobes.mask & kLobesLitThrough) != 0u)
+	if ((lobes.mask & kLobesLitThrough) != 0u || backThrough != vec3(0.0))
 		return vec3(0.0);
 	if (raySurface.normal == vec3(0.0))
 		return normal;
@@ -675,7 +692,8 @@ const float kSoftSkinSine = 0.1;
 float SoftShare(Lobes lobes, vec3 normal, Light light, vec3 toLight)
 {
 	if (!readsShadowMasks || frame.clusterDepth.z == 0.0 || light.lamp.x <= 0.0 ||
-	    (lobes.mask & (kLobesLitThrough & ~kLobeSkin)) != 0u)
+	    (lobes.mask & (kLobesLitThrough & ~kLobeSkin)) != 0u ||
+	    (backThrough != vec3(0.0) && dot(normal, toLight) <= 0.0))
 		return 0.0;
 	vec4 lamp = texelFetch(shadowLamps, ivec2(kPixelAt.xy), 0);
 	if (LampNumber(lamp) != uint(light.lamp.y))
@@ -842,6 +860,16 @@ vec3 ShadeSurfaceSunlit(
 		leastShadowBreadth = kHairShadowBreadth;
 #endif
 
+	vec3 lampNormal = normal;
+	Lobes lampLobes = lobes;
+	if (backThrough != vec3(0.0))
+	{
+		thinNormal = FacingNormal(thinNormal, toViewer);
+		lampNormal = thinNormal;
+		lampLobes.dielectricF0 = thinLobes.dielectricF0;
+		lampLobes.dielectricF90 = thinLobes.dielectricF90;
+	}
+
 	vec3 radiance = vec3(0.0);
 	// The sun is one direction for the whole frame: a star 150 million kilometres off subtends half
 	// a degree, and its light does not fall off across a station.
@@ -869,20 +897,23 @@ vec3 ShadeSurfaceSunlit(
 	{
 		uvec2 entry = clusterLights[cluster];
 		uint count = ClusterLightCount(entry);
-		vec3 horizon = SurfaceHorizon(lobes, normal);
+		vec3 horizon = SurfaceHorizon(lampLobes, lampNormal);
 		for (uint index = 0u; index < count; ++index)
 		{
 			uint light = SortLight(ClusterLight(entry, index), renderPosition, horizon, shadowed);
 			if (light != kNoLight)
 				local += LocalLighting(
-				    surface, lobes, normal, toViewer, renderPosition, lights[light]);
+				    surface, lampLobes, lampNormal, toViewer, renderPosition, lights[light]);
 		}
 	}
 	float close = CloseMapShare(lobes, depth);
-	// What lets light through takes it by more than the one ray the mask is of.
+	// What lets light through takes it by more than the one ray the mask is of, and the mask has a leaf dark whose back
+	// the sun is on.
 	bool masked = readsShadowMasks && frame.sunDisc.w != 0.0 && (lobes.mask & kLobesLitThrough) == 0u;
+	if (backThrough != vec3(0.0) && dot(lampNormal, frame.sunDirection.xyz) < 0.0)
+		masked = false;
 	TracedLights traced = TraceLights(
-	    surface, lobes, normal, toViewer, renderPosition, shadowNormal,
+	    surface, lampLobes, lampNormal, toViewer, renderPosition, shadowNormal,
 	    sunShines && close < 1.0 && !masked, crossed, shadowed);
 	if (masked)
 	{
@@ -951,7 +982,7 @@ vec3 ShadeSurfaceSunlit(
 		uint count = ClusterLightCount(entry);
 		for (uint index = 0u; index < count; ++index)
 			radiance += LocalLighting(
-			    surface, lobes, normal, toViewer, renderPosition,
+			    surface, lampLobes, lampNormal, toViewer, renderPosition,
 			    lights[ClusterLight(entry, index)]);
 	}
 #endif

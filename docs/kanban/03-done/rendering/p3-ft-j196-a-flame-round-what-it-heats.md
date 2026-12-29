@@ -74,4 +74,4 @@ The transparent pass at 2560 x 1440, in ms, one fire; nothing where a scene has 
 ## What is left
 
 - Faint rows on the pan's side from level, which are the simulation's cells, and a faint crosshatch in the blue jets while the camera moves.
-- The flame does not know of a thing it was not burnt round, nor of the wind. For what moves, [J145c](../../01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md).
+- The flame does not know of a thing it was not burnt round, nor of the wind. For what moves, [J145c](p4-ft-j145c-particles-pushed-and-stopped.md).

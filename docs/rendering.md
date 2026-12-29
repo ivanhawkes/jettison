@@ -562,10 +562,12 @@ lounge of 9 by 8 m with a window on space. `scripts/make-room-models.py` makes i
 - **Its lamps are what such fittings are sold as**, by [shape](#light-shapes): panels of 3,600 and 3,400 lumens, tubes of 1,500 behind a valance, a globe of 2,000. The sun is as it is
   at Saturn, 1,500 lux, for the glass lets all of it in.
 - **No lamp stands for the light that bounces**: a [probe volume](#rooms-lit-by-probes) in each room holds it.
+- **Its planter** has a weeping fig, a peace lily and three sword ferns in it ([pot plants](#pot-plants)), and the vents under the window's bench send faint dust up through the sun's light.
+- **A short behind the louvres** of the corridor's second bay throws sparks on the deck when it is told to: `cue short service-short` ([particles that land](rendering-effects.md#particles-that-land)).
 - **The console's `sequence two-rooms`** walks from the far end of the corridor to the window in 21 s, with a clap in each room to hear [its ring](audio.md#rooms).
 
 Four moments of that walk are reference views (`two-rooms-corridor`, `-door`, `-lounge` and `-window`), and what each costs at 2560 x 1440 is below, by the
-[benchmark](build-and-gates.md#benchmark) and without their probes, whose cost is [above](#rooms-lit-by-probes). Rough figures, taken beside other work (2026-12-29). *Everyday* is what a card with ray queries has by default, all shadows, reflections and occlusion by rays; the other is `--best`.
+[benchmark](build-and-gates.md#benchmark) and without their probes and their plants, whose costs are [above](#rooms-lit-by-probes) and [below](#pot-plants). Rough figures, taken beside other work (2026-12-29). *Everyday* is what a card with ray queries has by default, all shadows, reflections and occlusion by rays; the other is `--best`.
 
 | | 5060 Ti, everyday | its opaque pass | `--best` | 5070 Ti, everyday | its opaque pass | `--best` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1305,8 +1307,9 @@ gives `doubleSided` ([alpha-tested materials](#alpha-tested-materials)). It is s
 profile whatever the material, so it suits faces; general subsurface (wax, marble) is not drawn. The normal map and its scale ([normal maps](#normal-maps)) draw as they are, and
 `emissiveStrength` multiplies the emissive's nits; `ior`, `specular`, `clearcoat`, `sheen`
 and `anisotropy`, with their slots, are the opaque lobes, and `transmission`, `thickness` and
-`volume` transmission (below). `KHR_materials_diffuse_transmission` is read and given nothing, since
-no shader draws it. `mesh_triplanar` has none of them.
+`volume` transmission (below). `KHR_materials_diffuse_transmission` gives `through` and `throughColor`
+([light through a leaf](#light-through-a-leaf)), the base colour losing what comes through; one that lets
+more than half through is as one of a half, and its textures are not read. `mesh_triplanar` has none of them.
 
 <a id="the-principled-lobes"></a>**The principled lobes.** `brdf.glsl` layers the extensions'
 lobes over the metallic-roughness base as their specifications' informative mixing does
@@ -2936,9 +2939,7 @@ A [tree](trees.md#a-trees-file) is one draw on the CPU, of the one mesh it is fa
   its height and comes back slowly, and a limb swings by how far it is from the trunk, by a phase of the side it is on. A branch's own vertices flutter besides (`LeafFlutter`). A tree's turn about its trunk sets it
   apart from its neighbours. The last frame's place is the same rule with the last frame's wind. A meshlet is culled where the wind has it, its bounds let out by the most it is stretched (`TreeSlack`). It sways from
   15 pixels a metre and whole from 30, some 80 and 40 m off at 1440p, and a leaf flutters where that is more than half a pixel from end to end, to some 30 m. Rays meet it at rest, so its shadow is still where they trace it.
-- **Light through a leaf.** A material's `through` is the share of the sun's light that comes through it (`include/through.glsl`, which a plant's is by too): seen against the
-  sun it is brighter by that, and does not mirror the sun behind it. Lamps do not shine through one yet ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)), and the sky does
-  [under trees](#light-under-trees) alone.
+- **Light comes through a leaf** by its material's `through` ([below](#light-through-a-leaf)).
 
 **Measured** at 2560 by 1440 on the RTX 5060 Ti, in the sample's [wood](sample-game.md#the-wood) of a thousand in the wind, in milliseconds on the GPU, on 2026-12-28. The passes are the whole frame's, ground
 and grass included:
@@ -2961,6 +2962,51 @@ Since then (J136d, 2026-12-28), the medians of five runs in turn with the base's
 | Its corner (`wood-corner`) | 0.83 to 0.80 | 3.16 to 2.93 | 6.73 to 6.47 |
 
 The leaves' tint is in their texture and no longer a colour a vertex, 0.3 ms within and 0.1 from the edge; the rest is [what is not handed on](#drawing-meshlets), and normals turned by the transform's cross products and not its inverse.
+
+#### Light through a leaf
+
+A leaf, a curtain or a paper shade is one sheet of triangles, seen from both sides, that lets some of the light on its back come through. `mesh`'s `through` is that share, for what the surface sends back
+of the light on its front, and `throughColor` its colour over the surface's own: a leaf's is yellower than the leaf.
+
+```yaml
+parameters:
+  - {name: doubleSided, value: [1, 0, 0, 0]}
+  - {name: through, value: [0.5, 0, 0, 0]}
+  - {name: throughColor, value: [1.4, 1.2, 0.5, 1]}
+```
+
+- **Lamps** (J133e): a lamp behind the surface lights it by the cosine to its back, as evenly as one before it does (`EvaluateThrough`, `brdf.glsl`), and a lamp with [a shape](#light-shapes) by the part of it that is on that side. Its shadow is by a ray from the
+  side the lamp is on. A soft shadow's mask is of what faces the lamp, so light from behind keeps the hard ray.
+- **The sun** has a rule of its own (`include/through.glsl`, which the ground's [plants](#plants) are by too): the leaf is lit on whichever side faces the sun, is brighter seen against it, and does not mirror it from behind. That is for a wood, whose light was
+  matched to a path tracer's with it. The normal it turns to the sun is for the sun and the sky; lamps and probes have the leaf's own.
+- **Probes** (`SurroundingsAt`): a leaf in [a room with them](#rooms-lit-by-probes) is read for both its sides, the back's light by the same share. It takes the place of the read for what the surface mirrors, so it costs nothing more. The sky comes through
+  [under trees](#light-under-trees) alone.
+- **What a ray hits** is lit by all of that, so a mirror shows a leaf glow, and light comes through leaves into the probes (`kHitLeaf`).
+- **A material without it** is not built with any of this. A ray's hit asks it of every surface it lights.
+- **Its shadow** is an opaque thing's: what is behind a leaf is not lit by what comes through it.
+
+The `leaves` reference view (`scene/leaves.yaml`) has a ball, a panel and a lamp with no shape, each with a leaf before it and one behind it, beside the same that let nothing through, and a mirror behind them all.
+
+#### Pot plants
+
+The lounge's planter (`groups/planter.yaml`, J133e) has a weeping fig on three plaited stems, a peace lily and three of one sword fern at different sizes. `scripts/make-pot-plants.py` makes them.
+
+- **A leaf's outline is its triangles'**, and its surface a cell of its plant's texture, eight cells to a plant, some of them old and yellow or brown at the tip. Leaves arch, fold along the rib and wave at the edge, each by its own
+  chance. Nothing is cut out, so there is no alpha to test, no edge to dither and nothing to thin out with distance.
+- **They sway** by a rig and one looping clip, `Sway`, twelve seconds of what a vent does. Each stands at its own `speed` in the scene, so no two keep time. The [deform pass](#the-deform-pass) gives the motion, the shadows and the mirrors.
+- **Light comes through the leaves**, [as above](#light-through-a-leaf). None is so smooth that it is given a sharp mirror's ray.
+- **A plant of your own** wants a rig and a clip as these have, `doubleSided` and `through`. Cut out its leaves only where they are far or many, and then give the colour texture's settings file the material's
+  [`cutoff`](dense-geometry-and-ray-tracing.md).
+
+What the five cost the frame at 2560 x 1440, everyday, taken by the [benchmark](build-and-gates.md#benchmark) with the planter bare and full. Rough figures, with other work on the machine (2026-12-29).
+
+| | 5060 Ti, bare | with plants | of it opaque | of it occlusion | 5070 Ti, bare | with plants |
+| --- | --- | --- | --- | --- | --- | --- |
+| Close up, the planter over the frame | 13.3 ms | 17.9 ms | 2.1 ms | 2.0 ms | 6.9 ms | 9.4 ms |
+| Across the room | 14.5 ms | 16.3 ms | 1.4 ms | 0.2 ms | 7.7 ms | 8.7 ms |
+
+Posing them is 0.06 ms and refitting their ray structures 0.08. What the opaque pass takes more is for their triangles, small ones, and as much with no ray in it (`--no-ray-shadows`); occlusion by the screen's depth
+(`--no-ray-occlusion`) costs no more for them than without.
 
 #### Pictures of trees
 

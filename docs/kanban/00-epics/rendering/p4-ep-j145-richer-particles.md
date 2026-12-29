@@ -29,7 +29,7 @@ asks for none of it costs what it did.
 - [x] [Particles in the wind](../../03-done/rendering/p3-ft-j193-particles-in-the-wind.md)
 - [x] [Fire of any colour](../../03-done/rendering/p3-ft-j194-fire-of-any-colour.md)
 - [x] [A flame round what it heats](../../03-done/rendering/p3-ft-j196-a-flame-round-what-it-heats.md)
-- [ ] [Particles pushed and stopped](../../01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md)
+- [x] [Particles pushed and stopped](../../03-done/rendering/p4-ft-j145c-particles-pushed-and-stopped.md)
 
 ## Not built
 

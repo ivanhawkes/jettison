@@ -36,7 +36,8 @@ void RegisterTypes()
 		    .Field<&TextureSettings::quality>("quality", Attribute::Saved)
 		    .Field<&TextureSettings::rdo>("rdo", Attribute::Saved)
 		    .Field<&TextureSettings::zstdLevel>("zstdLevel", Attribute::Saved)
-		    .Field<&TextureSettings::mipmaps>("mipmaps", Attribute::Saved);
+		    .Field<&TextureSettings::mipmaps>("mipmaps", Attribute::Saved)
+		    .Field<&TextureSettings::cutoff>("cutoff", Attribute::Saved);
 		RegisterType<FeetSettings>("Cook.FeetSettings")
 		    .Field<&FeetSettings::left>("left", Attribute::Saved)
 		    .Field<&FeetSettings::right>("right", Attribute::Saved);
@@ -87,9 +88,10 @@ std::string Problem(const Settings &settings)
 		    Geometry::MeshletSettings::kLargestMaxTriangles);
 	const TextureSettings &textures = settings.textures;
 	if (textures.quality > TextureSettings::kMaxQuality || textures.zstdLevel < 1 ||
-	    textures.zstdLevel > TextureSettings::kMaxZstdLevel)
+	    textures.zstdLevel > TextureSettings::kMaxZstdLevel ||
+	    !(textures.cutoff >= 0.0f && textures.cutoff <= 1.0f))
 		return std::format(
-		    "textures need a quality of 0 to {} and a zstdLevel of 1 to {}",
+		    "textures need a quality of 0 to {}, a zstdLevel of 1 to {} and a cutoff of 0 to 1",
 		    TextureSettings::kMaxQuality, TextureSettings::kMaxZstdLevel);
 	if (std::string problem = RolesProblem(settings.uvSets, "uvSets"); !problem.empty())
 		return problem;

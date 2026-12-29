@@ -17,7 +17,7 @@ lamp of J166's dark hall).
 
 <!--more-->
 
-The first part of [particles pushed and stopped](../../01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md), taken before its winds and
+The first part of [particles pushed and stopped](p4-ft-j145c-particles-pushed-and-stopped.md), taken before its winds and
 fields. It needs the downward pull and the bursts on a cue that J166 adds.
 
 Built on 2026-12-27.

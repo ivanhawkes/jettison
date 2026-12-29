@@ -109,7 +109,8 @@ struct ProgramVariant
 // reflecting surface's program and not its own (assets/shaders/include/reflections.glsl; kHit* in
 // material_block.glsl). By its layout: Surface has mesh's first five parameters and first four slots,
 // Triplanar mesh_triplanar's, Glow unlit's, Ground ground's. Any other's is Plain, a matt surface of
-// its first parameter's and first slot's colour.
+// its first parameter's and first slot's colour. Leaf is no program's, but a material's of a Surface
+// one that uses its `through`.
 enum class ProgramHit : std::uint8_t
 {
 	Plain,
@@ -117,6 +118,7 @@ enum class ProgramHit : std::uint8_t
 	Triplanar,
 	Glow,
 	Ground,
+	Leaf,
 };
 
 // shaders/<program>.program.yaml.

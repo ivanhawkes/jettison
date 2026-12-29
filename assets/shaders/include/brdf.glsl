@@ -690,6 +690,13 @@ vec3 SkinThrough(Surface surface, Lobes lobes, vec3 v, vec3 l)
 	return left * lobes.skinTint * DiffuseColor(surface) * (lobes.skinWeight * phase);
 }
 
+// The light a thin surface lets through from behind it, a leaf's: as even as what it sends back from its front, by a share
+// of that a colour.
+vec3 EvaluateThrough(Surface surface, vec3 through, vec3 n, vec3 l)
+{
+	return through * DiffuseColor(surface) * (max(-dot(n, l), 0.0f) / kPi);
+}
+
 // Pre-integrated skin's diffusion (Penner and Borshukov, "Pre-Integrated Skin Shading", GPU Pro 2,
 // 2011): the light a ring of skin scatters out at a point whose normal makes n.l with the light, by
 // colour, the profile's mean of the clamped cosine along the ring, which the lookup table holds

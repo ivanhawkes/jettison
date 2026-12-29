@@ -1152,6 +1152,44 @@ TEST_CASE("Each texture setting changes the encoded file as it says")
 }
 
 
+TEST_CASE("A cut-out's levels each cover as much as the first where its cutoff is given")
+{
+	// Leaves of two texels each way over an eighth of it, whose mean passes nowhere two levels down.
+	constexpr int kSide = 64;
+	std::vector<unsigned char> pixels(std::size_t{kSide} * kSide * 4, 255);
+	for (std::size_t texel = 0; texel < pixels.size() / 4; ++texel)
+	{
+		const std::size_t x = texel % kSide / 2;
+		const std::size_t y = texel / kSide / 2;
+		pixels[(texel * 4) + 3] = (x + (y * 3)) % 8 == 0 ? 255 : 0;
+	}
+	const std::vector<unsigned char> png = PngBytes(pixels, kSide, 4);
+	const auto covered = [&](float cutoff)
+	{
+		Cook::TextureSettings settings;
+		settings.cutoff = cutoff;
+		std::vector<double> shares;
+		for (const Geometry::AlphaLevel &level : Cook::AlphaLevels(
+		         Cook::EncodeTexture(
+		             std::as_bytes(std::span{png}), "leaves-color.png", Cook::ColourSpace::Srgb,
+		             settings),
+		         "leaves-color.png"))
+			shares.push_back(
+			    static_cast<double>(std::ranges::count_if(
+			        level.alpha, [](std::uint8_t alpha) { return alpha >= 128; })) /
+			    static_cast<double>(level.alpha.size()));
+		return shares;
+	};
+	const std::vector<double> thinned = covered(0.0f);
+	const std::vector<double> kept = covered(0.5f);
+	REQUIRE(kept.size() == 7);
+	CHECK(kept[0] == doctest::Approx(0.125));
+	CHECK(thinned[2] == 0.0);
+	CHECK(kept[1] == doctest::Approx(0.125));
+	CHECK(kept[2] >= 0.1);
+}
+
+
 TEST_CASE("A model's KTX 2 image is kept only as KHR_texture_basisu allows, and refused naming it")
 {
 	const Fixture fixture{"model-ktx2"};
@@ -1658,7 +1696,7 @@ TEST_CASE(
 	CHECK(fixture.Model()->LibraryMaterial(0) == derived);
 	const CookedLibrary library{fixture.output / derived};
 	using Values = std::vector<float>;
-	CHECK(library.parameters.size() == 10);
+	CHECK(library.parameters.size() == 13);
 	CHECK(library.parameters.at("normalScale") == Values{0.5f, 0, 0, 0});
 	CHECK(library.parameters.at("emissiveStrength") == Values{3, 0, 0, 0});
 	CHECK(library.parameters.at("ior") == Values{1.25f, 0, 0, 0});
@@ -1670,8 +1708,10 @@ TEST_CASE(
 	CHECK(library.parameters.at("thickness") == Values{2, 0, 0, 0});
 	CHECK(library.parameters.at("volume") == Values{0.5f, 0.25f, 1, 4});
 
-	// Diffuse transmission is read and left out: no shader draws it.
-	CHECK_FALSE(library.parameters.contains("diffuseTransmission"));
+	// What diffuse transmission lets through is no longer sent back: 0.375 of the light to 0.625.
+	CHECK(library.parameters.at("baseColor") == Values{0.625f, 0.625f, 0.625f, 1});
+	CHECK(library.parameters.at("through") == Values{0.6f, 0, 0, 0});
+	CHECK(library.parameters.at("throughColor") == Values{0.875f, 0.75f, 0.5f, 1});
 
 	// Its textures are the images the glTF names, as the KTX 2 files the cook makes of them loose.
 	CHECK(library.paths.size() == 11);

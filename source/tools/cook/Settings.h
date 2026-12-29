@@ -38,6 +38,11 @@ struct TextureSettings
 
 	// A full chain of levels down to 1x1, each a box filter of the one above it.
 	bool mipmaps{true};
+
+	// Of a colour texture whose alpha cuts a shape out, its material's alphaTest cutoff, 0 to 1: each
+	// level's alpha is scaled for as much of it to pass as of the first's, or leaves would thin out as
+	// they shrink. 0 leaves the alpha.
+	float cutoff{0.0f};
 };
 
 // The joints whose paths through a model's clips give their foot contacts and speed
@@ -59,7 +64,7 @@ struct FeetSettings
 //   version: 1
 //   lod: {maxLevels: 3, reduction: 0.5, maxError: 0.02, rayTracingError: 0.01}
 //   meshlets: {maxVertices: 128, maxTriangles: 128, leaves: false}
-//   textures: {quality: 2, rdo: true, zstdLevel: 19, mipmaps: true}
+//   textures: {quality: 2, rdo: true, zstdLevel: 19, mipmaps: true, cutoff: 0}
 //   uvSets: [unique, trim]
 //   colorSets: [base]
 //   feet: {left: foot.L, right: foot.R}

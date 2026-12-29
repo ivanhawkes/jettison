@@ -66,6 +66,8 @@ const uint kHitNormalScale = 3u;
 const uint kHitNormalTexture = 3u;
 const uint kHitEmissiveStrength = 4u;
 const uint kHitTriplanarParameter = 3u;
+const uint kHitThrough = 26u;
+const uint kHitThroughColour = 28u;
 
 // How much of a decal over it it takes.
 const uint kHitTakesDecals = 27u;
@@ -169,7 +171,13 @@ void AddHitLights(
 	{
 		bool sun = index == shadowed.count;
 		LightRay ray = LightRay(sunStart, toSun, kNoEnd);
-		bool casts = sun || LocalRay(at, normal, lights[shadowed.light[index]], 0.0, ray);
+		bool casts = sun;
+		if (!sun)
+		{
+			Light light = lights[shadowed.light[index]];
+			casts = LocalRay(
+			    at, ShadowNormal(lobes, normal, light.positionRange.xyz - at), light, 0.0, ray);
+		}
 		float reaching = casts ? LightReaching(ray.origin, ray.way, ray.end) : 1.0;
 		if (sun)
 		{
@@ -186,7 +194,8 @@ void AddHitLights(
 	raySurface = drawn;
 	radiance += local;
 	if (sunLit > 0.0)
-		radiance += EvaluatePrincipled(surface, lobes, normal, toViewer, toSun) *
+		radiance += (EvaluatePrincipled(surface, lobes, normal, toViewer, toSun) +
+		             EvaluateThrough(surface, backThrough, normal, toSun)) *
 		            frame.sunColorLux.rgb * (frame.sunColorLux.a * sunLit);
 }
 
@@ -230,6 +239,16 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	{
 		color *= point.instance.emissiveScale;
 		return HitTexture(point, kHitBaseColor).rgb * color.rgb * color.a;
+	}
+
+	// Put back for the surface that mirrors this one.
+	vec3 drawnThrough = backThrough;
+	backThrough = vec3(0.0);
+	if (sets.w == kHitLeaf)
+	{
+		sets.w = kHitSurface;
+		backThrough = MaterialParameterOf(point.material, kHitThroughColour).rgb *
+		              MaterialParameterOf(point.material, kHitThrough).x;
 	}
 
 	vec4 emissive = vec4(0.0);
@@ -346,11 +365,14 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	// The triangle the lights' rays leave is the very one hit, so nothing strays from it. The sun's
 	// leaves it only for the smooth surface it stands for and a pixel's breadth, as RayStart has them.
 	vec3 toSun = frame.sunDirection.xyz;
-	float sunken = clamp(1.0 - dot(face, toSun) / kBulgeSine, 0.0, 1.0);
-	float lift = max(bulge, 0.0) * sunken + length(at) * frame.environment.z;
+	bool behind = backThrough != vec3(0.0) && dot(normal, toSun) < 0.0;
+	float side = behind ? -1.0 : 1.0;
+	float sunken = clamp(1.0 - side * dot(face, toSun) / kBulgeSine, 0.0, 1.0);
+	float lift = side * (max(side * bulge, 0.0) * sunken + length(at) * frame.environment.z);
 	AddHitLights(
 	    surface, lobes, normal, toViewer, at, RaySurface(smoothNormal, face, 0.0, bulge),
-	    frame.sunDirection.w != 0.0 && dot(normal, toSun) > 0.0, at + face * lift, radiance);
+	    frame.sunDirection.w != 0.0 && (dot(normal, toSun) > 0.0 || behind), at + face * lift, radiance);
+	backThrough = drawnThrough;
 	return radiance;
 }
 

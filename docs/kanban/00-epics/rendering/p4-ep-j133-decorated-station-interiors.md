@@ -34,4 +34,4 @@ The haze is [J134](../../00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md)'
 - [x] [Exposure and light units](../../03-done/rendering/p2-ft-j133b-exposure-and-light-units.md)
 - [x] [Light shapes, profiles and patterns](../../03-done/rendering/p2-ft-j133c-light-shapes-profiles-patterns.md)
 - [x] [Decals](../../03-done/rendering/p4-ft-j133d-decals.md)
-- [ ] [Pot plants](../../01-to-do/rendering/p4-ft-j133e-pot-plants.md)
+- [x] [Pot plants](../../03-done/rendering/p4-ft-j133e-pot-plants.md)

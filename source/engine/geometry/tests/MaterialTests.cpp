@@ -246,6 +246,15 @@ TEST_CASE("Material: what a ray hits is read by the layout the program's descrip
 	CHECK(mesh.parameters[4].name == "emissiveStrength");
 	CHECK(mesh.parameters[25].name == "skySeen");
 	CHECK(mesh.parameters[26].name == "through");
+	CHECK(mesh.parameters[28].name == "throughColor");
+
+	// A leaf's material says so itself.
+	const auto hit = [&](const char *text)
+	{ return ResolveMaterial(mesh, ReadMaterial(text, "leaf.material.yaml"), "leaf").hit; };
+	CHECK(hit("version: 1\nprogram: mesh\n") == ProgramHit::Surface);
+	CHECK(
+	    hit("version: 1\nprogram: mesh\nparameters:\n  - {name: through, value: [0.5, 0, 0, 0]}\n") ==
+	    ProgramHit::Leaf);
 	CHECK(triplanar.parameters[3].name == "triplanar");
 	CHECK(unlit.parameters[0].name == "color");
 	CHECK(unlit.textures[0].name == "color");
@@ -752,7 +761,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
-	REQUIRE(defaults.parameters.size() == 28);
+	REQUIRE(defaults.parameters.size() == 29);
 	const auto index = [&](std::string_view name)
 	{
 		for (std::size_t at = 0; at < program.parameters.size(); ++at)

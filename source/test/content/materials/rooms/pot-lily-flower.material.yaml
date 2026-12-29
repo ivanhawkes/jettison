@@ -1,0 +1,17 @@
+# A peace lily's flowers: pot-lily's texture, and light comes through them as white as they are.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.45, 0, 0]
+  - name: doubleSided
+    value: [1, 0, 0, 0]
+  - name: through
+    value: [0.6, 0, 0, 0]
+  - name: throughColor
+    value: [1, 1, 0.95, 1]
+textures:
+  - slot: baseColor
+    path: textures/rooms/pot-lily/pot-lily-color.png
+  - slot: normal
+    path: textures/rooms/pot-lily/pot-lily-normal.png

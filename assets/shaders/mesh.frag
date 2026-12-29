@@ -105,10 +105,12 @@ const uint kSkinLobes = 22u;
 const uint kReflectionRoughness = 23u;
 // x: one where the colour's red is the share of the light from all round that is seen from there.
 const uint kSkySeen = 25u;
-// x: the share of the sun's light that comes through the surface (through.glsl).
+// x: the share of the light on its back that comes through the surface (through.glsl).
 const uint kThrough = 26u;
 // x: how much of a decal over it it takes.
 const uint kTakesDecals = 27u;
+// rgb: what colour the light through it has, over its own.
+const uint kThroughColour = 28u;
 
 // Where the iris's centre is in the eyeball's base colour map, as MetaHuman paints it.
 const vec2 kIrisCentre = vec2(0.5);
@@ -677,9 +679,13 @@ void main()
 #ifndef TRIPLANAR
 	if ((kVariants & kVariantThrough) != 0u)
 	{
+		float share = MaterialParameter(kThrough).x;
+		vec3 colour = MaterialParameter(kThroughColour).rgb;
+		backThrough = share * colour;
+		thinNormal = normal;
+		thinLobes = lobes;
 		float front;
-		sunlight *= SunThrough(
-		    normal, renderPosition, frame.sunDirection.xyz, MaterialParameter(kThrough).x, front);
+		sunlight += colour * SunThrough(normal, renderPosition, frame.sunDirection.xyz, share, front);
 		lobes.dielectricF0 *= front;
 		lobes.dielectricF90 *= front;
 		leafThrough = kLeafLetsThrough;

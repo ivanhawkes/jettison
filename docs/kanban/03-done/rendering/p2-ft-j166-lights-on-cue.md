@@ -36,7 +36,7 @@ Built on 2026-12-27.
   the cues, and a loop loudest on the way to full (`midVolume`).
 - **A sequence's event may name a role**, and is heard from it.
 - **[Sparks](../../../rendering-effects.md#particles)**: an emitter bursts on a cue by a line in the scene, and its particles may be pulled, two parts of
-  [J145c](../../01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md). They light nothing: the strike's own flash does. A lamp of theirs would have been more than a line.
+  [J145c](p4-ft-j145c-particles-pushed-and-stopped.md). They light nothing: the strike's own flash does. A lamp of theirs would have been more than a line.
 - **[Flashing held down](../../../rendering.md#flashing-held-down)**, the setting `render.reduceFlashing`, off by default.
 - **The hall:** `scene/hall.yaml` and `sequence hall` in the test content, its sounds from `scripts/make-sample-sounds.py`, a reference view, `hall`, and a
   suite of the same name that records it and holds its pictures to its sound.
