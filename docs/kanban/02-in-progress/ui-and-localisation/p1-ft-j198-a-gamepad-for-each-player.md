@@ -14,7 +14,7 @@ Every gamepad read apart, so that a game on one screen can give each player thei
 
 <!--more-->
 
-Asked for by Lexagon ([X09](../../../../../lexagon/docs/kanban/01-to-do/arena/p1-ft-x09-a-gamepad-for-each-player.md)), whose first version is played by two to four people on one machine (the user's,
+Asked for by Lexagon (its card X09), whose first version is played by two to four people on one machine (the user's,
 2026-12-29).
 
 **Built.** Each gamepad is read through GLFW's mapping under a number it keeps while it is connected (`Input::Pad`), and
