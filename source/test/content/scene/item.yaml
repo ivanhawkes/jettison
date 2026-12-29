@@ -1,0 +1,44 @@
+# A place to stand, and out of its sight a figure that turns, for a panel of the UI to show (docs/ui.md, "A view in a
+# document"): --run "camera - item item-camera 306 408 0" --run "document ui/item.rml".
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 6.4}
+  - id: floor
+    transform: {translation: [0, -0.05, 0], scale: [4, 0.05, 4]}
+    mesh: {shape: box, color: [0.3, 0.31, 0.34]}
+  - id: wall
+    transform: {translation: [0, 1.5, -2.2], scale: [4, 1.5, 0.05]}
+    mesh: {shape: box, color: [0.62, 0.58, 0.5]}
+  - id: sofa
+    transform: {translation: [0, 0, -1.5]}
+    group: groups/sofa.yaml
+  - id: low-table
+    group: groups/low-table.yaml
+  - id: lamp
+    transform: {translation: [0, 3.0, 0]}
+    group: groups/lounge-lamp.yaml
+  # What the window's camera circles.
+  - id: stage
+    transform: {translation: [0, 0.7, -0.8]}
+  - id: camera
+    camera: {fov: 50, near: 0.05, active: true, orbit: {target: stage, distance: 3, yaw: 0.4, pitch: 0.25, minDistance: 0.5}}
+  # The figure, further off than its lamps reach.
+  - id: turntable
+    transform: {translation: [60, 0, 0]}
+    transformAnimation: {axis: [0, 1, 0], speed: 0.9}
+  - id: figure
+    parent: turntable
+    mesh: {model: models/characters/figure.glb}
+    animation: {clip: Sway, speed: 0.7, loop: true, playing: true}
+  - id: plinth
+    transform: {translation: [60, -0.05, 0], scale: [0.6, 0.05, 0.6]}
+    mesh: {shape: cylinder, color: [0.2, 0.22, 0.25]}
+  - id: item-key
+    transform: {translation: [61.6, 2.6, 2.2]}
+    light: {color: [1, 0.93, 0.84], lumens: 9000, range: 8, castsShadows: true}
+  - id: item-rim
+    transform: {translation: [58.4, 2.2, -1.8]}
+    light: {color: [0.62, 0.78, 1], lumens: 8000, range: 8}
+  - id: item-camera
+    camera: {fov: 38, near: 0.05, active: false, position: [60, 1.15, 3.3], rotation: [-0.03, 0, 0]}

@@ -986,7 +986,7 @@ class Renderer : private GradeTables
 
 	// The screens the frame's view has (docs/rendering.md, "A screen in the world"), once its batches
 	// are built: those whose overlay changed are drawn again by the screens pass.
-	void PrepareScreens();
+	void PrepareScreens(const Overlay &overlay);
 
 	// A batch of the view's, its material's pipeline and set bound when they differ from what is; an
 	// opaque one with its stencil bits as the reference, which only the opaque pipelines take. In a

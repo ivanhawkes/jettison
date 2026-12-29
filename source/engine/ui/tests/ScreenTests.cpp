@@ -12,6 +12,7 @@
 #include <RmlUi/Core/Core.h>
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -344,4 +345,48 @@ TEST_CASE("Screens: a size or a count past the bounds is refused, saying which")
 	CHECK_THROWS_WITH_AS(
 	    (void)ui.CreateScreen(1, 1), "UiSystem: there are 16 screens already, the most there can be",
 	    std::runtime_error);
+}
+
+
+TEST_CASE("Screens: an image of the frame's UI shows the screen of its name, whichever that is")
+{
+	Fixture fixture;
+	Ui::UiSystem &ui = *fixture.pUi;
+	fixture.Put(
+	    "base/ui/panel.rml",
+	    "<rml><head><style>body { width: 200px; height: 200px; } img { display: block; }</style></head>"
+	    "<body><img id=\"item\" src=\"screen:item\"/></body></rml>");
+	const auto shown = [&]
+	{
+		ui.Update(0.0);
+		std::vector<Scene::ScreenHandle> screens;
+		for (const Render::OverlayDraw &draw : ui.Overlay().Draws())
+			if (const Render::OverlayTexture *pTexture = ui.Overlay().FindTexture(draw.texture))
+				screens.push_back(pTexture->screen);
+		return screens;
+	};
+
+	// Named before the document is open, it has the screen's size.
+	const auto width = [&ui]
+	{
+		float right = 0.0f;
+		for (const Render::OverlayVertex &vertex : ui.Overlay().Vertices())
+			right = std::max(right, vertex.position.x);
+		return right;
+	};
+	const Scene::ScreenHandle first = ui.CreateScreen(96, 64);
+	ui.NameScreen("item", first);
+	ui.Show(ui.LoadDocument("ui/panel.rml"));
+	CHECK(shown() == std::vector{first});
+	CHECK(width() == doctest::Approx(96.0f));
+
+	// Another of the name takes its place in the open document, and none leaves it empty.
+	const Scene::ScreenHandle second = ui.CreateScreen(128, 64);
+	ui.NameScreen("item", second);
+	CHECK(shown() == std::vector{second});
+	CHECK(width() == doctest::Approx(128.0f));
+	ui.NameScreen("item", {});
+	CHECK(shown().empty());
+	ui.DestroyScreen(first);
+	CHECK_THROWS_AS(ui.NameScreen("item", first), std::logic_error);
 }

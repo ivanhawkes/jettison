@@ -108,6 +108,11 @@ class UiSystem
 	// Does nothing for one already gone.
 	void DestroyScreen(Scene::ScreenHandle screen);
 
+	// The frame's documents show the screen where they have <img src="screen:<name>">, as it is each
+	// frame, from now on, whether they are open yet or not; nothing for null, or once it is destroyed.
+	// Throws std::logic_error for a screen that is gone.
+	void NameScreen(std::string_view name, Scene::ScreenHandle screen);
+
 	// The screens there are, for the renderer, as the last Update left them; the overlays they point to
 	// last as long as the UI.
 	std::vector<Render::ScreenSource> Screens() const;

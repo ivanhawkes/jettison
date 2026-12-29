@@ -16,6 +16,7 @@ layout(push_constant) uniform OverlayDraw
 	uint firstStop;
 	uint stopCount;
 	uint repeating;
-	// Non-zero when the texture is a layer saved, in the attachment's own format.
+	// 1 when the texture is a layer saved, in the attachment's own format; 2 when it is a screen's image, which is sRGB
+	// whatever that is.
 	uint savedLayer;
 } overlayDraw;

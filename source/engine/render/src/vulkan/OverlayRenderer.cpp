@@ -384,14 +384,23 @@ void OverlayRenderer::Init()
 }
 
 
-void OverlayRenderer::Prepare(std::uint32_t slotIndex, const Overlay &overlay, VkExtent2D extent)
+void OverlayRenderer::Prepare(
+    std::uint32_t slotIndex, const Overlay &overlay, VkExtent2D extent, const ScreenViews &screens)
 {
+	const auto viewOf = [&](const OverlayTexture &texture)
+	{
+		return screens && !texture.screen.IsNull() ? screens(texture.screen)
+		                                           : VkImageView{VK_NULL_HANDLE};
+	};
+
 	// The slot's fence has been waited on: a texture retired that many frames ago is read by
 	// nothing in flight.
 	std::erase_if(m_retired, [](Retired &retired) { return retired.frames-- == 0; });
 	for (auto it = m_textures.begin(); it != m_textures.end();)
 	{
-		if (overlay.FindTexture(it->first) != nullptr)
+		// A screen's image goes as the screen does, and comes back another.
+		const OverlayTexture *pHeld = overlay.FindTexture(it->first);
+		if (pHeld != nullptr && it->second.shown == viewOf(*pHeld))
 		{
 			++it;
 			continue;
@@ -426,16 +435,29 @@ void OverlayRenderer::Prepare(std::uint32_t slotIndex, const Overlay &overlay, V
 			auto found = m_textures.find(draw.texture);
 			if (found == m_textures.end())
 			{
-				if (texture == nullptr || texture->texels.empty())
+				const VkImageView shown =
+				    texture != nullptr ? viewOf(*texture) : VkImageView{VK_NULL_HANDLE};
+				if (shown != VK_NULL_HANDLE)
+				{
+					DeviceTexture screen;
+					screen.shown = shown;
+					screen.set = AllocateSet(
+					    shown, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+					    "overlay-screen-" + std::to_string(draw.texture));
+					found = m_textures.emplace(draw.texture, std::move(screen)).first;
+				}
+				else if (texture == nullptr || texture->texels.empty())
 					continue;
-				found = m_textures
-				            .emplace(
-				                draw.texture,
-				                Upload(*texture, "overlay-texture-" + std::to_string(draw.texture)))
-				            .first;
+				else
+					found = m_textures
+					            .emplace(
+					                draw.texture,
+					                Upload(*texture, "overlay-texture-" + std::to_string(draw.texture)))
+					            .first;
 			}
 			prepared.set = found->second.set;
-			prepared.savedLayer = texture->texels.empty();
+			prepared.screen = found->second.shown != VK_NULL_HANDLE;
+			prepared.savedLayer = !prepared.screen && texture->texels.empty();
 		}
 		else if (draw.operation == OverlayOperation::PushLayer)
 			deepest = std::max(deepest, ++layers);
@@ -842,7 +864,7 @@ void OverlayRenderer::RecordDraw(
 	    draw.transform ? projection * slot.transforms.at(*draw.transform) : projection;
 	constants.translation = draw.translation;
 	constants.decodeSrgb = m_encodesSrgb ? 1u : 0u;
-	constants.savedLayer = prepared.savedLayer ? 1u : 0u;
+	constants.savedLayer = prepared.screen ? 2u : prepared.savedLayer ? 1u : 0u;
 	if (draw.gradient)
 	{
 		const OverlayGradient &gradient = slot.gradients.at(*draw.gradient);

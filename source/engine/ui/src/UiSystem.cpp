@@ -347,6 +347,14 @@ void UiSystem::DestroyScreen(Scene::ScreenHandle screen)
 }
 
 
+void UiSystem::NameScreen(std::string_view name, Scene::ScreenHandle screen)
+{
+	m_pState->frame.render.NameScreen(
+	    std::string{name}, screen,
+	    screen.IsNull() ? Rml::Vector2i{1, 1} : m_pState->Get(screen).pContext->GetDimensions());
+}
+
+
 std::vector<Render::ScreenSource> UiSystem::Screens() const
 {
 	std::vector<Render::ScreenSource> sources;

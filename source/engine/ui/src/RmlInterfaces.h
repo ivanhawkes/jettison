@@ -213,7 +213,13 @@ class RenderInterface final : public Rml::RenderInterface
 	// is decoded on the I/O worker: RmlUi is given its size, read from its header here, so an image,
 	// a sprite and a decorator sharing it are laid out once, and a texture that draws nothing until
 	// the texels arrive. One that fails is logged once and draws nothing.
+	//
+	// screen:<name> is the screen of that name (NameScreen), as large as it is then, and draws nothing
+	// while there is none.
 	Rml::TextureHandle LoadTexture(Rml::Vector2i &dimensions, const Rml::String &source) override;
+
+	// What screen:<name> shows from now on, and its size in pixels; null for nothing.
+	void NameScreen(const std::string &name, Scene::ScreenHandle screen, Rml::Vector2i size);
 
 	Rml::TextureHandle GenerateTexture(
 	    Rml::Span<const Rml::byte> source, Rml::Vector2i dimensions) override;
@@ -312,6 +318,15 @@ class RenderInterface final : public Rml::RenderInterface
 	// The images the worker is decoding, by the texture RmlUi has for each.
 	std::map<Rml::TextureHandle, ImageLoad> m_images;
 	std::vector<std::string> m_outdated;
+
+	// The screens by name, and each texture that shows one, by its name.
+	struct NamedScreen
+	{
+		Scene::ScreenHandle screen;
+		Rml::Vector2i size{1, 1};
+	};
+	std::map<std::string, NamedScreen> m_screens;
+	std::map<Rml::TextureHandle, std::string> m_screenTextures;
 	std::unordered_map<Rml::CompiledGeometryHandle, Geometry> m_geometry;
 	Rml::CompiledGeometryHandle m_nextGeometry{1};
 	std::unordered_map<Rml::CompiledFilterHandle, Render::OverlayFilter> m_filters;

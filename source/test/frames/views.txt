@@ -438,3 +438,5 @@ leaves --scene $CONTENT/scene/leaves.yaml --ray-shadows --ray-reflections
 # that shows the crates again in it. And towers in a planet's air (scene/tower.yaml), hazed as the ground at each one's foot.
 haze --scene $CONTENT/scene/haze.yaml --ray-shadows --ray-reflections
 tower --scene $CONTENT/scene/tower.yaml
+# A figure that turns in a panel of the UI, as a camera of its own sees it (J146).
+panel --scene $CONTENT/scene/item.yaml --run camera|-|item|item-camera|306|408|0 --run document|ui/item.rml --ambient-occlusion

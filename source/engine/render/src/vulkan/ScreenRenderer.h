@@ -61,6 +61,9 @@ class ScreenRenderer
 	// image.
 	std::uint32_t Element(Scene::ScreenHandle screen) const;
 
+	// Its image, whole; null for a screen that is off.
+	VkImageView View(Scene::ScreenHandle screen) const;
+
 	// After Follow: the screens that a view of the scene draws onto (docs/rendering.md, "Views"), which
 	// Prepare leaves alone once they have been drawn at all. One that is no longer among them is drawn
 	// again from its overlay.

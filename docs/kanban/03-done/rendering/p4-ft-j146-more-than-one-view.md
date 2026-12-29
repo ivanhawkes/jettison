@@ -4,7 +4,7 @@ description: 'Screens, previews and split screen'
 date: '2026-12-27'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-29'
     due: null
     dependencies: null
     references: null
@@ -14,11 +14,7 @@ The world drawn from a second camera: onto a screen in the scene, into a panel, 
 
 <!--more-->
 
-## What exists
-
-One active camera a scene, and one set of everything made for its view: the light clusters, the depth pyramid, the
-histories, the exposure. A screen in the world shows [a document](../../../rendering.md#a-screen-in-the-world) or a
-film.
+## What was found
 
 **What is a view's, and what is shared** (read out of the renderer, 2026-12-29). A view's state is
 `ViewState` ([views](../../../rendering.md#views)); what all share stays `Renderer`'s.
@@ -52,24 +48,36 @@ film.
   so a view of itself does not recurse.
 - What it keeps goes by its own turns and not the frame's slot: one drawn every third frame still finds its last.
 
-**Built.**
+## What was built
 
-- `ViewState` holds what is a view's (step 2).
-- A second view onto a screen (step 3): `Scene::ScreenCameraComponent` on a camera, the console's `camera` command, and
+- `ViewState` holds what is a view's.
+- A second view onto a screen: `Scene::ScreenCameraComponent` on a camera, the console's `camera` command, and
   the rules in [views](../../../rendering.md#views). `ViewTests.cpp` has it drawn at its rate, only while seen, cut, taken
   away with its camera or its screen in the middle, showing itself, and shadowed far from the window's camera by rays and by
   maps; and the window's picture the same to the byte beside it.
-- The window in halves (step 4): `Scene::HalfCameraComponent` on a second camera, and the ground sample's `players 2`, which
+- The window in halves: `Scene::HalfCameraComponent` on a second camera, and the ground sample's `players 2`, which
   gives each player's vehicle a chase camera and a half. Tests hold each half to the same camera's picture alone in a window of
   half the width, and the window whole again after. Resized under Xvfb twice, to an odd width too, with nothing for the
   validation layer to say.
+- In a panel: `<img src="screen:<name>"/>` in a document over the frame, `UiSystem::NameScreen`, and `camera - <name>` on the
+  console ([a view in a document](../../../ui.md#a-view-in-a-document)). Tests in `ViewTests.cpp` and `ScreenTests.cpp`: drawn while the panel is, the colours the
+  window would show, nothing once its screen is gone, and laid out again for one of another size. The reference view `panel`.
+- The lounge has a screen by its door, and the corridor a camera for it.
 - Twenty-five views are the same to the byte on the 5070 Ti after each step, ray-traced ones among them.
 
-## What remains
+What was settled, and why, is in the [decisions](../../../decisions.md#rendering).
 
-- **In a panel:** an item turning in one, by a screen the UI shows.
-- **A lounge screen** in the two rooms' own scene, once its dressing is settled: it was tried on a copy.
-- **Costs** on a quiet machine, on both cards.
+## Left out
 
-**Done when** a screen in the lounge shows the corridor, a figure turns in a panel, two views fill halves of the
-window, one view alone costs what it did, and a second's cost is measured.
+- **Timings on a quiet machine.** Those there are were taken beside other work.
+- Two gamepads were not tried on it by hand.
+- A second view has no lines, and a recorded picture's averaged samples are the left half's alone.
+- The lounge's screen is dark until the console, or a game, shows a camera on it: a scene file does not say so.
+
+## Exit criterion, met
+
+- **A screen in the lounge shows the corridor,** a figure turns in a panel (`scene/item.yaml`, `ui/item.rml`), and two views fill halves of the
+  window in the ground sample: looked at in a film.
+- **One view alone costs what it did,** within what a run differs from the next, and [a second's cost](../../../rendering.md#views) is measured on both cards, roughly.
+
+**Feature docs:** [views](../../../rendering.md#views), [a view in a document](../../../ui.md#a-view-in-a-document).

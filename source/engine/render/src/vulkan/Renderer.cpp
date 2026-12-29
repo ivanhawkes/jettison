@@ -5910,7 +5910,7 @@ bool Renderer::Render(
 		m_frameStats.otherViews = static_cast<std::uint32_t>(m_drawnViews.size());
 	}
 	if (!screens.empty())
-		PrepareScreens();
+		PrepareScreens(overlay);
 	WriteMotions(viewFrame, draws);
 	ForOtherViews(
 	    [&](ViewState &view)
@@ -5938,7 +5938,9 @@ bool Renderer::Render(
 		viewFrame.exposureReadback = m_pDeviceContext->CreateBuffer(
 		    kExposureReadBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
 		    "exposure-readback-" + std::to_string(m_currentFrame));
-	m_pOverlay->Prepare(m_currentFrame, overlay, m_pSwapchain->GetExtents());
+	m_pOverlay->Prepare(
+	    m_currentFrame, overlay, m_pSwapchain->GetExtents(),
+	    [this](Scene::ScreenHandle screen) { return m_pScreens->View(screen); });
 	frame.reads = ReadsBack();
 	if (frame.reads)
 	{
@@ -5989,7 +5991,7 @@ bool Renderer::Render(
 }
 
 
-void Renderer::PrepareScreens()
+void Renderer::PrepareScreens(const Overlay &overlay)
 {
 	const auto look = [](ViewState &view)
 	{
@@ -6011,6 +6013,12 @@ void Renderer::PrepareScreens()
 	// And what another view last showed, on a screen that is itself seen: not two that see only each
 	// other's.
 	m_seenScreens = m_view.seenScreens;
+
+	// And those the UI shows, which are few or none.
+	for (const auto &[id, texture] : overlay.Textures())
+		if (!texture.screen.IsNull() &&
+		    std::ranges::find(overlay.Draws(), id, &OverlayDraw::texture) != overlay.Draws().end())
+			m_seenScreens.push_back(m_pScreens->Element(texture.screen));
 	std::vector<const ViewState *> unseen;
 	for (const std::unique_ptr<ViewState> &pView : m_otherViews)
 		unseen.push_back(pView.get());

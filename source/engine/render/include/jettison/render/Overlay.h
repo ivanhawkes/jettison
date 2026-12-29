@@ -11,6 +11,8 @@
 #include <span>
 #include <vector>
 
+#include <jettison/scene/Components.h>
+
 namespace Jettison::Render
 {
 // A vertex of the overlay, in the frame's pixels from its top left, y down. The colour is RGBA, red
@@ -32,12 +34,15 @@ using OverlayTextureId = std::uint64_t;
 inline constexpr OverlayTextureId kNoOverlayTexture = 0;
 
 // RGBA8, encoded sRGB, alpha premultiplied, the top row first: a font's glyphs or an image. One
-// with no texels is a layer saved (Overlay::SaveLayerAsTexture), which the renderer makes itself.
+// with no texels is a layer saved (Overlay::SaveLayerAsTexture), which the renderer makes itself, or
+// shows a screen's image as the screen is each frame (docs/rendering.md, "A screen in the world"), and
+// draws nothing where there is no such screen, as on a screen's own overlay.
 struct OverlayTexture
 {
 	std::uint32_t width{0};
 	std::uint32_t height{0};
-	std::vector<std::byte> texels;
+	std::vector<std::byte> texels{};
+	Scene::ScreenHandle screen{};
 };
 
 // A rectangle of the frame, in pixels from its top left.
@@ -213,7 +218,7 @@ class Overlay
 {
   public:
 	// Takes the texels, which must be width x height x 4 bytes; throws std::invalid_argument for
-	// any other count, or a texture of no texels.
+	// any other count, or a texture of no texels that shows no screen.
 	OverlayTextureId AddTexture(OverlayTexture texture);
 
 	// Does nothing for an identifier the overlay does not hold.

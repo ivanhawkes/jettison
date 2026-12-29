@@ -221,11 +221,11 @@ A view keeps two of whatever the CPU writes or the next frame reads, and goes fr
 which for a view drawn every frame are the frames in flight.
 
 **A second view** draws what a camera sees onto [a screen](#a-screen-in-the-world): a security camera's picture in another room, a mirror on a
-card with no rays. The camera's entity says which (`Scene::ScreenCameraComponent`), and any material that names the screen's place shows it.
-The screen's size is the view's. The console's `camera <entity> <place> <camera> <width> <height>` makes one.
+card with no rays, an item in [a panel of the UI](ui.md#a-view-in-a-document). The camera's entity says which (`Scene::ScreenCameraComponent`), and any material that names the screen's place shows it.
+The screen's size is the view's. The console's `camera <entity> <place> <camera> <width> <height>` makes one, in the UI for the entity `-`.
 
 - **When.** So many pictures a second, 20 unless the component says, by the presentation's clock; 0 is every frame. It is drawn only while its
-  screen is seen, in the window or on another screen that is. Of those that go by a rate only the one furthest behind is drawn in a frame, so
+  screen is seen, in the window, in the window's UI or on another screen that is seen. Of those that go by a rate only the one furthest behind is drawn in a frame, so
   that several do not fall in the same one. Between pictures the screen shows the last. There are 4 at most; those past them draw nothing,
   logged once.
 - **What it has.** Ambient occlusion, by depth and never by rays; reflections by rays and soft shadows only if the component asks. The game's
@@ -256,6 +256,8 @@ The screen's size is the view's. The console's `camera <entity> <place> <camera>
 | The same at 20 a second, a mean frame | 4.2 | 8.0 |
 | The ground sample whole | 2.5 | 4.2 |
 | In halves | 2.5 | 3.9 |
+| A plain room, `scene/item.yaml` | 1.8 | 3.3 |
+| With the figure in a panel, 306 x 408 in every frame | 1.95 | 3.5 |
 
 Ambient occlusion is a tenth of a millisecond of the corridor's on the RTX 5070 Ti. The halves have it by depth, which is cheaper than the rays
 the whole window has.
@@ -583,6 +585,8 @@ lounge of 9 by 8 m with a window on space. `scripts/make-room-models.py` makes i
   at Saturn, 1,500 lux, for the glass lets all of it in.
 - **No lamp stands for the light that bounces**: a [probe volume](#rooms-lit-by-probes) in each room holds it.
 - **Its planter** has a weeping fig, a peace lily and three sword ferns in it ([pot plants](#pot-plants)), and the vents under the window's bench send faint dust up through the sun's light.
+- **A screen by the lounge's door**, dark until a camera is shown on it, for who is coming down the corridor:
+  `camera lounge-screen face corridor-camera 1280 720` ([views](#views)).
 - **A short behind the louvres** of the corridor's second bay throws sparks on the deck when it is told to: `cue short service-short` ([particles that land](rendering-effects.md#particles-that-land)).
 - **The console's `sequence two-rooms`** walks from the far end of the corridor to the window in 21 s, with a clap in each room to hear [its ring](audio.md#rooms).
 

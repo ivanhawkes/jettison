@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -82,11 +83,16 @@ class OverlayRenderer
 	// The descriptor pool, the white texture an untextured draw reads, and the slots.
 	void Init();
 
+	// A screen's image, null for a screen that has none.
+	using ScreenViews = std::function<VkImageView(Scene::ScreenHandle)>;
+
 	// Once a frame, after the slot's fence and before its commands are recorded, for a frame of that
 	// extent: textures the overlay gained are uploaded, ones it lost are retired, a layered frame's
 	// targets are made, and the draws' vertices, indices and gradients are written to the slot's
-	// buffers.
-	void Prepare(std::uint32_t slot, const Overlay &overlay, VkExtent2D extent);
+	// buffers. The screens' images the overlay shows are to be left for the fragment stage to sample
+	// before Record; with none given it shows none.
+	void Prepare(
+	    std::uint32_t slot, const Overlay &overlay, VkExtent2D extent, const ScreenViews &screens = {});
 
 	// Whether the slot's frame is layered, so the output pass begins with BeginBase.
 	bool Layered(std::uint32_t slot) const
@@ -123,6 +129,9 @@ class OverlayRenderer
 		Image image{};
 		Owned<VkImageView> view;
 		Owned<VkDescriptorSet> set;
+
+		// The screen's image that the set reads in place of one here.
+		VkImageView shown{VK_NULL_HANDLE};
 	};
 	struct Retired
 	{
@@ -141,8 +150,9 @@ class OverlayRenderer
 		VkImage saved{VK_NULL_HANDLE};
 		std::uint32_t firstStop{0};
 
-		// Its texture is a layer saved, not a document's.
+		// Its texture is a layer saved, or a screen, not a document's.
 		bool savedLayer{false};
+		bool screen{false};
 	};
 	struct Slot
 	{

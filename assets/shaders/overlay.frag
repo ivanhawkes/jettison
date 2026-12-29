@@ -75,9 +75,10 @@ void main()
 	vec4 color = fragColor * GradientColour(GradientPosition(fragUv));
 #else
 	vec4 texel = texture(overlayTexture, fragUv);
-	// A layer saved from an sRGB attachment is sampled as the linear light drawn into it, alpha
+	// A layer saved from an sRGB attachment, and a screen's image, are sampled as the linear light drawn into them, alpha
 	// premultiplied: encoded here, alpha off and on again, as every other texture is.
-	if (overlayDraw.savedLayer != 0u && overlayDraw.decodeSrgb != 0u && texel.a > 0.0)
+	bool light = overlayDraw.savedLayer == 2u || (overlayDraw.savedLayer == 1u && overlayDraw.decodeSrgb != 0u);
+	if (light && texel.a > 0.0)
 		texel.rgb = LinearToSrgb(texel.rgb / texel.a) * texel.a;
 	vec4 color = fragColor * texel;
 #endif

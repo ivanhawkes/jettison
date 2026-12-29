@@ -445,6 +445,26 @@ The pixels hold down to about 8 of font size; what the eye needs at 65 cm, capit
 first on a 24-inch monitor, and 1440p makes type sharper there, not larger. A display at an angle needs
 more.
 
+### A view in a document
+
+A document over the frame shows what a camera sees, an item turning in a panel say, by an image whose source is
+`screen:` and a name. `UiSystem::NameScreen(name, screen)` says which screen that is, one that a camera of the scene is
+[drawn onto](rendering.md#views):
+
+```cpp
+const Scene::ScreenHandle screen = ui.CreateScreen(306, 408);
+registry.emplace<Scene::ScreenCameraComponent>(camera, Scene::ScreenCameraComponent{.screen = screen, .rate = 0.0f});
+ui.NameScreen("item", screen); // <img src="screen:item"/>
+```
+
+- **The size.** The image is as large as the screen, unless the style says; a name given to a screen of another size has the
+  documents that show it read again, as an image that arrives does. It is not made smaller by levels, so a screen near the panel's
+  size is sharpest and cheapest.
+- **Any screen will do**, a film's or a document's too. One that is gone, or a name not given yet, shows nothing.
+- **Over the frame only.** A document on a screen that asks for one shows nothing there, so no screen shows itself.
+- **The item is the scene's**, lit and placed out of the player's sight. `source/test/content/scene/item.yaml` has a figure so,
+  and `ui/item.rml` the panel.
+
 ### Data models: the screen and the simulation
 
 A document never reads the world. It reads a data model (`ui/DataModel.h`), whose variables are

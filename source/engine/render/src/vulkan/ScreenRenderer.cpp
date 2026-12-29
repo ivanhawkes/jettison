@@ -363,6 +363,15 @@ std::uint32_t ScreenRenderer::Element(Scene::ScreenHandle screen) const
 }
 
 
+VkImageView ScreenRenderer::View(Scene::ScreenHandle screen) const
+{
+	const auto found =
+	    std::ranges::find(m_targets, screen, [](const Target &target) { return target.source.screen; });
+	return found != m_targets.end() && found->texture != kNoTexture ? VkImageView{found->view}
+	                                                                : VkImageView{VK_NULL_HANDLE};
+}
+
+
 void ScreenRenderer::SetViews(std::span<const Scene::ScreenHandle> screens)
 {
 	for (Target &target : m_targets)

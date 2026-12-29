@@ -288,8 +288,8 @@ class Application final : private Shell
 	// as SetDisplay does and for an entity that is no camera.
 	void ShowCamera(std::span<const std::string> arguments);
 
-	// A screen a console command made, shown at a place of the scene's entity of that id; the one a
-	// command put there before goes.
+	// A screen a console command made, shown at a place of the scene's entity of that id, or for null
+	// in the UI's images of that name; the one a command put there before goes.
 	void PutScreen(
 	    const std::string &id, const std::string &place, entt::entity entity,
 	    Scene::ScreenHandle screen, float brightness);

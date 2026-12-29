@@ -11,7 +11,7 @@ namespace Jettison::Render
 OverlayTextureId Overlay::AddTexture(OverlayTexture texture)
 {
 	const std::size_t expected = std::size_t{texture.width} * texture.height * 4;
-	if (expected == 0 || texture.texels.size() != expected)
+	if (texture.screen.IsNull() && (expected == 0 || texture.texels.size() != expected))
 		throw std::invalid_argument(
 		    std::format(
 		        "Overlay: a {} x {} texture has {} bytes of texels, not {}", texture.width,

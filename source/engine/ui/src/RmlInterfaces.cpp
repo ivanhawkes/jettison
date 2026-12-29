@@ -71,6 +71,9 @@ constexpr char32_t kFirstDrawnCharacter = U' ';
 // from 1.
 constexpr Rml::TextureHandle kFailedTexture = std::numeric_limits<Rml::TextureHandle>::max();
 
+// What an image's source begins with where it is a screen and not a file.
+constexpr std::string_view kScreenSource = "screen:";
+
 
 // The stylesheet as the mounts layer it (Vfs::FileSystem::ReadPatched): the topmost whole file,
 // then each patch over it in mount order.
@@ -555,6 +558,18 @@ Rml::Vector2i SizeOf(const Vfs::FileSystem &files, const std::string &source)
 
 Rml::TextureHandle RenderInterface::LoadTexture(Rml::Vector2i &dimensions, const Rml::String &source)
 {
+	if (source.starts_with(kScreenSource))
+	{
+		const std::string name = source.substr(kScreenSource.size());
+		const NamedScreen &named = m_screens[name];
+		dimensions = named.size;
+		const Rml::TextureHandle texture = m_nextTexture++;
+		m_textures.emplace(
+		    texture, named.screen.IsNull() ? Render::kNoOverlayTexture
+		                                   : m_overlay.AddTexture({.screen = named.screen}));
+		m_screenTextures.emplace(texture, name);
+		return texture;
+	}
 	try
 	{
 		if (!Vfs::FileSystem::IsValidPath(source))
@@ -581,6 +596,25 @@ Rml::TextureHandle RenderInterface::LoadTexture(Rml::Vector2i &dimensions, const
 		    Rml::Log::LT_WARNING, "Image '%s' not loaded: %s", source.c_str(), error.what());
 		return kFailedTexture;
 	}
+}
+
+
+void RenderInterface::NameScreen(
+    const std::string &name, Scene::ScreenHandle screen, Rml::Vector2i size)
+{
+	NamedScreen &named = m_screens[name];
+	const bool resized = named.size != size;
+	named = {screen, size};
+	for (const auto &[texture, shown] : m_screenTextures)
+		if (shown == name)
+		{
+			Render::OverlayTextureId &drawn = m_textures.at(texture);
+			m_overlay.RemoveTexture(drawn);
+			drawn =
+			    screen.IsNull() ? Render::kNoOverlayTexture : m_overlay.AddTexture({.screen = screen});
+			if (resized)
+				m_outdated.push_back(std::string{kScreenSource} + name);
+		}
 }
 
 
@@ -641,6 +675,7 @@ void RenderInterface::ReleaseTexture(Rml::TextureHandle texture)
 		m_textures.erase(found);
 	}
 	m_images.erase(texture);
+	m_screenTextures.erase(texture);
 }
 
 

@@ -1,0 +1,19 @@
+<rml>
+<head>
+	<title>An item in a panel</title>
+	<!-- A view in a panel (docs/ui.md, "A view in a document"): what a camera sees, by the screen named item. -->
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<style>
+		body { position: absolute; right: 48dp; top: 48dp; bottom: auto; width: 308dp; height: auto; background-color: #0a1016e6;
+		       border: 1dp #3a4c5e; padding: 16dp; color: #dfe8f0; font-size: 18dp; }
+		h1 { font-size: 24dp; margin-bottom: 12dp; }
+		img { display: block; width: 306dp; height: 408dp; border: 1dp #3a4c5e; }
+		p { margin-top: 10dp; }
+	</style>
+</head>
+<body>
+	<h1>Deck hand</h1>
+	<img src="screen:item"/>
+	<p>Turned to be seen from every side</p>
+</body>
+</rml>

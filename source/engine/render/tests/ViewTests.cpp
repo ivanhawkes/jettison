@@ -3,12 +3,15 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <doctest/doctest.h>
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/glm.hpp>
 
 #include <jettison/render/FrameStats.h>
+#include <jettison/render/Overlay.h>
 #include <jettison/render/Screen.h>
 #include <jettison/scene/Components.h>
 #include <jettison/test/LogCapture.h>
@@ -402,5 +405,52 @@ TEST_CASE("Views: the window in halves shows a camera in each, as each alone, an
 	stage.Frames(ViewStage::kSettled);
 	CHECK(stage.pRenderer->GetFrameStats().otherViews == 0);
 	CHECK(Difference(stage.Shot(), whole) <= 1);
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
+TEST_CASE("Views: one in a panel of the UI is drawn while the panel is, as the window would show it")
+{
+	ViewStage stage;
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+
+	// What the window shows of the same, and then nothing in the world that shows the screen.
+	registry.get<Scene::CameraComponent>(stage.camera).active = false;
+	registry.get<Scene::CameraComponent>(stage.other).active = true;
+	stage.Frames(ViewStage::kSettled);
+	const glm::ivec3 whole = stage.Middle();
+	registry.get<Scene::CameraComponent>(stage.camera).active = true;
+	registry.get<Scene::CameraComponent>(stage.other).active = false;
+	registry.remove<Scene::ScreensComponent>(stage.box);
+	stage.Frames(4);
+	CHECK(stage.Drawn(4) == 0);
+	CHECK(Black(stage.Middle()));
+
+	const OverlayTextureId texture = stage.frameUi.AddTexture({.screen = kScreen});
+	const float left = 320.0f - 40.0f;
+	const float top = 180.0f - 40.0f;
+	const std::array<OverlayVertex, 4> corners{{
+	    {.position = {left, top}, .uv = {0.0f, 0.0f}},
+	    {.position = {left + 80.0f, top}, .uv = {1.0f, 0.0f}},
+	    {.position = {left + 80.0f, top + 80.0f}, .uv = {1.0f, 1.0f}},
+	    {.position = {left, top + 80.0f}, .uv = {0.0f, 1.0f}},
+	}};
+	stage.frameUi.Draw(corners, std::array<std::uint32_t, 6>{0, 1, 2, 0, 2, 3}, {0.0f, 0.0f}, texture);
+	stage.Frames(ViewStage::kSettled);
+	CHECK(stage.Drawn(4) == 4);
+	const glm::ivec3 panel = stage.Middle();
+	CHECK(Green(panel));
+	for (int channel = 0; channel < 3; ++channel)
+		CHECK(std::abs(panel[channel] - whole[channel]) <= 1);
+
+	// Its screen gone, and back.
+	const std::vector<ScreenSource> screens = std::exchange(stage.screens, {});
+	stage.Frames(3);
+	CHECK(Black(stage.Middle()));
+	stage.screens = screens;
+	stage.Frames(3);
+	CHECK(Green(stage.Middle()));
 	CHECK(stage.warnings.Messages().empty());
 }

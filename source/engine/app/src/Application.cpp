@@ -222,6 +222,9 @@ class ShellComposition final : public Host::Game
 // How far a pick reaches: past any platform a vehicle is flown by.
 constexpr double kPickDistance = 50000.0;
 
+// What the camera command takes for an entity to have the UI show the screen.
+constexpr std::string_view kUiPlaces = "-";
+
 // How deep a decal the console lays is, against its breadth: enough for a bulge, and not for what a
 // door it was laid on slides behind.
 constexpr float kLaidDecalDepth = 0.25f;
@@ -595,8 +598,11 @@ Application::Application(
 	    "camera",
 	    "Shows what the scene's camera of that id sees at the place the scene's entity of that id "
 	    "shows a "
-	    "screen, on a screen of that size in pixels, so many times a second, 20 unless said and 0 for "
-	    "every frame, with what is named of what costs the most: "
+	    "screen, or with - for the entity where the UI has <img src=\"screen:<place>\">, on a screen "
+	    "of "
+	    "that size in pixels, so many times a second, 20 unless said and 0 for every frame, with what "
+	    "is "
+	    "named of what costs the most: "
 	    "camera <entity> <place> <camera> <width> <height> [rate] [reflections] [soft_shadows] "
 	    "[no_occlusion]",
 	    [this](Console::Console &, std::span<const std::string> arguments) { ShowCamera(arguments); });
@@ -3029,6 +3035,11 @@ void Application::PutScreen(
 {
 	Scene::ScreenHandle &shown = m_consoleScreens[{id, place}];
 	m_pUi->DestroyScreen(std::exchange(shown, screen));
+	if (entity == entt::null)
+	{
+		m_pUi->NameScreen(place, screen);
+		return;
+	}
 	auto &places = m_pScene->Registry().get_or_emplace<Scene::ScreensComponent>(entity).places;
 	std::erase_if(places, [&](const Scene::ScreenPlace &each) { return each.place == place; });
 	places.push_back({place, screen, brightness});
@@ -3042,7 +3053,7 @@ void Application::ShowCamera(std::span<const std::string> arguments)
 		throw std::invalid_argument{"takes an entity, a place, a camera, a width and a height"};
 	if (!m_pUi)
 		throw std::runtime_error{"this run has no UI"};
-	const entt::entity entity = SceneEntity(arguments[0]);
+	const entt::entity entity = arguments[0] == kUiPlaces ? entt::null : SceneEntity(arguments[0]);
 	const entt::entity camera = SceneEntity(arguments[2]);
 	if (!m_pScene->Registry().all_of<Scene::CameraComponent>(camera))
 		throw std::invalid_argument{std::format("'{}' is no camera", arguments[2])};
