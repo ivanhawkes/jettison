@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/app/Game.h>
 #include <jettison/audio/AudioSystem.h>
@@ -385,6 +386,33 @@ TEST_CASE("The plan: each door is between two places, and no way is walled up")
 		for (const Slab &slab : Slabs())
 			CHECK_FALSE(glm::all(glm::lessThan(glm::abs(middle - slab.middle), glm::dvec3{slab.half})));
 	}
+}
+
+
+TEST_CASE("The lab: every model and material its scene names is in its content, and loads")
+{
+	Played lab;
+	Resource::ResourceManager resources{
+	    lab.shell.assets,
+	    lab.shell.worker,
+	    {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	Animation::RegisterRigLoader(resources);
+	std::size_t models = 0;
+	for (const auto [entity, mesh] :
+	     lab.shell.scene.Registry().view<const Scene::MeshComponent>().each())
+	{
+		CAPTURE(mesh.model);
+		CAPTURE(mesh.material);
+		CHECK((mesh.material.empty() || lab.shell.assets.Exists(mesh.material)));
+		if (mesh.model.empty())
+			continue;
+		++models;
+		const Resource::Held<Animation::Rig> rig{resources, mesh.model};
+		resources.Update();
+		CHECK(resources.StatusOf(rig.Handle()) == Resource::Status::Ready);
+		CHECK(resources.ErrorOf(rig.Handle()) == "");
+	}
+	CHECK(models > 10);
 }
 
 

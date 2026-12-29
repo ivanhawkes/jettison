@@ -50,8 +50,10 @@ lab_stage("${test_content}" ${shared}
 	audio/voice/hail.wav
 	groups/armchair.yaml groups/corridor-lamp.yaml groups/lounge-lamp.yaml groups/low-table.yaml
 	groups/planter.yaml groups/sideboard.yaml groups/sofa.yaml
-	materials/effects/fitting.material.yaml materials/ground/dirt.material.yaml	models/rooms/armchair.glb models/rooms/corridor-panel.glb models/rooms/lounge-panel.glb
-	models/rooms/low-table.glb models/rooms/planter.glb models/rooms/sideboard.glb models/rooms/sofa.glb
+	materials/effects/fitting.material.yaml materials/ground/dirt.material.yaml
+	models/rooms/armchair.glb models/rooms/corridor-panel.glb models/rooms/lounge-panel.glb
+	models/rooms/low-table.glb models/rooms/pot-fern.glb models/rooms/pot-fig.glb models/rooms/pot-lily.glb
+	models/rooms/planter.glb models/rooms/sideboard.glb models/rooms/sofa.glb
 	textures/ground/dirt/dirt-normal.ktx2)
 set_property(TARGET jettison_sample_sound_lab_assets_source PROPERTY FOLDER "Samples")
 add_custom_target(jettison_sample_sound_lab_assets
