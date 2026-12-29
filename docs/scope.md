@@ -245,7 +245,7 @@ How: [rendering](rendering.md), and
 | Cloth | Out | No consumer asks for it |
 | Bounced light | In | [Probes in rooms](rendering.md#rooms-lit-by-probes), filled as a scene loads; to be kept up by rays ([J135](kanban/00-epics/rendering/p4-ep-j135-bounced-light.md)); global illumination for any scene at any scale is out |
 | Ray tracing | Open | Ray queries on plain KHR acceleration structures, which every vendor and lavapipe run: [the structures](rendering.md#ray-tracing) are built, and the sun's shadows trace them; RTX Mega Geometry on NVIDIA where present ([J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md), [J48](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j48-mega-geometry.md), [the plan](dense-geometry-and-ray-tracing.md)) |
-| More than one view | Open | Security screens, previews and split screen ([J146](kanban/01-to-do/rendering/p4-ft-j146-more-than-one-view.md)) |
+| More than one view | Open | Security screens, previews and split screen ([J146](kanban/02-in-progress/rendering/p4-ft-j146-more-than-one-view.md)) |
 | A screen in the world | In | A UI document drawn on a model's surface, for a cabin's instruments and a station's boards ([rendering](rendering.md#a-screen-in-the-world)) |
 | Video playback | In | AV1 and Opus from WebM on a screen in the world, decoded on the CPU ([video](video.md)); on the GPU is open ([J124](kanban/01-to-do/rendering/p5-ft-j124-video-decoded-on-the-gpu.md)) |
 | Video written out | Open | A run recorded at any size, picture and sound in step, encoded by a tool outside the engine ([J159](kanban/01-to-do/rendering/p3-ft-j159-a-run-written-out-as-video.md)) |

@@ -18,6 +18,7 @@ outlines, masks and colour grading have their own document,
 | Term | What it is |
 | --- | --- |
 | Render space | The scene's double-precision positions with the camera's position taken off, made float only then. Every position the GPU sees is in it ([render space](coordinates.md#render-space)). |
+| View | The scene as one camera sees it, with all that is kept of that from frame to frame ([views](#views)). |
 | Pass | One node of the frame: graphics, compute or transfer. It declares the images and buffers it touches and how (`Render::PassList`). |
 | Frame in flight | One of two slots (`Renderer::kFramesInFlight`) the CPU writes a frame's data into while the GPU draws the other. |
 | Program | A shader pair (or a compute shader) found by name in `assets/shaders`, with a descriptor, `<program>.program.yaml`, listing its parameters and texture slots. |
@@ -206,6 +207,16 @@ off, the frame went from 2.26 to 2.04 ms in the meshlet benchmark, 0.80 to 0.68 
 ms either way in `main`, and, Betty's face filling the frame, 3.13 to 2.03 ms, her hair's cards no
 longer shaded behind one another
 ([J59b](kanban/03-done/characters/p2-ft-j59b-a-metahumans-card-hair.md)).
+
+### Views
+
+What the renderer holds of the scene as one camera sees it is a `ViewState` (`render/src/vulkan/ViewState.h`): the images it draws into and
+the histories in them, its draws with their levels and fades, the light clusters, the exposure, and the sets that name all of it. What every
+view reads is `Renderer`'s: models and materials, the deformed vertices, the ray structures, the particles, the shadow maps and the probes.
+The rule for a new effect: what is made from the camera, or kept for the next frame, goes in the view.
+
+A view keeps two of whatever the CPU writes or the next frame reads, and goes from one to the other by its own turns (`ViewState::turn`),
+which for a view drawn every frame are the frames in flight.
 
 ### What a new effect keeps to
 

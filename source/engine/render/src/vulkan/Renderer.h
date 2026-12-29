@@ -30,6 +30,7 @@
 #include "vulkan/SceneDraws.h"
 #include "vulkan/StillRenderer.h"
 #include "vulkan/Swapchain.h"
+#include "vulkan/ViewState.h"
 #include "vulkan/Window.h"
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/Camera.h>
@@ -544,96 +545,27 @@ class Renderer : private GradeTables
 	void SkipFrame(const Scene::Scene &scene, double presentationTime);
 
   private:
+	// What the CPU writes for a frame that every view reads, and the commands that draw them all.
 	struct FrameData
 	{
 		Owned<VkCommandBuffer> commandBuffer;
 		Owned<VkFence> inFlight;
 		Owned<VkSemaphore> imageAvailable;
-		Buffer constants{};
 		Buffer joints{};
 
 		// The deformed vertices, which the deform pass writes and the passes after it read: one buffer
 		// a frame in flight, grown as the instance buffer is, after the slot's fence, so no growth
 		// rewrites a set a frame in flight reads (GpuDeformedVertex).
 		Buffer deformed{};
-
-		// Each of the view's opaque instances as the last frame had it (GpuMotions); and the other
-		// slot's deformed vertices as the set names them, the last frame's, which that slot's frame
-		// grows (WriteMotions).
-		Buffer motions{};
-
-		// A still thing's the GPU chose, how far ambient occlusion's rays start off it (ssao.frag).
-		Buffer stillLifts{};
-		VkBuffer lastDeformed{VK_NULL_HANDLE};
-		Buffer lights{};
-
-		// The decals, a GpuDecalHead first, and the slabs of those a mirror's rays may meet, a
-		// GpuDecalSlabs first.
-		Buffer decals{};
-		Buffer decalSlabs{};
 		Buffer lines{};
 		Buffer materials{};
-		Buffer instances{};
 
-		// The bodies with an atmosphere or rings (GpuBody).
-		Buffer bodies{};
-
-		// The particle emitters (GpuEmitter), and the fields that reach them (GpuField).
-		Buffer emitters{};
+		// The fields that reach the particle emitters (GpuField).
 		Buffer fields{};
-
-		// The outlines drawn this frame (GpuOutline).
-		Buffer outlines{};
 
 		// The canopy, once there has been a tree, and which drawing of it that is (m_canopyVersion).
 		Buffer canopy{};
 		std::uint64_t canopyVersion{0};
-		VkDescriptorSet frameSet{VK_NULL_HANDLE};
-
-		// The view the set names for the opaque copy: the copy's, or the split sum's table in its place
-		// while there is no copy, which no draw of a frame without one reads.
-		VkImageView opaqueCopyView{VK_NULL_HANDLE};
-
-		// The cluster check: the grid and the index list as this slot's frame left them, and what
-		// the CPU needs to assign the same lights. Pending from the frame that copied them out until
-		// the slot's fence is next waited on.
-		Buffer gridReadback{};
-		Buffer indexReadback{};
-
-		// The exposure this slot's frame had, for the frame's stats alone.
-		Buffer exposureReadback{};
-		bool exposurePending{false};
-		bool checkPending{false};
-		ClusterView checkView{};
-		glm::mat3 checkViewMatrix{1.0f};
-		std::vector<GpuLight> checkLights;
-
-		// The meshlet check: a bit for each meshlet of each instance drawn by them, which the task
-		// stage sets for one it keeps, and what the CPU needs to cull the same ones, each instance in
-		// the view its batch drew it in. Pending from the frame that drew them until the slot's fence
-		// is next waited on.
-		struct MeshletCheckInstance
-		{
-			std::shared_ptr<const MeshletCullTables> tables;
-			MeshletInstance instance;
-			std::uint32_t view{0};
-			std::uint32_t firstBit{0};
-		};
-		Buffer meshletKept{};
-		bool meshletCheckPending{false};
-
-		std::array<GpuMeshletView, kMeshletViews> meshletCheckViews{};
-		std::vector<MeshletCheckInstance> meshletCheckInstances;
-		std::uint32_t meshletCheckWords{0};
-
-		// The meshlets the task stage kept and their triangles, by view (MeshletCounts), counted on
-		// the device for the frame's stats and read once the slot's fence is next waited on.
-		Buffer meshletCounts{};
-		bool meshletCountsPending{false};
-
-		// The depth pyramid this slot's frame builds, which the next frame's reads as the last's. Made
-		// with the targets, where the meshlet path is on.
-		Buffer pyramid{};
 
 		// A screenshot: the swapchain image as this slot's frame left it, copied out to be written
 		// to its files once the slot's fence is next waited on (or as the renderer is destroyed).
@@ -649,133 +581,6 @@ class Renderer : private GradeTables
 		std::optional<FrameSample> kept;
 	};
 
-	struct Target
-	{
-		Image image{};
-		Owned<VkImageView> view;
-	};
-
-	// The post passes, each with its own set of the images it reads for each frame in flight
-	// (WritePostSets): a grade table replaced is named in a frame's own set while the frame before
-	// still reads the old one from its set, and the frames in turn draw
-	// into one image and read the other.
-	enum PostSet : std::uint32_t
-	{
-		kPostSsao,
-		kPostSsaoBlur,
-		kPostBloomDown,
-		kPostBloomUp = kPostBloomDown + kBloomLevelCount,
-		kPostOutlineSeed = kPostBloomUp + kBloomLevelCount - 1,
-		// The flood's two targets, each read by the step after the one that wrote it.
-		kPostFloodFromFirst,
-		kPostFloodFromSecond,
-		kPostOutlines,
-		kPostTemporal,
-		kPostShadowRays,
-		kPostShadowChange,
-		kPostShadowHistory,
-		kPostShadowBlurAcross,
-		kPostShadowBlur,
-		kPostLampRays,
-		kPostLampHistory,
-		kPostLampBlurAcross,
-		kPostLampBlur,
-		kPostGlossyRays,
-		kPostGlossyChange,
-		kPostGlossyHistory,
-		kPostGlossyBlurAcross,
-		kPostGlossyBlur,
-		kPostDepthOfField,
-		kPostOutput,
-		kPostSetCount
-	};
-
-	struct Targets
-	{
-		VkExtent2D extent{0, 0};
-
-		// What the scene is drawn into, which the temporal resolve reads.
-		Image sceneColour{};
-		Owned<VkImageView> sceneColourView;
-
-		// Depth and stencil: a view of both aspects to render with, and of the depth
-		// alone for ambient occlusion to read.
-		Image depth{};
-		Owned<VkImageView> depthView;
-		Owned<VkImageView> depthSampleView;
-
-		// The frame's antialiased colour, which the post chain reads, one for each frame in flight: the
-		// temporal resolve writes one and reads the other, the last frame's (Renderer::Hdr).
-		std::array<Target, kFramesInFlight> hdr{};
-
-		// The opaque surfaces with their mips, which the refractive draws read: made the first
-		// time a frame has one (EnsureOpaqueCopy), so a scene that never refracts does not hold it, and
-		// freed with the other targets.
-		Image opaqueCopy{};
-		Owned<VkImageView> opaqueCopyView;
-		std::uint32_t opaqueCopyLevels{0};
-
-		// The depth prepass's normals and object IDs.
-		Target normals;
-		Target objectIds;
-
-		// The prepass's motion, and where the frame's surfaces were last
-		// frame, a reversed depth a pixel (temporal_depths.comp).
-		Target motion;
-		Buffer lastDepths{};
-
-		// The depth and stencil copied once the opaque pass ends, for the post passes to test against,
-		// and a view of the stencil alone for them to read.
-		Image depthCopy{};
-		Owned<VkImageView> depthCopyView;
-		Owned<VkImageView> stencilCopyView;
-
-		// Its depth alone, which depth of field and the soft particles read.
-		Owned<VkImageView> depthCopySampleView;
-
-		// Ambient access, before and after its blur.
-		Target access;
-		Target accessBlurred;
-
-		// The soft shadows': the frame's rays, the tiles about them, what each frame in flight leaves
-		// for the next, as hdr does, and the mask the lit programs read, blurred across and then down.
-		// The sun's passes are done with the first two and the mask blurred across before a lamp's take
-		// them.
-		Target shadowRays;
-		Target shadowTiles;
-		VkExtent2D shadowTilesExtent{0, 0};
-		std::array<Target, kFramesInFlight> shadowHistory{};
-		Target maskAcross;
-		Target sunMask;
-
-		// The same of a lamp's shadows, and which lamp each pixel's is.
-		std::array<Target, kFramesInFlight> lamps{};
-		std::array<Target, kFramesInFlight> lampHistory{};
-		Target lampMask;
-
-		// The glossy reflections': what is traced from each pixel and its weight; the frame's rays, in
-		// as many of its image's texels as there are; and what each frame in flight leaves for the
-		// next. What their blur leaves across, the image the resolve is about to write holds (Hdr).
-		Target glossyPixels;
-		Target glossyWeights;
-		Target glossyRays;
-		VkExtent2D glossyTilesExtent{0, 0};
-		std::array<Target, kFramesInFlight> glossyTiles{};
-		std::array<Target, kFramesInFlight> glossyLight{};
-		std::array<Target, kFramesInFlight> glossySurfaces{};
-		std::array<Target, kBloomLevelCount> bloom{};
-		std::array<VkExtent2D, kBloomLevelCount> bloomExtents{};
-		std::array<Target, 2> flood{};
-
-		// Depth of field's blur, at half the frame's size.
-		Target depthOfField;
-		VkExtent2D depthOfFieldExtent{0, 0};
-		// The UI's clip mask, at the swapchain's size: cleared as the output pass
-		// begins and never stored.
-		Image uiStencil{};
-		Owned<VkImageView> uiStencilView;
-	};
-
 	void CreateLayouts();
 
 	// What a scene draw pushes at most, the one range of the mesh layouts.
@@ -786,7 +591,7 @@ class Renderer : private GradeTables
 	// The image the frame of a slot leaves its antialiased colour in.
 	const Target &Hdr(std::uint32_t slot) const
 	{
-		return m_targets.hdr.at(slot);
+		return m_pView->targets.hdr.at(slot);
 	}
 
 	// Temporal anti-aliasing's share of the frame's constants: whether the frame has a history, and how
@@ -803,7 +608,7 @@ class Renderer : private GradeTables
 
 	// The view's opaque instances as the last frame had them, into the slot's motion buffer, once the
 	// frame's instances and screens are planned; and this frame's draws kept for the next.
-	void WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
+	void WriteMotions(ViewFrame &frame, const std::vector<SceneDrawCommand> &draws);
 
 	// Where on its screen the last frame drew what this one does not draw at all (GpuMotions::gone):
 	// hidden, removed, or another model in its place.
@@ -822,6 +627,8 @@ class Renderer : private GradeTables
 	// Made for the swapchain's size, after what was there is freed.
 	void CreateTargets();
 
+	void CreateUiStencil();
+
 	void CreateClusterBuffers();
 
 	void CreateShadowMap();
@@ -830,12 +637,15 @@ class Renderer : private GradeTables
 
 	void CreateFrames();
 
-	void WriteFrameSet(FrameData &frame);
+	// The view's own, once the frames they share are there.
+	void CreateViewFrames();
+
+	void WriteFrameSet(ViewFrame &frame);
 
 	// Makes the copy of the opaque surfaces if there is none, for a frame with a refractive draw, and
 	// points the frame's set at it, after the slot's fence: the other slot's set is pointed at it when
 	// its own frame next has one.
-	void EnsureOpaqueCopy(FrameData &frame);
+	void EnsureOpaqueCopy(ViewFrame &frame);
 
 	void WritePostSets();
 
@@ -877,8 +687,8 @@ class Renderer : private GradeTables
 	// buffer, or one in the device's memory. It grows by doubling, to no more than most unless the
 	// bytes are more, and is made again, smaller, where it is past most.
 	void EnsureCapacity(
-	    FrameData &frame, Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage,
-	    const char *name, MemoryUse use = MemoryUse::Upload,
+	    Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, const char *name,
+	    MemoryUse use = MemoryUse::Upload,
 	    VkDeviceSize most = std::numeric_limits<VkDeviceSize>::max());
 
 	// Each draw's level of detail, and the planets that hide what is behind them, from this frame's
@@ -891,17 +701,17 @@ class Renderer : private GradeTables
 
 	// The frame's local lights into the slot's light list: camera-relative, and only those whose
 	// range reaches into the cluster range, the view's frustum, and out from behind every planet.
-	void WriteLights(FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera);
+	void WriteLights(ViewFrame &frame, const entt::registry &sceneRegistry, const CameraView &camera);
 
 	// The bodies drawn with an atmosphere or rings into the slot's body list, whether or
 	// not they are in view (the air over a planet behind the camera can still be), and each draw's
 	// entry in it, one more than its index, 0 for none.
-	void WriteBodies(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
+	void WriteBodies(ViewFrame &frame, const std::vector<SceneDrawCommand> &draws);
 
 	// The view's draws and each cascade's casters, culled and batched, the transparent draws and the
 	// emitters in view sorted back to front, and every batch's instances into the slot's instance
 	// buffer.
-	void WriteInstances(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
+	void WriteInstances(ViewFrame &frame, const std::vector<SceneDrawCommand> &draws);
 
 	// Whether the GPU chooses a holder's things of a model for the view: at rest, and drawn by meshlets
 	// as byMeshlets in WriteInstances has it.
@@ -911,7 +721,7 @@ class Renderer : private GradeTables
 	StillRenderer::Look StillLook(const Model &model);
 
 	// The frame's still things' share of its instances, and their batches among the view's.
-	void PlanStills(FrameData &frame);
+	void PlanStills(ViewFrame &frame);
 
 	// The most instances a frame's buffer holds: what the device takes in one storage binding.
 	std::size_t MostFrameInstances() const;
@@ -925,7 +735,7 @@ class Renderer : private GradeTables
 	float DrawStray(const SceneDrawCommand &draw, std::uint32_t drawIndex, bool outgoing) const;
 
 	// The skinned draws' joint matrices into the slot's skin palette, each one's share of the deform
-	// pass (m_deformRanges), and room for their deformed vertices.
+	// pass (ViewState::deformRanges), and room for their deformed vertices.
 	void WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
 
 	// The acceleration structures the frame's rays are traced against, once its draws and their
@@ -943,7 +753,7 @@ class Renderer : private GradeTables
 	// The scene's emitters, given their share of the particle pool, into the slot's emitter list, with
 	// the seconds since the last frame.
 	void WriteEmitters(
-	    FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera,
+	    ViewFrame &frame, const entt::registry &sceneRegistry, const CameraView &camera,
 	    double seconds);
 
 	// What the slot's last frame left for the CPU, now that its fence has been waited on: its passes'
@@ -952,16 +762,16 @@ class Renderer : private GradeTables
 	void ReadSlot(std::uint32_t slot);
 
 	// The slot's last frame's assignment against the CPU's, now that its fence has been waited on.
-	void CheckClusters(FrameData &frame);
+	void CheckClusters(ViewFrame &frame);
 
 	// The meshlet check's plan for the frame (Renderer::SetMeshletCheck): each instance of a meshlet
 	// batch its first bit, in its GpuInstance and the frame's list, and the bits' buffer cleared; and
 	// its comparison once the slot's fence is waited on.
-	void PlanMeshletCheck(FrameData &frame);
+	void PlanMeshletCheck(ViewFrame &frame);
 
 	// The frame's meshlet counts zeroed, and their address set, where the meshlet path is on.
-	void ClearMeshletCounts(FrameData &frame);
-	void CheckMeshlets(FrameData &frame);
+	void ClearMeshletCounts(ViewFrame &frame);
+	void CheckMeshlets(ViewFrame &frame);
 
 	// The frame's debug lines into the slot's vertex buffer; how many are depth-tested.
 	uint32_t WriteLines(FrameData &frame, const DebugDraw &debugDraw, const glm::dvec3 &camera);
@@ -969,16 +779,18 @@ class Renderer : private GradeTables
 	// The frame's constants, lights, bodies, emitters and instances; the seconds since the last frame
 	// step the particles.
 	void WriteFrame(
-	    FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera,
+	    ViewFrame &frame, const entt::registry &sceneRegistry, const CameraView &camera,
 	    const std::vector<SceneDrawCommand> &draws, double seconds);
 
-	// The frame's cascades (m_frameCascades), where the scene has a sun (m_frameShadows).
+	// The frame's cascades (ViewState::frameCascades), where the scene has a sun
+	// (ViewState::frameShadows).
 	void FitShadows(const entt::registry &sceneRegistry, const CameraView &camera);
 
-	// Whether shadows are traced this frame (m_frameRayShadows), the sun's and then by no cascade, but
-	// by the close map on skin and hair, and the local lights' that cast, once its draws' materials are
-	// resolved; whether ambient occlusion (m_frameRayOcclusion) and reflections (m_frameRayReflections)
-	// are; and whether anything is (m_frameRays). What each is by is logged as it changes.
+	// Whether shadows are traced this frame (ViewState::frameRayShadows), the sun's and then by no
+	// cascade, but by the close map on skin and hair, and the local lights' that cast, once its draws'
+	// materials are resolved; whether ambient occlusion (ViewState::frameRayOcclusion) and reflections
+	// (ViewState::frameRayReflections) are; and whether anything is (ViewState::frameRays). What each
+	// is by is logged as it changes.
 	void ChooseRays(const std::vector<SceneDrawCommand> &draws, const CameraView &camera);
 
 	// Whether skin or hair is near enough for the close map to shadow (MaterialBinding::closeShadowed).
@@ -992,38 +804,38 @@ class Renderer : private GradeTables
 
 	void Record(FrameData &frame, uint32_t imageIndex);
 
-	void RecordShadows(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordShadows(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	// The prepass whole with no occlusion culling; with it, its early or its late phase, the late one
 	// loading what the early one left; or the plants over it, which load that too.
 	void RecordDepthPrepass(
-	    const FrameData &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion,
+	    const ViewFrame &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion,
 	    bool plants = false) const;
 
-	void RecordDepthPyramid(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordDepthPyramid(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	// The scene's depth and stencil copied where the passes after the opaque one read them.
 	void RecordDepthCopy(VkCommandBuffer commandBuffer) const;
 
-	void RecordTemporalDepths(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordTemporalDepths(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	// The exposure made for the frame (docs/rendering.md, "Exposure"), copied out for the stats, and
 	// the finished frame metered for the next one's.
-	void RecordExposure(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordExposure(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
-	void RecordExposureReadback(FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordExposureReadback(ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
-	void RecordMeter(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordMeter(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	// The movement of what lays no depth, over that of the surfaces behind it
 	// (MaterialBinding::overlaidMotionPipeline).
-	void RecordOverlaidMotion(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordOverlaidMotion(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
-	void RecordTemporalResolve(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordTemporalResolve(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	void RecordFrameCopy(VkCommandBuffer commandBuffer) const;
 
-	void RecordParticleLight(const FrameData &frame, VkCommandBuffer commandBuffer);
+	void RecordParticleLight(const ViewFrame &frame, VkCommandBuffer commandBuffer);
 
 	// The batches' depth: the shadow cascades and the depth prepass, an indexed batch with the indexed
 	// pipeline and a meshlet batch with the meshlet one, but a primitive whose material has its own
@@ -1047,25 +859,25 @@ class Renderer : private GradeTables
 	// own material for it, which the material cache placed this frame, when the batch is of one pass.
 	bool Records(const BatchKey &key, std::uint32_t primitiveIndex) const;
 
-	void RecordClusterBounds(const FrameData &frame, VkCommandBuffer commandBuffer);
+	void RecordClusterBounds(const ViewFrame &frame, VkCommandBuffer commandBuffer);
 
-	void RecordClusterLights(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordClusterLights(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	// RendererDecals.cpp: the materials of the scene's decals placed in the frame's; the decals in
 	// view, in the order they are laid, and those a mirror's rays may meet, into the slot's list; and
 	// the first of these assigned to the clusters.
 	void ResolveDecals(const entt::registry &registry, double time);
 
-	void WriteDecals(FrameData &frame, const entt::registry &registry, const CameraView &camera);
+	void WriteDecals(ViewFrame &frame, const entt::registry &registry, const CameraView &camera);
 
-	void RecordClusterDecals(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordClusterDecals(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
-	void RecordClusterReadback(FrameData &frame, VkCommandBuffer commandBuffer) const;
-	void RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordClusterReadback(ViewFrame &frame, VkCommandBuffer commandBuffer) const;
+	void RecordMeshletReadback(ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
-	void RecordParticles(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordParticles(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
-	void RecordDeform(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordDeform(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	// The screens the frame's view has (docs/rendering.md, "A screen in the world"), once its batches
 	// are built: those whose overlay changed are drawn again by the screens pass.
@@ -1093,7 +905,7 @@ class Renderer : private GradeTables
 
 	// What is drawn over the opaque surfaces and the sky: the transparent draws, then the lines.
 	void RecordOverOpaque(
-	    const FrameData &frame, VkCommandBuffer commandBuffer, VkPipeline particlePipeline);
+	    const ViewFrame &frame, VkCommandBuffer commandBuffer, VkPipeline particlePipeline);
 
 	// The opaque surfaces' colour copied into the opaque copy, and its mips made, in a frame that
 	// refracts.
@@ -1101,7 +913,7 @@ class Renderer : private GradeTables
 
 	// The transparent draws and the lines as a rendering of their own, in a frame that refracts or
 	// has a soft emitter in view.
-	void RecordTransparentPass(const FrameData &frame, VkCommandBuffer commandBuffer);
+	void RecordTransparentPass(const ViewFrame &frame, VkCommandBuffer commandBuffer);
 
 	void RecordScreenshot(FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex) const;
 
@@ -1125,9 +937,9 @@ class Renderer : private GradeTables
 		return (m_currentFrame + kFramesInFlight - 1) % kFramesInFlight;
 	}
 
-	void RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffer);
+	void RecordOpaque(const ViewFrame &frame, VkCommandBuffer commandBuffer);
 
-	void RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex);
+	void RecordOutput(const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex);
 
 	// Whether the frame is one of several whose mean is shown.
 	bool MeansSamples() const
@@ -1174,7 +986,7 @@ class Renderer : private GradeTables
 	};
 
 	void RecordFullscreen(
-	    const FrameData &frame, VkCommandBuffer commandBuffer, const FullscreenPass &pass) const;
+	    const ViewFrame &frame, VkCommandBuffer commandBuffer, const FullscreenPass &pass) const;
 
 	// Whether each mesh, still thing and particles' material of a scene has loaded or failed, asked for
 	// where it had not been (PrefetchScene).
@@ -1187,30 +999,30 @@ class Renderer : private GradeTables
 
 	void RecordCanopy(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
-	void RecordAmbientOcclusion(const FrameData &frame, VkCommandBuffer commandBuffer, bool blur) const;
+	void RecordAmbientOcclusion(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool blur) const;
 
 	// One of the soft shadows' five passes for the sun, or for a lamp, in a frame that has them.
 	void RecordSoftShadows(
-	    const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t passIndex, bool lamp) const;
+	    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex, bool lamp) const;
 
 	// One of the glossy reflections' five passes, in a frame that has them.
-	void RecordGlossy(const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const;
+	void RecordGlossy(const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const;
 
 	void RecordBloom(
-	    const FrameData &frame, VkCommandBuffer commandBuffer, bool down, std::uint32_t level) const;
+	    const ViewFrame &frame, VkCommandBuffer commandBuffer, bool down, std::uint32_t level) const;
 
-	void RecordOutlineSeeds(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordOutlineSeeds(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
-	void RecordFlood(const FrameData &frame, VkCommandBuffer commandBuffer, std::uint32_t step) const;
+	void RecordFlood(const ViewFrame &frame, VkCommandBuffer commandBuffer, std::uint32_t step) const;
 
 	// Over the frame; or their shapes' movement over the motion.
-	void RecordOutlines(const FrameData &frame, VkCommandBuffer commandBuffer, bool motion) const;
+	void RecordOutlines(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool motion) const;
 
-	void RecordDepthOfField(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordDepthOfField(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	// The outlines of the draws the view keeps, each draw's index among them, and their list into the
 	// slot's outline buffer.
-	void WriteOutlines(FrameData &frame);
+	void WriteOutlines(ViewFrame &frame);
 
 	void SetViewport(VkCommandBuffer commandBuffer) const;
 
@@ -1233,26 +1045,18 @@ class Renderer : private GradeTables
 	// The rooms' probes, and whether this frame does a part of filling them.
 	std::unique_ptr<ProbeField> m_pProbes;
 	bool m_frameFillsProbes{false};
-	std::unique_ptr<PlantRenderer> m_pPlants;
-	std::unique_ptr<StillRenderer> m_pStills;
 
 	// Which models' still things can be chosen by the GPU, asked once a frame each.
 	std::unordered_map<const ModelSet *, bool> m_stillModels;
 
-	// How the frame's are tested, by the camera's view and each shadow map's that may have any; and the
-	// instances they have, the CPU's first, then the camera's, then the maps'.
-	std::vector<StillRenderer::View> m_stillViews;
-	std::uint32_t m_stillInstances{0};
-	std::uint32_t m_stillCasters{0};
+	// Whether the GPU chooses the still things that it can.
 	bool m_stillsByGpu{true};
 
 	// By run, the pixels its textures are wanted by.
 	std::vector<double> m_stillPixels;
 
-	// The threads the frame's work a draw at a time is shared out to, and the frame's draws, whose
-	// lists are kept from frame to frame.
+	// The threads the frame's work a draw at a time is shared out to.
 	Jobs::WorkerPool &m_workers;
-	DrawCollection m_drawCollection;
 	std::unique_ptr<Environment> m_pEnvironment;
 	std::unique_ptr<GpuProfiler> m_pProfiler;
 	std::unique_ptr<OverlayRenderer> m_pOverlay;
@@ -1307,9 +1111,6 @@ class Renderer : private GradeTables
 	};
 
 	std::vector<Retired> m_retired;
-
-	// A slot's output set names tables replaced since its frame last ran.
-	std::array<bool, kFramesInFlight> m_gradeSetStale{};
 
 	// The table the scene names.
 	std::string m_gradePath;
@@ -1374,7 +1175,6 @@ class Renderer : private GradeTables
 
 	// The frame sets and the post sets are freed with it.
 	Owned<VkDescriptorPool> m_descriptorPool;
-	std::array<std::array<VkDescriptorSet, kPostSetCount>, kFramesInFlight> m_postSets{};
 
 	// Texel for texel, and filtered (the bloom chain).
 	Owned<VkSampler> m_outputSampler;
@@ -1473,177 +1273,25 @@ class Renderer : private GradeTables
 	Owned<VkSampler> m_shadowDepthSampler;
 	ShadowSettings m_shadowSettings{.distance = kDefaultShadowDistance, .resolution = kShadowMapSize};
 
-	// Whether this frame's cascades have anything to draw: a scene with no sun clears them only. And
-	// the first of them drawn, the close map alone in a frame that traces.
-	bool m_frameShadows{false};
-	std::uint32_t m_frameFirstMap{0};
-	SunShadows m_frameCascades{};
-
-	// The way to the sun, zero for none; whether a local light near enough casts shadows; whether the
-	// frame's shadows are traced, which its lit programs that trace are drawn for even with none to
-	// cast, where they trace reflections; whether those are, and its ambient occlusion; and what each
-	// was by last, as it was logged.
-	glm::dvec3 m_frameTowardsSun{0.0};
-	bool m_frameLightsCast{false};
-	bool m_frameRayShadows{false};
-	bool m_frameRayOcclusion{false};
-	bool m_frameRayReflections{false};
-
-	// Whether the sun's traced shadows are soft in this frame, which has to have a history: one that
-	// has not is hard; and whether the last frame left theirs.
-	bool m_frameSoftShadows{false};
-	bool m_lastSoftShadows{false};
-
-	// The same of the local lights', and whether one that lights the view casts and has a size.
-	bool m_frameLampsSized{false};
-	bool m_frameSoftLamps{false};
-	bool m_lastSoftLamps{false};
-
-	// The same of the glossy reflections, which a frame that draws nothing with one has not either.
-	bool m_frameGlossy{false};
-	bool m_lastGlossy{false};
-
 	std::string m_sunShadowsBy;
 	std::string m_lightShadowsBy;
 	std::string m_occlusionBy;
 	std::string m_reflectionsBy;
 
-	// This frame's view, each draw's level of detail and the planets that hide what is behind them;
-	// the batches the view and each cascade draw, whose instances are runs of the frame's instance
-	// buffer.
-	Frustum m_frameFrustum{};
-	LodSelection m_frameLods{};
-	std::vector<std::uint32_t> m_drawLods;
-
-	// How many of its model's coarsest levels each draw wants: those down to the level it would take
-	// were every level loaded, which it is drawn at the finest loaded of (Model::FinestLoaded).
-	std::vector<std::uint32_t> m_drawWants;
-
-	// Whether each draw is drawn by meshlets this frame (WriteInstances).
-	std::vector<bool> m_drawMeshlets;
-
-	// Each draw by meshlets with a double-sided material, which culls none of its meshlets by their
-	// cones; and each just out of the view, which only asks for its pages (PagesAhead).
-	std::vector<bool> m_drawBothFaces;
-	std::vector<bool> m_drawAhead;
-
-	// Each draw's key (its entity and part, DrawKey), the level it wanted and when it was first drawn,
-	// this frame and last, by the draw's place, kNoLevel for a draw that is not drawn, so a draw keeps
-	// its level inside the hysteresis band (SelectLod) and fades in from its first frame (FadeIn); the
-	// level it drew, and the one it is cross-fading from and since when, so a change of level fades
-	// too; and last frame's sorted by key, made only when the draws moved. Cleared with a replaced
-	// scene, whose entities are others.
-	static constexpr double kNotShown = std::numeric_limits<double>::quiet_NaN();
-	struct EntityLod
-	{
-		std::uint64_t key{};
-
-		// The model drawn, by its Model::m_serial, so a part whose place now draws another model (a
-		// mesh node added or reordered, the entity given another model) starts afresh; 0 for a level
-		// group's draw, whose model is its level's.
-		std::uint64_t model{};
-		std::uint32_t level{kNoLevel};
-		double shown{kShownWhole};
-
-		// The level drawn, the one cross-faded from, and the model whose levels they are, by its
-		// serial, which a level group's draw changes as its level does.
-		LevelChange change{};
-		std::uint64_t drawnModel{};
-
-		// Its place in the frame's draws.
-		std::uint32_t place{};
-	};
-	std::vector<EntityLod> m_entityLods;
-	std::vector<EntityLod> m_lastEntityLods;
-	std::vector<EntityLod> m_sortedLastLods;
-
-	// The level each entity's level group wanted, this frame and last, sorted by key, so a group keeps
-	// its level inside the hysteresis band (SelectAuthoredLevels). Cleared with a replaced scene.
-	std::vector<GroupLevel> m_groupLevels;
-	std::vector<GroupLevel> m_lastGroupLevels;
-
-	// The finest level each entity's level groups were drawn at this frame (FinestDrawnLevels).
-	std::vector<EntityLevel> m_drawnLevels;
-
-	// Each draw's entry last frame, its level kNoLevel and when it was first drawn NaN where it was not
-	// drawn or is found by key, and whether it is found by key: SelectLods' own, kept so the workers
-	// rather than the caller first write them.
-	std::vector<EntityLod> m_previousLods;
-	std::vector<std::uint8_t> m_lodsMoved;
-
-	// Temporal anti-aliasing: what the last frame was
-	// seen by, its scene's camera and the projection without its jitter, none where there is nothing to
-	// follow on from (a new scene, new targets); each of its draws' transforms, bounds and deformed
-	// vertices, by EntityLod::place; whether this frame has a history, and the last one's clock was
-	// held; the frame's place in the jitter's sequence, and the jitter.
-	struct LastView
-	{
-		CameraView camera;
-		entt::entity entity{entt::null};
-		glm::mat4 projection{1.0f};
-	};
-	std::optional<LastView> m_lastView;
-	LastView m_frameView;
-	std::vector<glm::mat4> m_lastTransforms;
-	std::vector<Math::DSphere> m_lastBounds;
-	std::vector<std::uint8_t> m_goneScratch;
-
-	// Whether each emitter is drawn over the frame the resolve made (TakeOutParticleLight), whether any
-	// is, and whether each frame in flight's sets have the passes after read what they are drawn over
-	// (PresentFrom).
-	std::vector<std::uint8_t> m_lightAlone;
-	std::vector<glm::vec4> m_nearerScratch;
-	bool m_frameParticleLight{false};
-	std::array<bool, kFramesInFlight> m_slotFromSceneColour{};
-	std::vector<DeformRange> m_lastDeforms;
-	std::vector<GpuInstanceMotion> m_motionScratch;
-	bool m_frameHistory{false};
-	bool m_lastHeld{true};
-
-	// Whether it ran into both this frame and the last.
-	bool m_clockRuns{false};
-	std::uint32_t m_jitterIndex{0};
-	glm::vec2 m_jitter{0.0f};
-
-	// The targets were made this frame, undefined, and its commands put the history in the layout the
-	// resolve reads it in.
-	bool m_historyFresh{false};
-
-	// How far each draw has faded in this frame (FadeIn), in draw order; whether a draw first drawn
-	// this frame is whole (Render); and the screen fade of the frame before.
-	std::vector<float> m_drawFades;
-
-	// The level each draw drawn indexed is cross-fading from, kNoLevel for none, and how far its new
-	// level has faded in over it (FadeIn): the new level draws that share of the dither's values, and
-	// the old one the rest (LevelRange).
-	std::vector<std::uint32_t> m_drawFromLods;
-	std::vector<float> m_drawLevelFades;
-
-	// How far each draw by meshlets has cross-faded its model's cut (Model::m_meshletFade): 1 for one
-	// whose materials do not leave out the faded pixels, and for a draw drawn indexed.
-	std::vector<float> m_drawCutFades;
+	// Whether a draw first drawn this frame is whole (Render); and the screen fade of the frame before.
 	bool m_frameShowsWhole{false};
 	float m_lastFade{0.0f};
 
-	// Each draw's share of the deform pass this frame, in draw order.
-	std::vector<DeformRange> m_deformRanges;
-	std::vector<HorizonOccluder> m_occluders;
-	std::vector<DrawBatch> m_viewBatches;
-	std::array<std::vector<DrawBatch>, kShadowMaps> m_shadowBatches;
 	// The view's and each cascade's batch inputs and instances, made at once and joined after.
 	static constexpr std::size_t kBatchLists = 1 + kShadowMaps;
 	std::array<std::vector<BatchInput>, kBatchLists> m_listInputs;
 	std::array<std::vector<std::uint32_t>, kBatchLists> m_listInstances;
-	std::vector<std::uint32_t> m_instanceDraws;
 
-	// How many of them are the view's, its transparent draws' among them, which are the first; and
-	// whether any of those is an opaque material's fringe (MaterialBinding::fringePipeline).
-	std::size_t m_viewInstances{0};
-	bool m_frameFringes{false};
-
-	// The transparent draws and the emitters in view, back to front.
+	// What is written of a view before it is uploaded, its lists kept for the next.
+	std::vector<std::uint8_t> m_goneScratch;
+	std::vector<glm::vec4> m_nearerScratch;
+	std::vector<GpuInstanceMotion> m_motionScratch;
 	std::vector<SortedInput> m_sortedScratch;
-	std::vector<SortedBatch> m_transparentBatches;
 	std::vector<GpuInstance> m_instanceScratch;
 	float m_lodThreshold{kDefaultLodThreshold};
 	float m_fadeInSeconds{kDefaultFadeInSeconds};
@@ -1658,30 +1306,9 @@ class Renderer : private GradeTables
 	PlantDetail m_plantDetail{PlantDetail::On};
 	bool m_reduceFlashing{false};
 
-	// Occlusion culling: whether it is asked for; whether this frame does it, having meshlets in its
-	// view; the pyramids' layout, for the targets' size; and the camera and projection that drew the
-	// last frame's pyramid, none where it built none.
-	struct PyramidCamera
-	{
-		CameraView camera;
-		glm::mat4 projection{1.0f};
-	};
 	bool m_occlusionCulling{true};
-	bool m_frameOcclusion{false};
-	PyramidLayout m_pyramidLevels{};
-	std::optional<PyramidCamera> m_lastPyramid;
 	float m_bloom{kDefaultBloom};
 
-	// What this frame runs: the prepass (asked for, or for ambient occlusion or an outline), ambient
-	// occlusion, and the outlines and the glows among them.
-	bool m_frameAmbientOcclusion{false};
-	bool m_frameGlows{false};
-
-	// The outlines of the draws the view keeps, by the entity that has each, and each draw's index
-	// among them, or kMaxOutlines for none.
-	std::vector<GpuOutline> m_outlineScratch;
-	std::vector<entt::entity> m_outlineOwners;
-	std::vector<std::uint32_t> m_drawOutlines;
 	FrameStats m_frameStats{};
 
 	// The particle pool, device-local and shared by the frames in flight, stepped in place each frame;
@@ -1691,12 +1318,10 @@ class Renderer : private GradeTables
 	ParticlePool m_particlePool{kParticleSlots};
 
 	// The sorted emitters' slots in their order (particles_sort.comp), shared by the frames in flight
-	// as the pool is, and this frame's sorted emitters in view, by index into m_emitterDraws.
+	// as the pool is, and by the views, each of which sorts them before it draws them.
 	Buffer m_particleOrder{};
-	std::vector<std::uint32_t> m_sortedEmitters;
 	std::vector<EmitterInput> m_emitterInputs;
 	std::vector<FieldInput> m_fieldInputs;
-	std::vector<EmitterDraw> m_emitterDraws;
 	std::vector<GpuEmitter> m_emitterScratch;
 	std::optional<double> m_lastPresentationTime;
 
@@ -1721,23 +1346,8 @@ class Renderer : private GradeTables
 	std::vector<GivenWay> m_givenWay;
 	bool m_overBudget{false};
 
-	// The cluster grid: each cluster's view-space bounds, its offset and count into the index list,
-	// and the list, its allocator first. Device-local, shared by the frames in flight.
-	Buffer m_clusterBounds{};
-	Buffer m_clusterGrid{};
-
-	// The exposure and its metering (GpuExposure), which every frame hands on to the next.
-	Buffer m_exposure{};
-	Buffer m_lightIndices{};
-
-	// What the bounds were built for, empty until they are; and this frame's grid.
-	std::optional<ClusterView> m_clusterBoundsView;
-	ClusterView m_frameClusterView{};
-	std::vector<GpuLight> m_lightScratch;
-
-	// Each cluster's decals (decals.glsl's DecalClusters), shared as the lights' are; this frame's of
-	// the scene, where the block of each one's material is, by its path, nothing for one still on the
-	// way or refused; and how many are in view.
+	// The scene's decals this frame, from the view's camera, and where the block of each one's material
+	// is, by its path, nothing for one still on the way or refused.
 	struct DecalSeen
 	{
 		std::tuple<std::int32_t, std::uint64_t, std::uint32_t> order;
@@ -1746,26 +1356,13 @@ class Renderer : private GradeTables
 		bool inView{false};
 		bool mirrored{false};
 	};
-	Buffer m_decalClusters{};
 	std::vector<DecalSeen> m_decalsSeen;
 	std::vector<GpuDecal> m_decalScratch;
 	std::vector<DecalReach> m_decalReaches;
 	std::vector<std::uint32_t> m_decalSlabBits;
 	std::unordered_map<std::string_view, std::optional<std::uint32_t>> m_decalMaterials;
-	std::uint32_t m_frameDecals{0};
 
-	// The lights a reflection's hits are lit by, in view or not, which follow the view's in the light
-	// list.
-	std::vector<GpuLight> m_mirroredLights;
-
-	// How much each of the scene's lights gave last frame and gives now, in the order they are walked,
-	// and whether one in view has come on, gone out or changed as sharply since, so that no pixel holds
-	// what it lit (temporal.frag).
-	std::vector<std::pair<entt::entity, float>> m_lastLightGives;
-	std::vector<std::pair<entt::entity, float>> m_lightGives;
-	bool m_frameLightJumped{false};
 	std::vector<GpuBody> m_bodyScratch;
-	std::vector<std::uint32_t> m_drawBodies;
 	float m_clusterRange{kDefaultClusterRange};
 	DebugView m_debugView{DebugView::Shaded};
 	bool m_checkClusters{false};
@@ -1774,23 +1371,14 @@ class Renderer : private GradeTables
 	bool m_checkRays{false};
 	RayCheckTotals m_noRayChecks;
 
-	// The frame's meshlet check bits' address, which each meshlet draw pushes; 0 when it is off.
-	VkDeviceAddress m_meshletKeptAddress{0};
-
-	// The depth prepass's run of them, after the other passes', a second run of meshletCheckWords, so
-	// a meshlet one pass dropped and the other kept is not hidden by the other's bit.
-	VkDeviceAddress m_meshletPrepassKeptAddress{0};
-
 	// Whether a frame has had more instances than its buffer holds (MostFrameInstances), and more
 	// things than object IDs (kMaxObjectIds), each said once.
 	bool m_instancesCapped{false};
 	bool m_objectsCapped{false};
 	std::vector<std::uint32_t> m_meshletKeptScratch;
 
-	// The frame's meshlet counts' address, which the opaque and shadow passes' meshlet draws push, and
-	// the counts as the last slot waited on left them: each view's triangles, then its meshlets; and
-	// last the camera's left out as hidden.
-	VkDeviceAddress m_meshletCountsAddress{0};
+	// The meshlet counts as the last slot waited on left them: each view's triangles, then its
+	// meshlets; and last the camera's left out as hidden.
 	std::array<std::uint32_t, kMeshletCountWords> m_meshletCounts{};
 	ClusterCheckTotals m_clusterChecks;
 
@@ -1799,9 +1387,8 @@ class Renderer : private GradeTables
 	uint32_t m_testedLineVertices{0};
 	std::vector<LineVertex> m_lineScratch;
 
-	// This frame's material parameters, and each draw's named material (null for the model's own).
+	// This frame's material parameters.
 	std::vector<glm::vec4> m_materialParameters;
-	std::vector<const MaterialBinding *> m_drawMaterials;
 
 	// Where the block of each material the frame's emitters name is, by its path: nothing for one still
 	// on the way, or failed.
@@ -1823,11 +1410,12 @@ class Renderer : private GradeTables
 	PassList m_passes;
 
 	// The frame without the opaque copy and a transparent pass; the frame with the soft one alone,
-	// which a frame with a soft emitter in view runs (m_frameSoft); and the frame with the copy and
-	// the transparent pass, which a frame with a refractive draw runs (m_frameRefraction). Each again
-	// with the passes that build and trace the acceleration structures, for a frame that something
-	// traces in (m_frameRays); and each of all those, the second, with the particles' step waiting for
-	// the prepass, which a frame with one that lands on what it drew runs (m_frameLandings).
+	// which a frame with a soft emitter in view runs (ViewState::frameSoft); and the frame with the
+	// copy and the transparent pass, which a frame with a refractive draw runs
+	// (ViewState::frameRefraction). Each again with the passes that build and trace the acceleration
+	// structures, for a frame that something traces in (ViewState::frameRays); and each of all those,
+	// the second, with the particles' step waiting for the prepass, which a frame with one that lands
+	// on what it drew runs (m_frameLandings).
 	struct Plans
 	{
 		PassPlan plain;
@@ -1836,17 +1424,11 @@ class Renderer : private GradeTables
 	};
 	std::array<Plans, 2> m_plans;
 	std::array<Plans, 2> m_rayPlans;
-	bool m_frameRays{false};
 	bool m_frameLandings{false};
 
 	// What the geometry budget leaves the acceleration structures this frame (WriteDeforms).
 	std::uint64_t m_rayRoom{0};
-	bool m_frameRefraction{false};
-	bool m_frameSoft{false};
 
-	// The opaque copy was made this frame, undefined, and its first frame's commands put it in the
-	// layout its readers sample (EnsureOpaqueCopy).
-	bool m_opaqueCopyFresh{false};
 	PassResource m_opaqueCopyResource;
 	PassResource m_shadowMapResource;
 	PassResource m_sceneColourResource;
@@ -1987,15 +1569,20 @@ class Renderer : private GradeTables
 
 	VkFormat m_depthFormat{VK_FORMAT_UNDEFINED};
 	VkFormat m_uiStencilFormat{VK_FORMAT_UNDEFINED};
-	Targets m_targets;
 
-	// The exposure value held over the scene's, and by how much; the scene's own, as the last frame had
-	// it; whether this frame's light is metered for the next's; and the value the GPU last said it
+	// The UI's clip mask, at the swapchain's size: cleared as the output pass begins and never stored.
+	Image m_uiStencil{};
+	Owned<VkImageView> m_uiStencilView;
+
+	// The view the window shows; and the one that is being planned or recorded, whose state every
+	// function that takes no other reads.
+	ViewState m_view;
+	ViewState *m_pView{&m_view};
+
+	// The exposure value held over the scene's, and by how much; and the value the GPU last said it
 	// showed.
 	float m_heldExposure{0.0f};
 	float m_exposureShare{0.0f};
-	std::optional<Scene::ExposureComponent> m_sceneExposure;
-	bool m_frameMeters{false};
 	float m_exposureShown{Scene::kDefaultExposureValue};
 	glm::vec3 m_fadeColor{0.0f};
 	float m_fade{0.0f};

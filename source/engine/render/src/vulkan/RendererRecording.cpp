@@ -36,7 +36,7 @@ std::vector<std::string_view> Renderer::SampleWants(bool wait)
 		if (lacked)
 			wants.push_back(what);
 	};
-	lacks(!m_frameHistory, "a history");
+	lacks(!m_pView->frameHistory, "a history");
 	lacks(wantsPages, "a mesh's page");
 	lacks(m_pModels->WantsLevels(), "a mesh's level");
 	lacks(m_pMaterials->Streaming(), "a texture");
@@ -85,8 +85,9 @@ void Renderer::SkipFrame(const Scene::Scene &scene, double presentationTime)
 	    m_lastPresentationTime ? std::max(presentationTime - *m_lastPresentationTime, 0.0) : 0.0;
 	m_lastPresentationTime = presentationTime;
 	CollectEmitters(scene.Registry());
-	m_emitterDraws.clear();
-	m_particlePool.Update(m_emitterInputs, glm::dvec3{0.0}, seconds, m_emitterDraws, m_fieldInputs);
+	m_pView->emitterDraws.clear();
+	m_particlePool.Update(
+	    m_emitterInputs, glm::dvec3{0.0}, seconds, m_pView->emitterDraws, m_fieldInputs);
 	m_particlePool.LeaveUnstepped();
 }
 } // namespace Jettison::Render

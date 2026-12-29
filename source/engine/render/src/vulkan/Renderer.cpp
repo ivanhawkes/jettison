@@ -80,6 +80,10 @@ static_assert(Glsl::kDebugViewSunShadow == static_cast<std::uint32_t>(DebugView:
 
 namespace
 {
+using EntityLod = ViewState::EntityLod;
+
+static_assert(kViewTurns == Renderer::kFramesInFlight);
+
 // assets/shaders/include/draw.glsl. What differs between the instances of a draw is in the instance
 // buffer (GpuInstance).
 struct DrawPushConstants
@@ -125,8 +129,8 @@ static_assert(offsetof(MeshletPushConstants, view) == 36);
 constexpr uint32_t kMeshletCheckMaxBits = uint32_t{1} << 28;
 constexpr uint32_t kMeshletUnchecked = 0xffff'ffffu;
 
-// Set in an instance's draw index (Renderer::m_instanceDraws) for the level a draw is cross-fading
-// from, which no frame's count of draws reaches.
+// Set in an instance's draw index (Renderer::ViewState::instanceDraws) for the level a draw is
+// cross-fading from, which no frame's count of draws reaches.
 constexpr uint32_t kOutgoingLevel = uint32_t{1} << 31;
 constexpr uint32_t kWordBits = 32;
 
@@ -457,6 +461,7 @@ void Renderer::Init()
 	    std::make_unique<GpuProfiler>(m_pDeviceContext, kFramesInFlight, std::move(passNames));
 	m_pProfiler->Init();
 	CreateTargets();
+	CreateUiStencil();
 	CreateClusterBuffers();
 
 	// Never cleared: an emitter empties its own share of it before its first births.
@@ -477,6 +482,7 @@ void Renderer::Init()
 	m_pEnvironment = std::make_unique<Environment>(m_pDeviceContext, *m_pPipelines);
 	m_pEnvironment->Init();
 	CreateFrames();
+	CreateViewFrames();
 
 	// The output set's grades are the identity's until a scene or a sequence names one, so the set is
 	// whole: the first goes to "to", the second moves it to "from" and puts a table of its own there.
@@ -527,22 +533,25 @@ void Renderer::Finish()
 void Renderer::ReadSlot(std::uint32_t slot)
 {
 	FrameData &frame = m_frames[slot];
+
+	// The first view is drawn every frame, so its turns are the slots.
+	ViewFrame &seen = m_view.frames[slot];
 	m_pProfiler->Collect(slot);
-	if (frame.checkPending)
-		CheckClusters(frame);
-	if (std::exchange(frame.exposurePending, false))
+	if (seen.checkPending)
+		CheckClusters(seen);
+	if (std::exchange(seen.exposurePending, false))
 	{
 		std::array<float, kExposureReadBytes / sizeof(float)> read{};
-		m_pDeviceContext->ReadBuffer(frame.exposureReadback, read.data(), kExposureReadBytes);
+		m_pDeviceContext->ReadBuffer(seen.exposureReadback, read.data(), kExposureReadBytes);
 		m_exposureShown = read[offsetof(GpuExposure, value) / sizeof(float)];
 	}
-	if (frame.meshletCheckPending)
-		CheckMeshlets(frame);
-	if (frame.meshletCountsPending)
+	if (seen.meshletCheckPending)
+		CheckMeshlets(seen);
+	if (seen.meshletCountsPending)
 	{
-		frame.meshletCountsPending = false;
+		seen.meshletCountsPending = false;
 		m_pDeviceContext->ReadBuffer(
-		    frame.meshletCounts, m_meshletCounts.data(), sizeof(m_meshletCounts));
+		    seen.meshletCounts, m_meshletCounts.data(), sizeof(m_meshletCounts));
 		if (m_checkMeshlets)
 			m_meshletChecks.hidden += m_meshletCounts.back();
 	}
@@ -572,7 +581,7 @@ void Renderer::SetPaths(const RenderPaths &wanted)
 
 	// The last frame's reflections are of the other level's size: they are no history of this one's.
 	if (m_paths.glossyLevel != wanted.glossyLevel)
-		m_frameGlossy = false;
+		m_pView->frameGlossy = false;
 	m_paths.glossyLevel = wanted.glossyLevel;
 }
 
@@ -890,11 +899,11 @@ void Renderer::CreateLayouts()
 	allocInfo.pSetLayouts = postLayouts.data();
 	for (std::uint32_t slot = 0; slot < kFramesInFlight; ++slot)
 	{
-		if (vkAllocateDescriptorSets(device, &allocInfo, m_postSets[slot].data()) != VK_SUCCESS)
+		if (vkAllocateDescriptorSets(device, &allocInfo, m_pView->postSets[slot].data()) != VK_SUCCESS)
 			throw std::runtime_error("failed to allocate the post descriptor sets");
 		for (std::uint32_t set = 0; set < kPostSetCount; ++set)
 			m_pDeviceContext->SetDebugName(
-			    m_postSets[slot][set], std::format("post-set-{}-{}", set, slot));
+			    m_pView->postSets[slot][set], std::format("post-set-{}-{}", set, slot));
 	}
 }
 
@@ -1481,7 +1490,7 @@ void Renderer::CreatePassList()
 void Renderer::CreateTargets()
 {
 	const VkExtent2D extent = m_pSwapchain->GetExtents();
-	m_targets.extent = extent;
+	m_pView->targets.extent = extent;
 	const auto target =
 	    [&](VkExtent2D size, VkFormat format, VkImageUsageFlags usage, const std::string &name)
 	{
@@ -1498,15 +1507,15 @@ void Renderer::CreateTargets()
 
 	// Each frame in flight's depth pyramid. What the last frame's held is gone with it, so the next
 	// frame's early phase draws every meshlet.
-	m_lastPyramid.reset();
+	m_pView->lastPyramid.reset();
 	if (m_meshlets)
 	{
-		m_pyramidLevels = MakePyramidLayout({extent.width, extent.height});
-		for (FrameData &frame : m_frames)
+		m_pView->pyramidLevels = MakePyramidLayout({extent.width, extent.height});
+		for (ViewFrame &frame : m_pView->frames)
 		{
 			frame.pyramid = {};
 			frame.pyramid = m_pDeviceContext->CreateBuffer(
-			    VkDeviceSize{m_pyramidLevels.texels} * sizeof(float),
+			    VkDeviceSize{m_pView->pyramidLevels.texels} * sizeof(float),
 			    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
 			    MemoryUse::Device, "depth-pyramid");
 		}
@@ -1514,164 +1523,177 @@ void Renderer::CreateTargets()
 
 	// Read as it is, by the opaque copy and the resolve, and written with the frame the particles that
 	// are light alone are drawn over.
-	m_targets.sceneColour = m_pDeviceContext->CreateImage(
+	m_pView->targets.sceneColour = m_pDeviceContext->CreateImage(
 	    extent.width, extent.height, 1, kHdrFormat, VK_IMAGE_TILING_OPTIMAL,
 	    kRenderedAndRead | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
 	    "scene-colour");
-	m_targets.sceneColourView = m_pDeviceContext->CreateImageView(
-	    m_targets.sceneColour.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-	m_pDeviceContext->SetDebugName(m_targets.sceneColourView, "scene-colour-view");
+	m_pView->targets.sceneColourView = m_pDeviceContext->CreateImageView(
+	    m_pView->targets.sceneColour.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+	m_pDeviceContext->SetDebugName(m_pView->targets.sceneColourView, "scene-colour-view");
 
 	// The depth is stored by the prepass, read by ambient occlusion and loaded by the
 	// opaque pass, so it is not transient.
 	constexpr VkImageAspectFlags kDepthStencil =
 	    VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
-	m_targets.depth = m_pDeviceContext->CreateImage(
+	m_pView->targets.depth = m_pDeviceContext->CreateImage(
 	    extent.width, extent.height, 1, m_depthFormat, VK_IMAGE_TILING_OPTIMAL,
 	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
 	        VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
 	    "depth");
-	m_targets.depthView =
-	    m_pDeviceContext->CreateImageView(m_targets.depth.handle, m_depthFormat, kDepthStencil, 1);
-	m_pDeviceContext->SetDebugName(m_targets.depthView, "depth-view");
-	m_targets.depthSampleView = m_pDeviceContext->CreateImageView(
-	    m_targets.depth.handle, m_depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
-	m_pDeviceContext->SetDebugName(m_targets.depthSampleView, "depth-sample-view");
-	m_targets.normals = target(
+	m_pView->targets.depthView = m_pDeviceContext->CreateImageView(
+	    m_pView->targets.depth.handle, m_depthFormat, kDepthStencil, 1);
+	m_pDeviceContext->SetDebugName(m_pView->targets.depthView, "depth-view");
+	m_pView->targets.depthSampleView = m_pDeviceContext->CreateImageView(
+	    m_pView->targets.depth.handle, m_depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
+	m_pDeviceContext->SetDebugName(m_pView->targets.depthSampleView, "depth-sample-view");
+	m_pView->targets.normals = target(
 	    extent, m_softShadows ? kLiftedNormalFormat : kNormalFormat, kRenderedAndRead, "normals");
-	m_targets.objectIds = target(
+	m_pView->targets.objectIds = target(
 	    extent, m_softShadows ? kLeavingIdFormat : kObjectIdFormat, kRenderedAndRead, "object-ids");
 
 	for (std::uint32_t slot = 0; slot < kFramesInFlight; ++slot)
-		m_targets.hdr[slot] = target(
+		m_pView->targets.hdr[slot] = target(
 		    extent, kHdrFormat, kRenderedAndRead | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
 		    "hdr-" + std::to_string(slot));
 
 	// What the last frame left is gone with its targets.
-	m_lastView.reset();
-	m_targets.motion = target(extent, kMotionFormat, kRenderedAndRead, "motion");
-	m_targets.lastDepths = m_pDeviceContext->CreateBuffer(
+	m_pView->lastView.reset();
+	m_pView->targets.motion = target(extent, kMotionFormat, kRenderedAndRead, "motion");
+	m_pView->targets.lastDepths = m_pDeviceContext->CreateBuffer(
 	    VkDeviceSize{extent.width} * extent.height * sizeof(float),
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Device,
 	    "last-depths");
-	m_historyFresh = true;
+	m_pView->historyFresh = true;
 
-	m_targets.depthCopy = m_pDeviceContext->CreateImage(
+	m_pView->targets.depthCopy = m_pDeviceContext->CreateImage(
 	    extent.width, extent.height, 1, m_depthFormat, VK_IMAGE_TILING_OPTIMAL,
 	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
 	        VK_IMAGE_USAGE_TRANSFER_DST_BIT,
 	    "depth-copy");
-	m_targets.depthCopyView =
-	    m_pDeviceContext->CreateImageView(m_targets.depthCopy.handle, m_depthFormat, kDepthStencil, 1);
-	m_pDeviceContext->SetDebugName(m_targets.depthCopyView, "depth-copy-view");
-	m_targets.stencilCopyView = m_pDeviceContext->CreateImageView(
-	    m_targets.depthCopy.handle, m_depthFormat, VK_IMAGE_ASPECT_STENCIL_BIT, 1);
-	m_pDeviceContext->SetDebugName(m_targets.stencilCopyView, "stencil-copy-view");
-	m_targets.depthCopySampleView = m_pDeviceContext->CreateImageView(
-	    m_targets.depthCopy.handle, m_depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
-	m_pDeviceContext->SetDebugName(m_targets.depthCopySampleView, "depth-copy-sample-view");
+	m_pView->targets.depthCopyView = m_pDeviceContext->CreateImageView(
+	    m_pView->targets.depthCopy.handle, m_depthFormat, kDepthStencil, 1);
+	m_pDeviceContext->SetDebugName(m_pView->targets.depthCopyView, "depth-copy-view");
+	m_pView->targets.stencilCopyView = m_pDeviceContext->CreateImageView(
+	    m_pView->targets.depthCopy.handle, m_depthFormat, VK_IMAGE_ASPECT_STENCIL_BIT, 1);
+	m_pDeviceContext->SetDebugName(m_pView->targets.stencilCopyView, "stencil-copy-view");
+	m_pView->targets.depthCopySampleView = m_pDeviceContext->CreateImageView(
+	    m_pView->targets.depthCopy.handle, m_depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
+	m_pDeviceContext->SetDebugName(m_pView->targets.depthCopySampleView, "depth-copy-sample-view");
 
-	m_targets.access = target(extent, kAccessFormat, kRenderedAndRead, "ambient-access");
-	m_targets.accessBlurred = target(extent, kAccessFormat, kRenderedAndRead, "ambient-access-blurred");
+	m_pView->targets.access = target(extent, kAccessFormat, kRenderedAndRead, "ambient-access");
+	m_pView->targets.accessBlurred =
+	    target(extent, kAccessFormat, kRenderedAndRead, "ambient-access-blurred");
 	if (m_softShadows)
 	{
-		m_targets.shadowTilesExtent = {
+		m_pView->targets.shadowTilesExtent = {
 		    Math::DivideUp(extent.width, static_cast<std::uint32_t>(Glsl::kShadowTile)),
 		    Math::DivideUp(extent.height, static_cast<std::uint32_t>(Glsl::kShadowTile))};
-		m_targets.shadowRays = target(extent, kShadowRayFormat, kRenderedAndRead, "shadow-rays");
-		m_targets.shadowTiles =
-		    target(m_targets.shadowTilesExtent, kShadowTileFormat, kRenderedAndRead, "shadow-tiles");
+		m_pView->targets.shadowRays = target(extent, kShadowRayFormat, kRenderedAndRead, "shadow-rays");
+		m_pView->targets.shadowTiles = target(
+		    m_pView->targets.shadowTilesExtent, kShadowTileFormat, kRenderedAndRead, "shadow-tiles");
 		for (std::uint32_t slot = 0; slot < kFramesInFlight; ++slot)
 		{
 			const std::string suffix = "-" + std::to_string(slot);
-			m_targets.shadowHistory[slot] =
+			m_pView->targets.shadowHistory[slot] =
 			    target(extent, kShadowHistoryFormat, kRenderedAndRead, "shadow-history" + suffix);
-			m_targets.lampHistory[slot] =
+			m_pView->targets.lampHistory[slot] =
 			    target(extent, kShadowHistoryFormat, kRenderedAndRead, "lamp-shadow-history" + suffix);
-			m_targets.lamps[slot] =
+			m_pView->targets.lamps[slot] =
 			    target(extent, kLampFormat, kRenderedAndRead, "shadow-lamps" + suffix);
 		}
-		m_targets.maskAcross = target(extent, kAccessFormat, kRenderedAndRead, "shadow-mask-across");
-		m_targets.sunMask = target(extent, kAccessFormat, kRenderedAndRead, "sun-mask");
-		m_targets.lampMask = target(extent, kAccessFormat, kRenderedAndRead, "lamp-mask");
+		m_pView->targets.maskAcross =
+		    target(extent, kAccessFormat, kRenderedAndRead, "shadow-mask-across");
+		m_pView->targets.sunMask = target(extent, kAccessFormat, kRenderedAndRead, "sun-mask");
+		m_pView->targets.lampMask = target(extent, kAccessFormat, kRenderedAndRead, "lamp-mask");
 	}
 	if (m_glossyReflections)
 	{
-		m_targets.glossyTilesExtent = {
+		m_pView->targets.glossyTilesExtent = {
 		    Math::DivideUp(extent.width, static_cast<std::uint32_t>(Glsl::kGlossyTile)),
 		    Math::DivideUp(extent.height, static_cast<std::uint32_t>(Glsl::kGlossyTile))};
-		m_targets.glossyPixels = target(extent, kGlossyPixelFormat, kRenderedAndRead, "glossy-pixels");
-		m_targets.glossyRays = target(extent, kGlossyRayFormat, kRenderedAndRead, "glossy-rays");
-		m_targets.glossyWeights =
+		m_pView->targets.glossyPixels =
+		    target(extent, kGlossyPixelFormat, kRenderedAndRead, "glossy-pixels");
+		m_pView->targets.glossyRays = target(extent, kGlossyRayFormat, kRenderedAndRead, "glossy-rays");
+		m_pView->targets.glossyWeights =
 		    target(extent, kGlossyWeightFormat, kRenderedAndRead, "glossy-weights");
 		for (std::uint32_t slot = 0; slot < kFramesInFlight; ++slot)
 		{
 			const std::string suffix = "-" + std::to_string(slot);
-			m_targets.glossyTiles[slot] = target(
-			    m_targets.glossyTilesExtent, kGlossyTileFormat, kRenderedAndRead,
+			m_pView->targets.glossyTiles[slot] = target(
+			    m_pView->targets.glossyTilesExtent, kGlossyTileFormat, kRenderedAndRead,
 			    "glossy-tiles" + suffix);
-			m_targets.glossyLight[slot] =
+			m_pView->targets.glossyLight[slot] =
 			    target(extent, kGlossyLightFormat, kRenderedAndRead, "glossy-light" + suffix);
-			m_targets.glossySurfaces[slot] =
+			m_pView->targets.glossySurfaces[slot] =
 			    target(extent, kGlossySurfaceFormat, kRenderedAndRead, "glossy-surfaces" + suffix);
 		}
 	}
 	const auto bloomExtents = BloomExtents({extent.width, extent.height});
 	for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 	{
-		m_targets.bloomExtents[level] = {bloomExtents[level].x, bloomExtents[level].y};
-		m_targets.bloom[level] = target(
-		    m_targets.bloomExtents[level], kHdrFormat, kRenderedAndRead,
+		m_pView->targets.bloomExtents[level] = {bloomExtents[level].x, bloomExtents[level].y};
+		m_pView->targets.bloom[level] = target(
+		    m_pView->targets.bloomExtents[level], kHdrFormat, kRenderedAndRead,
 		    "bloom-" + std::to_string(level + 1));
 	}
 	for (std::uint32_t index = 0; index < 2; ++index)
-		m_targets.flood[index] =
+		m_pView->targets.flood[index] =
 		    target(extent, kSeedFormat, kRenderedAndRead, index == 0 ? "flood-a" : "flood-b");
-	m_targets.depthOfFieldExtent = {std::max(extent.width / 2, 1u), std::max(extent.height / 2, 1u)};
-	m_targets.depthOfField =
-	    target(m_targets.depthOfFieldExtent, kHdrFormat, kRenderedAndRead, "depth-of-field");
-
-	// A view of every aspect the format has, as the depth target's: a depth beside the stencil where
-	// the device has no stencil alone, which nothing reads.
-	m_targets.uiStencil = m_pDeviceContext->CreateImage(
-	    extent.width, extent.height, 1, m_uiStencilFormat, VK_IMAGE_TILING_OPTIMAL,
-	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, "ui-stencil");
-	m_targets.uiStencilView = m_pDeviceContext->CreateImageView(
-	    m_targets.uiStencil.handle, m_uiStencilFormat,
-	    m_uiStencilFormat == VK_FORMAT_S8_UINT ? VK_IMAGE_ASPECT_STENCIL_BIT : kDepthStencil, 1);
-	m_pDeviceContext->SetDebugName(m_targets.uiStencilView, "ui-stencil-view");
+	m_pView->targets.depthOfFieldExtent = {
+	    std::max(extent.width / 2, 1u), std::max(extent.height / 2, 1u)};
+	m_pView->targets.depthOfField =
+	    target(m_pView->targets.depthOfFieldExtent, kHdrFormat, kRenderedAndRead, "depth-of-field");
 }
 
 
-void Renderer::EnsureOpaqueCopy(FrameData &frame)
+void Renderer::CreateUiStencil()
 {
-	if (m_targets.opaqueCopy.handle == VK_NULL_HANDLE)
+	const VkExtent2D extent = m_pSwapchain->GetExtents();
+
+	// A view of every aspect the format has, as the depth target's: a depth beside the stencil where
+	// the device has no stencil alone, which nothing reads.
+	m_uiStencil = m_pDeviceContext->CreateImage(
+	    extent.width, extent.height, 1, m_uiStencilFormat, VK_IMAGE_TILING_OPTIMAL,
+	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, "ui-stencil");
+	m_uiStencilView = m_pDeviceContext->CreateImageView(
+	    m_uiStencil.handle, m_uiStencilFormat,
+	    m_uiStencilFormat == VK_FORMAT_S8_UINT
+	        ? VK_IMAGE_ASPECT_STENCIL_BIT
+	        : VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
+	    1);
+	m_pDeviceContext->SetDebugName(m_uiStencilView, "ui-stencil-view");
+}
+
+
+void Renderer::EnsureOpaqueCopy(ViewFrame &frame)
+{
+	if (m_pView->targets.opaqueCopy.handle == VK_NULL_HANDLE)
 	{
 		// A level for each halving down to a texel. The opaque pass's draws sample it through the frame
 		// set before the copy pass writes it, so it starts in the layout the transparent pass leaves it
 		// in, by a barrier in this frame's own commands (RecordCommandBuffer), not a submission waited
 		// on.
-		const VkExtent2D extent = m_targets.extent;
-		m_targets.opaqueCopyLevels =
+		const VkExtent2D extent = m_pView->targets.extent;
+		m_pView->targets.opaqueCopyLevels =
 		    static_cast<std::uint32_t>(std::bit_width(std::max(extent.width, extent.height)));
-		m_targets.opaqueCopy = m_pDeviceContext->CreateImage(
-		    extent.width, extent.height, m_targets.opaqueCopyLevels, kHdrFormat,
+		m_pView->targets.opaqueCopy = m_pDeviceContext->CreateImage(
+		    extent.width, extent.height, m_pView->targets.opaqueCopyLevels, kHdrFormat,
 		    VK_IMAGE_TILING_OPTIMAL,
 		    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
 		        VK_IMAGE_USAGE_SAMPLED_BIT,
 		    "opaque-copy");
-		m_targets.opaqueCopyView = m_pDeviceContext->CreateImageView(
-		    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT,
-		    m_targets.opaqueCopyLevels);
-		m_pDeviceContext->SetDebugName(m_targets.opaqueCopyView, "opaque-copy-view");
-		m_opaqueCopyFresh = true;
+		m_pView->targets.opaqueCopyView = m_pDeviceContext->CreateImageView(
+		    m_pView->targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT,
+		    m_pView->targets.opaqueCopyLevels);
+		m_pDeviceContext->SetDebugName(m_pView->targets.opaqueCopyView, "opaque-copy-view");
+		m_pView->opaqueCopyFresh = true;
 		Core::Log(
 		    Core::Severity::Info, kRender, "the opaque copy is made at frame {}, {}x{} in {} levels",
-		    m_frameNumber, extent.width, extent.height, m_targets.opaqueCopyLevels);
+		    m_frameNumber, extent.width, extent.height, m_pView->targets.opaqueCopyLevels);
 	}
 
 	// The slot's fence has been waited on, so no submission in flight reads its set.
-	if (frame.opaqueCopyView != m_targets.opaqueCopyView)
+	if (frame.opaqueCopyView != m_pView->targets.opaqueCopyView)
 		WriteFrameSet(frame);
 }
 
@@ -1680,25 +1702,25 @@ void Renderer::CreateClusterBuffers()
 {
 	// The grid's size does not depend on the resolution, so a resize keeps these; only the bounds
 	// in them go stale.
-	m_clusterBounds = m_pDeviceContext->CreateBuffer(
+	m_pView->clusterBounds = m_pDeviceContext->CreateBuffer(
 	    VkDeviceSize{kClusterCount} * 2 * sizeof(glm::vec4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 	    MemoryUse::Device, "cluster-bounds");
-	m_clusterGrid = m_pDeviceContext->CreateBuffer(
+	m_pView->clusterGrid = m_pDeviceContext->CreateBuffer(
 	    VkDeviceSize{kClusterCount} * sizeof(glm::uvec2),
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MemoryUse::Device,
 	    "cluster-grid");
-	m_lightIndices = m_pDeviceContext->CreateBuffer(
+	m_pView->lightIndices = m_pDeviceContext->CreateBuffer(
 	    (VkDeviceSize{kLightIndexCapacity} + 1) * sizeof(uint32_t),
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
 	        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 	    MemoryUse::Device, "light-indices");
-	m_decalClusters = m_pDeviceContext->CreateBuffer(
+	m_pView->decalClusters = m_pDeviceContext->CreateBuffer(
 	    sizeof(glm::uvec2) + VkDeviceSize{kClusterCount} *
 	                             (sizeof(glm::uvec2) + kDecalIndicesPerCluster * sizeof(uint32_t)),
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Device,
 	    "decal-clusters");
-	m_clusterBoundsView.reset();
-	m_exposure = m_pDeviceContext->CreateBuffer(
+	m_pView->clusterBoundsView.reset();
+	m_pView->exposure = m_pDeviceContext->CreateBuffer(
 	    sizeof(GpuExposure), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
 	    MemoryUse::Device, "exposure");
 }
@@ -1823,9 +1845,6 @@ void Renderer::CreateFrames()
 		m_pDeviceContext->SetDebugName(frame.imageAvailable, "image-available-" + slot);
 		m_pDeviceContext->SetDebugName(frame.inFlight, "in-flight-" + slot);
 
-		frame.constants = m_pDeviceContext->CreateBuffer(
-		    sizeof(FrameUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, MemoryUse::Upload,
-		    "frame-constants-" + slot);
 		frame.joints = m_pDeviceContext->CreateBuffer(
 		    sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload,
 		    "joint-palette-" + slot);
@@ -1836,6 +1855,25 @@ void Renderer::CreateFrames()
 		frame.lines = m_pDeviceContext->CreateBuffer(
 		    1024 * sizeof(LineVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, MemoryUse::Upload,
 		    "debug-lines-" + slot);
+		frame.materials = m_pDeviceContext->CreateBuffer(
+		    kInitialMaterialParameters * sizeof(glm::vec4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+		    MemoryUse::Upload, "material-parameters-" + slot);
+		frame.fields = m_pDeviceContext->CreateBuffer(
+		    sizeof(GpuField), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload, "fields-" + slot);
+	}
+}
+
+
+void Renderer::CreateViewFrames()
+{
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	for (std::uint32_t turn = 0; turn < kViewTurns; ++turn)
+	{
+		ViewFrame &frame = m_pView->frames[turn];
+		const std::string slot = std::to_string(turn);
+		frame.constants = m_pDeviceContext->CreateBuffer(
+		    sizeof(FrameUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, MemoryUse::Upload,
+		    "frame-constants-" + slot);
 		frame.lights = m_pDeviceContext->CreateBuffer(
 		    kInitialLights * sizeof(GpuLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload,
 		    "light-list-" + slot);
@@ -1845,9 +1883,6 @@ void Renderer::CreateFrames()
 		frame.decalSlabs = m_pDeviceContext->CreateBuffer(
 		    sizeof(GpuDecalSlabs) + sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 		    MemoryUse::Upload, "decal-slabs-" + slot);
-		frame.materials = m_pDeviceContext->CreateBuffer(
-		    kInitialMaterialParameters * sizeof(glm::vec4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-		    MemoryUse::Upload, "material-parameters-" + slot);
 		frame.instances = m_pDeviceContext->CreateBuffer(
 		    kInitialInstances * sizeof(GpuInstance), kInstanceUsage, MemoryUse::Upload,
 		    "instances-" + slot);
@@ -1862,8 +1897,6 @@ void Renderer::CreateFrames()
 		frame.emitters = m_pDeviceContext->CreateBuffer(
 		    sizeof(GpuEmitter), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload,
 		    "emitters-" + slot);
-		frame.fields = m_pDeviceContext->CreateBuffer(
-		    sizeof(GpuField), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload, "fields-" + slot);
 		frame.outlines = m_pDeviceContext->CreateBuffer(
 		    sizeof(GpuOutline), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload,
 		    "outlines-" + slot);
@@ -1881,22 +1914,24 @@ void Renderer::CreateFrames()
 }
 
 
-void Renderer::WriteFrameSet(FrameData &frame)
+void Renderer::WriteFrameSet(ViewFrame &frame)
 {
+	const std::uint32_t slot = &frame == &m_pView->frames[0] ? 0 : 1;
+	const FrameData &shared = m_frames[slot];
 	const VkDescriptorBufferInfo constants{frame.constants.handle, 0, sizeof(FrameUBO)};
-	const VkDescriptorBufferInfo joints{frame.joints.handle, 0, frame.joints.size};
-	const VkDescriptorBufferInfo deformed{frame.deformed.handle, 0, frame.deformed.size};
+	const VkDescriptorBufferInfo joints{shared.joints.handle, 0, shared.joints.size};
+	const VkDescriptorBufferInfo deformed{shared.deformed.handle, 0, shared.deformed.size};
 	const VkDescriptorBufferInfo lights{frame.lights.handle, 0, frame.lights.size};
-	const VkDescriptorBufferInfo materials{frame.materials.handle, 0, frame.materials.size};
+	const VkDescriptorBufferInfo materials{shared.materials.handle, 0, shared.materials.size};
 	const VkDescriptorBufferInfo instances{frame.instances.handle, 0, frame.instances.size};
 	const VkDescriptorBufferInfo bodies{frame.bodies.handle, 0, frame.bodies.size};
 	const VkDescriptorBufferInfo particles{m_particles.handle, 0, m_particles.size};
 	const VkDescriptorBufferInfo emitters{frame.emitters.handle, 0, frame.emitters.size};
 	const VkDescriptorBufferInfo particleOrder{m_particleOrder.handle, 0, m_particleOrder.size};
 	const std::array<VkDescriptorBufferInfo, 3> clusters{{
-	    {m_clusterBounds.handle, 0, m_clusterBounds.size},
-	    {m_clusterGrid.handle, 0, m_clusterGrid.size},
-	    {m_lightIndices.handle, 0, m_lightIndices.size},
+	    {m_pView->clusterBounds.handle, 0, m_pView->clusterBounds.size},
+	    {m_pView->clusterGrid.handle, 0, m_pView->clusterGrid.size},
+	    {m_pView->lightIndices.handle, 0, m_pView->lightIndices.size},
 	}};
 	const VkSampler sampler = m_pEnvironment->GetSampler();
 	const std::array<VkDescriptorImageInfo, 3> environment{{
@@ -1912,40 +1947,41 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	    m_shadowDepthSampler, m_shadowArrayView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorBufferInfo outlines{frame.outlines.handle, 0, frame.outlines.size};
 	const VkDescriptorImageInfo access{
-	    m_outputSampler, m_targets.accessBlurred.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	frame.opaqueCopyView = m_targets.opaqueCopyView != VK_NULL_HANDLE
-	                           ? m_targets.opaqueCopyView
+	    m_outputSampler, m_pView->targets.accessBlurred.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	frame.opaqueCopyView = m_pView->targets.opaqueCopyView != VK_NULL_HANDLE
+	                           ? m_pView->targets.opaqueCopyView
 	                           : m_pEnvironment->GetBrdfLutView();
 	const VkDescriptorImageInfo opaqueCopy{
 	    m_opaqueCopySampler, frame.opaqueCopyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo copiedDepth{
-	    m_outputSampler, m_targets.depthCopySampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	    m_outputSampler, m_pView->targets.depthCopySampleView,
+	    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo prepassDepth{
-	    m_outputSampler, m_targets.depthSampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	    m_outputSampler, m_pView->targets.depthSampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo prepassNormals{
-	    m_outputSampler, m_targets.normals.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	    m_outputSampler, m_pView->targets.normals.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	// Temporal anti-aliasing's own; the other slot's deformed vertices once that slot has them.
-	const std::uint32_t slot = &frame == &m_frames[0] ? 0 : 1;
 	const FrameData &other = m_frames[1 - slot];
 	frame.lastDeformed = other.deformed.handle;
 	const VkDescriptorBufferInfo motions{frame.motions.handle, 0, frame.motions.size};
 	const VkDescriptorBufferInfo lastDeformed{other.deformed.handle, 0, other.deformed.size};
-	const VkDescriptorBufferInfo lastDepths{m_targets.lastDepths.handle, 0, m_targets.lastDepths.size};
+	const VkDescriptorBufferInfo lastDepths{
+	    m_pView->targets.lastDepths.handle, 0, m_pView->targets.lastDepths.size};
 	const VkDescriptorImageInfo motion{
-	    m_outputSampler, m_targets.motion.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	const VkDescriptorBufferInfo exposure{m_exposure.handle, 0, m_exposure.size};
+	    m_outputSampler, m_pView->targets.motion.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	const VkDescriptorBufferInfo exposure{m_pView->exposure.handle, 0, m_pView->exposure.size};
 	const VkDescriptorImageInfo finished{
 	    m_outputSampler, Hdr(slot).view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	// Without soft shadows no program reads the masks, and any image does.
 	const auto softShadow = [&](const Target &target)
 	{
 		return VkDescriptorImageInfo{
-		    m_outputSampler, m_softShadows ? target.view : m_targets.accessBlurred.view,
+		    m_outputSampler, m_softShadows ? target.view : m_pView->targets.accessBlurred.view,
 		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	};
 	const std::array<VkDescriptorImageInfo, 3> softShadows{
-	    softShadow(m_targets.sunMask), softShadow(m_targets.lampMask),
-	    softShadow(m_targets.lamps[slot])};
+	    softShadow(m_pView->targets.sunMask), softShadow(m_pView->targets.lampMask),
+	    softShadow(m_pView->targets.lamps[slot])};
 	std::vector<VkWriteDescriptorSet> writes(24);
 	for (auto &write : writes)
 	{
@@ -2036,11 +2072,12 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	add(kStillLiftsBinding, stillLifts);
 	const VkDescriptorBufferInfo decals{frame.decals.handle, 0, frame.decals.size};
 	add(kDecalsBinding, decals);
-	const VkDescriptorBufferInfo decalClusters{m_decalClusters.handle, 0, m_decalClusters.size};
+	const VkDescriptorBufferInfo decalClusters{
+	    m_pView->decalClusters.handle, 0, m_pView->decalClusters.size};
 	add(kDecalClustersBinding, decalClusters);
 	const VkDescriptorBufferInfo decalSlabs{frame.decalSlabs.handle, 0, frame.decalSlabs.size};
 	add(kDecalSlabsBinding, decalSlabs);
-	const VkDescriptorBufferInfo fields{frame.fields.handle, 0, frame.fields.size};
+	const VkDescriptorBufferInfo fields{shared.fields.handle, 0, shared.fields.size};
 	add(kFieldsBinding, fields);
 	const VkDescriptorBufferInfo probeVolumes = m_pProbes->Volumes(slot);
 	add(kProbeVolumesBinding, probeVolumes);
@@ -2055,7 +2092,7 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	image.pImageInfo = &prepassNormals;
 	writes.push_back(image);
 	const VkDescriptorImageInfo prepassObjects{
-	    m_outputSampler, m_targets.objectIds.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	    m_outputSampler, m_pView->targets.objectIds.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	image.dstBinding = kPrepassObjectsBinding;
 	image.pImageInfo = &prepassObjects;
 	writes.push_back(image);
@@ -2094,7 +2131,7 @@ void Renderer::WriteFrameSet(FrameData &frame)
 
 void Renderer::WritePostSets()
 {
-	m_slotFromSceneColour = {};
+	m_pView->fromSceneColour = {};
 	// What each post pass reads, by binding: its sampler, its view, and the layout the pass list has
 	// the image in when the pass runs. A binding a pass's program does not read is left unwritten.
 	struct Read
@@ -2109,47 +2146,47 @@ void Renderer::WritePostSets()
 	{
 		const VkImageView hdr = Hdr(slot).view;
 		std::vector<Read> reads{
-		    {kPostSsao, 0, m_targets.depthSampleView, false},
-		    {kPostSsao, 1, m_targets.normals.view, false},
-		    {kPostSsao, 2, m_targets.objectIds.view, false},
-		    {kPostSsaoBlur, 0, m_targets.access.view, false},
-		    {kPostSsaoBlur, 1, m_targets.depthSampleView, false},
-		    {kPostOutlineSeed, 0, m_targets.objectIds.view, false},
-		    {kPostFloodFromFirst, 0, m_targets.flood[0].view, false},
-		    {kPostFloodFromSecond, 0, m_targets.flood[1].view, false},
-		    {kPostOutlines, 0, m_targets.flood[kFloodStepCount % 2].view, false},
-		    {kPostOutlines, 1, m_targets.objectIds.view, false},
+		    {kPostSsao, 0, m_pView->targets.depthSampleView, false},
+		    {kPostSsao, 1, m_pView->targets.normals.view, false},
+		    {kPostSsao, 2, m_pView->targets.objectIds.view, false},
+		    {kPostSsaoBlur, 0, m_pView->targets.access.view, false},
+		    {kPostSsaoBlur, 1, m_pView->targets.depthSampleView, false},
+		    {kPostOutlineSeed, 0, m_pView->targets.objectIds.view, false},
+		    {kPostFloodFromFirst, 0, m_pView->targets.flood[0].view, false},
+		    {kPostFloodFromSecond, 0, m_pView->targets.flood[1].view, false},
+		    {kPostOutlines, 0, m_pView->targets.flood[kFloodStepCount % 2].view, false},
+		    {kPostOutlines, 1, m_pView->targets.objectIds.view, false},
 		    {kPostOutput, 0, hdr, false},
-		    {kPostOutput, 1, m_targets.bloom[0].view, true},
-		    {kPostOutput, 2, m_targets.stencilCopyView, false,
+		    {kPostOutput, 1, m_pView->targets.bloom[0].view, true},
+		    {kPostOutput, 2, m_pView->targets.stencilCopyView, false,
 		     VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL},
 		    {kPostOutput, kPostGradeFromBinding, m_gradeFrom.view, true},
 		    {kPostOutput, kPostGradeFromBinding + 1, m_gradeTo.view, true},
 		    {kPostOutput, kPostGradeSequenceBinding, m_gradeSequence.view, true},
-		    {kPostOutput, kPostDepthOfFieldBinding, m_targets.depthOfField.view, true},
-		    {kPostOutput, kPostDepthOfFieldBinding + 1, m_targets.depthCopySampleView, false},
+		    {kPostOutput, kPostDepthOfFieldBinding, m_pView->targets.depthOfField.view, true},
+		    {kPostOutput, kPostDepthOfFieldBinding + 1, m_pView->targets.depthCopySampleView, false},
 		    {kPostDepthOfField, 0, hdr, true},
-		    {kPostDepthOfField, 1, m_targets.depthCopySampleView, false},
+		    {kPostDepthOfField, 1, m_pView->targets.depthCopySampleView, false},
 		};
 		for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 		{
 			reads.push_back(
 			    {static_cast<PostSet>(kPostBloomDown + level), 0,
-			     level == 0 ? hdr : VkImageView{m_targets.bloom[level - 1].view}, true});
+			     level == 0 ? hdr : VkImageView{m_pView->targets.bloom[level - 1].view}, true});
 			if (level + 1 < kBloomLevelCount)
 				reads.push_back(
-				    {static_cast<PostSet>(kPostBloomUp + level), 0, m_targets.bloom[level + 1].view,
-				     true});
+				    {static_cast<PostSet>(kPostBloomUp + level), 0,
+				     m_pView->targets.bloom[level + 1].view, true});
 		}
-		reads.push_back({kPostTemporal, 0, m_targets.sceneColourView, false});
-		reads.push_back({kPostTemporal, 1, m_targets.depthSampleView, false});
-		reads.push_back({kPostTemporal, 2, m_targets.motion.view, false});
+		reads.push_back({kPostTemporal, 0, m_pView->targets.sceneColourView, false});
+		reads.push_back({kPostTemporal, 1, m_pView->targets.depthSampleView, false});
+		reads.push_back({kPostTemporal, 2, m_pView->targets.motion.view, false});
 		reads.push_back(
 		    {kPostTemporal, 3, Hdr((slot + kFramesInFlight - 1) % kFramesInFlight).view, true});
 		if (m_softShadows)
 		{
-			const VkImageView rays = m_targets.shadowRays.view;
-			const VkImageView tiles = m_targets.shadowTiles.view;
+			const VkImageView rays = m_pView->targets.shadowRays.view;
+			const VkImageView tiles = m_pView->targets.shadowTiles.view;
 			const std::uint32_t last = (slot + kFramesInFlight - 1) % kFramesInFlight;
 			reads.push_back({kPostShadowChange, 0, rays, false});
 			const auto readShadow = [&](const std::array<Target, kFramesInFlight> &histories,
@@ -2158,63 +2195,64 @@ void Renderer::WritePostSets()
 			{
 				for (const PostSet set : {raysSet, historySet})
 				{
-					reads.push_back({set, 0, m_targets.depthSampleView, false});
-					reads.push_back({set, 1, m_targets.motion.view, false});
+					reads.push_back({set, 0, m_pView->targets.depthSampleView, false});
+					reads.push_back({set, 1, m_pView->targets.motion.view, false});
 					reads.push_back({set, 2, histories[last].view, false});
 				}
-				reads.push_back({raysSet, 3, m_targets.normals.view, false});
+				reads.push_back({raysSet, 3, m_pView->targets.normals.view, false});
 				reads.push_back({historySet, 3, rays, false});
 				reads.push_back({historySet, 4, tiles, true});
 				for (const PostSet set : {acrossSet, blurSet})
 				{
 					reads.push_back({set, 0, histories[slot].view, false});
-					reads.push_back({set, 1, m_targets.depthSampleView, false});
-					reads.push_back({set, 2, m_targets.normals.view, false});
+					reads.push_back({set, 1, m_pView->targets.depthSampleView, false});
+					reads.push_back({set, 2, m_pView->targets.normals.view, false});
 					reads.push_back({set, 3, tiles, false});
 				}
 				// Declared by the program both run, and read by the second alone.
 				reads.push_back({acrossSet, 4, rays, false});
-				reads.push_back({blurSet, 4, m_targets.maskAcross.view, false});
+				reads.push_back({blurSet, 4, m_pView->targets.maskAcross.view, false});
 			};
 			readShadow(
-			    m_targets.shadowHistory, kPostShadowRays, kPostShadowHistory, kPostShadowBlurAcross,
-			    kPostShadowBlur);
+			    m_pView->targets.shadowHistory, kPostShadowRays, kPostShadowHistory,
+			    kPostShadowBlurAcross, kPostShadowBlur);
 			readShadow(
-			    m_targets.lampHistory, kPostLampRays, kPostLampHistory, kPostLampBlurAcross,
+			    m_pView->targets.lampHistory, kPostLampRays, kPostLampHistory, kPostLampBlurAcross,
 			    kPostLampBlur);
-			reads.push_back({kPostLampRays, 4, m_targets.objectIds.view, false});
+			reads.push_back({kPostLampRays, 4, m_pView->targets.objectIds.view, false});
 			for (const PostSet set : {kPostLampRays, kPostLampHistory})
-				reads.push_back({set, 6, m_targets.lamps[last].view, false});
+				reads.push_back({set, 6, m_pView->targets.lamps[last].view, false});
 			for (const PostSet set : {kPostLampHistory, kPostLampBlurAcross, kPostLampBlur})
-				reads.push_back({set, 5, m_targets.lamps[slot].view, false});
+				reads.push_back({set, 5, m_pView->targets.lamps[slot].view, false});
 		}
 		if (m_glossyReflections)
 		{
 			const std::uint32_t last = (slot + kFramesInFlight - 1) % kFramesInFlight;
-			reads.push_back({kPostGlossyRays, 0, m_targets.depthSampleView, false});
-			reads.push_back({kPostGlossyRays, 1, m_targets.glossyPixels.view, false});
+			reads.push_back({kPostGlossyRays, 0, m_pView->targets.depthSampleView, false});
+			reads.push_back({kPostGlossyRays, 1, m_pView->targets.glossyPixels.view, false});
 			for (const PostSet set : {kPostGlossyChange, kPostGlossyHistory})
 			{
-				reads.push_back({set, 6, m_targets.glossyRays.view, false});
-				reads.push_back({set, 0, m_targets.depthSampleView, false});
-				reads.push_back({set, 1, m_targets.motion.view, false});
-				reads.push_back({set, 2, m_targets.glossyPixels.view, false});
-				reads.push_back({set, 3, m_targets.glossyLight[last].view, false});
-				reads.push_back({set, 4, m_targets.glossySurfaces[last].view, false});
+				reads.push_back({set, 6, m_pView->targets.glossyRays.view, false});
+				reads.push_back({set, 0, m_pView->targets.depthSampleView, false});
+				reads.push_back({set, 1, m_pView->targets.motion.view, false});
+				reads.push_back({set, 2, m_pView->targets.glossyPixels.view, false});
+				reads.push_back({set, 3, m_pView->targets.glossyLight[last].view, false});
+				reads.push_back({set, 4, m_pView->targets.glossySurfaces[last].view, false});
 			}
-			reads.push_back({kPostGlossyChange, 5, m_targets.glossyTiles[last].view, false});
-			reads.push_back({kPostGlossyHistory, 5, m_targets.glossyTiles[slot].view, true});
+			reads.push_back({kPostGlossyChange, 5, m_pView->targets.glossyTiles[last].view, false});
+			reads.push_back({kPostGlossyHistory, 5, m_pView->targets.glossyTiles[slot].view, true});
 			for (const PostSet set : {kPostGlossyBlurAcross, kPostGlossyBlur})
 			{
 				reads.push_back(
 				    {set, 0,
-				     set == kPostGlossyBlur ? hdr : VkImageView{m_targets.glossyLight[slot].view},
+				     set == kPostGlossyBlur ? hdr
+				                            : VkImageView{m_pView->targets.glossyLight[slot].view},
 				     false});
-				reads.push_back({set, 1, m_targets.glossySurfaces[slot].view, false});
-				reads.push_back({set, 2, m_targets.depthSampleView, false});
-				reads.push_back({set, 3, m_targets.glossyPixels.view, false});
-				reads.push_back({set, 4, m_targets.glossyWeights.view, false});
-				reads.push_back({set, 5, m_targets.glossyTiles[slot].view, true});
+				reads.push_back({set, 1, m_pView->targets.glossySurfaces[slot].view, false});
+				reads.push_back({set, 2, m_pView->targets.depthSampleView, false});
+				reads.push_back({set, 3, m_pView->targets.glossyPixels.view, false});
+				reads.push_back({set, 4, m_pView->targets.glossyWeights.view, false});
+				reads.push_back({set, 5, m_pView->targets.glossyTiles[slot].view, true});
 			}
 		}
 		std::vector<VkDescriptorImageInfo> images(reads.size());
@@ -2225,7 +2263,7 @@ void Renderer::WritePostSets()
 			images[index] = {read.filtered ? m_linearSampler : m_outputSampler, read.view, read.layout};
 			VkWriteDescriptorSet &write = writes.emplace_back();
 			write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			write.dstSet = m_postSets[slot][read.set];
+			write.dstSet = m_pView->postSets[slot][read.set];
 			write.dstBinding = read.binding;
 			write.descriptorCount = 1;
 			write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -2240,10 +2278,10 @@ void Renderer::WritePostSets()
 
 void Renderer::PresentFrom(bool sceneColour)
 {
-	if (std::exchange(m_slotFromSceneColour[m_currentFrame], sceneColour) == sceneColour)
+	if (std::exchange(m_pView->fromSceneColour[m_pView->turn], sceneColour) == sceneColour)
 		return;
-	const VkImageView view =
-	    sceneColour ? VkImageView{m_targets.sceneColourView} : VkImageView{Hdr(m_currentFrame).view};
+	const VkImageView view = sceneColour ? VkImageView{m_pView->targets.sceneColourView}
+	                                     : VkImageView{Hdr(m_pView->turn).view};
 	const VkDescriptorImageInfo filtered{
 	    m_linearSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo whole{m_outputSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -2253,7 +2291,7 @@ void Renderer::PresentFrom(bool sceneColour)
 	{
 		VkWriteDescriptorSet &write = writes[index];
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = m_postSets[m_currentFrame][kReaders[index]];
+		write.dstSet = m_pView->postSets[m_pView->turn][kReaders[index]];
 		write.descriptorCount = 1;
 		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		write.pImageInfo = kReaders[index] == kPostOutput ? &whole : &filtered;
@@ -2427,15 +2465,16 @@ void Renderer::CreatePipelines()
 	m_pModels->Init(
 	    m_meshlets, m_meshletPoolSlots, m_geometryBudget,
 	    m_pDeviceContext->Paths().opacityMicromaps.enabled);
-	m_pPlants = std::make_unique<PlantRenderer>(
+	m_pView->pPlants = std::make_unique<PlantRenderer>(
 	    m_pDeviceContext, *m_pPipelines, *m_pModels, *m_pMaterials, kFramesInFlight);
 	RenderState plant = mesh;
 	plant.stencilTest = false;
-	m_pPlants->Init(
+	m_pView->pPlants->Init(
 	    {m_frameSetLayout, m_textureSetLayout, m_meshLayout, m_rayMeshLayout, m_drawStages}, prepass,
 	    plant);
 
-	m_pStills = std::make_unique<StillRenderer>(m_pDeviceContext, *m_pPipelines, kFramesInFlight);
+	m_pView->pStills =
+	    std::make_unique<StillRenderer>(m_pDeviceContext, *m_pPipelines, kFramesInFlight);
 
 	// The particles: their quads generated from the vertex index, on the transparent draws' terms but
 	// for their faces, which turn whichever way.
@@ -2587,15 +2626,16 @@ bool Renderer::RecreateSwapchain()
 	// the format is too; a surface that changed its mind would need them rebuilt.
 	if (m_pSwapchain->GetImageFormat() != format)
 		throw std::runtime_error("the swapchain's format changed when it was recreated");
-	m_targets = {};
+	m_pView->targets = {};
 	m_pMean.reset();
 	m_pOverlay->ReleaseTargets();
 	CreateTargets();
+	CreateUiStencil();
 	WritePostSets();
 
 	// The frame sets name the ambient access, the opaque copy and the copied depth, which are
 	// targets: the copy is made again by the next frame with a refractive draw.
-	for (FrameData &frame : m_frames)
+	for (ViewFrame &frame : m_pView->frames)
 		WriteFrameSet(frame);
 	CreateRenderFinishedSemaphores();
 	m_pWindow->HasBeenResized(false);
@@ -2673,10 +2713,10 @@ void Renderer::UpdateGrade(const entt::registry &sceneRegistry, double seconds)
 		Core::Log(
 		    Core::Severity::Info, kRender, "Colour grade '{}': {}, {} entries a side", m_gradePath,
 		    scene.pLut->title.empty() ? "untitled" : scene.pLut->title, scene.pLut->size);
-	if (m_gradeSetStale[m_currentFrame])
+	if (m_pView->gradeSetStale[m_pView->turn])
 	{
-		WriteGradeSet(m_currentFrame);
-		m_gradeSetStale[m_currentFrame] = false;
+		WriteGradeSet(m_pView->turn);
+		m_pView->gradeSetStale[m_pView->turn] = false;
 	}
 }
 
@@ -2709,7 +2749,7 @@ Renderer::GradeTable Renderer::StageGradeTable(const ColourLut &lut, std::string
 	Buffer staging = Render::StageGrade(
 	    *m_pDeviceContext, lut, "grade:" + std::string{name}, table.image, table.view);
 	m_stagedGrades.push_back({table.image.handle, lut.size, std::move(staging)});
-	m_gradeSetStale.fill(true);
+	m_pView->gradeSetStale.fill(true);
 	return table;
 }
 
@@ -2738,7 +2778,7 @@ void Renderer::WriteGradeSet(std::uint32_t slot)
 			continue;
 		VkWriteDescriptorSet &write = writes.emplace_back();
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = m_postSets[slot][kPostOutput];
+		write.dstSet = m_pView->postSets[slot][kPostOutput];
 		write.dstBinding = bindings[index];
 		write.descriptorCount = 1;
 		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -2810,14 +2850,14 @@ void Renderer::UpdateEnvironment(
 	m_bakedFrame = m_frameNumber;
 
 	// The bake waited for the queue, so neither slot's set is read by a submission in flight.
-	for (FrameData &frame : m_frames)
+	for (ViewFrame &frame : m_pView->frames)
 		WriteFrameSet(frame);
 }
 
 
 void Renderer::EnsureCapacity(
-    FrameData &frame, Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, const char *name,
-    MemoryUse use, VkDeviceSize most)
+    Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, const char *name, MemoryUse use,
+    VkDeviceSize most)
 {
 	if (bytes <= buffer.size && buffer.size <= most)
 		return;
@@ -2826,23 +2866,23 @@ void Renderer::EnsureCapacity(
 	// frame set that points at it; the set is rewritten before this frame records against it.
 	// The deformed vertices alone the frame before may read still, as the last frame's (WriteMotions).
 	const VkDeviceSize size = std::min(GrownCapacity(buffer.size, bytes), std::max(most, bytes));
-	if (&buffer == &frame.deformed)
+	if (&buffer == &m_frames[m_currentFrame].deformed)
 		m_retired.push_back({m_frameNumber, {}, std::move(buffer)});
 	buffer = {};
 	buffer = m_pDeviceContext->CreateBuffer(
 	    size, usage, use,
 	    std::string{name} + "-" + std::to_string(m_currentFrame) + "-" + std::to_string(size));
-	WriteFrameSet(frame);
+	WriteFrameSet(m_pView->Frame());
 }
 
 
 void Renderer::WriteFrame(
-    FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera,
+    ViewFrame &frame, const entt::registry &sceneRegistry, const CameraView &camera,
     const std::vector<SceneDrawCommand> &draws, double seconds)
 {
 	FrameUBO constants{};
 	constants.view = RenderViewMatrix(camera);
-	const VkExtent2D extent = m_pSwapchain->GetExtents();
+	const VkExtent2D extent = m_pView->targets.extent;
 	constants.projection = ReversedInfinitePerspective(
 	    camera.verticalFov, static_cast<float>(extent.width) / static_cast<float>(extent.height),
 	    camera.nearPlane);
@@ -2870,12 +2910,13 @@ void Renderer::WriteFrame(
 	// The grid spans the near plane to the cluster range, which has to be past it for the slices
 	// to have any depth.
 	const glm::vec2 viewport{static_cast<float>(extent.width), static_cast<float>(extent.height)};
-	m_frameClusterView.viewport = viewport;
-	m_frameClusterView.projectionScale = {constants.projection[0][0], constants.projection[1][1]};
-	m_frameClusterView.nearPlane = camera.nearPlane;
-	m_frameClusterView.range = std::max(m_clusterRange, 2.0f * camera.nearPlane);
+	m_pView->frameClusterView.viewport = viewport;
+	m_pView->frameClusterView.projectionScale = {
+	    constants.projection[0][0], constants.projection[1][1]};
+	m_pView->frameClusterView.nearPlane = camera.nearPlane;
+	m_pView->frameClusterView.range = std::max(m_clusterRange, 2.0f * camera.nearPlane);
 	constants.clusterDepth =
-	    glm::vec4(m_frameClusterView.nearPlane, m_frameClusterView.range, 0.0f, 0.0f);
+	    glm::vec4(m_pView->frameClusterView.nearPlane, m_pView->frameClusterView.range, 0.0f, 0.0f);
 	constants.clusterTile = glm::vec4(ClusterTileSize(viewport), viewport);
 	constants.wind = WindAt(kBreeze, camera.position, m_presentationTime);
 	constants.lastWind = WindAt(kBreeze, camera.position, m_presentationTime - seconds);
@@ -2885,34 +2926,35 @@ void Renderer::WriteFrame(
 	m_pModels->ReportShares(m_frameStats);
 	m_frameStats.textureBytes = m_pMaterials->TextureBytes();
 	m_frameStats.textureBudget = m_pMaterials->TextureBudget();
-	m_frameFrustum = ViewFrustum(camera, double{viewport.x} / double{std::max(viewport.y, 1.0f)});
+	m_pView->frameFrustum =
+	    ViewFrustum(camera, double{viewport.x} / double{std::max(viewport.y, 1.0f)});
 	{
 		ZoneScopedN("render.lods");
 		SelectLods(draws);
 	}
 	{
 		ZoneScopedN("render.canopy");
-		WriteCanopy(frame, constants, draws, camera);
+		WriteCanopy(m_frames[m_currentFrame], constants, draws, camera);
 	}
 	if (m_pProbes->Place(sceneRegistry, camera.position, m_sceneGeneration.value_or(0)))
-		for (FrameData &each : m_frames)
+		for (ViewFrame &each : m_pView->frames)
 			WriteFrameSet(each);
 	m_frameFillsProbes =
 	    m_pRays && m_paths.rayTracing.enabled && m_pProbes->Wanting() && ModelsIn(sceneRegistry);
 	WriteLights(frame, sceneRegistry, camera);
 	constants.probes = {
-	    m_pProbes->Write(m_currentFrame, camera.position, m_frameFillsProbes), m_mirroredLights.size(),
-	    0u};
+	    m_pProbes->Write(m_currentFrame, camera.position, m_frameFillsProbes),
+	    m_pView->mirroredLights.size(), 0u};
 	WriteDecals(frame, sceneRegistry, camera);
-	constants.counts.x = static_cast<uint32_t>(m_lightScratch.size());
+	constants.counts.x = static_cast<uint32_t>(m_pView->lightScratch.size());
 	constants.counts.y = static_cast<uint32_t>(m_debugView);
 	WriteBodies(frame, draws);
 	constants.counts.w = static_cast<uint32_t>(m_bodyScratch.size());
 	if (m_checkClusters)
 	{
-		frame.checkView = m_frameClusterView;
+		frame.checkView = m_pView->frameClusterView;
 		frame.checkViewMatrix = glm::mat3(constants.view);
-		frame.checkLights = m_lightScratch;
+		frame.checkLights = m_pView->lightScratch;
 	}
 
 	if (const SunView sun = FindSun(sceneRegistry, camera.position); sun.present)
@@ -2925,62 +2967,63 @@ void Renderer::WriteFrame(
 		    static_cast<float>(sun.lux / solidAngle), 0.0f);
 	}
 	ChooseRays(draws, camera);
-	constants.sunDisc.w = m_frameSoftShadows ? 1.0f : 0.0f;
-	constants.clusterDepth.z = m_frameSoftLamps ? 1.0f : 0.0f;
-	if (m_frameRayShadows || m_frameFillsProbes)
+	constants.sunDisc.w = m_pView->frameSoftShadows ? 1.0f : 0.0f;
+	constants.clusterDepth.z = m_pView->frameSoftLamps ? 1.0f : 0.0f;
+	if (m_pView->frameRayShadows || m_frameFillsProbes)
 		constants.environment.z =
 		    pixelAngle * (m_meshlets ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels);
-	if (m_frameShadows)
+	if (m_pView->frameShadows)
 	{
 		for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
-			constants.shadowMatrices[cascade] = m_frameCascades.cascades[cascade].matrix;
-		constants.shadowSplits = m_frameCascades.Splits();
-		constants.shadowTexels = m_frameCascades.TexelSizes();
-		const ShadowCascade &close = m_frameCascades.cascades[kCloseShadowMap];
+			constants.shadowMatrices[cascade] = m_pView->frameCascades.cascades[cascade].matrix;
+		constants.shadowSplits = m_pView->frameCascades.Splits();
+		constants.shadowTexels = m_pView->frameCascades.TexelSizes();
+		const ShadowCascade &close = m_pView->frameCascades.cascades[kCloseShadowMap];
 		constants.closeShadow = glm::vec4(close.split, close.texelSize, 0.0f, 0.0f);
 
 		// Not in a frame that traces: a program with no ray variant would look up maps that are not
 		// drawn.
-		constants.counts.z = m_frameRayShadows ? 0u : 1u;
+		constants.counts.z = m_pView->frameRayShadows ? 0u : 1u;
 		for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 			constants.meshletViews.at(1 + cascade) =
-			    MakeCascadeMeshletView(m_frameCascades.cascades[cascade], m_frameLods);
+			    MakeCascadeMeshletView(m_pView->frameCascades.cascades[cascade], m_pView->frameLods);
 	}
-	constants.meshletViews[0] = MakeMeshletView(m_frameFrustum, m_frameLods);
+	constants.meshletViews[0] = MakeMeshletView(m_pView->frameFrustum, m_pView->frameLods);
 	if (m_checkMeshlets)
 		std::ranges::copy(constants.meshletViews, frame.meshletCheckViews.begin());
 
-	constants.closeShadow.z = m_pPlants->Distance();
-	WriteDeforms(frame, draws);
+	constants.closeShadow.z = m_pView->pPlants->Distance();
+	WriteDeforms(m_frames[m_currentFrame], draws);
 	WriteEmitters(frame, sceneRegistry, camera, seconds);
 	{
 		ZoneScopedN("render.instances");
 		WriteInstances(frame, draws);
 	}
 
-	if (m_frameGlossy)
+	if (m_pView->frameGlossy)
 	{
 		const GlossyQuality quality = GlossyQualityOf(m_paths.glossyLevel);
 		constants.glossy = {
-		    static_cast<float>(m_jitterIndex % Glsl::kGlossyTurns), kGlossyReach,
+		    static_cast<float>(m_pView->jitterIndex % Glsl::kGlossyTurns), kGlossyReach,
 		    static_cast<float>(quality.raySide), static_cast<float>(quality.blurTaps)};
 	}
-	WriteRays(frame, draws, pixelAngle);
+	WriteRays(m_frames[m_currentFrame], draws, pixelAngle);
 	WriteOutlines(frame);
 
 	// The camera's meshlets, if any, are drawn in two phases about this frame's pyramid, the first
 	// against the one the last frame left, if it left one.
-	m_frameOcclusion =
-	    m_occlusionCulling &&
-	    std::ranges::any_of(m_viewBatches, [](const DrawBatch &batch) { return batch.key.meshlets; });
-	const std::optional<PyramidCamera> last = std::exchange(m_lastPyramid, std::nullopt);
-	if (m_frameOcclusion)
+	m_pView->frameOcclusion = m_occlusionCulling && std::ranges::any_of(
+	                                                    m_pView->viewBatches, [](const DrawBatch &batch)
+	                                                    { return batch.key.meshlets; });
+	const std::optional<ViewState::PyramidCamera> last =
+	    std::exchange(m_pView->lastPyramid, std::nullopt);
+	if (m_pView->frameOcclusion)
 	{
-		m_lastPyramid = PyramidCamera{camera, constants.projection};
-		constants.pyramidLevels = m_pyramidLevels.levels;
+		m_pView->lastPyramid = ViewState::PyramidCamera{camera, constants.projection};
+		constants.pyramidLevels = m_pView->pyramidLevels.levels;
 		constants.pyramids[0] = MakePyramidView(
 		    camera, constants.projection, camera, m_pDeviceContext->GetBufferAddress(frame.pyramid));
-		const FrameData &lastFrame = m_frames[(m_currentFrame + kFramesInFlight - 1) % kFramesInFlight];
+		const ViewFrame &lastFrame = m_pView->frames[(m_pView->turn + 1) % kViewTurns];
 		if (last)
 			constants.pyramids[1] = MakePyramidView(
 			    last->camera, last->projection, camera,
@@ -2988,14 +3031,15 @@ void Renderer::WriteFrame(
 	}
 
 	// What this frame runs, now that the view's outlines are known.
-	m_frameAmbientOcclusion = m_ambientOcclusion;
-	m_frameGlows = std::ranges::any_of(
-	    m_outlineScratch, [](const GpuOutline &outline) { return outline.style.x != 0.0f; });
+	m_pView->frameAmbientOcclusion = m_ambientOcclusion;
+	m_pView->frameGlows = std::ranges::any_of(
+	    m_pView->outlineScratch, [](const GpuOutline &outline) { return outline.style.x != 0.0f; });
 	constants.effects = glm::uvec4{
-	    m_frameAmbientOcclusion ? 1u : 0u, static_cast<std::uint32_t>(m_outlineScratch.size()),
-	    m_frameGlows ? 1u : 0u,
-	    m_frameRayReflections ? 1u + static_cast<std::uint32_t>(m_mirroredLights.size()) : 0u};
-	m_frameStats.outlines = static_cast<std::uint32_t>(m_outlineScratch.size());
+	    m_pView->frameAmbientOcclusion ? 1u : 0u,
+	    static_cast<std::uint32_t>(m_pView->outlineScratch.size()), m_pView->frameGlows ? 1u : 0u,
+	    m_pView->frameRayReflections ? 1u + static_cast<std::uint32_t>(m_pView->mirroredLights.size())
+	                                 : 0u};
+	m_frameStats.outlines = static_cast<std::uint32_t>(m_pView->outlineScratch.size());
 	m_pDeviceContext->WriteBuffer(frame.constants, &constants, sizeof(constants));
 }
 
@@ -3014,10 +3058,10 @@ void Renderer::WriteCanopy(
 		    Placed(draw.model->m_canopy, draw.renderTransform, static_cast<float>(draw.scale));
 
 		// One coming in dims the light as it does.
-		tree.area *= m_drawFades[index];
+		tree.area *= m_pView->drawFades[index];
 		m_canopyTrees.push_back(tree);
 	}
-	const auto still = m_pStills->Trees(!m_canopy.Stays(camera.position));
+	const auto still = m_pView->pStills->Trees(!m_canopy.Stays(camera.position));
 	if (m_canopy.Draw(camera.position, m_canopyTrees, still))
 		++m_canopyVersion;
 	if (m_canopy.Empty())
@@ -3039,24 +3083,27 @@ void Renderer::WriteCanopy(
 void Renderer::PlanHistory(
     FrameUBO &constants, const entt::registry &sceneRegistry, const CameraView &camera, double seconds)
 {
-	m_frameView = {camera, Scene::ActiveCamera(sceneRegistry), constants.projection};
+	m_pView->frameView = {camera, Scene::ActiveCamera(sceneRegistry), constants.projection};
 	const bool held = seconds <= 0.0 && !m_sample;
-	const bool wasHeld = std::exchange(m_lastHeld, held);
-	m_clockRuns = !held && !wasHeld;
-	m_frameHistory = m_lastView && m_clockRuns && m_lastView->entity == m_frameView.entity &&
-	                 !CameraJumped(m_lastView->camera, camera);
-	m_jitterIndex = m_sample ? m_sample->turn : m_frameHistory ? m_jitterIndex + 1 : 0;
+	const bool wasHeld = std::exchange(m_pView->lastHeld, held);
+	m_pView->clockRuns = !held && !wasHeld;
+	m_pView->frameHistory = m_pView->lastView && m_pView->clockRuns &&
+	                        m_pView->lastView->entity == m_pView->frameView.entity &&
+	                        !CameraJumped(m_pView->lastView->camera, camera);
+	m_pView->jitterIndex = m_sample                ? m_sample->turn
+	                       : m_pView->frameHistory ? m_pView->jitterIndex + 1
+	                                               : 0;
 	constants.meshletAhead.x = PagesAhead();
 
 	// The rays' debug view is drawn over the frame, with nothing to smooth it.
-	m_jitter = m_debugView == DebugView::Rays ? glm::vec2{0.0f}
-	           : MeansSamples()               ? SampleJitter(m_sample->index)
-	                                          : TemporalJitter(m_jitterIndex);
+	m_pView->jitter = m_debugView == DebugView::Rays ? glm::vec2{0.0f}
+	                  : MeansSamples()               ? SampleJitter(m_sample->index)
+	                                                 : TemporalJitter(m_pView->jitterIndex);
 	if (MeansSamples())
 		PlanMean(camera, seconds);
-	const VkExtent2D extent = m_targets.extent;
+	const VkExtent2D extent = m_pView->targets.extent;
 	constants.projection = Jittered(
-	    constants.projection, m_jitter,
+	    constants.projection, m_pView->jitter,
 	    {static_cast<float>(extent.width), static_cast<float>(extent.height)});
 }
 
@@ -3079,16 +3126,16 @@ void Renderer::PlanExposure(FrameUBO &constants, const entt::registry &sceneRegi
 	Scene::ExposureComponent scene;
 	for (const auto [entity, exposure] : sceneRegistry.view<const Scene::ExposureComponent>().each())
 		scene = exposure;
-	const bool changed = m_sceneExposure != scene;
-	m_sceneExposure = scene;
+	const bool changed = m_pView->sceneExposure != scene;
+	m_pView->sceneExposure = scene;
 	const bool adapts = scene.least < scene.most;
 
 	// Nothing adapts over a frame the clock was held in, so a fixed-step run adapts by the same frames
 	// however many it held it for while it loaded.
 	const bool wasMetered = std::exchange(
-	    m_frameMeters,
+	    m_pView->frameMeters,
 	    adapts && (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear));
-	const bool follows = adapts && !changed && wasMetered && m_clockRuns;
+	const bool follows = adapts && !changed && wasMetered && m_pView->clockRuns;
 	constants.exposing = {
 	    adapts ? 0.0f : ExposureOf(std::lerp(scene.value, m_heldExposure, m_exposureShare)),
 	    m_heldExposure, m_exposureShare, follows ? static_cast<float>(seconds) : 0.0f};
@@ -3096,10 +3143,10 @@ void Renderer::PlanExposure(FrameUBO &constants, const entt::registry &sceneRegi
 }
 
 
-void Renderer::WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand> &draws)
+void Renderer::WriteMotions(ViewFrame &frame, const std::vector<SceneDrawCommand> &draws)
 {
 	// The view's instances are the first of the frame's (WriteInstances).
-	const std::size_t count = std::min(m_viewInstances, m_instanceDraws.size());
+	const std::size_t count = std::min(m_pView->viewInstances, m_pView->instanceDraws.size());
 	m_motionScratch.resize(std::max<std::size_t>(count, 1));
 	m_workers.ParallelFor(
 	    count, kDrawsAChunk,
@@ -3107,19 +3154,19 @@ void Renderer::WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand
 	    {
 		    for (std::size_t instance = begin; instance < end; ++instance)
 		    {
-			    const std::uint32_t drawIndex = m_instanceDraws[instance] & ~kOutgoingLevel;
-			    const EntityLod &last = m_previousLods[drawIndex];
+			    const std::uint32_t drawIndex = m_pView->instanceDraws[instance] & ~kOutgoingLevel;
+			    const EntityLod &last = m_pView->previousLods[drawIndex];
 			    GpuInstanceMotion &motion = m_motionScratch[instance];
 			    motion = {.lastModel = draws[drawIndex].renderTransform};
-			    if (!m_frameHistory || last.level == kNoLevel)
+			    if (!m_pView->frameHistory || last.level == kNoLevel)
 				    continue;
-			    motion.lastModel = m_lastTransforms[last.place];
+			    motion.lastModel = m_pView->lastTransforms[last.place];
 			    if (last.drawnModel == draws[drawIndex].model->m_serial)
 			    {
-				    motion.firstVertex = m_lastDeforms[last.place].firstVertex;
-				    motion.vertices = m_lastDeforms[last.place].vertices;
+				    motion.firstVertex = m_pView->lastDeforms[last.place].firstVertex;
+				    motion.vertices = m_pView->lastDeforms[last.place].vertices;
 			    }
-			    const MaterialBinding *pMaterial = m_drawMaterials[drawIndex];
+			    const MaterialBinding *pMaterial = m_pView->drawMaterials[drawIndex];
 			    motion.frames = pMaterial != nullptr && pMaterial->screen != kNoTexture &&
 			                            m_pScreens->Draws(pMaterial->screen)
 			                        ? kRedrawnHistory
@@ -3128,58 +3175,63 @@ void Renderer::WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand
 	    });
 
 	GpuMotions header;
-	if (m_frameHistory)
-		header.lastViewProjection = m_lastView->projection * RenderViewMatrix(m_lastView->camera);
-	header.jitter = {m_jitter, m_frameHistory ? kWholeHistory : 0.0f, m_frameLightJumped ? 1.0f : 0.0f};
-	if (m_frameHistory)
+	if (m_pView->frameHistory)
+		header.lastViewProjection =
+		    m_pView->lastView->projection * RenderViewMatrix(m_pView->lastView->camera);
+	header.jitter = {
+	    m_pView->jitter, m_pView->frameHistory ? kWholeHistory : 0.0f,
+	    m_pView->frameLightJumped ? 1.0f : 0.0f};
+	if (m_pView->frameHistory)
 		header.gone = GoneBounds();
 	const VkDeviceSize bytes = m_motionScratch.size() * sizeof(GpuInstanceMotion);
-	const std::size_t all = m_stillInstances != 0
-	                            ? std::max<std::size_t>(m_instanceDraws.size(), 1) + m_stillInstances
-	                            : m_motionScratch.size();
+	const std::size_t all =
+	    m_pView->stillInstances != 0
+	        ? std::max<std::size_t>(m_pView->instanceDraws.size(), 1) + m_pView->stillInstances
+	        : m_motionScratch.size();
 	EnsureCapacity(
-	    frame, frame.motions, sizeof(header) + (all * sizeof(GpuInstanceMotion)), kInstanceUsage,
-	    "motions");
+	    frame.motions, sizeof(header) + (all * sizeof(GpuInstanceMotion)), kInstanceUsage, "motions");
 	m_pDeviceContext->WriteBuffer(frame.motions, &header, sizeof(header));
 	m_pDeviceContext->WriteBuffer(frame.motions, m_motionScratch.data(), bytes, sizeof(header));
 	if (frame.lastDeformed != m_frames[(m_currentFrame + 1) % kFramesInFlight].deformed.handle)
 		WriteFrameSet(frame);
 
-	for (const StillRenderer::View &view : m_stillViews)
+	for (const StillRenderer::View &view : m_pView->stillViews)
 	{
 		StillRenderer::Target target{
 		    .instances = m_pDeviceContext->GetBufferAddress(frame.instances),
 		    .firstObject = static_cast<std::uint32_t>(draws.size()),
-		    .history = m_frameHistory};
+		    .history = m_pView->frameHistory};
 		if (view.which == 0)
 		{
 			target.motions = m_pDeviceContext->GetBufferAddress(frame.motions) + sizeof(header);
 			target.lifts = m_pDeviceContext->GetBufferAddress(frame.stillLifts) + sizeof(GpuStillLifts);
 		}
-		m_pStills->Write(view, target);
+		m_pView->pStills->Write(view, target);
 	}
 
-	m_lastView = m_frameView;
-	m_lastDeforms = m_deformRanges;
-	m_lastTransforms.resize(draws.size());
-	std::ranges::transform(draws, m_lastTransforms.begin(), &SceneDrawCommand::renderTransform);
-	m_lastBounds.resize(draws.size());
-	std::ranges::transform(draws, m_lastBounds.begin(), &SceneDrawCommand::bounds);
+	m_pView->lastView = m_pView->frameView;
+	m_pView->lastDeforms = m_pView->deformRanges;
+	m_pView->lastTransforms.resize(draws.size());
+	std::ranges::transform(draws, m_pView->lastTransforms.begin(), &SceneDrawCommand::renderTransform);
+	m_pView->lastBounds.resize(draws.size());
+	std::ranges::transform(draws, m_pView->lastBounds.begin(), &SceneDrawCommand::bounds);
 }
 
 
 void Renderer::TakeOutParticleLight(const std::vector<SceneDrawCommand> &draws)
 {
-	m_lightAlone.assign(m_emitterDraws.size(), 0);
-	m_frameParticleLight = false;
+	m_pView->lightAlone.assign(m_pView->emitterDraws.size(), 0);
+	m_pView->frameParticleLight = false;
 	if (m_debugView != DebugView::Shaded)
 		return;
 	const glm::vec2 viewport{
-	    static_cast<float>(m_targets.extent.width), static_cast<float>(m_targets.extent.height)};
+	    static_cast<float>(m_pView->targets.extent.width),
+	    static_cast<float>(m_pView->targets.extent.height)};
 	const auto onScreen = [&](const Math::DSphere &bounds)
 	{
 		return ScreenBounds(
-		    m_frameView.camera, m_frameView.projection, bounds.centre, bounds.radius, viewport);
+		    m_pView->frameView.camera, m_pView->frameView.projection, bounds.centre, bounds.radius,
+		    viewport);
 	};
 	const auto overlap = [](const glm::vec4 &a, const glm::vec4 &b)
 	{ return a.x < b.z && b.x < a.z && a.y < b.w && b.y < a.w; };
@@ -3187,25 +3239,25 @@ void Renderer::TakeOutParticleLight(const std::vector<SceneDrawCommand> &draws)
 	// From the nearest back, so what a thing may be behind is known by then.
 	std::vector<glm::vec4> &nearer = m_nearerScratch;
 	nearer.clear();
-	for (const SortedBatch &sorted : std::views::reverse(m_transparentBatches))
+	for (const SortedBatch &sorted : std::views::reverse(m_pView->transparentBatches))
 	{
 		if (!sorted.particles)
 		{
 			for (std::uint32_t index = 0; index < sorted.batch.instanceCount; ++index)
 				nearer.push_back(onScreen(
-				    draws[m_instanceDraws[sorted.batch.firstInstance + index] & ~kOutgoingLevel]
+				    draws[m_pView->instanceDraws[sorted.batch.firstInstance + index] & ~kOutgoingLevel]
 				        .bounds));
 			continue;
 		}
-		const EmitterDraw &emitter = m_emitterDraws[sorted.emitter];
+		const EmitterDraw &emitter = m_pView->emitterDraws[sorted.emitter];
 		const glm::vec4 bounds = onScreen(emitter.bounds);
 		if (emitter.gpu.layering.z != 0.0f && emitter.gpu.shape.w == 0.0f &&
 		    emitter.gpu.albedo.a == 0.0f && emitter.gpu.picture.z == 0u &&
 		    std::ranges::none_of(
 		        nearer, [&](const glm::vec4 &other) { return overlap(other, bounds); }))
 		{
-			m_lightAlone[sorted.emitter] = 1;
-			m_frameParticleLight = true;
+			m_pView->lightAlone[sorted.emitter] = 1;
+			m_pView->frameParticleLight = true;
 		}
 		else
 			nearer.push_back(bounds);
@@ -3218,34 +3270,36 @@ std::array<glm::vec4, kMostGone> Renderer::GoneBounds()
 	// A scene whose draws have not changed has every one of them at its place. Of still things the GPU
 	// chose, StillRenderer says which are gone.
 	std::array<glm::vec4, kMostGone> gone{};
-	const std::vector<Math::DSphere> stills = m_pStills->Gone();
+	const std::vector<Math::DSphere> stills = m_pView->pStills->Gone();
 	const auto isDrawn = [](const EntityLod &entry) { return entry.level != kNoLevel; };
-	const auto drawn = std::ranges::count_if(m_lastEntityLods, isDrawn);
-	const bool same = std::ranges::count_if(m_previousLods, isDrawn) == drawn;
+	const auto drawn = std::ranges::count_if(m_pView->lastEntityLods, isDrawn);
+	const bool same = std::ranges::count_if(m_pView->previousLods, isDrawn) == drawn;
 	if (same && stills.empty())
 		return gone;
 
-	m_goneScratch.assign(m_lastEntityLods.size(), same ? 0 : 1);
-	for (const EntityLod &entry : m_previousLods)
+	m_goneScratch.assign(m_pView->lastEntityLods.size(), same ? 0 : 1);
+	for (const EntityLod &entry : m_pView->previousLods)
 		if (isDrawn(entry))
 			m_goneScratch[entry.place] = 0;
 	const glm::vec2 viewport{
-	    static_cast<float>(m_targets.extent.width), static_cast<float>(m_targets.extent.height)};
+	    static_cast<float>(m_pView->targets.extent.width),
+	    static_cast<float>(m_pView->targets.extent.height)};
 	const auto area = [](const glm::vec4 &on) { return (on.z - on.x) * (on.w - on.y); };
 	const auto leave = [&](const Math::DSphere &bounds)
 	{
 		const glm::vec4 on = ScreenBounds(
-		    m_lastView->camera, m_lastView->projection, bounds.centre, bounds.radius, viewport);
+		    m_pView->lastView->camera, m_pView->lastView->projection, bounds.centre, bounds.radius,
+		    viewport);
 
 		// The largest are kept: the rest go as what the samples miss does, over a turn of the jitter.
 		const auto least = std::ranges::min_element(gone, {}, area);
 		if (area(on) > area(*least))
 			*least = on;
 	};
-	for (std::size_t place = 0; place < m_lastEntityLods.size(); ++place)
-		if (m_goneScratch[place] != 0 && isDrawn(m_lastEntityLods[place]) &&
-		    !m_pStills->Holds(EntityOf(m_lastEntityLods[place].key)))
-			leave(m_lastBounds[place]);
+	for (std::size_t place = 0; place < m_pView->lastEntityLods.size(); ++place)
+		if (m_goneScratch[place] != 0 && isDrawn(m_pView->lastEntityLods[place]) &&
+		    !m_pView->pStills->Holds(EntityOf(m_pView->lastEntityLods[place].key)))
+			leave(m_pView->lastBounds[place]);
 	std::ranges::for_each(stills, leave);
 	return gone;
 }
@@ -3275,31 +3329,32 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 	}
 
 	std::vector<glm::mat4> palette;
-	if (m_frameRays)
-		maxVertices = std::min(maxVertices, m_pRays->PlanLevels(m_drawLods, room));
-	std::uint32_t vertices = PlanDeforms(draws, m_drawLods, maxVertices, m_deformRanges, palette);
+	if (m_pView->frameRays)
+		maxVertices = std::min(maxVertices, m_pRays->PlanLevels(m_pView->drawLods, room));
+	std::uint32_t vertices =
+	    PlanDeforms(draws, m_pView->drawLods, maxVertices, m_pView->deformRanges, palette);
 
 	// Instances leave the rays before a draw stops deforming: where the coarsest levels do not fit
 	// beside the structures, the vertices have all the room and the structures what is left of it
 	// (WriteRays).
 	if (maxVertices != mostVertices &&
-	    std::ranges::find(m_deformRanges, DeformGiveWay::Rest, &DeformRange::giveWay) !=
-	        m_deformRanges.end())
+	    std::ranges::find(m_pView->deformRanges, DeformGiveWay::Rest, &DeformRange::giveWay) !=
+	        m_pView->deformRanges.end())
 	{
-		const std::vector<DeformRange> coarsest = std::exchange(m_deformRanges, {});
+		const std::vector<DeformRange> coarsest = std::exchange(m_pView->deformRanges, {});
 		palette.clear();
 		maxVertices = mostVertices;
-		vertices = PlanDeforms(draws, m_drawLods, maxVertices, m_deformRanges, palette);
+		vertices = PlanDeforms(draws, m_pView->drawLods, maxVertices, m_pView->deformRanges, palette);
 		for (std::size_t index = 0; index < draws.size(); ++index)
 			if (coarsest[index].giveWay != DeformGiveWay::None &&
-			    m_deformRanges[index].giveWay == DeformGiveWay::None &&
+			    m_pView->deformRanges[index].giveWay == DeformGiveWay::None &&
 			    draws[index].model->m_lods.size() > 1)
-				m_deformRanges[index].giveWay = DeformGiveWay::Coarser;
+				m_pView->deformRanges[index].giveWay = DeformGiveWay::Coarser;
 	}
 	for (std::size_t index = 0; index < draws.size() && !m_restDrawReported; ++index)
 	{
 		const SceneDrawCommand &draw = draws[index];
-		const DeformRange &range = m_deformRanges[index];
+		const DeformRange &range = m_pView->deformRanges[index];
 		if (draw.model == nullptr || !draw.Deformed() || range.vertices != 0 ||
 		    range.giveWay != DeformGiveWay::None)
 			continue;
@@ -3316,18 +3371,17 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 	if (palette.empty())
 		palette.emplace_back(1.0f);
 	EnsureCapacity(
-	    frame, frame.joints, palette.size() * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+	    frame.joints, palette.size() * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 	    "joint-palette");
 	m_pDeviceContext->WriteBuffer(frame.joints, palette.data(), palette.size() * sizeof(glm::mat4));
 	EnsureCapacity(
-	    frame, frame.deformed,
-	    VkDeviceSize{std::max(vertices, std::uint32_t{1})} * sizeof(GpuDeformedVertex),
+	    frame.deformed, VkDeviceSize{std::max(vertices, std::uint32_t{1})} * sizeof(GpuDeformedVertex),
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | m_pDeviceContext->StructureInputUsage(),
 	    "deformed-vertices", MemoryUse::Device,
 	    VkDeviceSize{std::max(maxVertices, std::uint32_t{1})} * sizeof(GpuDeformedVertex));
 
 	m_frameStats.deformedDraws = static_cast<std::uint32_t>(std::ranges::count_if(
-	    m_deformRanges, [](const DeformRange &range) { return range.vertices != 0; }));
+	    m_pView->deformRanges, [](const DeformRange &range) { return range.vertices != 0; }));
 	m_frameStats.deformedVertices = vertices;
 	for (const FrameData &slot : m_frames)
 		m_frameStats.deformedBytes += slot.deformed.size;
@@ -3340,7 +3394,7 @@ void Renderer::WriteRays(
 {
 	if (!m_pRays)
 		return;
-	if (!m_frameRays)
+	if (!m_pView->frameRays)
 	{
 		m_pRays->Rest();
 		return;
@@ -3348,11 +3402,11 @@ void Renderer::WriteRays(
 
 	// What the view draws by its indexed triangles, every pixel of them: at one level, wholly faded in.
 	std::vector<std::uint32_t> whole(draws.size(), RayScene::kNotDrawnWhole);
-	for (const DrawBatch &batch : m_viewBatches)
+	for (const DrawBatch &batch : m_pView->viewBatches)
 		for (std::uint32_t index = 0; index < batch.instanceCount; ++index)
-			if (const std::uint32_t draw = m_instanceDraws[batch.firstInstance + index];
+			if (const std::uint32_t draw = m_pView->instanceDraws[batch.firstInstance + index];
 			    !batch.key.meshlets && (draw & kOutgoingLevel) == 0 &&
-			    m_drawFromLods[draw] == kNoLevel && m_drawFades[draw] >= 1.0f &&
+			    m_pView->drawFromLods[draw] == kNoLevel && m_pView->drawFades[draw] >= 1.0f &&
 			    draws[draw].dither == glm::vec2{0.0f, 1.0f})
 				whole[draw] = batch.key.lod;
 
@@ -3360,7 +3414,7 @@ void Renderer::WriteRays(
 	// of its instances: while it changes its level, or is drawn by its tree's parts, by the further of
 	// the two.
 	std::vector<glm::vec2> lifts(draws.size());
-	if (m_frameRayOcclusion)
+	if (m_pView->frameRayOcclusion)
 		m_workers.ParallelFor(
 		    draws.size(), kDrawsAChunk,
 		    [&](std::size_t begin, std::size_t end)
@@ -3371,37 +3425,39 @@ void Renderer::WriteRays(
 				    lifts[draw] = {
 				        std::max(
 				            DrawStray(draws[draw], draw, false),
-				            m_drawFromLods[draw] != kNoLevel || m_drawLevelFades[draw] < 1.0f
+				            m_pView->drawFromLods[draw] != kNoLevel ||
+				                    m_pView->drawLevelFades[draw] < 1.0f
 				                ? DrawStray(draws[draw], draw, true)
 				                : 0.0f),
-				        pixelAngle *
-				            (m_drawMeshlets[draw] ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels)};
+				        pixelAngle * (m_pView->drawMeshlets[draw] ? CutLiftPixels(m_lodThreshold)
+				                                                  : kRayLiftPixels)};
 			    }
 		    });
 
 	// The still things' as DrawStray has a draw's.
 	glm::vec2 stillLift{0.0f};
-	if (m_frameRayOcclusion)
+	if (m_pView->frameRayOcclusion)
 	{
 		const Model *pModel = nullptr;
 		float stray = 0.0f;
-		for (const StillRenderer::Run *pRun : m_pStills->Runs())
+		for (const StillRenderer::Run *pRun : m_pView->pStills->Runs())
 		{
 			if (std::exchange(pModel, pRun->model) != pRun->model)
 				stray = pRun->look.pPictures != nullptr || pRun->look.parts
 				            ? std::max(pModel->m_grain, m_pRays->StrayOf(*pModel))
 				            : m_pRays->StrayOf(*pModel);
 			stillLift = glm::max(
-			    stillLift, {stray * static_cast<float>(m_pStills->LargestScale(*pRun)),
+			    stillLift, {stray * static_cast<float>(m_pView->pStills->LargestScale(*pRun)),
 			                pixelAngle * CutLiftPixels(m_lodThreshold)});
 		}
 	}
-	m_pRays->SetObjects(m_outputSampler, m_targets.objectIds.view);
+	m_pRays->SetObjects(m_outputSampler, m_pView->targets.objectIds.view);
 	m_pRays->Write(
-	    m_currentFrame, draws, m_drawLods, whole, lifts, stillLift, m_deformRanges, frame.deformed,
-	    m_frameTowardsSun, m_frameLightsCast || m_frameRayReflections || m_frameFillsProbes, m_rayRoom);
+	    m_currentFrame, draws, m_pView->drawLods, whole, lifts, stillLift, m_pView->deformRanges,
+	    frame.deformed, m_pView->frameTowardsSun,
+	    m_pView->frameLightsCast || m_pView->frameRayReflections || m_frameFillsProbes, m_rayRoom);
 	m_pRays->Report(m_frameStats);
-	m_pStills->Trace(m_pRays->Stills());
+	m_pView->pStills->Trace(m_pRays->Stills());
 }
 
 
@@ -3410,7 +3466,7 @@ void Renderer::ReportGivenWay(const std::vector<SceneDrawCommand> &draws)
 	std::vector<GivenWay> givenWay;
 	for (std::size_t index = 0; index < draws.size(); ++index)
 	{
-		const DeformGiveWay way = m_deformRanges[index].giveWay;
+		const DeformGiveWay way = m_pView->deformRanges[index].giveWay;
 		if (way == DeformGiveWay::None)
 			continue;
 		const Model *const pModel = draws[index].model;
@@ -3437,14 +3493,14 @@ void Renderer::ReportGivenWay(const std::vector<SceneDrawCommand> &draws)
 }
 
 
-void Renderer::WriteOutlines(FrameData &frame)
+void Renderer::WriteOutlines(ViewFrame &frame)
 {
 	// At least one entry, so the buffer the frame set names is never empty.
-	const std::size_t count = std::max<std::size_t>(m_outlineScratch.size(), 1);
+	const std::size_t count = std::max<std::size_t>(m_pView->outlineScratch.size(), 1);
 	const VkDeviceSize bytes = count * sizeof(GpuOutline);
-	EnsureCapacity(frame, frame.outlines, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "outlines");
-	if (!m_outlineScratch.empty())
-		m_pDeviceContext->WriteBuffer(frame.outlines, m_outlineScratch.data(), bytes);
+	EnsureCapacity(frame.outlines, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "outlines");
+	if (!m_pView->outlineScratch.empty())
+		m_pDeviceContext->WriteBuffer(frame.outlines, m_pView->outlineScratch.data(), bytes);
 }
 
 
@@ -3485,11 +3541,12 @@ void Renderer::CollectEmitters(const entt::registry &sceneRegistry)
 
 
 void Renderer::WriteEmitters(
-    FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera, double seconds)
+    ViewFrame &frame, const entt::registry &sceneRegistry, const CameraView &camera, double seconds)
 {
 	CollectEmitters(sceneRegistry);
-	m_emitterDraws.clear();
-	m_particlePool.Update(m_emitterInputs, camera.position, seconds, m_emitterDraws, m_fieldInputs);
+	m_pView->emitterDraws.clear();
+	m_particlePool.Update(
+	    m_emitterInputs, camera.position, seconds, m_pView->emitterDraws, m_fieldInputs);
 	if (m_particlePool.Refused() != 0 && !m_particlesRefused)
 	{
 		// Once a run: a scene that does not fit does not fit every frame.
@@ -3499,12 +3556,12 @@ void Renderer::WriteEmitters(
 		    "{} particle emitters are not drawn: the pool's {} slots are taken ({} in use)",
 		    m_particlePool.Refused(), m_particlePool.Slots(), m_particlePool.UsedSlots());
 	}
-	m_frameStats.emitters = static_cast<std::uint32_t>(m_emitterDraws.size());
+	m_frameStats.emitters = static_cast<std::uint32_t>(m_pView->emitterDraws.size());
 	m_frameStats.particleSlots = m_particlePool.UsedSlots();
 
 	m_emitterScratch.clear();
 	m_frameLandings = false;
-	for (EmitterDraw &draw : m_emitterDraws)
+	for (EmitterDraw &draw : m_pView->emitterDraws)
 	{
 		if (const auto picture = m_particlePictures.find(draw.emitter->material);
 		    picture != m_particlePictures.end() && picture->second)
@@ -3527,14 +3584,16 @@ void Renderer::WriteEmitters(
 		m_frameLandings = m_frameLandings || Lands(draw);
 	}
 	const VkDeviceSize bytes = m_emitterScratch.size() * sizeof(GpuEmitter);
-	EnsureCapacity(frame, frame.emitters, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "emitters");
+	EnsureCapacity(frame.emitters, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "emitters");
 	if (bytes != 0)
 		m_pDeviceContext->WriteBuffer(frame.emitters, m_emitterScratch.data(), bytes);
 	const std::span<const GpuField> fields = m_particlePool.Fields();
 	EnsureCapacity(
-	    frame, frame.fields, fields.size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "fields");
+	    m_frames[m_currentFrame].fields, fields.size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+	    "fields");
 	if (!fields.empty())
-		m_pDeviceContext->WriteBuffer(frame.fields, fields.data(), fields.size_bytes());
+		m_pDeviceContext->WriteBuffer(
+		    m_frames[m_currentFrame].fields, fields.data(), fields.size_bytes());
 }
 
 
@@ -3546,14 +3605,14 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	// write every draw's entry, and the serial passes after them, on the caller, rewrite the fade and
 	// level of each draw that cannot fade or change its level by dithering, and read every draw's for
 	// the occluders (Jobs::WorkerPool).
-	m_drawLods.resize(draws.size());
-	m_drawWants.resize(draws.size());
-	m_drawFades.resize(draws.size());
-	m_drawFromLods.resize(draws.size());
-	m_drawLevelFades.resize(draws.size());
-	m_occluders.clear();
-	m_lastEntityLods.swap(m_entityLods);
-	m_entityLods.resize(draws.size());
+	m_pView->drawLods.resize(draws.size());
+	m_pView->drawWants.resize(draws.size());
+	m_pView->drawFades.resize(draws.size());
+	m_pView->drawFromLods.resize(draws.size());
+	m_pView->drawLevelFades.resize(draws.size());
+	m_pView->occluders.clear();
+	m_pView->lastEntityLods.swap(m_pView->entityLods);
+	m_pView->entityLods.resize(draws.size());
 
 	const auto drawn = [&](std::size_t drawIndex)
 	{ return draws[drawIndex].model != nullptr && !draws[drawIndex].model->m_lods.empty(); };
@@ -3562,9 +3621,9 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	// within the band, when it was first drawn, and the level it drew and was cross-fading from. A
 	// scene that has not changed draws its meshes in the same order, so these are at the draw's own
 	// place; one that has finds the rest by key, in last frame's entries sorted, only then.
-	std::vector<EntityLod> &previous = m_previousLods;
-	std::vector<std::uint8_t> &moved = m_lodsMoved;
-	const EntityLod notDrawn{.level = kNoLevel, .shown = kNotShown};
+	std::vector<EntityLod> &previous = m_pView->previousLods;
+	std::vector<std::uint8_t> &moved = m_pView->lodsMoved;
+	const EntityLod notDrawn{.level = kNoLevel, .shown = ViewState::kNotShown};
 	previous.resize(draws.size());
 	moved.resize(draws.size());
 	m_workers.ParallelFor(
@@ -3577,19 +3636,20 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			    moved[drawIndex] = 0;
 			    if (!drawn(drawIndex))
 			    {
-				    m_entityLods[drawIndex] = {};
+				    m_pView->entityLods[drawIndex] = {};
 				    continue;
 			    }
 			    const std::uint64_t key = DrawKey(draws[drawIndex]);
 			    const std::uint64_t model = (draws[drawIndex].part & kLevelGroupPart) != 0
 			                                    ? 0
 			                                    : draws[drawIndex].model->m_serial;
-			    m_entityLods[drawIndex].key = key;
-			    m_entityLods[drawIndex].model = model;
-			    m_entityLods[drawIndex].place = static_cast<std::uint32_t>(drawIndex);
-			    if (drawIndex < m_lastEntityLods.size() && m_lastEntityLods[drawIndex].key == key &&
-			        m_lastEntityLods[drawIndex].model == model)
-				    previous[drawIndex] = m_lastEntityLods[drawIndex];
+			    m_pView->entityLods[drawIndex].key = key;
+			    m_pView->entityLods[drawIndex].model = model;
+			    m_pView->entityLods[drawIndex].place = static_cast<std::uint32_t>(drawIndex);
+			    if (drawIndex < m_pView->lastEntityLods.size() &&
+			        m_pView->lastEntityLods[drawIndex].key == key &&
+			        m_pView->lastEntityLods[drawIndex].model == model)
+				    previous[drawIndex] = m_pView->lastEntityLods[drawIndex];
 			    else
 				    moved[drawIndex] = 1;
 		    }
@@ -3597,18 +3657,18 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	if (std::ranges::any_of(moved, [](std::uint8_t value) { return value != 0; }))
 	{
 		const auto byKey = [](const EntityLod &entry) { return entry.key; };
-		m_sortedLastLods.clear();
-		for (const EntityLod &entry : m_lastEntityLods)
+		m_pView->sortedLastLods.clear();
+		for (const EntityLod &entry : m_pView->lastEntityLods)
 			if (entry.level != kNoLevel)
-				m_sortedLastLods.push_back(entry);
-		std::ranges::sort(m_sortedLastLods, {}, byKey);
+				m_pView->sortedLastLods.push_back(entry);
+		std::ranges::sort(m_pView->sortedLastLods, {}, byKey);
 		for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 		{
 			if (moved[drawIndex] == 0)
 				continue;
-			const std::uint64_t key = m_entityLods[drawIndex].key;
-			const EntityLod *found = Core::FindSorted(m_sortedLastLods, key, byKey);
-			if (found && found->model == m_entityLods[drawIndex].model)
+			const std::uint64_t key = m_pView->entityLods[drawIndex].key;
+			const EntityLod *found = Core::FindSorted(m_pView->sortedLastLods, key, byKey);
+			if (found && found->model == m_pView->entityLods[drawIndex].model)
 				previous[drawIndex] = *found;
 		}
 	}
@@ -3626,32 +3686,33 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		    {
 			    if (!drawn(drawIndex))
 			    {
-				    m_drawLods[drawIndex] = 0;
-				    m_drawWants[drawIndex] = 0;
-				    m_drawFades[drawIndex] = 1.0f;
-				    m_drawFromLods[drawIndex] = kNoLevel;
-				    m_drawLevelFades[drawIndex] = 1.0f;
+				    m_pView->drawLods[drawIndex] = 0;
+				    m_pView->drawWants[drawIndex] = 0;
+				    m_pView->drawFades[drawIndex] = 1.0f;
+				    m_pView->drawFromLods[drawIndex] = kNoLevel;
+				    m_pView->drawLevelFades[drawIndex] = 1.0f;
 				    continue;
 			    }
 			    const SceneDrawCommand &draw = draws[drawIndex];
 			    const EntityLod &last = previous[drawIndex];
-			    EntityLod &entry = m_entityLods[drawIndex];
+			    EntityLod &entry = m_pView->entityLods[drawIndex];
 
 			    // The level kept for the hysteresis is the one wanted, so a draw takes the level its
 			    // model's levels all loaded would give it once they are.
 			    const std::uint32_t wanted = SelectLod(
-			        draw.model->m_lods, draw.scale, draw.bounds, m_frameLods,
+			        draw.model->m_lods, draw.scale, draw.bounds, m_pView->frameLods,
 			        last.level != kNoLevel ? std::optional{last.level} : std::nullopt);
 			    entry.level = wanted;
-			    const double shown = draw.changesPlaces ? kShownWhole
-			                         : std::isnan(last.shown)
-			                             ? m_pStills->Shown(draw.entity, draw.part).value_or(newlyShown)
-			                             : last.shown;
-			    m_drawFades[drawIndex] = FadeIn(shown, m_presentationTime, m_fadeInSeconds);
+			    const double shown =
+			        draw.changesPlaces ? kShownWhole
+			        : std::isnan(last.shown)
+			            ? m_pView->pStills->Shown(draw.entity, draw.part).value_or(newlyShown)
+			            : last.shown;
+			    m_pView->drawFades[drawIndex] = FadeIn(shown, m_presentationTime, m_fadeInSeconds);
 
 			    // Once whole, whole for good: a fade turned on or lengthened later does not take back
 			    // what is already drawn.
-			    entry.shown = m_drawFades[drawIndex] >= 1.0f ? kShownWhole : shown;
+			    entry.shown = m_pView->drawFades[drawIndex] >= 1.0f ? kShownWhole : shown;
 
 			    // A level that changes, by distance or as a finer one loads, cross-fades from the one
 			    // drawn last frame, which stays loaded till it is done (ChangeLevel). A deformed draw
@@ -3666,14 +3727,15 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			        mine ? last.change : LevelChange{}, std::max(wanted, draw.model->FinestLoaded()),
 			        draw.model->FinestLoaded(), m_presentationTime, newlyShown, m_fadeInSeconds,
 			        draw.Deformed());
-			    m_drawLods[drawIndex] = entry.change.drawn;
-			    m_drawFromLods[drawIndex] = entry.change.from;
-			    m_drawLevelFades[drawIndex] = entry.change.fade;
+			    m_pView->drawLods[drawIndex] = entry.change.drawn;
+			    m_pView->drawFromLods[drawIndex] = entry.change.from;
+			    m_pView->drawLevelFades[drawIndex] = entry.change.fade;
 
 			    // Both levels drawn stay wanted, so loaded, while the change is under way, the one
 			    // drawn included where a third waits on it.
 			    const std::uint32_t finest = std::min({wanted, entry.change.drawn, entry.change.from});
-			    m_drawWants[drawIndex] = static_cast<std::uint32_t>(draw.model->m_lods.size()) - finest;
+			    m_pView->drawWants[drawIndex] =
+			        static_cast<std::uint32_t>(draw.model->m_lods.size()) - finest;
 		    }
 	    });
 
@@ -3683,8 +3745,8 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	// is not dithered. Only draws fading are looked at, so the materials are read for those alone.
 	const auto opaque = [&](std::size_t drawIndex, std::uint32_t level)
 	{
-		if (m_drawMaterials[drawIndex] != nullptr)
-			return !m_drawMaterials[drawIndex]->transparent;
+		if (m_pView->drawMaterials[drawIndex] != nullptr)
+			return !m_pView->drawMaterials[drawIndex]->transparent;
 		const Model &model = *draws[drawIndex].model;
 		const ModelLod &lod = model.m_lods[level];
 		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
@@ -3695,25 +3757,27 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	};
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
-		const std::uint32_t from = m_drawFromLods[drawIndex];
-		if ((m_drawFades[drawIndex] < 1.0f || from != kNoLevel) && !DrawFades(draws, drawIndex))
+		const std::uint32_t from = m_pView->drawFromLods[drawIndex];
+		if ((m_pView->drawFades[drawIndex] < 1.0f || from != kNoLevel) && !DrawFades(draws, drawIndex))
 		{
-			m_drawFades[drawIndex] = 1.0f;
-			m_entityLods[drawIndex].shown = kShownWhole;
+			m_pView->drawFades[drawIndex] = 1.0f;
+			m_pView->entityLods[drawIndex].shown = kShownWhole;
 		}
 		else if (
-		    from == kNoLevel || (opaque(drawIndex, from) && opaque(drawIndex, m_drawLods[drawIndex])))
+		    from == kNoLevel ||
+		    (opaque(drawIndex, from) && opaque(drawIndex, m_pView->drawLods[drawIndex])))
 			continue;
 
 		// Changed at once, to the level it would draw: a third waiting on the change cut short too.
 		const Model &model = *draws[drawIndex].model;
-		const std::uint32_t chosen = std::max(m_entityLods[drawIndex].level, model.FinestLoaded());
-		m_drawLods[drawIndex] = chosen;
-		m_drawWants[drawIndex] =
-		    static_cast<std::uint32_t>(model.m_lods.size()) - m_entityLods[drawIndex].level;
-		m_drawFromLods[drawIndex] = kNoLevel;
-		m_drawLevelFades[drawIndex] = 1.0f;
-		m_entityLods[drawIndex].change = {chosen};
+		const std::uint32_t chosen =
+		    std::max(m_pView->entityLods[drawIndex].level, model.FinestLoaded());
+		m_pView->drawLods[drawIndex] = chosen;
+		m_pView->drawWants[drawIndex] =
+		    static_cast<std::uint32_t>(model.m_lods.size()) - m_pView->entityLods[drawIndex].level;
+		m_pView->drawFromLods[drawIndex] = kNoLevel;
+		m_pView->drawLevelFades[drawIndex] = 1.0f;
+		m_pView->entityLods[drawIndex].change = {chosen};
 	}
 
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
@@ -3721,7 +3785,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		const SceneDrawCommand &draw = draws[drawIndex];
 
 		// A body fading in hides nothing yet: what is behind it shows through what it leaves out.
-		if (!drawn(drawIndex) || draw.occluderRadius <= 0.0 || m_drawFades[drawIndex] < 1.0f)
+		if (!drawn(drawIndex) || draw.occluderRadius <= 0.0 || m_pView->drawFades[drawIndex] < 1.0f)
 			continue;
 
 		// The level's flat triangles dip inside the sphere they stand for by its error, so the sphere
@@ -3729,19 +3793,20 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		// the bounds' centre, which is the box around the float vertices' and a planet's radius from
 		// its true centre is a metre in float.
 		// A level cross-fading from another still draws that one's silhouette, so the larger error.
-		const std::uint32_t from = m_drawFromLods[drawIndex];
+		const std::uint32_t from = m_pView->drawFromLods[drawIndex];
 		const auto error = double{std::max(
-		    draw.model->m_lods[m_drawLods[drawIndex]].error,
+		    draw.model->m_lods[m_pView->drawLods[drawIndex]].error,
 		    from != kNoLevel ? draw.model->m_lods[from].error : 0.0f)};
-		m_occluders.push_back({{draw.bounds.centre, draw.occluderRadius * (1.0 - error - 1e-6)}});
+		m_pView->occluders.push_back(
+		    {{draw.bounds.centre, draw.occluderRadius * (1.0 - error - 1e-6)}});
 	}
 }
 
 
 bool Renderer::DrawFades(const std::vector<SceneDrawCommand> &draws, std::size_t drawIndex)
 {
-	if (m_drawMaterials[drawIndex] != nullptr)
-		return m_drawMaterials[drawIndex]->fades;
+	if (m_pView->drawMaterials[drawIndex] != nullptr)
+		return m_pView->drawMaterials[drawIndex]->fades;
 	const Model &model = *draws[drawIndex].model;
 	const ModelLod &finest = model.m_lods.front();
 	for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
@@ -3751,11 +3816,11 @@ bool Renderer::DrawFades(const std::vector<SceneDrawCommand> &draws, std::size_t
 }
 
 
-void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawCommand> &draws)
+void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawCommand> &draws)
 {
-	m_instanceDraws.clear();
-	m_viewBatches.clear();
-	for (auto &batches : m_shadowBatches)
+	m_pView->instanceDraws.clear();
+	m_pView->viewBatches.clear();
+	for (auto &batches : m_pView->shadowBatches)
 		batches.clear();
 
 	const auto nearest = [](const Math::DSphere &bounds)
@@ -3780,12 +3845,12 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 
 	// The view: what is inside the frustum and not behind a planet. A skinned draw's pose can leave
 	// its model's bounds, so it is always drawn.
-	m_frameFringes = false;
+	m_pView->frameFringes = false;
 	m_sortedScratch.clear();
-	m_transparentBatches.clear();
-	m_outlineScratch.clear();
-	m_outlineOwners.clear();
-	m_drawOutlines.assign(draws.size(), kMaxOutlines);
+	m_pView->transparentBatches.clear();
+	m_pView->outlineScratch.clear();
+	m_pView->outlineOwners.clear();
+	m_pView->drawOutlines.assign(draws.size(), kMaxOutlines);
 
 	// How many of a draw's primitives each pass draws: all of them one pass's, by its material's
 	// blend, or, for a draw of its model's own materials, each by its own's.
@@ -3798,13 +3863,13 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		// (MaterialBinding::fringePipeline).
 		std::uint32_t fringes{0};
 	};
-	const glm::dvec3 viewForward{m_frameFrustum.planes[0]};
+	const glm::dvec3 viewForward{m_pView->frameFrustum.planes[0]};
 	const auto passesOf = [&](std::size_t drawIndex)
 	{
 		const Model &model = *draws[drawIndex].model;
-		const ModelLod &lod = model.m_lods[m_drawLods[drawIndex]];
+		const ModelLod &lod = model.m_lods[m_pView->drawLods[drawIndex]];
 		Passes passes;
-		if (const MaterialBinding *material = m_drawMaterials[drawIndex]; material != nullptr)
+		if (const MaterialBinding *material = m_pView->drawMaterials[drawIndex]; material != nullptr)
 		{
 			passes.opaque = material->DrawnIn(false) ? lod.primitiveCount : 0;
 			passes.transparent = material->DrawnIn(true) ? lod.primitiveCount : 0;
@@ -3836,7 +3901,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		const SceneDrawCommand &draw = draws[drawIndex];
 		if (!m_meshlets || draw.Deformed() || !draw.model->HasMeshlets())
 			return false;
-		if (const MaterialBinding *material = m_drawMaterials[drawIndex]; material != nullptr)
+		if (const MaterialBinding *material = m_pView->drawMaterials[drawIndex]; material != nullptr)
 			return drawable(*material);
 		const ModelLod &finest = draw.model->m_lods.front();
 		for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
@@ -3850,7 +3915,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	const auto partsShare = [&](std::size_t drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
-		if (draw.model->m_parts.empty() || m_drawMaterials[drawIndex] != nullptr)
+		if (draw.model->m_parts.empty() || m_pView->drawMaterials[drawIndex] != nullptr)
 			return 0.0f;
 		for (const Model *pPart : draw.model->m_parts)
 		{
@@ -3861,7 +3926,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 					return 0.0f;
 		}
 		const float share =
-		    TreePartsShare(double{draw.model->m_grain} * draw.scale, draw.bounds, m_frameLods);
+		    TreePartsShare(double{draw.model->m_grain} * draw.scale, draw.bounds, m_pView->frameLods);
 		return DrawFades(draws, drawIndex) ? share : std::floor(share);
 	};
 
@@ -3870,7 +3935,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	const auto bothFaces = [&](std::size_t drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
-		if (const MaterialBinding *material = m_drawMaterials[drawIndex]; material != nullptr)
+		if (const MaterialBinding *material = m_pView->drawMaterials[drawIndex]; material != nullptr)
 			return material->doubleSided;
 		const ModelLod &finest = draw.model->m_lods.front();
 		for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
@@ -3916,7 +3981,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    // else to blend has no more to.
 			    const double depth = glm::dot(viewForward, draw.bounds.centre) - draw.bounds.radius;
 			    if (passes.transparent == passes.fringes &&
-			        depth > Glsl::kFringeEnds * m_frameLods.pixelsPerRadian)
+			        depth > Glsl::kFringeEnds * m_pView->frameLods.pixelsPerRadian)
 				    passes.transparent = 0;
 			    drawPasses[drawIndex] = passes;
 
@@ -3928,60 +3993,62 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 
 			    // A skinned draw's pose can leave its model's bounds, so it is always drawn.
 			    const bool skinned = draw.Skinned();
-			    if (!skinned && !Intersects(m_frameFrustum, ahead))
+			    if (!skinned && !Intersects(m_pView->frameFrustum, ahead))
 				    seen[drawIndex] = Seen::OutsideView;
 			    else if (
 			        !skinned && std::ranges::any_of(
-			                        m_occluders, [&](const HorizonOccluder &occluder)
+			                        m_pView->occluders, [&](const HorizonOccluder &occluder)
 			                        { return Occludes(occluder, draw.bounds); }))
 				    seen[drawIndex] = Seen::BehindHorizon;
 			    else if (
-			        !skinned && TooSmallToSee(draw.breadth, draw.bounds, m_frameLods, kDetailPixels))
+			        !skinned &&
+			        TooSmallToSee(draw.breadth, draw.bounds, m_pView->frameLods, kDetailPixels))
 				    seen[drawIndex] = Seen::TooSmall;
 			    else
-				    seen[drawIndex] = skinned || Intersects(m_frameFrustum, draw.bounds) ? Seen::Visible
-				                                                                         : Seen::Ahead;
+				    seen[drawIndex] = skinned || Intersects(m_pView->frameFrustum, draw.bounds)
+				                          ? Seen::Visible
+				                          : Seen::Ahead;
 
 			    // What lets light through casts no shadow, nor a stand-in once it gives way: what it
 			    // stands for does, which it is not quite the shape of.
-			    if (!m_frameShadows || passes.opaque == 0 || draw.dither.x > 0.0f)
+			    if (!m_pView->frameShadows || passes.opaque == 0 || draw.dither.x > 0.0f)
 				    continue;
-			    for (std::uint32_t cascade = m_frameFirstMap; cascade < kShadowMaps; ++cascade)
-				    if (skinned || CastsInto(m_frameCascades.cascades[cascade], draw.bounds))
+			    for (std::uint32_t cascade = m_pView->frameFirstMap; cascade < kShadowMaps; ++cascade)
+				    if (skinned || CastsInto(m_pView->frameCascades.cascades[cascade], draw.bounds))
 					    casts[drawIndex] |= static_cast<std::uint8_t>(1u << cascade);
 		    }
 	    });
-	m_drawMeshlets.assign(draws.size(), false);
-	m_drawBothFaces.assign(draws.size(), false);
-	m_drawAhead.assign(draws.size(), false);
-	m_drawCutFades.assign(draws.size(), 1.0f);
+	m_pView->drawMeshlets.assign(draws.size(), false);
+	m_pView->drawBothFaces.assign(draws.size(), false);
+	m_pView->drawAhead.assign(draws.size(), false);
+	m_pView->drawCutFades.assign(draws.size(), 1.0f);
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
-		m_drawMeshlets[drawIndex] = meshlets[drawIndex] != 0;
-		m_drawBothFaces[drawIndex] = twoSided[drawIndex] != 0;
-		m_drawAhead[drawIndex] = seen[drawIndex] == Seen::Ahead;
+		m_pView->drawMeshlets[drawIndex] = meshlets[drawIndex] != 0;
+		m_pView->drawBothFaces[drawIndex] = twoSided[drawIndex] != 0;
+		m_pView->drawAhead[drawIndex] = seen[drawIndex] == Seen::Ahead;
 
 		// A draw by meshlets cross-fades its model's cut as pages come, where its materials dither.
 		// Its indexed levels' cross-fade, which a model drawn both ways may have under way, is not its.
 		const float cutFade = meshlets[drawIndex] != 0 ? draws[drawIndex].model->m_meshletFade : 1.0f;
 		if (cutFade < 1.0f && DrawFades(draws, drawIndex))
-			m_drawCutFades[drawIndex] = cutFade;
+			m_pView->drawCutFades[drawIndex] = cutFade;
 		if (meshlets[drawIndex] != 0)
 		{
-			m_drawFromLods[drawIndex] = kNoLevel;
-			m_entityLods[drawIndex].change = {m_drawLods[drawIndex]};
+			m_pView->drawFromLods[drawIndex] = kNoLevel;
+			m_pView->entityLods[drawIndex].change = {m_pView->drawLods[drawIndex]};
 
 			// Its tree's parts are what a level it is changing from is: they draw the rest of the
 			// dither's range.
-			m_drawLevelFades[drawIndex] = 1.0f - partsShare(drawIndex);
+			m_pView->drawLevelFades[drawIndex] = 1.0f - partsShare(drawIndex);
 		}
 
 		// The levels a draw drawn indexed wants, once whether the view or a cascade draws it.
 		if (meshlets[drawIndex] == 0 && (seen[drawIndex] == Seen::Visible || casts[drawIndex] != 0))
-			m_pModels->WantLevels(*draws[drawIndex].model, m_drawWants[drawIndex]);
+			m_pModels->WantLevels(*draws[drawIndex].model, m_pView->drawWants[drawIndex]);
 	}
 	const auto lodOf = [&](std::size_t drawIndex)
-	{ return m_drawMeshlets[drawIndex] ? 0u : m_drawLods[drawIndex]; };
+	{ return m_pView->drawMeshlets[drawIndex] ? 0u : m_pView->drawLods[drawIndex]; };
 
 	// A kept draw's outline, numbered by the entity that has it in the order the draws first name it,
 	// so every mesh under one outline is one shape to it.
@@ -3990,31 +4057,31 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		// A draw fading in has none until it is whole: the outlines read every pixel it leaves out
 		// as an edge, and a targeted glow would seed from its holes.
 		const SceneDrawCommand &draw = draws[drawIndex];
-		if (draw.outline == nullptr || m_drawFades[drawIndex] < 1.0f)
+		if (draw.outline == nullptr || m_pView->drawFades[drawIndex] < 1.0f)
 			return;
-		const auto found = std::ranges::find(m_outlineOwners, draw.outlineOwner);
-		if (found != m_outlineOwners.end())
+		const auto found = std::ranges::find(m_pView->outlineOwners, draw.outlineOwner);
+		if (found != m_pView->outlineOwners.end())
 		{
-			m_drawOutlines[drawIndex] =
-			    static_cast<std::uint32_t>(std::distance(m_outlineOwners.begin(), found));
+			m_pView->drawOutlines[drawIndex] =
+			    static_cast<std::uint32_t>(std::distance(m_pView->outlineOwners.begin(), found));
 			return;
 		}
-		if (m_outlineOwners.size() >= kMaxOutlines)
+		if (m_pView->outlineOwners.size() >= kMaxOutlines)
 			return;
-		m_drawOutlines[drawIndex] = static_cast<std::uint32_t>(m_outlineOwners.size());
-		m_outlineOwners.push_back(draw.outlineOwner);
+		m_pView->drawOutlines[drawIndex] = static_cast<std::uint32_t>(m_pView->outlineOwners.size());
+		m_pView->outlineOwners.push_back(draw.outlineOwner);
 		const bool glow = draw.outline->style == Scene::OutlineStyle::Targeted;
-		const EntityLod &last = m_previousLods[drawIndex];
-		const bool followed = m_frameHistory && last.level != kNoLevel;
-		m_outlineScratch.push_back(
+		const EntityLod &last = m_pView->previousLods[drawIndex];
+		const bool followed = m_pView->frameHistory && last.level != kNoLevel;
+		m_pView->outlineScratch.push_back(
 		    {draw.outline->color,
 		     glm::vec4{
 		         glow ? 1.0f : 0.0f, std::clamp(draw.outline->width, 1.0f, Scene::kMaxOutlineWidth),
 		         std::max(
 		             static_cast<float>(glm::dot(viewForward, draw.bounds.centre)),
-		             m_frameClusterView.nearPlane),
+		             m_pView->frameClusterView.nearPlane),
 		         followed ? kWholeHistory : 0.0f},
-		     followed ? m_lastTransforms[last.place] * glm::inverse(draw.renderTransform)
+		     followed ? m_pView->lastTransforms[last.place] * glm::inverse(draw.renderTransform)
 		              : glm::mat4{1.0f}});
 	};
 
@@ -4050,19 +4117,19 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			// What is transparent goes back to front with the other transparent draws, by the draw's
 			// centre. It writes no stencil; an outlined one's key carries the outlined bit, by which
 			// the prepass lays down its object ID (RecordDepthPrepass), so it is part of the shape.
-			const MaterialBinding *material = m_drawMaterials[drawIndex];
-			const std::uint32_t lod = m_drawLods[drawIndex];
+			const MaterialBinding *material = m_pView->drawMaterials[drawIndex];
+			const std::uint32_t lod = m_pView->drawLods[drawIndex];
 			Passes passes = drawPasses[drawIndex];
-			if (m_drawAhead[drawIndex])
+			if (m_pView->drawAhead[drawIndex])
 				passes.transparent = passes.fringes = 0;
 			else
 				keepOutline(drawIndex);
 			const std::uint8_t transparentStencil =
-			    m_drawOutlines[drawIndex] < kMaxOutlines ? kStencilOutlined : std::uint8_t{0};
+			    m_pView->drawOutlines[drawIndex] < kMaxOutlines ? kStencilOutlined : std::uint8_t{0};
 			const double distance = passes.transparent == passes.fringes
-			                            ? FringeDistance(draw.bounds, m_emitterDraws)
+			                            ? FringeDistance(draw.bounds, m_pView->emitterDraws)
 			                            : glm::length(draw.bounds.centre);
-			m_frameFringes = m_frameFringes || passes.fringes != 0;
+			m_pView->frameFringes = m_pView->frameFringes || passes.fringes != 0;
 			if (passes.transparent != 0)
 				m_sortedScratch.push_back(
 				    {{draw.model, lod, material, transparentStencil,
@@ -4073,10 +4140,10 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				     !deformed && passes.transparent == 1});
 
 			// The level it is changing from has its fringe too.
-			if (passes.transparent != 0 && m_drawFromLods[drawIndex] != kNoLevel)
+			if (passes.transparent != 0 && m_pView->drawFromLods[drawIndex] != kNoLevel)
 				m_sortedScratch.push_back(
-				    {{draw.model, m_drawFromLods[drawIndex], material, 0, BatchPrimitives::Transparent,
-				      false, draw.mirrored},
+				    {{draw.model, m_pView->drawFromLods[drawIndex], material, 0,
+				      BatchPrimitives::Transparent, false, draw.mirrored},
 				     static_cast<std::uint32_t>(drawIndex) | kOutgoingLevel,
 				     distance,
 				     false,
@@ -4087,17 +4154,18 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			// The outlined bit goes with the outline: a draw with none (one fading in, or past
 			// kMaxOutlines) writes the stencil of an unoutlined one, so its pixels neither hide
 			// another's glow nor mark an edge.
-			const auto stencil = m_drawOutlines[drawIndex] < kMaxOutlines
+			const auto stencil = m_pView->drawOutlines[drawIndex] < kMaxOutlines
 			                         ? draw.stencil
 			                         : static_cast<std::uint8_t>(draw.stencil & ~kStencilOutlined);
-			const bool inParts = m_drawMeshlets[drawIndex] && m_drawLevelFades[drawIndex] < 1.0f;
+			const bool inParts =
+			    m_pView->drawMeshlets[drawIndex] && m_pView->drawLevelFades[drawIndex] < 1.0f;
 			if (inParts)
 				for (const Model *pPart : draw.model->m_parts)
 					inputs.push_back(
 					    {{pPart, 0, nullptr, stencil, BatchPrimitives::All, true, draw.mirrored},
 					     static_cast<std::uint32_t>(drawIndex) | kOutgoingLevel,
 					     nearest(draw.bounds)});
-			if (inParts && m_drawLevelFades[drawIndex] <= 0.0f)
+			if (inParts && m_pView->drawLevelFades[drawIndex] <= 0.0f)
 				continue;
 			if (const MaterialBinding *pPictures = PicturesOf(draw, drawIndex))
 			{
@@ -4110,20 +4178,21 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			}
 			inputs.push_back(
 			    {{draw.model, lodOf(drawIndex), material, stencil,
-			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex], draw.mirrored},
+			      split(passes, BatchPrimitives::Opaque), m_pView->drawMeshlets[drawIndex],
+			      draw.mirrored},
 			     static_cast<std::uint32_t>(drawIndex),
 			     nearest(draw.bounds)});
 
 			// The level a draw drawn indexed is changing from draws the rest of the dither's range,
 			// in the view alone: the shadow is the new level's from the change.
-			if (m_drawFromLods[drawIndex] != kNoLevel && !m_drawMeshlets[drawIndex])
+			if (m_pView->drawFromLods[drawIndex] != kNoLevel && !m_pView->drawMeshlets[drawIndex])
 				inputs.push_back(
-				    {{draw.model, m_drawFromLods[drawIndex], material, stencil, BatchPrimitives::All,
-				      false, draw.mirrored},
+				    {{draw.model, m_pView->drawFromLods[drawIndex], material, stencil,
+				      BatchPrimitives::All, false, draw.mirrored},
 				     static_cast<std::uint32_t>(drawIndex) | kOutgoingLevel,
 				     nearest(draw.bounds)});
 		}
-		BuildBatches(inputs, m_viewBatches, m_listInstances[0]);
+		BuildBatches(inputs, m_pView->viewBatches, m_listInstances[0]);
 	};
 
 	// Each cascade's casters: what overlaps its map across the sun, from anywhere sunwards of its far
@@ -4139,12 +4208,13 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			const SceneDrawCommand &draw = draws[drawIndex];
 			const Passes passes = drawPasses[drawIndex];
 			inputs.push_back(
-			    {{draw.model, lodOf(drawIndex), m_drawMaterials[drawIndex], 0,
-			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex], draw.mirrored},
+			    {{draw.model, lodOf(drawIndex), m_pView->drawMaterials[drawIndex], 0,
+			      split(passes, BatchPrimitives::Opaque), m_pView->drawMeshlets[drawIndex],
+			      draw.mirrored},
 			     static_cast<std::uint32_t>(drawIndex),
 			     nearest(draw.bounds)});
 		}
-		BuildBatches(inputs, m_shadowBatches[cascade], m_listInstances[1 + cascade]);
+		BuildBatches(inputs, m_pView->shadowBatches[cascade], m_listInstances[1 + cascade]);
 	};
 	for (std::vector<std::uint32_t> &instances : m_listInstances)
 		instances.clear();
@@ -4155,43 +4225,44 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		    for (std::size_t list = begin; list < end; ++list)
 			    if (list == 0)
 				    viewList();
-			    else if (m_frameShadows)
+			    else if (m_pView->frameShadows)
 				    cascadeList(static_cast<std::uint32_t>(list - 1));
 	    });
 	const auto join = [&](std::vector<DrawBatch> &batches, const std::vector<std::uint32_t> &instances)
 	{
-		const auto first = static_cast<std::uint32_t>(m_instanceDraws.size());
+		const auto first = static_cast<std::uint32_t>(m_pView->instanceDraws.size());
 		for (DrawBatch &batch : batches)
 			batch.firstInstance += first;
-		m_instanceDraws.insert(m_instanceDraws.end(), instances.begin(), instances.end());
+		m_pView->instanceDraws.insert(m_pView->instanceDraws.end(), instances.begin(), instances.end());
 	};
-	join(m_viewBatches, m_listInstances[0]);
+	join(m_pView->viewBatches, m_listInstances[0]);
 
 	// The emitters in view, among the transparent draws, by their reach's centre: the emitter's place.
-	for (std::size_t emitter = 0; emitter < m_emitterDraws.size(); ++emitter)
+	for (std::size_t emitter = 0; emitter < m_pView->emitterDraws.size(); ++emitter)
 	{
 		// One whose picture is still on the way, or failed, is stepped and not drawn.
-		const EmitterDraw &draw = m_emitterDraws[emitter];
+		const EmitterDraw &draw = m_pView->emitterDraws[emitter];
 		if (!draw.emitter->material.empty() && draw.gpu.picture.z == 0u)
 			continue;
 		const Math::DSphere &reach = draw.bounds;
-		if (!Intersects(m_frameFrustum, reach) || std::ranges::any_of(
-		                                              m_occluders, [&](const HorizonOccluder &occluder)
-		                                              { return Occludes(occluder, reach); }))
+		if (!Intersects(m_pView->frameFrustum, reach) ||
+		    std::ranges::any_of(
+		        m_pView->occluders,
+		        [&](const HorizonOccluder &occluder) { return Occludes(occluder, reach); }))
 			continue;
 		m_sortedScratch.push_back(
 		    {{}, static_cast<std::uint32_t>(emitter), glm::length(reach.centre), true, false});
 	}
-	BuildBackToFront(m_sortedScratch, m_transparentBatches, m_instanceDraws);
-	m_frameStats.transparentBatches = static_cast<std::uint32_t>(m_transparentBatches.size());
-	m_viewInstances = m_instanceDraws.size();
+	BuildBackToFront(m_sortedScratch, m_pView->transparentBatches, m_pView->instanceDraws);
+	m_frameStats.transparentBatches = static_cast<std::uint32_t>(m_pView->transparentBatches.size());
+	m_pView->viewInstances = m_pView->instanceDraws.size();
 	TakeOutParticleLight(draws);
-	PresentFrom(m_frameParticleLight);
+	PresentFrom(m_pView->frameParticleLight);
 	for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
-		join(m_shadowBatches[cascade], m_listInstances[1 + cascade]);
+		join(m_pView->shadowBatches[cascade], m_listInstances[1 + cascade]);
 
-	m_frameStats.viewBatches = static_cast<std::uint32_t>(m_viewBatches.size());
-	m_frameStats.viewTriangles = triangles(m_viewBatches) + m_meshletCounts[0];
+	m_frameStats.viewBatches = static_cast<std::uint32_t>(m_pView->viewBatches.size());
+	m_frameStats.viewTriangles = triangles(m_pView->viewBatches) + m_meshletCounts[0];
 	m_frameStats.viewMeshlets = m_meshletCounts[1];
 	m_frameStats.viewHiddenMeshlets = m_meshletCounts.back();
 	for (std::uint32_t view = 1; view < kMeshletViews; ++view)
@@ -4199,29 +4270,29 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		m_frameStats.shadowTriangles += m_meshletCounts.at(std::size_t{2} * view);
 		m_frameStats.shadowMeshlets += m_meshletCounts.at((std::size_t{2} * view) + 1);
 	}
-	if (m_frameShadows)
+	if (m_pView->frameShadows)
 		for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 		{
 			m_frameStats.shadowCasters[cascade] =
 			    static_cast<std::uint32_t>(m_listInputs[1 + cascade].size());
 			m_frameStats.shadowBatches[cascade] =
-			    static_cast<std::uint32_t>(m_shadowBatches[cascade].size());
-			m_frameStats.shadowTriangles += triangles(m_shadowBatches[cascade]);
+			    static_cast<std::uint32_t>(m_pView->shadowBatches[cascade].size());
+			m_frameStats.shadowTriangles += triangles(m_pView->shadowBatches[cascade]);
 		}
 
 	// Every instance is read through one storage binding, whose reach is the device's: a frame of more
 	// (thousands of skinned parts, each drawn in the view and every cascade, none culled) draws the
 	// batches whose instances fit, and says so once.
-	const std::size_t most = MostFrameInstances() - m_pStills->MostInstances();
-	if (m_instanceDraws.size() > most)
+	const std::size_t most = MostFrameInstances() - m_pView->pStills->MostInstances();
+	if (m_pView->instanceDraws.size() > most)
 	{
 		const auto past = [&](const DrawBatch &batch)
 		{ return std::size_t{batch.firstInstance} + batch.instanceCount > most; };
-		std::erase_if(m_viewBatches, past);
-		for (std::vector<DrawBatch> &cascade : m_shadowBatches)
+		std::erase_if(m_pView->viewBatches, past);
+		for (std::vector<DrawBatch> &cascade : m_pView->shadowBatches)
 			std::erase_if(cascade, past);
 		std::erase_if(
-		    m_transparentBatches,
+		    m_pView->transparentBatches,
 		    [&](const SortedBatch &sorted) { return !sorted.particles && past(sorted.batch); });
 
 		// A change of level whose other half is past them draws the half left whole: the new level
@@ -4229,18 +4300,19 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		constexpr std::uint8_t kIncomingKept = 1;
 		constexpr std::uint8_t kOutgoingKept = 2;
 		std::vector<std::uint8_t> kept(draws.size());
-		for (const DrawBatch &batch : m_viewBatches)
+		for (const DrawBatch &batch : m_pView->viewBatches)
 			for (std::uint32_t index = 0; index < batch.instanceCount; ++index)
 			{
-				const std::uint32_t instance = m_instanceDraws[batch.firstInstance + index];
+				const std::uint32_t instance = m_pView->instanceDraws[batch.firstInstance + index];
 				kept[instance & ~kOutgoingLevel] |=
 				    (instance & kOutgoingLevel) != 0 ? kOutgoingKept : kIncomingKept;
 			}
 		for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
-			if (m_drawFromLods[drawIndex] != kNoLevel &&
+			if (m_pView->drawFromLods[drawIndex] != kNoLevel &&
 			    kept[drawIndex] != (kIncomingKept | kOutgoingKept))
-				m_drawLevelFades[drawIndex] =
-				    ((kept[drawIndex] & kIncomingKept) != 0) != m_entityLods[drawIndex].change.reversed
+				m_pView->drawLevelFades[drawIndex] =
+				    ((kept[drawIndex] & kIncomingKept) != 0) !=
+				            m_pView->entityLods[drawIndex].change.reversed
 				        ? 1.0f
 				        : 0.0f;
 		if (!std::exchange(m_instancesCapped, true))
@@ -4248,8 +4320,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    Core::Severity::Warning, kRender,
 			    "a frame drew {} instances, past the {} one storage binding holds on this device: "
 			    "the batches past them are not drawn",
-			    m_instanceDraws.size(), most);
-		m_instanceDraws.resize(most);
+			    m_pView->instanceDraws.size(), most);
+		m_pView->instanceDraws.resize(most);
 	}
 	PlanStills(frame);
 
@@ -4269,76 +4341,78 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				return true;
 		return false;
 	};
-	m_frameRefraction = std::ranges::any_of(m_transparentBatches, refracts);
-	if (m_frameRefraction)
+	m_pView->frameRefraction = std::ranges::any_of(m_pView->transparentBatches, refracts);
+	if (m_pView->frameRefraction)
 		EnsureOpaqueCopy(frame);
 
 	// The emitters in view drawn in order, which the particles pass sorts; a soft one among them puts
 	// the transparent draws in a pass of their own, which can read a copy of the depth the opaque pass
 	// left.
-	m_sortedEmitters.clear();
-	m_frameSoft = false;
-	for (const SortedBatch &sorted : m_transparentBatches)
+	m_pView->sortedEmitters.clear();
+	m_pView->frameSoft = false;
+	for (const SortedBatch &sorted : m_pView->transparentBatches)
 	{
-		if (!sorted.particles || m_lightAlone[sorted.emitter] != 0)
+		if (!sorted.particles || m_pView->lightAlone[sorted.emitter] != 0)
 			continue;
-		const GpuEmitter &emitter = m_emitterDraws[sorted.emitter].gpu;
+		const GpuEmitter &emitter = m_pView->emitterDraws[sorted.emitter].gpu;
 		if (emitter.layering.x != 0.0f)
-			m_sortedEmitters.push_back(sorted.emitter);
-		m_frameSoft = m_frameSoft || emitter.layering.y > 0.0f || emitter.picture.z != 0u;
+			m_pView->sortedEmitters.push_back(sorted.emitter);
+		m_pView->frameSoft = m_pView->frameSoft || emitter.layering.y > 0.0f || emitter.picture.z != 0u;
 	}
 
 	// Glossy reflections are laid over the opaque surfaces before what is drawn over those, which then
 	// has a pass of its own too. A view that shows something else of a surface than its light has none.
-	m_lastGlossy = m_frameGlossy;
-	m_frameGlossy = m_paths.glossyReflections.enabled && m_frameRayReflections && m_frameHistory &&
-	                (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear ||
-	                 m_debugView == DebugView::Motion) &&
-	                DrawsGlossy();
-	m_frameSoft = m_frameSoft || m_frameGlossy;
-	m_frameStats.glossyReflections = m_frameGlossy;
+	m_pView->lastGlossy = m_pView->frameGlossy;
+	m_pView->frameGlossy = m_paths.glossyReflections.enabled && m_pView->frameRayReflections &&
+	                       m_pView->frameHistory &&
+	                       (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear ||
+	                        m_debugView == DebugView::Motion) &&
+	                       DrawsGlossy();
+	m_pView->frameSoft = m_pView->frameSoft || m_pView->frameGlossy;
+	m_frameStats.glossyReflections = m_pView->frameGlossy;
 
-	m_instanceScratch.resize(std::max<std::size_t>(m_instanceDraws.size(), 1));
+	m_instanceScratch.resize(std::max<std::size_t>(m_pView->instanceDraws.size(), 1));
 	m_workers.ParallelFor(
-	    m_instanceDraws.size(), kDrawsAChunk,
+	    m_pView->instanceDraws.size(), kDrawsAChunk,
 	    [&](std::size_t begin, std::size_t end)
 	    {
 		    for (std::size_t instance = begin; instance < end; ++instance)
 		    {
 			    // A level a draw is changing from draws the dither's values its new one leaves, and
 			    // either no more of them than the draw has faded in (LevelRange).
-			    const std::uint32_t drawIndex = m_instanceDraws[instance] & ~kOutgoingLevel;
+			    const std::uint32_t drawIndex = m_pView->instanceDraws[instance] & ~kOutgoingLevel;
 			    const DitherRange range = LevelRange(
-			        m_drawFades[drawIndex], m_drawLevelFades[drawIndex],
-			        m_entityLods[drawIndex].change.reversed,
-			        (m_instanceDraws[instance] & kOutgoingLevel) != 0);
+			        m_pView->drawFades[drawIndex], m_pView->drawLevelFades[drawIndex],
+			        m_pView->entityLods[drawIndex].change.reversed,
+			        (m_pView->instanceDraws[instance] & kOutgoingLevel) != 0);
 			    GpuInstance &packed = m_instanceScratch[instance];
 			    packed = PackInstance(
-			        draws[drawIndex], m_deformRanges[drawIndex], m_drawBodies[drawIndex],
-			        ObjectId(drawIndex, m_drawOutlines[drawIndex]),
+			        draws[drawIndex], m_pView->deformRanges[drawIndex], m_pView->drawBodies[drawIndex],
+			        ObjectId(drawIndex, m_pView->drawOutlines[drawIndex]),
 			        std::lerp(draws[drawIndex].dither.x, draws[drawIndex].dither.y, range.to));
 			    const glm::vec2 &dither = draws[drawIndex].dither;
 			    packed.fadeFrom = std::lerp(dither.x, dither.y, range.from);
-			    packed.cutFade = m_drawCutFades[drawIndex];
+			    packed.cutFade = m_pView->drawCutFades[drawIndex];
 
 			    // Cones of none cull no meshlet by its cone, so a double-sided material's back faces
 			    // are drawn.
-			    if (m_drawBothFaces[drawIndex])
+			    if (m_pView->drawBothFaces[drawIndex])
 				    packed.meshlet.y = 0.0f;
-			    if (m_drawAhead[drawIndex])
+			    if (m_pView->drawAhead[drawIndex])
 				    packed.meshlet.y = kMeshletsAhead;
-			    if (m_frameRayShadows)
+			    if (m_pView->frameRayShadows)
 				    packed.meshlet.w = DrawStray(
-				        draws[drawIndex], drawIndex, (m_instanceDraws[instance] & kOutgoingLevel) != 0);
+				        draws[drawIndex], drawIndex,
+				        (m_pView->instanceDraws[instance] & kOutgoingLevel) != 0);
 		    }
 	    });
 	PlanMeshletCheck(frame);
 	ClearMeshletCounts(frame);
 	const VkDeviceSize bytes = m_instanceScratch.size() * sizeof(GpuInstance);
 	EnsureCapacity(
-	    frame, frame.instances,
-	    bytes + (std::size_t{m_stillInstances + m_stillCasters} * sizeof(GpuInstance)), kInstanceUsage,
-	    "instances");
+	    frame.instances,
+	    bytes + (std::size_t{m_pView->stillInstances + m_pView->stillCasters} * sizeof(GpuInstance)),
+	    kInstanceUsage, "instances");
 	m_pDeviceContext->WriteBuffer(frame.instances, m_instanceScratch.data(), bytes);
 }
 
@@ -4359,7 +4433,7 @@ bool Renderer::StillByGpu(const DrawCollection::Drawn &item)
 			                std::ranges::none_of(pose.regions, weighs) &&
 			                glm::determinant(glm::mat3{pose.transform}) > 0.0f && byMeshlets(*pModel);
 		}
-	return found->second && m_pStills->Takes(item);
+	return found->second && m_pView->pStills->Takes(item);
 }
 
 
@@ -4407,37 +4481,38 @@ std::size_t Renderer::MostFrameInstances() const
 }
 
 
-void Renderer::PlanStills(FrameData &frame)
+void Renderer::PlanStills(ViewFrame &frame)
 {
-	const auto first = static_cast<std::uint32_t>(std::max<std::size_t>(m_instanceDraws.size(), 1));
+	const auto first =
+	    static_cast<std::uint32_t>(std::max<std::size_t>(m_pView->instanceDraws.size(), 1));
 	StillRenderer::View view{
-	    .frustum = m_frameFrustum,
-	    .occluders = m_occluders,
-	    .lods = m_frameLods,
+	    .frustum = m_pView->frameFrustum,
+	    .occluders = m_pView->occluders,
+	    .lods = m_pView->frameLods,
 	    .ahead = PagesAhead(),
 	    .detailPixels = static_cast<float>(kDetailPixels),
-	    .standInStray = static_cast<float>(kStandInStrayPixels / m_frameLods.pixelsPerRadian),
-	    .strays = m_frameRayShadows,
+	    .standInStray = static_cast<float>(kStandInStrayPixels / m_pView->frameLods.pixelsPerRadian),
+	    .strays = m_pView->frameRayShadows,
 	    .strayOf = [this](const Model &model) { return m_pRays ? m_pRays->StrayOf(model) : 0.0f; }};
-	m_stillViews.clear();
-	m_stillInstances = m_pStills->Plan(view, first, m_viewBatches);
+	m_pView->stillViews.clear();
+	m_pView->stillInstances = m_pView->pStills->Plan(view, first, m_pView->viewBatches);
 	GpuStillLifts lifts;
-	if (m_stillInstances != 0)
+	if (m_pView->stillInstances != 0)
 	{
-		m_stillViews.push_back(view);
-		std::ranges::stable_sort(m_viewBatches, {}, &DrawBatch::distance);
-		lifts.first = static_cast<std::uint32_t>(m_drawCollection.draws.size());
+		m_pView->stillViews.push_back(view);
+		std::ranges::stable_sort(m_pView->viewBatches, {}, &DrawBatch::distance);
+		lifts.first = static_cast<std::uint32_t>(m_pView->drawCollection.draws.size());
 		lifts.aMetre =
-		    m_frameLods.pixelsPerRadian > 0.0
-		        ? static_cast<float>(CutLiftPixels(m_lodThreshold) / m_frameLods.pixelsPerRadian)
+		    m_pView->frameLods.pixelsPerRadian > 0.0
+		        ? static_cast<float>(CutLiftPixels(m_lodThreshold) / m_pView->frameLods.pixelsPerRadian)
 		        : 0.0f;
-		m_frameStats.viewBatches = static_cast<std::uint32_t>(m_viewBatches.size());
-		m_frameStats.meshes += m_pStills->Things();
-		m_frameStats.frustumCulled += m_pStills->LeftOut()[0];
-		m_frameStats.horizonCulled += m_pStills->LeftOut()[1];
-		m_frameStats.detailCulled += m_pStills->LeftOut()[2];
+		m_frameStats.viewBatches = static_cast<std::uint32_t>(m_pView->viewBatches.size());
+		m_frameStats.meshes += m_pView->pStills->Things();
+		m_frameStats.frustumCulled += m_pView->pStills->LeftOut()[0];
+		m_frameStats.horizonCulled += m_pView->pStills->LeftOut()[1];
+		m_frameStats.detailCulled += m_pView->pStills->LeftOut()[2];
 	}
-	if (const std::size_t objects = m_drawCollection.draws.size() + m_pStills->Drawn(0);
+	if (const std::size_t objects = m_pView->drawCollection.draws.size() + m_pView->pStills->Drawn(0);
 	    objects > kMaxObjectIds && !std::exchange(m_objectsCapped, true))
 		Core::Log(
 		    Core::Severity::Warning, kRender,
@@ -4448,21 +4523,22 @@ void Renderer::PlanStills(FrameData &frame)
 
 	// What casts into each map, whole, of any size and whatever hides it from the camera: after the
 	// view's, in the room those leave.
-	m_stillCasters = 0;
+	m_pView->stillCasters = 0;
 	view.occluders = {};
 	view.ahead = 0.0f;
 	view.detailPixels = 0.0f;
-	for (std::uint32_t cascade = m_frameFirstMap; m_frameShadows && cascade < kShadowMaps; ++cascade)
+	for (std::uint32_t cascade = m_pView->frameFirstMap; m_pView->frameShadows && cascade < kShadowMaps;
+	     ++cascade)
 	{
 		view.which = 1 + cascade;
 		std::ranges::copy(
-		    MakeCascadeMeshletView(m_frameCascades.cascades[cascade], m_frameLods).planes,
+		    MakeCascadeMeshletView(m_pView->frameCascades.cascades[cascade], m_pView->frameLods).planes,
 		    view.frustum.planes.begin());
-		const std::uint32_t from = first + m_stillInstances + m_stillCasters;
+		const std::uint32_t from = first + m_pView->stillInstances + m_pView->stillCasters;
 		const std::size_t room =
 		    MostFrameInstances() - std::min<std::size_t>(from, MostFrameInstances());
-		const std::uint32_t casters =
-		    m_pStills->Plan(view, from, m_shadowBatches[cascade], static_cast<std::uint32_t>(room));
+		const std::uint32_t casters = m_pView->pStills->Plan(
+		    view, from, m_pView->shadowBatches[cascade], static_cast<std::uint32_t>(room));
 		if (casters > room)
 		{
 			if (!std::exchange(m_instancesCapped, true))
@@ -4475,14 +4551,14 @@ void Renderer::PlanStills(FrameData &frame)
 		}
 		if (casters == 0)
 			continue;
-		m_stillCasters += casters;
-		m_stillViews.push_back(view);
-		m_frameStats.shadowCasters[cascade] += m_pStills->Drawn(view.which);
+		m_pView->stillCasters += casters;
+		m_pView->stillViews.push_back(view);
+		m_frameStats.shadowCasters[cascade] += m_pView->pStills->Drawn(view.which);
 		m_frameStats.shadowBatches[cascade] =
-		    static_cast<std::uint32_t>(m_shadowBatches[cascade].size());
+		    static_cast<std::uint32_t>(m_pView->shadowBatches[cascade].size());
 	}
 	EnsureCapacity(
-	    frame, frame.stillLifts, sizeof(lifts) + (std::size_t{m_pStills->Things()} * sizeof(float)),
+	    frame.stillLifts, sizeof(lifts) + (std::size_t{m_pView->pStills->Things()} * sizeof(float)),
 	    kInstanceUsage, "still-lifts");
 	m_pDeviceContext->WriteBuffer(frame.stillLifts, &lifts, sizeof(lifts));
 }
@@ -4491,8 +4567,8 @@ void Renderer::PlanStills(FrameData &frame)
 const MaterialBinding *Renderer::PicturesOf(const SceneDrawCommand &draw, std::size_t drawIndex) const
 {
 	// Not one with an outline, whose shape is marked in the stencil, which a picture does not write.
-	if (m_pictures.empty() || draw.model->m_pictures.empty() || !m_drawMeshlets[drawIndex] ||
-	    m_drawMaterials[drawIndex] != nullptr || draw.stencil != 0)
+	if (m_pictures.empty() || draw.model->m_pictures.empty() || !m_pView->drawMeshlets[drawIndex] ||
+	    m_pView->drawMaterials[drawIndex] != nullptr || draw.stencil != 0)
 		return nullptr;
 	const auto found = m_pictures.find(draw.model);
 	return found != m_pictures.end() ? found->second : nullptr;
@@ -4503,33 +4579,34 @@ float Renderer::DrawStray(const SceneDrawCommand &draw, std::uint32_t drawIndex,
 {
 	// Neither a tree's parts nor its pictures are traced: rays meet the one mesh made of it, whose
 	// leaves are as far from theirs as they are large.
-	if (m_drawMeshlets[drawIndex] && (outgoing || PicturesOf(draw, drawIndex) != nullptr))
+	if (m_pView->drawMeshlets[drawIndex] && (outgoing || PicturesOf(draw, drawIndex) != nullptr))
 		return draw.model->m_grain * static_cast<float>(draw.scale);
 	std::optional<std::uint32_t> drawnLod;
-	if (!m_drawMeshlets[drawIndex])
-		drawnLod = outgoing ? m_drawFromLods[drawIndex] : m_drawLods[drawIndex];
+	if (!m_pView->drawMeshlets[drawIndex])
+		drawnLod = outgoing ? m_pView->drawFromLods[drawIndex] : m_pView->drawLods[drawIndex];
 
 	// A stand-in that gives way is not traced: rays meet what it stands for, pixels from it.
 	if (draw.dither.x > 0.0f)
 		return static_cast<float>(
-		    kStandInStrayPixels * glm::length(draw.bounds.centre) / m_frameLods.pixelsPerRadian);
+		    kStandInStrayPixels * glm::length(draw.bounds.centre) / m_pView->frameLods.pixelsPerRadian);
 	return m_pRays->Stray(
 	    drawIndex, drawnLod,
-	    m_deformRanges[drawIndex].vertices != 0 ? std::optional{m_drawLods[drawIndex]} : std::nullopt,
+	    m_pView->deformRanges[drawIndex].vertices != 0 ? std::optional{m_pView->drawLods[drawIndex]}
+	                                                   : std::nullopt,
 	    static_cast<float>(draw.scale));
 }
 
 
 void Renderer::WriteLights(
-    FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera)
+    ViewFrame &frame, const entt::registry &sceneRegistry, const CameraView &camera)
 {
-	m_lightScratch.clear();
-	m_mirroredLights.clear();
-	m_frameLightsCast = false;
-	m_frameLampsSized = false;
-	m_frameLightJumped = false;
-	m_lastLightGives.swap(m_lightGives);
-	m_lightGives.clear();
+	m_pView->lightScratch.clear();
+	m_pView->mirroredLights.clear();
+	m_pView->frameLightsCast = false;
+	m_pView->frameLampsSized = false;
+	m_pView->frameLightJumped = false;
+	m_pView->lastLightGives.swap(m_pView->lightGives);
+	m_pView->lightGives.clear();
 	const Scene::LightMoment moment{m_presentationTime, m_reduceFlashing};
 	for (const auto [entity, light] :
 	     sceneRegistry.view<const Scene::LightComponent>(entt::exclude<Scene::HiddenComponent>).each())
@@ -4538,11 +4615,12 @@ void Renderer::WriteLights(
 		const Scene::LightOutput output = Scene::LightOutputAt(light, pLevel, moment);
 		const float gives =
 		    light.lumens * output.share * std::max({output.color.r, output.color.g, output.color.b});
-		const std::size_t place = m_lightGives.size();
-		m_lightGives.emplace_back(entity, gives);
-		const float gave = place < m_lastLightGives.size() && m_lastLightGives[place].first == entity
-		                       ? m_lastLightGives[place].second
-		                       : gives;
+		const std::size_t place = m_pView->lightGives.size();
+		m_pView->lightGives.emplace_back(entity, gives);
+		const float gave =
+		    place < m_pView->lastLightGives.size() && m_pView->lastLightGives[place].first == entity
+		        ? m_pView->lastLightGives[place].second
+		        : gives;
 		if (!light.active && pLevel == nullptr && gave == 0.0f)
 			continue;
 
@@ -4569,27 +4647,28 @@ void Renderer::WriteLights(
 
 		// In view or not, so the structures are not given up and built again as the camera turns.
 		const bool reachesTraced = glm::length(relative) - double{light.range} < kRayTracingRange;
-		m_frameLightsCast |= light.castsShadows && reachesTraced;
+		m_pView->frameLightsCast |= light.castsShadows && reachesTraced;
 
 		// A light whose reach is past the grid's far plane reaches no cluster, the frustum's near plane
 		// giving the view's axis. Nor does one whose reach is outside the view, or wholly behind a
 		// planet: every surface it could light is too, but for what is seen in a mirror.
 		const Math::DSphere reach{relative, double{light.range}};
-		const bool lightsView = !BeyondClusters(
-		                            relative, double{light.range}, glm::dvec3{m_frameFrustum.planes[0]},
-		                            double{m_frameClusterView.range}) &&
-		                        Intersects(m_frameFrustum, reach) &&
-		                        std::ranges::none_of(
-		                            m_occluders, [&](const HorizonOccluder &occluder)
-		                            { return Occludes(occluder, reach); });
+		const bool lightsView =
+		    !BeyondClusters(
+		        relative, double{light.range}, glm::dvec3{m_pView->frameFrustum.planes[0]},
+		        double{m_pView->frameClusterView.range}) &&
+		    Intersects(m_pView->frameFrustum, reach) &&
+		    std::ranges::none_of(
+		        m_pView->occluders,
+		        [&](const HorizonOccluder &occluder) { return Occludes(occluder, reach); });
 		const bool lightsMirrored =
 		    (m_paths.rayReflections.enabled || m_frameFillsProbes) && reachesTraced;
 		if (!lightsView && !lightsMirrored)
 			continue;
-		m_frameLightJumped |= std::abs(gives - gave) > kLightJump * std::max(gives, gave);
+		m_pView->frameLightJumped |= std::abs(gives - gave) > kLightJump * std::max(gives, gave);
 
 		// One that is dark now is not listed, so it takes no other's place among those that cast; the
-		// structures its shadows are traced in stand ready for it (m_frameLightsCast).
+		// structures its shadows are traced in stand ready for it (ViewState::frameLightsCast).
 		if (!(output.share > 0.0f))
 			continue;
 
@@ -4608,31 +4687,31 @@ void Renderer::WriteLights(
 		packed.lamp.w = static_cast<float>(element);
 		packed.lamp.y = static_cast<float>(1 + entt::to_entity(entity) % Glsl::kMostLamps);
 		if (lightsMirrored)
-			m_mirroredLights.push_back(packed);
+			m_pView->mirroredLights.push_back(packed);
 		if (!lightsView)
 			continue;
 		if (light.castsShadows)
 			++m_frameStats.castingLights;
-		m_frameLampsSized |= packed.lamp.x > 0.0f;
-		m_lightScratch.push_back(packed);
+		m_pView->frameLampsSized |= packed.lamp.x > 0.0f;
+		m_pView->lightScratch.push_back(packed);
 	}
-	m_frameStats.listedLights = static_cast<std::uint32_t>(m_lightScratch.size());
-	const VkDeviceSize viewBytes = m_lightScratch.size() * sizeof(GpuLight);
-	const VkDeviceSize mirroredBytes = m_mirroredLights.size() * sizeof(GpuLight);
+	m_frameStats.listedLights = static_cast<std::uint32_t>(m_pView->lightScratch.size());
+	const VkDeviceSize viewBytes = m_pView->lightScratch.size() * sizeof(GpuLight);
+	const VkDeviceSize mirroredBytes = m_pView->mirroredLights.size() * sizeof(GpuLight);
 	EnsureCapacity(
-	    frame, frame.lights, viewBytes + mirroredBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-	    "light-list");
+	    frame.lights, viewBytes + mirroredBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "light-list");
 	if (viewBytes != 0)
-		m_pDeviceContext->WriteBuffer(frame.lights, m_lightScratch.data(), viewBytes);
+		m_pDeviceContext->WriteBuffer(frame.lights, m_pView->lightScratch.data(), viewBytes);
 	if (mirroredBytes != 0)
-		m_pDeviceContext->WriteBuffer(frame.lights, m_mirroredLights.data(), mirroredBytes, viewBytes);
+		m_pDeviceContext->WriteBuffer(
+		    frame.lights, m_pView->mirroredLights.data(), mirroredBytes, viewBytes);
 }
 
 
-void Renderer::WriteBodies(FrameData &frame, const std::vector<SceneDrawCommand> &draws)
+void Renderer::WriteBodies(ViewFrame &frame, const std::vector<SceneDrawCommand> &draws)
 {
 	m_bodyScratch.clear();
-	m_drawBodies.assign(draws.size(), 0u);
+	m_pView->drawBodies.assign(draws.size(), 0u);
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
@@ -4649,16 +4728,16 @@ void Renderer::WriteBodies(FrameData &frame, const std::vector<SceneDrawCommand>
 		if (draw.rings != nullptr)
 			body.rings = PackRings(*draw.rings, draw.spinAxis);
 		m_bodyScratch.push_back(body);
-		m_drawBodies[drawIndex] = static_cast<std::uint32_t>(m_bodyScratch.size());
+		m_pView->drawBodies[drawIndex] = static_cast<std::uint32_t>(m_bodyScratch.size());
 	}
 	const VkDeviceSize bytes = m_bodyScratch.size() * sizeof(GpuBody);
-	EnsureCapacity(frame, frame.bodies, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "bodies");
+	EnsureCapacity(frame.bodies, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "bodies");
 	if (bytes != 0)
 		m_pDeviceContext->WriteBuffer(frame.bodies, m_bodyScratch.data(), bytes);
 }
 
 
-void Renderer::CheckClusters(FrameData &frame)
+void Renderer::CheckClusters(ViewFrame &frame)
 {
 	frame.checkPending = false;
 	std::vector<glm::uvec2> grid(kClusterCount);
@@ -4692,11 +4771,11 @@ void Renderer::CheckClusters(FrameData &frame)
 }
 
 
-void Renderer::PlanMeshletCheck(FrameData &frame)
+void Renderer::PlanMeshletCheck(ViewFrame &frame)
 {
 	frame.meshletCheckInstances.clear();
-	m_meshletKeptAddress = 0;
-	m_meshletPrepassKeptAddress = 0;
+	m_pView->meshletKeptAddress = 0;
+	m_pView->meshletPrepassKeptAddress = 0;
 	if (!m_checkMeshlets)
 		return;
 
@@ -4729,9 +4808,9 @@ void Renderer::PlanMeshletCheck(FrameData &frame)
 			}
 		}
 	};
-	plan(m_viewBatches, 0);
+	plan(m_pView->viewBatches, 0);
 	for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
-		plan(m_shadowBatches[cascade], 1 + cascade);
+		plan(m_pView->shadowBatches[cascade], 1 + cascade);
 	if (frame.meshletCheckInstances.empty())
 		return;
 
@@ -4740,36 +4819,36 @@ void Renderer::PlanMeshletCheck(FrameData &frame)
 	frame.meshletCheckWords = Math::DivideUp<std::uint32_t>(bits, kWordBits);
 	const VkDeviceSize run = VkDeviceSize{frame.meshletCheckWords} * sizeof(std::uint32_t);
 	EnsureCapacity(
-	    frame, frame.meshletKept, 2 * run,
+	    frame.meshletKept, 2 * run,
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, "meshlet-kept",
 	    MemoryUse::Readback);
 	m_meshletKeptScratch.assign(std::size_t{2} * frame.meshletCheckWords, 0u);
 	m_pDeviceContext->WriteBuffer(frame.meshletKept, m_meshletKeptScratch.data(), 2 * run);
-	m_meshletKeptAddress = m_pDeviceContext->GetBufferAddress(frame.meshletKept);
-	m_meshletPrepassKeptAddress = m_meshletKeptAddress + run;
+	m_pView->meshletKeptAddress = m_pDeviceContext->GetBufferAddress(frame.meshletKept);
+	m_pView->meshletPrepassKeptAddress = m_pView->meshletKeptAddress + run;
 }
 
 
-void Renderer::ClearMeshletCounts(FrameData &frame)
+void Renderer::ClearMeshletCounts(ViewFrame &frame)
 {
-	m_meshletCountsAddress = 0;
+	m_pView->meshletCountsAddress = 0;
 	if (!m_meshlets)
 		return;
 
 	// Cleared by the host before the frame is submitted, as the check's bits are.
 	constexpr std::array<std::uint32_t, kMeshletCountWords> kZero{};
 	EnsureCapacity(
-	    frame, frame.meshletCounts, sizeof(kZero),
+	    frame.meshletCounts, sizeof(kZero),
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
 	    "meshlet-counts", MemoryUse::Readback);
 	m_pDeviceContext->WriteBuffer(frame.meshletCounts, kZero.data(), sizeof(kZero));
-	m_meshletCountsAddress = m_pDeviceContext->GetBufferAddress(frame.meshletCounts);
+	m_pView->meshletCountsAddress = m_pDeviceContext->GetBufferAddress(frame.meshletCounts);
 }
 
 
-void Renderer::RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordMeshletReadback(ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
-	if (frame.meshletCheckInstances.empty() && m_meshletCountsAddress == 0)
+	if (frame.meshletCheckInstances.empty() && m_pView->meshletCountsAddress == 0)
 		return;
 
 	// The task stages' bits and counts made available to the host, as the cluster check's copies are.
@@ -4785,11 +4864,11 @@ void Renderer::RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBu
 	dependency.pMemoryBarriers = &toHost;
 	vkCmdPipelineBarrier2(commandBuffer, &dependency);
 	frame.meshletCheckPending = !frame.meshletCheckInstances.empty();
-	frame.meshletCountsPending = m_meshletCountsAddress != 0;
+	frame.meshletCountsPending = m_pView->meshletCountsAddress != 0;
 }
 
 
-void Renderer::CheckMeshlets(FrameData &frame)
+void Renderer::CheckMeshlets(ViewFrame &frame)
 {
 	frame.meshletCheckPending = false;
 	const std::size_t words = frame.meshletCheckWords;
@@ -4804,7 +4883,7 @@ void Renderer::CheckMeshlets(FrameData &frame)
 	m_meshletChecks.instances += frame.meshletCheckInstances.size();
 	for (const std::uint32_t word : others)
 		m_meshletChecks.kept += static_cast<std::uint64_t>(std::popcount(word));
-	for (const FrameData::MeshletCheckInstance &checked : frame.meshletCheckInstances)
+	for (const ViewFrame::MeshletCheckInstance &checked : frame.meshletCheckInstances)
 	{
 		const GpuMeshletView &view = frame.meshletCheckViews.at(checked.view);
 		std::string pass = "the opaque pass or a cascade";
@@ -4841,8 +4920,8 @@ uint32_t Renderer::WriteLines(FrameData &frame, const DebugDraw &debugDraw, cons
 	if (m_lineScratch.empty())
 		return 0;
 	EnsureCapacity(
-	    frame, frame.lines, m_lineScratch.size() * sizeof(LineVertex),
-	    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "debug-lines");
+	    frame.lines, m_lineScratch.size() * sizeof(LineVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+	    "debug-lines");
 	m_pDeviceContext->WriteBuffer(
 	    frame.lines, m_lineScratch.data(), m_lineScratch.size() * sizeof(LineVertex));
 	return tested;
@@ -4852,12 +4931,12 @@ uint32_t Renderer::WriteLines(FrameData &frame, const DebugDraw &debugDraw, cons
 void Renderer::FitShadows(const entt::registry &sceneRegistry, const CameraView &camera)
 {
 	const SunView sun = FindSun(sceneRegistry, camera.position);
-	m_frameShadows = sun.present;
-	m_frameTowardsSun = sun.present ? sun.direction : glm::dvec3{0.0};
+	m_pView->frameShadows = sun.present;
+	m_pView->frameTowardsSun = sun.present ? sun.direction : glm::dvec3{0.0};
 	if (!sun.present)
 		return;
-	const VkExtent2D extent = m_pSwapchain->GetExtents();
-	m_frameCascades = FitSunShadows(
+	const VkExtent2D extent = m_pView->targets.extent;
+	m_pView->frameCascades = FitSunShadows(
 	    camera, static_cast<float>(extent.width) / std::max(static_cast<float>(extent.height), 1.0f),
 	    sun.direction, m_shadowSettings);
 }
@@ -4867,7 +4946,7 @@ bool Renderer::CloseMapReaches(
     const std::vector<SceneDrawCommand> &draws, const CameraView &camera) const
 {
 	const glm::dvec3 forward = camera.orientation * glm::dvec3{0.0, 0.0, -1.0};
-	const double end = m_frameCascades.cascades[kCloseShadowMap].split;
+	const double end = m_pView->frameCascades.cascades[kCloseShadowMap].split;
 	const auto closeShadowed = [this](const Model &model)
 	{
 		const ModelLod &finest = model.m_lods.front();
@@ -4878,7 +4957,7 @@ bool Renderer::CloseMapReaches(
 	};
 
 	// Of what the GPU chooses, wherever it stands.
-	for (const StillRenderer::Run *pRun : m_pStills->Runs())
+	for (const StillRenderer::Run *pRun : m_pView->pStills->Runs())
 		if (pRun->look.closeShadowed)
 			return true;
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
@@ -4890,7 +4969,7 @@ bool Renderer::CloseMapReaches(
 		const double along = glm::dot(draw.bounds.centre, forward);
 		if (along - radius >= end || along + radius <= 0.0)
 			continue;
-		if (const MaterialBinding *material = m_drawMaterials[drawIndex]; material != nullptr)
+		if (const MaterialBinding *material = m_pView->drawMaterials[drawIndex]; material != nullptr)
 		{
 			if (material->closeShadowed)
 				return true;
@@ -4906,31 +4985,33 @@ bool Renderer::CloseMapReaches(
 void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const CameraView &camera)
 {
 	const bool viewed = m_paths.rayTracing.enabled && (m_checkRays || m_debugView == DebugView::Rays);
-	const bool sun = m_frameShadows;
+	const bool sun = m_pView->frameShadows;
 	const bool reflections = m_paths.rayReflections.enabled;
-	const bool shadows = m_paths.rayShadows.enabled && (sun || m_frameLightsCast || reflections);
+	const bool shadows = m_paths.rayShadows.enabled && (sun || m_pView->frameLightsCast || reflections);
 	const bool occlusion = m_paths.rayOcclusion.enabled && m_ambientOcclusion;
 	if (m_pRays && (viewed || shadows || occlusion || m_frameFillsProbes))
-		m_pRays->Gather(draws, m_drawMaterials, m_pStills->Traced());
+		m_pRays->Gather(draws, m_pView->drawMaterials, m_pView->pStills->Traced());
 
-	m_frameRayShadows = shadows && m_debugView != DebugView::ShadowCascades;
-	m_frameRayReflections = m_frameRayShadows && reflections;
-	m_frameRayOcclusion = occlusion;
-	m_frameRays = m_pRays && (viewed || m_frameRayShadows || m_frameRayOcclusion || m_frameFillsProbes);
-	m_frameFirstMap = m_frameRayShadows ? kCloseShadowMap : 0;
-	if (m_frameRayShadows)
-		m_frameShadows = sun && CloseMapReaches(draws, camera);
-	m_frameStats.raySun = m_frameRayShadows && sun;
-	m_lastSoftShadows = m_frameSoftShadows;
-	m_frameSoftShadows = m_paths.softShadows.enabled && m_frameStats.raySun && m_frameHistory;
-	m_frameStats.softSun = m_frameSoftShadows;
-	m_frameStats.rayLights = m_frameRayShadows && m_frameLightsCast;
-	m_lastSoftLamps = m_frameSoftLamps;
-	m_frameSoftLamps =
-	    m_paths.softShadows.enabled && m_frameRayShadows && m_frameLampsSized && m_frameHistory;
-	m_frameStats.softLights = m_frameSoftLamps;
-	m_frameStats.rayOcclusion = m_frameRayOcclusion;
-	m_frameStats.rayReflections = m_frameRayReflections;
+	m_pView->frameRayShadows = shadows && m_debugView != DebugView::ShadowCascades;
+	m_pView->frameRayReflections = m_pView->frameRayShadows && reflections;
+	m_pView->frameRayOcclusion = occlusion;
+	m_pView->frameRays = m_pRays && (viewed || m_pView->frameRayShadows || m_pView->frameRayOcclusion ||
+	                                 m_frameFillsProbes);
+	m_pView->frameFirstMap = m_pView->frameRayShadows ? kCloseShadowMap : 0;
+	if (m_pView->frameRayShadows)
+		m_pView->frameShadows = sun && CloseMapReaches(draws, camera);
+	m_frameStats.raySun = m_pView->frameRayShadows && sun;
+	m_pView->lastSoftShadows = m_pView->frameSoftShadows;
+	m_pView->frameSoftShadows =
+	    m_paths.softShadows.enabled && m_frameStats.raySun && m_pView->frameHistory;
+	m_frameStats.softSun = m_pView->frameSoftShadows;
+	m_frameStats.rayLights = m_pView->frameRayShadows && m_pView->frameLightsCast;
+	m_pView->lastSoftLamps = m_pView->frameSoftLamps;
+	m_pView->frameSoftLamps = m_paths.softShadows.enabled && m_pView->frameRayShadows &&
+	                          m_pView->frameLampsSized && m_pView->frameHistory;
+	m_frameStats.softLights = m_pView->frameSoftLamps;
+	m_frameStats.rayOcclusion = m_pView->frameRayOcclusion;
+	m_frameStats.rayReflections = m_pView->frameRayReflections;
 	const auto report = [](std::string &last, const char *what, std::string how)
 	{
 		if (how == last)
@@ -4941,27 +5022,29 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	if (m_rayShadows && sun)
 		report(
 		    m_sunShadowsBy, "sun's shadows",
-		    m_frameRayShadows             ? m_paths.softShadows.enabled ? "by rays, soft" : "by rays"
+		    m_pView->frameRayShadows      ? m_paths.softShadows.enabled ? "by rays, soft" : "by rays"
 		    : !m_paths.rayShadows.enabled ? "by the cascades: " + m_paths.rayShadows.why
 		                                  : "by the cascades, which their debug view shows");
-	if (m_frameLightsCast)
+	if (m_pView->frameLightsCast)
 		report(
 		    m_lightShadowsBy, "local lights' shadows",
-		    m_frameRayShadows
-		        ? m_paths.softShadows.enabled && m_frameLampsSized ? "by rays, soft" : "by rays"
+		    m_pView->frameRayShadows
+		        ? m_paths.softShadows.enabled && m_pView->frameLampsSized ? "by rays, soft" : "by rays"
 		    : !m_paths.rayShadows.enabled
 		        ? "none, though lights ask for them: " + m_paths.rayShadows.why
 		        : "none, in the cascades' debug view");
 	if (m_rayReflections)
 		report(
 		    m_reflectionsBy, "reflections",
-		    m_frameRayReflections ? m_paths.glossyReflections.enabled ? "by rays, glossy" : "by rays"
-		    : !reflections        ? "of the environment: " + m_paths.rayReflections.why
-		                          : "of the environment, in the cascades' debug view");
+		    m_pView->frameRayReflections
+		        ? m_paths.glossyReflections.enabled ? "by rays, glossy" : "by rays"
+		    : !reflections ? "of the environment: " + m_paths.rayReflections.why
+		                   : "of the environment, in the cascades' debug view");
 	if (m_rayOcclusion && m_ambientOcclusion)
 		report(
 		    m_occlusionBy, "ambient occlusion",
-		    m_frameRayOcclusion ? "by rays" : "by the screen's depth: " + m_paths.rayOcclusion.why);
+		    m_pView->frameRayOcclusion ? "by rays"
+		                               : "by the screen's depth: " + m_paths.rayOcclusion.why);
 }
 
 
@@ -4971,9 +5054,9 @@ void Renderer::WriteMaterials(
 {
 	// What each draw's streamed textures are wanted by (docs/rendering.md, "Streaming textures").
 	const TexelView texelView = MakeTexelView(
-	    camera, static_cast<double>(m_pSwapchain->GetExtents().width),
-	    static_cast<double>(m_pSwapchain->GetExtents().height));
-	m_drawMaterials.assign(draws.size(), nullptr);
+	    camera, static_cast<double>(m_pView->targets.extent.width),
+	    static_cast<double>(m_pView->targets.extent.height));
+	m_pView->drawMaterials.assign(draws.size(), nullptr);
 	m_modelPixels.clear();
 	m_pictures.clear();
 	std::vector<std::size_t> coming;
@@ -4986,17 +5069,17 @@ void Renderer::WriteMaterials(
 		TexelPixels pixels{TexelPixelsOf(texelView, draw.bounds, transform), 0.0};
 
 		// The cascades it casts into, as the shadow pass picks them (WriteInstances).
-		if (m_frameShadows)
-			for (const ShadowCascade &cascade : m_frameCascades.cascades)
+		if (m_pView->frameShadows)
+			for (const ShadowCascade &cascade : m_pView->frameCascades.cascades)
 				if (draw.Skinned() || CastsInto(cascade, draw.bounds))
 					pixels.cast = std::max(pixels.cast, CascadeTexelPixels(cascade, transform));
 		if (draw.material != nullptr && !draw.material->empty())
-			m_drawMaterials[drawIndex] = m_pMaterials->Resolve(
+			m_pView->drawMaterials[drawIndex] = m_pMaterials->Resolve(
 			    *draw.material, *draw.model, time, m_materialParameters, pixels.view, pixels.cast);
 
 		// Not in a settled run, whose frames hang on no pipeline and so go on as they were recorded:
 		// there it draws with its model's own meanwhile.
-		if (!m_pPipelines->Settled() && m_drawMaterials[drawIndex] == nullptr &&
+		if (!m_pPipelines->Settled() && m_pView->drawMaterials[drawIndex] == nullptr &&
 		    draw.material != nullptr && !draw.material->empty() &&
 		    !m_pMaterials->Prefetch(*draw.material))
 		{
@@ -5011,12 +5094,12 @@ void Renderer::WriteMaterials(
 				    texture != kNoTexture && place.brightness > 0.0f)
 					m_shownScreens.push_back({place.place, texture, place.brightness});
 			if (const MaterialBinding *pOwn = m_pMaterials->ResolveScreen(
-			        m_drawMaterials[drawIndex] != nullptr ? draw.material : nullptr, *draw.model,
+			        m_pView->drawMaterials[drawIndex] != nullptr ? draw.material : nullptr, *draw.model,
 			        m_shownScreens, time, m_materialParameters, pixels.view, pixels.cast);
 			    pOwn != nullptr)
-				m_drawMaterials[drawIndex] = pOwn;
+				m_pView->drawMaterials[drawIndex] = pOwn;
 		}
-		if (m_drawMaterials[drawIndex] == nullptr)
+		if (m_pView->drawMaterials[drawIndex] == nullptr)
 		{
 			TexelPixels &most = m_modelPixels[draw.model];
 			most.view = std::max(most.view, pixels.view);
@@ -5034,10 +5117,10 @@ void Renderer::WriteMaterials(
 			if (std::ranges::binary_search(coming, drawIndex))
 				continue;
 			draws[kept] = draws[drawIndex];
-			m_drawMaterials[kept++] = m_drawMaterials[drawIndex];
+			m_pView->drawMaterials[kept++] = m_pView->drawMaterials[drawIndex];
 		}
 		draws.resize(kept);
-		m_drawMaterials.resize(kept);
+		m_pView->drawMaterials.resize(kept);
 	}
 
 	// A draw with no material of its own to draw, or one that failed, draws its model's, which are
@@ -5064,7 +5147,7 @@ void Renderer::WriteMaterials(
 	// None of what the GPU chooses is masked, whose shadow alone would sample a texture.
 	{
 		ZoneScopedN("render.stills");
-		const std::span<const StillRenderer::Run *const> runs = m_pStills->Runs();
+		const std::span<const StillRenderer::Run *const> runs = m_pView->pStills->Runs();
 		m_stillPixels.resize(runs.size());
 		m_workers.ParallelFor(
 		    runs.size(), kRunsAChunk,
@@ -5074,7 +5157,7 @@ void Renderer::WriteMaterials(
 			    {
 				    // A model has the most of its runs, so one after another of it starts from there.
 				    const bool follows = run != begin && runs[run]->model == runs[run - 1]->model;
-				    m_stillPixels[run] = m_pStills->TexelPixels(
+				    m_stillPixels[run] = m_pView->pStills->TexelPixels(
 				        *runs[run], texelView, follows ? m_stillPixels[run - 1] : 0.0);
 			    }
 		    });
@@ -5087,11 +5170,11 @@ void Renderer::WriteMaterials(
 		}
 	}
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
-		if (draws[drawIndex].model != nullptr && m_drawMaterials[drawIndex] == nullptr)
+		if (draws[drawIndex].model != nullptr && m_pView->drawMaterials[drawIndex] == nullptr)
 			place(draws[drawIndex].model);
-	for (const StillRenderer::Run *pRun : m_pStills->Runs())
+	for (const StillRenderer::Run *pRun : m_pView->pStills->Runs())
 		place(pRun->model);
-	m_pStills->Dress([this](const Model &model) { return StillLook(model); });
+	m_pView->pStills->Dress([this](const Model &model) { return StillLook(model); });
 
 	// The particles' pictures, each placed once a frame, whether or not anything is alive to show it,
 	// so a burst's is in by its cue.
@@ -5104,17 +5187,16 @@ void Renderer::WriteMaterials(
 			    emitter.material,
 			    m_pMaterials->ResolvePicture(emitter.material, time, m_materialParameters));
 	ResolveDecals(registry, time);
-	const VkExtent2D extent = m_pSwapchain->GetExtents();
-	m_pPlants->Collect(
-	    m_currentFrame, m_plantDetail, registry, camera,
+	const VkExtent2D extent = m_pView->targets.extent;
+	m_pView->pPlants->Collect(
+	    m_pView->turn, m_plantDetail, registry, camera,
 	    double{static_cast<float>(extent.width) / static_cast<float>(std::max(extent.height, 1u))},
 	    time, m_materialParameters);
 	m_pMaterials->PlanTextures();
 	if (m_materialParameters.size() > std::numeric_limits<uint32_t>::max())
 		throw std::runtime_error("The frame's material parameters exceed the Vulkan draw offset range");
 	const VkDeviceSize bytes = m_materialParameters.size() * sizeof(glm::vec4);
-	EnsureCapacity(
-	    frame, frame.materials, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "material-parameters");
+	EnsureCapacity(frame.materials, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "material-parameters");
 	if (bytes != 0)
 		m_pDeviceContext->WriteBuffer(frame.materials, m_materialParameters.data(), bytes);
 }
@@ -5136,7 +5218,7 @@ std::vector<Scene::ScreenHandle> Renderer::SeenScreens() const
 std::optional<std::uint32_t> Renderer::DrawnLevel(entt::entity entity) const
 {
 	const EntityLevel *found = Core::FindSorted(
-	    m_drawnLevels, entt::to_integral(entity),
+	    m_pView->drawnLevels, entt::to_integral(entity),
 	    [](const EntityLevel &entry) { return entt::to_integral(entry.entity); });
 	if (!found)
 		return std::nullopt;
@@ -5153,7 +5235,7 @@ std::size_t Renderer::ReloadChangedPrograms()
 	// no submission reads the sets rewritten.
 	const Environment::Rebuilt baked = m_pEnvironment->ProgramsRebuilt(rebuilt);
 	if (baked.tables)
-		for (FrameData &frame : m_frames)
+		for (ViewFrame &frame : m_pView->frames)
 			WriteFrameSet(frame);
 	m_environmentStale = m_environmentStale || baked.cubes;
 
@@ -5162,7 +5244,7 @@ std::size_t Renderer::ReloadChangedPrograms()
 	const auto named = [&](const char *program)
 	{ return std::ranges::find(rebuilt, program) != rebuilt.end(); };
 	if (named("cluster_bounds"))
-		m_clusterBoundsView.reset();
+		m_pView->clusterBoundsView.reset();
 	if (named("overlay") || named("overlay_gradient") || named("overlay_filter"))
 		m_pScreens->DrawAgain();
 	return rebuilt.size() + m_pMaterials->ReloadChangedPrograms(rebuilt);
@@ -5177,13 +5259,13 @@ void Renderer::SetFadeInSeconds(float seconds)
 	// Each draw fading in, each change of level and each meshlet cut cross-fading, is placed back in
 	// time so it is as far in at the new length; at 0 it is whole. One already whole is latched
 	// (SelectLods), and one not yet drawn has no time.
-	for (EntityLod &entry : m_entityLods)
+	for (EntityLod &entry : m_pView->entityLods)
 	{
 		entry.shown = RetimeFade(entry.shown, m_presentationTime, m_fadeInSeconds, seconds);
 		entry.change.changed =
 		    RetimeFade(entry.change.changed, m_presentationTime, m_fadeInSeconds, seconds);
 	}
-	m_pStills->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
+	m_pView->pStills->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
 	m_pModels->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
 	m_pMaterials->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
 	m_fadeInSeconds = seconds;
@@ -5245,6 +5327,7 @@ bool Renderer::Render(
     std::span<const ScreenSource> screens, double presentationTime)
 {
 	FrameData &frame = m_frames[m_currentFrame];
+	ViewFrame &viewFrame = m_pView->Frame();
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	{
 		const Profile::ScopedEvent event{kDeviceWaits, "the frame before"};
@@ -5274,7 +5357,7 @@ bool Renderer::Render(
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
 	if (m_pRays)
 		m_pRays->BeginFrame(m_frameNumber);
-	m_pStills->BeginFrame(m_frameNumber, m_currentFrame);
+	m_pView->pStills->BeginFrame(m_frameNumber, m_pView->turn);
 	ReadSlot(m_currentFrame);
 
 	const bool offscreen = m_pSwapchain->IsOffscreen();
@@ -5368,11 +5451,11 @@ bool Renderer::Render(
 	if (sceneReplaced)
 	{
 		m_particlePool.Clear();
-		m_entityLods.clear();
-		m_groupLevels.clear();
-		m_drawCollection.standIns.clear();
-		m_pStills->Clear();
-		m_lastView.reset();
+		m_pView->entityLods.clear();
+		m_pView->groupLevels.clear();
+		m_pView->drawCollection.standIns.clear();
+		m_pView->pStills->Clear();
+		m_pView->lastView.reset();
 	}
 	const double seconds =
 	    m_lastPresentationTime ? std::max(presentationTime - *m_lastPresentationTime, 0.0) : 0.0;
@@ -5393,20 +5476,22 @@ bool Renderer::Render(
 		    m_frameShowsWhole || m_fadeInSeconds == 0.0f
 		        ? 1.0f
 		        : static_cast<float>(seconds) / m_fadeInSeconds,
-		    *m_pModels, m_workers, m_drawCollection, byGpu);
+		    *m_pModels, m_workers, m_pView->drawCollection, byGpu);
 	}
-	m_pStills->Collect(
-	    m_drawCollection.things, camera.position, presentationTime,
+	m_pView->pStills->Collect(
+	    m_pView->drawCollection.things, camera.position, presentationTime,
 	    m_frameShowsWhole ? kShownWhole : presentationTime, m_fadeInSeconds);
 
 	// The levels of detail are chosen in the view's pixels; an entity's authored levels first, of
 	// which only the one its distance picks is drawn, deformed or shadowed.
-	m_frameLods = MakeLodSelection(
-	    camera, double{static_cast<float>(m_pSwapchain->GetExtents().height)}, double{m_lodThreshold});
-	m_lastGroupLevels.swap(m_groupLevels);
-	SelectAuthoredLevels(m_drawCollection.draws, m_frameLods, m_lastGroupLevels, m_groupLevels);
-	const std::vector<SceneDrawCommand> &draws = m_drawCollection.draws;
-	FinestDrawnLevels(draws, m_drawnLevels);
+	m_pView->frameLods = MakeLodSelection(
+	    camera, double{static_cast<float>(m_pView->targets.extent.height)}, double{m_lodThreshold});
+	m_pView->lastGroupLevels.swap(m_pView->groupLevels);
+	SelectAuthoredLevels(
+	    m_pView->drawCollection.draws, m_pView->frameLods, m_pView->lastGroupLevels,
+	    m_pView->groupLevels);
+	const std::vector<SceneDrawCommand> &draws = m_pView->drawCollection.draws;
+	FinestDrawnLevels(draws, m_pView->drawnLevels);
 	UpdateEnvironment(scene.Registry(), sceneReplaced, camera, draws);
 	UpdateGrade(scene.Registry(), seconds);
 
@@ -5418,37 +5503,38 @@ bool Renderer::Render(
 		    presentationTime, m_frameShowsWhole ? kShownWhole : presentationTime, m_fadeInSeconds);
 		m_pMaterials->SetCalm(m_reduceFlashing);
 		m_pScreens->Follow(screens, m_frameNumber);
-		WriteMaterials(frame, scene.Registry(), m_drawCollection.draws, camera, presentationTime);
+		WriteMaterials(
+		    frame, scene.Registry(), m_pView->drawCollection.draws, camera, presentationTime);
 	}
 	if (sceneReplaced)
 	{
-		m_sceneExposure.reset();
+		m_pView->sceneExposure.reset();
 		m_pModels->ReleaseUnresolved();
 		m_pMaterials->ReleaseUnresolved();
 	}
 	{
 		ZoneScopedN("render.write");
-		WriteFrame(frame, scene.Registry(), camera, draws, seconds);
+		WriteFrame(viewFrame, scene.Registry(), camera, draws, seconds);
 	}
 	if (!screens.empty())
 		PrepareScreens();
-	WriteMotions(frame, draws);
+	WriteMotions(viewFrame, draws);
 	m_testedLineVertices = WriteLines(frame, debugDraw, camera.position);
-	if (m_checkClusters && frame.gridReadback.handle == VK_NULL_HANDLE)
+	if (m_checkClusters && viewFrame.gridReadback.handle == VK_NULL_HANDLE)
 	{
 		const std::string slot = std::to_string(m_currentFrame);
-		frame.gridReadback = m_pDeviceContext->CreateBuffer(
-		    m_clusterGrid.size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
+		viewFrame.gridReadback = m_pDeviceContext->CreateBuffer(
+		    m_pView->clusterGrid.size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
 		    "cluster-grid-readback-" + slot);
-		frame.indexReadback = m_pDeviceContext->CreateBuffer(
-		    m_lightIndices.size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
+		viewFrame.indexReadback = m_pDeviceContext->CreateBuffer(
+		    m_pView->lightIndices.size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
 		    "light-indices-readback-" + slot);
 	}
-	if (frame.exposureReadback.handle == VK_NULL_HANDLE)
-		frame.exposureReadback = m_pDeviceContext->CreateBuffer(
+	if (viewFrame.exposureReadback.handle == VK_NULL_HANDLE)
+		viewFrame.exposureReadback = m_pDeviceContext->CreateBuffer(
 		    kExposureReadBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
 		    "exposure-readback-" + std::to_string(m_currentFrame));
-	m_pOverlay->Prepare(m_currentFrame, overlay, m_targets.extent);
+	m_pOverlay->Prepare(m_currentFrame, overlay, m_pView->targets.extent);
 	frame.reads = ReadsBack();
 	if (frame.reads)
 	{
@@ -5505,8 +5591,8 @@ void Renderer::PrepareScreens()
 		if (pMaterial != nullptr && pMaterial->screen != kNoTexture)
 			m_seenScreens.push_back(pMaterial->screen);
 	};
-	std::ranges::for_each(m_viewBatches, see);
-	for (const SortedBatch &sorted : m_transparentBatches)
+	std::ranges::for_each(m_pView->viewBatches, see);
+	for (const SortedBatch &sorted : m_pView->transparentBatches)
 		if (!sorted.particles)
 			see(sorted.batch);
 	m_frameStats.screensDrawn = m_pScreens->Prepare(m_currentFrame, m_seenScreens);
@@ -5542,6 +5628,7 @@ bool Renderer::Present()
 		throw std::runtime_error("failed to present swap chain image");
 
 	m_currentFrame = (m_currentFrame + 1) % kFramesInFlight;
+	m_pView->turn = (m_pView->turn + 1) % kViewTurns;
 	++m_frameNumber;
 	if (outOfDate)
 	{
@@ -5555,6 +5642,7 @@ bool Renderer::Present()
 void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 {
 	const VkCommandBuffer commandBuffer = frame.commandBuffer;
+	ViewFrame &viewFrame = m_pView->Frame();
 	if (vkResetCommandBuffer(commandBuffer, 0) != VK_SUCCESS)
 		throw std::runtime_error("failed to reset command buffer");
 	VkCommandBufferBeginInfo beginInfo{};
@@ -5582,75 +5670,80 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	std::vector<BoundResource> bound(m_passes.ResourceCount());
 	bound[m_shadowMapResource.index] = {m_shadowMap.handle, VK_IMAGE_ASPECT_DEPTH_BIT};
 	bound[m_canopyResource.index] = {m_canopyImage.handle, VK_IMAGE_ASPECT_COLOR_BIT};
-	bound[m_sceneColourResource.index] = {m_targets.sceneColour.handle, VK_IMAGE_ASPECT_COLOR_BIT};
-	bound[m_depthResource.index] = {m_targets.depth.handle, VK_IMAGE_ASPECT_DEPTH_BIT};
-	bound[m_stencilResource.index] = {m_targets.depth.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
-	bound[m_normalsResource.index] = {m_targets.normals.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
-	bound[m_objectIdsResource.index] = {m_targets.objectIds.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
-	bound[m_depthCopyResource.index] = {m_targets.depthCopy.handle, VK_IMAGE_ASPECT_DEPTH_BIT};
-	bound[m_stencilCopyResource.index] = {m_targets.depthCopy.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
-	bound[m_accessResource.index] = {m_targets.access.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_sceneColourResource.index] = {
+	    m_pView->targets.sceneColour.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_depthResource.index] = {m_pView->targets.depth.handle, VK_IMAGE_ASPECT_DEPTH_BIT};
+	bound[m_stencilResource.index] = {m_pView->targets.depth.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
+	bound[m_normalsResource.index] = {m_pView->targets.normals.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_objectIdsResource.index] = {
+	    m_pView->targets.objectIds.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_depthCopyResource.index] = {m_pView->targets.depthCopy.handle, VK_IMAGE_ASPECT_DEPTH_BIT};
+	bound[m_stencilCopyResource.index] = {
+	    m_pView->targets.depthCopy.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
+	bound[m_accessResource.index] = {m_pView->targets.access.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_accessBlurredResource.index] = {
-	    m_targets.accessBlurred.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	    m_pView->targets.accessBlurred.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 		bound[m_bloomResources[level].index] = {
-		    m_targets.bloom[level].image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+		    m_pView->targets.bloom[level].image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	for (std::uint32_t index = 0; index < 2; ++index)
 		bound[m_floodResources[index].index] = {
-		    m_targets.flood[index].image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+		    m_pView->targets.flood[index].image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_depthOfFieldResource.index] = {
-	    m_targets.depthOfField.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
-	bound[m_hdrResource.index] = {Hdr(m_currentFrame).image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
-	bound[m_motionResource.index] = {m_targets.motion.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
-	bound[m_lastDepthsResource.index] = {VK_NULL_HANDLE, 0, m_targets.lastDepths.handle};
+	    m_pView->targets.depthOfField.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_hdrResource.index] = {Hdr(m_pView->turn).image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_motionResource.index] = {m_pView->targets.motion.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_lastDepthsResource.index] = {VK_NULL_HANDLE, 0, m_pView->targets.lastDepths.handle};
 	if (m_softShadows)
 	{
 		const auto bind = [&](PassResource resource, const Target &target)
 		{ bound[resource.index] = {target.image.handle, VK_IMAGE_ASPECT_COLOR_BIT}; };
-		bind(m_shadowRaysResource, m_targets.shadowRays);
-		bind(m_shadowTilesResource, m_targets.shadowTiles);
-		bind(m_shadowHistoryResource, m_targets.shadowHistory[m_currentFrame]);
-		bind(m_maskAcrossResource, m_targets.maskAcross);
-		bind(m_sunMaskResource, m_targets.sunMask);
-		bind(m_lampsResource, m_targets.lamps[m_currentFrame]);
-		bind(m_lampHistoryResource, m_targets.lampHistory[m_currentFrame]);
-		bind(m_lampMaskResource, m_targets.lampMask);
+		bind(m_shadowRaysResource, m_pView->targets.shadowRays);
+		bind(m_shadowTilesResource, m_pView->targets.shadowTiles);
+		bind(m_shadowHistoryResource, m_pView->targets.shadowHistory[m_pView->turn]);
+		bind(m_maskAcrossResource, m_pView->targets.maskAcross);
+		bind(m_sunMaskResource, m_pView->targets.sunMask);
+		bind(m_lampsResource, m_pView->targets.lamps[m_pView->turn]);
+		bind(m_lampHistoryResource, m_pView->targets.lampHistory[m_pView->turn]);
+		bind(m_lampMaskResource, m_pView->targets.lampMask);
 	}
 	if (m_glossyReflections)
 	{
 		const auto bind = [&](PassResource resource, const Target &target)
 		{ bound[resource.index] = {target.image.handle, VK_IMAGE_ASPECT_COLOR_BIT}; };
-		bind(m_glossyPixelsResource, m_targets.glossyPixels);
-		bind(m_glossyRaysResource, m_targets.glossyRays);
-		bind(m_glossyWeightsResource, m_targets.glossyWeights);
-		bind(m_glossyTilesResource, m_targets.glossyTiles[m_currentFrame]);
-		bind(m_glossyLightResource, m_targets.glossyLight[m_currentFrame]);
-		bind(m_glossySurfacesResource, m_targets.glossySurfaces[m_currentFrame]);
+		bind(m_glossyPixelsResource, m_pView->targets.glossyPixels);
+		bind(m_glossyRaysResource, m_pView->targets.glossyRays);
+		bind(m_glossyWeightsResource, m_pView->targets.glossyWeights);
+		bind(m_glossyTilesResource, m_pView->targets.glossyTiles[m_pView->turn]);
+		bind(m_glossyLightResource, m_pView->targets.glossyLight[m_pView->turn]);
+		bind(m_glossySurfacesResource, m_pView->targets.glossySurfaces[m_pView->turn]);
 	}
-	bound[m_opaqueCopyResource.index] = {m_targets.opaqueCopy.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_opaqueCopyResource.index] = {m_pView->targets.opaqueCopy.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_swapchainResource.index] = {m_pSwapchain->GetImage(imageIndex), VK_IMAGE_ASPECT_COLOR_BIT};
-	bound[m_uiStencilResource.index] = {m_targets.uiStencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
-	bound[m_clusterBoundsResource.index] = {VK_NULL_HANDLE, 0, m_clusterBounds.handle};
-	bound[m_clusterGridResource.index] = {VK_NULL_HANDLE, 0, m_clusterGrid.handle};
-	bound[m_exposureResource.index] = {VK_NULL_HANDLE, 0, m_exposure.handle};
-	bound[m_lightIndicesResource.index] = {VK_NULL_HANDLE, 0, m_lightIndices.handle};
-	bound[m_decalClustersResource.index] = {VK_NULL_HANDLE, 0, m_decalClusters.handle};
+	bound[m_uiStencilResource.index] = {m_uiStencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
+	bound[m_clusterBoundsResource.index] = {VK_NULL_HANDLE, 0, m_pView->clusterBounds.handle};
+	bound[m_clusterGridResource.index] = {VK_NULL_HANDLE, 0, m_pView->clusterGrid.handle};
+	bound[m_exposureResource.index] = {VK_NULL_HANDLE, 0, m_pView->exposure.handle};
+	bound[m_lightIndicesResource.index] = {VK_NULL_HANDLE, 0, m_pView->lightIndices.handle};
+	bound[m_decalClustersResource.index] = {VK_NULL_HANDLE, 0, m_pView->decalClusters.handle};
 	bound[m_particlesResource.index] = {VK_NULL_HANDLE, 0, m_particles.handle};
 	bound[m_particleOrderResource.index] = {VK_NULL_HANDLE, 0, m_particleOrder.handle};
 	bound[m_deformedResource.index] = {VK_NULL_HANDLE, 0, frame.deformed.handle};
 	if (m_meshlets)
-		bound[m_pyramidResource.index] = {VK_NULL_HANDLE, 0, frame.pyramid.handle};
+		bound[m_pyramidResource.index] = {VK_NULL_HANDLE, 0, viewFrame.pyramid.handle};
 	if (m_pRays)
 		bound[m_structuresResource.index] = {.allMemory = true};
 
-	if (std::exchange(m_opaqueCopyFresh, false) && m_targets.opaqueCopy.handle != VK_NULL_HANDLE)
+	if (std::exchange(m_pView->opaqueCopyFresh, false) &&
+	    m_pView->targets.opaqueCopy.handle != VK_NULL_HANDLE)
 		RecordImageBarrier(
-		    commandBuffer, m_targets.opaqueCopy.handle,
-		    {VK_IMAGE_ASPECT_COLOR_BIT, 0, m_targets.opaqueCopyLevels, 0, 1}, VK_IMAGE_LAYOUT_UNDEFINED,
-		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-		    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+		    commandBuffer, m_pView->targets.opaqueCopy.handle,
+		    {VK_IMAGE_ASPECT_COLOR_BIT, 0, m_pView->targets.opaqueCopyLevels, 0, 1},
+		    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+		    VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+		    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
-	if (std::exchange(m_historyFresh, false))
+	if (std::exchange(m_pView->historyFresh, false))
 	{
 		const auto ready = [&](VkImage image)
 		{
@@ -5660,22 +5753,24 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			    VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
 			    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 		};
-		const std::uint32_t other = (m_currentFrame + 1) % kFramesInFlight;
+		const std::uint32_t other = (m_pView->turn + 1) % kViewTurns;
 		ready(Hdr(other).image.handle);
 		if (m_softShadows)
 			for (const auto *images :
-			     {&m_targets.shadowHistory, &m_targets.lampHistory, &m_targets.lamps})
+			     {&m_pView->targets.shadowHistory, &m_pView->targets.lampHistory,
+			      &m_pView->targets.lamps})
 				ready((*images)[other].image.handle);
 		if (m_glossyReflections)
 			for (const auto *images :
-			     {&m_targets.glossyTiles, &m_targets.glossyLight, &m_targets.glossySurfaces})
+			     {&m_pView->targets.glossyTiles, &m_pView->targets.glossyLight,
+			      &m_pView->targets.glossySurfaces})
 				ready((*images)[other].image.handle);
 	}
 
-	const Plans &plans = (m_frameRays ? m_rayPlans : m_plans).at(m_frameLandings ? 1 : 0);
-	const PassPlan &plan = m_frameRefraction ? plans.refraction
-	                       : m_frameSoft     ? plans.soft
-	                                         : plans.plain;
+	const Plans &plans = (m_pView->frameRays ? m_rayPlans : m_plans).at(m_frameLandings ? 1 : 0);
+	const PassPlan &plan = m_pView->frameRefraction ? plans.refraction
+	                       : m_pView->frameSoft     ? plans.soft
+	                                                : plans.plain;
 	for (const PlannedPass &planned : plan.passes)
 	{
 		RecordBarriers(commandBuffer, planned.barriers, bound);
@@ -5693,144 +5788,145 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		else if (planned.pass == m_canopyPass)
 			RecordCanopy(frame, commandBuffer);
 		else if (planned.pass == m_deformPass)
-			RecordDeform(frame, commandBuffer);
+			RecordDeform(viewFrame, commandBuffer);
 		else if (planned.pass == m_structuresPass)
 		{
-			if (m_frameRays)
+			if (m_pView->frameRays)
 				m_pRays->RecordStructures(commandBuffer);
 		}
 		else if (planned.pass == m_probesPass)
 		{
 			if (m_frameFillsProbes)
 				m_pProbes->Record(
-				    commandBuffer, frame.frameSet, m_pMaterials->GetTextureSet(),
+				    commandBuffer, viewFrame.frameSet, m_pMaterials->GetTextureSet(),
 				    m_pRays->Set(m_currentFrame));
 		}
 		else if (planned.pass == m_rayCheckPass)
 		{
-			if (m_frameRays && m_checkRays)
+			if (m_pView->frameRays && m_checkRays)
 				m_pRays->RecordCheck(
-				    m_currentFrame, commandBuffer, frame.frameSet, m_targets.extent,
-				    kPixelCentre - m_jitter);
+				    m_currentFrame, commandBuffer, viewFrame.frameSet, m_pView->targets.extent,
+				    kPixelCentre - m_pView->jitter);
 		}
 		else if (planned.pass == m_lightCopyPass)
 		{
-			if (m_frameParticleLight)
+			if (m_pView->frameParticleLight)
 				RecordFrameCopy(commandBuffer);
 		}
 		else if (planned.pass == m_particleLightPass)
 		{
-			if (m_frameParticleLight)
-				RecordParticleLight(frame, commandBuffer);
+			if (m_pView->frameParticleLight)
+				RecordParticleLight(viewFrame, commandBuffer);
 		}
 		else if (planned.pass == m_raysViewPass)
 		{
-			if (m_frameRays && m_debugView == DebugView::Rays)
+			if (m_pView->frameRays && m_debugView == DebugView::Rays)
 				m_pRays->RecordView(
-				    m_currentFrame, commandBuffer, frame.frameSet, Hdr(m_currentFrame).view,
-				    m_targets.extent);
+				    m_currentFrame, commandBuffer, viewFrame.frameSet, Hdr(m_pView->turn).view,
+				    m_pView->targets.extent);
 		}
 		else if (planned.pass == m_shadowPass)
-			RecordShadows(frame, commandBuffer);
+			RecordShadows(viewFrame, commandBuffer);
 		else if (planned.pass == m_stillThingsPass)
-			m_pStills->Record(commandBuffer);
+			m_pView->pStills->Record(commandBuffer);
 		else if (planned.pass == m_prepassPass)
 			RecordDepthPrepass(
-			    frame, commandBuffer,
-			    m_frameOcclusion ? MeshletOcclusion::Early : MeshletOcclusion::Off);
+			    viewFrame, commandBuffer,
+			    m_pView->frameOcclusion ? MeshletOcclusion::Early : MeshletOcclusion::Off);
 		else if (planned.pass == m_pyramidPass)
-			RecordDepthPyramid(frame, commandBuffer);
+			RecordDepthPyramid(viewFrame, commandBuffer);
 		else if (planned.pass == m_latePrepassPass)
 		{
-			if (m_frameOcclusion)
-				RecordDepthPrepass(frame, commandBuffer, MeshletOcclusion::Late);
+			if (m_pView->frameOcclusion)
+				RecordDepthPrepass(viewFrame, commandBuffer, MeshletOcclusion::Late);
 		}
 		else if (planned.pass == m_plantPlacePass)
-			m_pPlants->RecordPlacement(commandBuffer, frame.frameSet, m_pMaterials->GetTextureSet());
+			m_pView->pPlants->RecordPlacement(
+			    commandBuffer, viewFrame.frameSet, m_pMaterials->GetTextureSet());
 		else if (planned.pass == m_plantPrepassPass)
 		{
-			if (m_pPlants->Patches() != 0)
-				RecordDepthPrepass(frame, commandBuffer, MeshletOcclusion::Late, true);
+			if (m_pView->pPlants->Patches() != 0)
+				RecordDepthPrepass(viewFrame, commandBuffer, MeshletOcclusion::Late, true);
 		}
 		else if (planned.pass == m_clusterResetPass)
 		{
-			vkCmdFillBuffer(commandBuffer, m_lightIndices.handle, 0, sizeof(uint32_t), 0);
-			if (m_frameDecals != 0)
-				vkCmdFillBuffer(commandBuffer, m_decalClusters.handle, 0, sizeof(uint32_t), 0);
+			vkCmdFillBuffer(commandBuffer, m_pView->lightIndices.handle, 0, sizeof(uint32_t), 0);
+			if (m_pView->frameDecals != 0)
+				vkCmdFillBuffer(commandBuffer, m_pView->decalClusters.handle, 0, sizeof(uint32_t), 0);
 		}
 		else if (planned.pass == m_clusterBoundsPass)
-			RecordClusterBounds(frame, commandBuffer);
+			RecordClusterBounds(viewFrame, commandBuffer);
 		else if (planned.pass == m_clusterLightsPass)
 		{
-			RecordClusterLights(frame, commandBuffer);
-			RecordClusterDecals(frame, commandBuffer);
+			RecordClusterLights(viewFrame, commandBuffer);
+			RecordClusterDecals(viewFrame, commandBuffer);
 		}
 		else if (planned.pass == (m_frameLandings ? m_landingParticlePass : m_particlePass))
-			RecordParticles(frame, commandBuffer);
+			RecordParticles(viewFrame, commandBuffer);
 		else if (planned.pass == m_ssaoPass)
-			RecordAmbientOcclusion(frame, commandBuffer, false);
+			RecordAmbientOcclusion(viewFrame, commandBuffer, false);
 		else if (planned.pass == m_ssaoBlurPass)
-			RecordAmbientOcclusion(frame, commandBuffer, true);
+			RecordAmbientOcclusion(viewFrame, commandBuffer, true);
 		else if (planned.pass == m_opaquePass)
-			RecordOpaque(frame, commandBuffer);
+			RecordOpaque(viewFrame, commandBuffer);
 		else if (planned.pass == m_depthCopyPass)
 			RecordDepthCopy(commandBuffer);
 		else if (planned.pass == m_temporalClearPass)
-			vkCmdFillBuffer(commandBuffer, m_targets.lastDepths.handle, 0, VK_WHOLE_SIZE, 0);
+			vkCmdFillBuffer(commandBuffer, m_pView->targets.lastDepths.handle, 0, VK_WHOLE_SIZE, 0);
 		else if (planned.pass == m_temporalDepthsPass)
-			RecordTemporalDepths(frame, commandBuffer);
+			RecordTemporalDepths(viewFrame, commandBuffer);
 		else if (planned.pass == m_exposurePass)
-			RecordExposure(frame, commandBuffer);
+			RecordExposure(viewFrame, commandBuffer);
 		else if (planned.pass == m_exposureReadbackPass)
-			RecordExposureReadback(frame, commandBuffer);
+			RecordExposureReadback(viewFrame, commandBuffer);
 		else if (planned.pass == m_meterPass)
-			RecordMeter(frame, commandBuffer);
+			RecordMeter(viewFrame, commandBuffer);
 		else if (m_sunShadowPasses.Has(planned.pass))
-			RecordSoftShadows(frame, commandBuffer, planned.pass, false);
+			RecordSoftShadows(viewFrame, commandBuffer, planned.pass, false);
 		else if (m_lampShadowPasses.Has(planned.pass))
-			RecordSoftShadows(frame, commandBuffer, planned.pass, true);
+			RecordSoftShadows(viewFrame, commandBuffer, planned.pass, true);
 		else if (
 		    planned.pass == m_glossyRaysPass || planned.pass == m_glossyChangePass ||
 		    planned.pass == m_glossyHistoryPass || planned.pass == m_glossyBlurAcrossPass ||
 		    planned.pass == m_glossyBlurPass)
-			RecordGlossy(frame, commandBuffer, planned.pass);
+			RecordGlossy(viewFrame, commandBuffer, planned.pass);
 		else if (planned.pass == m_overlaidMotionPass)
-			RecordOverlaidMotion(frame, commandBuffer);
+			RecordOverlaidMotion(viewFrame, commandBuffer);
 		else if (planned.pass == m_outlineMotionPass)
-			RecordOutlines(frame, commandBuffer, true);
+			RecordOutlines(viewFrame, commandBuffer, true);
 		else if (planned.pass == m_temporalPass)
-			RecordTemporalResolve(frame, commandBuffer);
-		else if (planned.pass == m_opaqueCopyPass && m_frameRefraction)
+			RecordTemporalResolve(viewFrame, commandBuffer);
+		else if (planned.pass == m_opaqueCopyPass && m_pView->frameRefraction)
 			RecordOpaqueCopy(commandBuffer);
 		else if (
-		    (planned.pass == m_transparentPass && m_frameRefraction) ||
-		    (planned.pass == m_softTransparentPass && m_frameSoft && !m_frameRefraction))
-			RecordTransparentPass(frame, commandBuffer);
+		    (planned.pass == m_transparentPass && m_pView->frameRefraction) ||
+		    (planned.pass == m_softTransparentPass && m_pView->frameSoft && !m_pView->frameRefraction))
+			RecordTransparentPass(viewFrame, commandBuffer);
 		else if (const auto down = std::ranges::find(m_bloomDownPasses, planned.pass);
 		         down != m_bloomDownPasses.end())
 			RecordBloom(
-			    frame, commandBuffer, true,
+			    viewFrame, commandBuffer, true,
 			    static_cast<std::uint32_t>(std::distance(m_bloomDownPasses.begin(), down)));
 		else if (const auto up = std::ranges::find(m_bloomUpPasses, planned.pass);
 		         up != m_bloomUpPasses.end())
 			RecordBloom(
-			    frame, commandBuffer, false,
+			    viewFrame, commandBuffer, false,
 			    static_cast<std::uint32_t>(std::distance(m_bloomUpPasses.begin(), up)));
 		else if (planned.pass == m_outlineSeedPass)
-			RecordOutlineSeeds(frame, commandBuffer);
+			RecordOutlineSeeds(viewFrame, commandBuffer);
 		else if (const auto flood = std::ranges::find(m_floodPasses, planned.pass);
 		         flood != m_floodPasses.end())
 			RecordFlood(
-			    frame, commandBuffer,
+			    viewFrame, commandBuffer,
 			    static_cast<std::uint32_t>(std::distance(m_floodPasses.begin(), flood)));
 		else if (planned.pass == m_outlinesPass)
-			RecordOutlines(frame, commandBuffer, false);
+			RecordOutlines(viewFrame, commandBuffer, false);
 		else if (planned.pass == m_depthOfFieldPass)
-			RecordDepthOfField(frame, commandBuffer);
+			RecordDepthOfField(viewFrame, commandBuffer);
 		else if (planned.pass == m_outputPass)
-			RecordOutput(frame, commandBuffer, imageIndex);
+			RecordOutput(viewFrame, commandBuffer, imageIndex);
 		else if (planned.pass == m_clusterReadbackPass)
-			RecordClusterReadback(frame, commandBuffer);
+			RecordClusterReadback(viewFrame, commandBuffer);
 		else if (planned.pass == m_screenshotPass)
 			RecordScreenshot(frame, commandBuffer, imageIndex);
 		m_pProfiler->EndPass(commandBuffer, m_currentFrame, planned.pass);
@@ -5838,7 +5934,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	}
 	RecordBarriers(commandBuffer, plan.final, bound);
 	m_pModels->RecordFeedback(commandBuffer);
-	RecordMeshletReadback(frame, commandBuffer);
+	RecordMeshletReadback(viewFrame, commandBuffer);
 
 	m_pDeviceContext->EndDebugLabel(commandBuffer);
 	if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS)
@@ -5910,7 +6006,7 @@ void Renderer::RecordDepthBatches(
 			    &pushConstants);
 			const ModelPrimitive &primitive = model.m_primitives[primitiveIndex];
 			if (batch.indirect != 0)
-				m_pStills->DrawIndirect(commandBuffer, batch, index, 0);
+				m_pView->pStills->DrawIndirect(commandBuffer, batch, index, 0);
 			else
 				vkCmdDrawIndexed(
 				    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
@@ -5930,7 +6026,7 @@ void Renderer::RecordMeshlets(
 
 	// The camera's view drawn uncounted is the depth prepass's, which sets bits of its own.
 	const VkDeviceAddress kept =
-	    view == 0 && !counted ? m_meshletPrepassKeptAddress : m_meshletKeptAddress;
+	    view == 0 && !counted ? m_pView->meshletPrepassKeptAddress : m_pView->meshletKeptAddress;
 
 	// A row an instance, or, of a tree's part, one for each time it stands in each tree.
 	const auto places = static_cast<std::uint32_t>(model.m_places.size());
@@ -5938,7 +6034,8 @@ void Renderer::RecordMeshlets(
 	// The primitive's meshlets in runs of as many workgroups as every device takes along X, each
 	// run's instances in as many rows as it takes along Y and in all (MeshletDispatches): of still
 	// things the GPU chooses, as many as there may be, each with the rows there are (StillRenderer).
-	const std::uint32_t instances = batch.indirect != 0 ? m_pStills->Most(batch) : batch.instanceCount;
+	const std::uint32_t instances =
+	    batch.indirect != 0 ? m_pView->pStills->Most(batch) : batch.instanceCount;
 	std::uint32_t recorded = 0;
 	for (const MeshletDispatch &dispatch :
 	     MeshletDispatches(range.meshletCount, instances * std::max(places, 1u), kMeshletTaskGroup))
@@ -5951,7 +6048,7 @@ void Renderer::RecordMeshlets(
 		    batch.firstInstance,
 		    view,
 		    kept,
-		    counted ? m_meshletCountsAddress : 0,
+		    counted ? m_pView->meshletCountsAddress : 0,
 		    MeshletStreamer::Stamp(m_frameNumber),
 		    occlusion,
 		    places,
@@ -5959,7 +6056,7 @@ void Renderer::RecordMeshlets(
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(MeshletPushConstants), &pushConstants);
 		if (batch.indirect != 0)
-			m_pStills->DrawIndirect(
+			m_pView->pStills->DrawIndirect(
 			    commandBuffer, batch, primitive - model.m_lods.front().firstPrimitive, recorded++);
 		else
 			m_pDeviceContext->DrawMeshTasks(commandBuffer, dispatch.groups, dispatch.rows);
@@ -5981,16 +6078,16 @@ bool Renderer::Records(const BatchKey &key, std::uint32_t primitiveIndex) const
 }
 
 
-void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordShadows(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
 	// Nothing reads the maps then, so they are not even cleared.
-	if (m_frameRayShadows && !m_frameShadows)
+	if (m_pView->frameRayShadows && !m_pView->frameShadows)
 		return;
 	const VkExtent2D extent{kShadowMapSize, kShadowMapSize};
 	const VkViewport viewport{
 	    0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
 	const VkRect2D scissor{{0, 0}, extent};
-	for (std::uint32_t cascade = m_frameFirstMap; cascade < kShadowMaps; ++cascade)
+	for (std::uint32_t cascade = m_pView->frameFirstMap; cascade < kShadowMaps; ++cascade)
 	{
 		VkRenderingAttachmentInfo depth{};
 		depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -6010,7 +6107,7 @@ void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuff
 
 		m_pDeviceContext->BeginDebugLabel(commandBuffer, "cascade-" + std::to_string(cascade));
 		vkCmdBeginRendering(commandBuffer, &rendering);
-		if (m_frameShadows && !m_shadowBatches[cascade].empty())
+		if (m_pView->frameShadows && !m_pView->shadowBatches[cascade].empty())
 		{
 			vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 			vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
@@ -6024,7 +6121,7 @@ void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuff
 			    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
 			    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
 			RecordDepthBatches(
-			    commandBuffer, m_shadowBatches[cascade], cascade, m_shadowPipeline,
+			    commandBuffer, m_pView->shadowBatches[cascade], cascade, m_shadowPipeline,
 			    m_meshletShadowPipeline, 1 + cascade, MeshletOcclusion::Off);
 		}
 		vkCmdEndRendering(commandBuffer);
@@ -6034,7 +6131,7 @@ void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuff
 
 
 void Renderer::RecordDepthPrepass(
-    const FrameData &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion,
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion,
     bool plants) const
 {
 	const VkAttachmentLoadOp load =
@@ -6051,15 +6148,15 @@ void Renderer::RecordDepthPrepass(
 		color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 		color.clearValue.color = {{0.5f, 0.5f, 1.0f, 0.0f}};
 	}
-	colors[0].imageView = m_targets.normals.view;
-	colors[1].imageView = m_targets.objectIds.view;
+	colors[0].imageView = m_pView->targets.normals.view;
+	colors[1].imageView = m_pView->targets.objectIds.view;
 	colors[1].clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
-	colors[2].imageView = m_targets.motion.view;
+	colors[2].imageView = m_pView->targets.motion.view;
 	colors[2].clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
 
 	VkRenderingAttachmentInfo depth{};
 	depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	depth.imageView = m_targets.depthView;
+	depth.imageView = m_pView->targets.depthView;
 	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
 	depth.loadOp = load;
 	depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -6069,7 +6166,7 @@ void Renderer::RecordDepthPrepass(
 
 	VkRenderingInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-	rendering.renderArea = {{0, 0}, m_targets.extent};
+	rendering.renderArea = {{0, 0}, m_pView->targets.extent};
 	rendering.layerCount = 1;
 	rendering.colorAttachmentCount = static_cast<std::uint32_t>(colors.size());
 	rendering.pColorAttachments = colors.data();
@@ -6082,10 +6179,11 @@ void Renderer::RecordDepthPrepass(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
 	if (plants)
-		m_pPlants->RecordPrepass(commandBuffer);
+		m_pView->pPlants->RecordPrepass(commandBuffer);
 	else
 		RecordDepthBatches(
-		    commandBuffer, m_viewBatches, 0, m_prepassPipeline, m_meshletPrepassPipeline, 0, occlusion);
+		    commandBuffer, m_pView->viewBatches, 0, m_prepassPipeline, m_meshletPrepassPipeline, 0,
+		    occlusion);
 	vkCmdEndRendering(commandBuffer);
 	if (occlusion == MeshletOcclusion::Early || plants)
 		return;
@@ -6096,14 +6194,14 @@ void Renderer::RecordDepthPrepass(
 	// IDs as well.
 	const auto outlined = [](const SortedBatch &sorted)
 	{ return !sorted.particles && (sorted.batch.key.stencil & kStencilOutlined) != 0; };
-	if (std::ranges::none_of(m_transparentBatches, outlined))
+	if (std::ranges::none_of(m_pView->transparentBatches, outlined))
 		return;
 	colors[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	rendering.colorAttachmentCount = 1;
 	rendering.pColorAttachments = &colors[1];
 	vkCmdBeginRendering(commandBuffer, &rendering);
-	for (const SortedBatch &sorted : m_transparentBatches)
+	for (const SortedBatch &sorted : m_pView->transparentBatches)
 		if (outlined(sorted))
 			RecordDepthBatches(
 			    commandBuffer, {&sorted.batch, 1}, 0, m_outlinedTransparentPipeline, VK_NULL_HANDLE, 0,
@@ -6112,9 +6210,9 @@ void Renderer::RecordDepthPrepass(
 }
 
 
-void Renderer::RecordDepthPyramid(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordDepthPyramid(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
-	if (!m_frameOcclusion)
+	if (!m_pView->frameOcclusion)
 		return;
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_pyramidPipeline);
 	vkCmdBindDescriptorSets(
@@ -6132,14 +6230,14 @@ void Renderer::RecordDepthPyramid(const FrameData &frame, VkCommandBuffer comman
 	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
 	dependency.memoryBarrierCount = 1;
 	dependency.pMemoryBarriers = &levelWritten;
-	for (std::uint32_t level = 0; level < m_pyramidLevels.levelCount; ++level)
+	for (std::uint32_t level = 0; level < m_pView->pyramidLevels.levelCount; ++level)
 	{
 		if (level > 0)
 			vkCmdPipelineBarrier2(commandBuffer, &dependency);
 		vkCmdPushConstants(
 		    commandBuffer, m_pyramidPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(level),
 		    &level);
-		const glm::uvec4 &size = m_pyramidLevels.levels[level];
+		const glm::uvec4 &size = m_pView->pyramidLevels.levels[level];
 		vkCmdDispatch(
 		    commandBuffer, Math::DivideUp(size.y, kPyramidGroupSize),
 		    Math::DivideUp(size.z, kPyramidGroupSize), 1);
@@ -6152,28 +6250,28 @@ void Renderer::RecordDepthCopy(VkCommandBuffer commandBuffer) const
 	VkImageCopy whole{};
 	whole.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, 0, 1};
 	whole.dstSubresource = whole.srcSubresource;
-	whole.extent = {m_targets.extent.width, m_targets.extent.height, 1};
+	whole.extent = {m_pView->targets.extent.width, m_pView->targets.extent.height, 1};
 	vkCmdCopyImage(
-	    commandBuffer, m_targets.depth.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-	    m_targets.depthCopy.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
+	    commandBuffer, m_pView->targets.depth.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+	    m_pView->targets.depthCopy.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
 }
 
 
-void Renderer::RecordTemporalDepths(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordTemporalDepths(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
-	if (!m_frameHistory)
+	if (!m_pView->frameHistory)
 		return;
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_temporalDepthsPipeline);
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_clusterLayout, 0, 1, &frame.frameSet, 0,
 	    nullptr);
 	vkCmdDispatch(
-	    commandBuffer, Math::DivideUp(m_targets.extent.width, kTemporalDepthsGroup),
-	    Math::DivideUp(m_targets.extent.height, kTemporalDepthsGroup), 1);
+	    commandBuffer, Math::DivideUp(m_pView->targets.extent.width, kTemporalDepthsGroup),
+	    Math::DivideUp(m_pView->targets.extent.height, kTemporalDepthsGroup), 1);
 }
 
 
-void Renderer::RecordExposure(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordExposure(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_exposurePipeline);
 	vkCmdBindDescriptorSets(
@@ -6183,46 +6281,46 @@ void Renderer::RecordExposure(const FrameData &frame, VkCommandBuffer commandBuf
 }
 
 
-void Renderer::RecordExposureReadback(FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordExposureReadback(ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
 	const VkBufferCopy copy{0, 0, kExposureReadBytes};
-	vkCmdCopyBuffer(commandBuffer, m_exposure.handle, frame.exposureReadback.handle, 1, &copy);
+	vkCmdCopyBuffer(commandBuffer, m_pView->exposure.handle, frame.exposureReadback.handle, 1, &copy);
 	RecordHostRead(commandBuffer);
 	frame.exposurePending = true;
 }
 
 
-void Renderer::RecordMeter(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordMeter(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
-	if (!m_frameMeters)
+	if (!m_pView->frameMeters)
 		return;
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_meterPipeline);
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_clusterLayout, 0, 1, &frame.frameSet, 0,
 	    nullptr);
 	vkCmdDispatch(
-	    commandBuffer, Math::DivideUp(m_targets.extent.width, kMeterGroupPixels),
-	    Math::DivideUp(m_targets.extent.height, kMeterGroupPixels), 1);
+	    commandBuffer, Math::DivideUp(m_pView->targets.extent.width, kMeterGroupPixels),
+	    Math::DivideUp(m_pView->targets.extent.height, kMeterGroupPixels), 1);
 }
 
 
-void Renderer::RecordOverlaidMotion(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordOverlaidMotion(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
-	if (!m_frameHistory || (!m_frameFringes && !m_frameRefraction))
+	if (!m_pView->frameHistory || (!m_pView->frameFringes && !m_pView->frameRefraction))
 		return;
 	VkRenderingAttachmentInfo color{};
 	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	color.imageView = m_targets.motion.view;
+	color.imageView = m_pView->targets.motion.view;
 	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 	color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 	VkRenderingAttachmentInfo depth = color;
-	depth.imageView = m_targets.depthView;
+	depth.imageView = m_pView->targets.depthView;
 	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
 
 	VkRenderingInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-	rendering.renderArea = {{0, 0}, m_targets.extent};
+	rendering.renderArea = {{0, 0}, m_pView->targets.extent};
 	rendering.layerCount = 1;
 	rendering.colorAttachmentCount = 1;
 	rendering.pColorAttachments = &color;
@@ -6236,7 +6334,7 @@ void Renderer::RecordOverlaidMotion(const FrameData &frame, VkCommandBuffer comm
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
 
 	// Furthest first, as they are blended, so the nearest's movement stands.
-	for (const SortedBatch &sorted : m_transparentBatches)
+	for (const SortedBatch &sorted : m_pView->transparentBatches)
 	{
 		if (sorted.particles)
 			continue;
@@ -6272,11 +6370,11 @@ void Renderer::RecordOverlaidMotion(const FrameData &frame, VkCommandBuffer comm
 }
 
 
-void Renderer::RecordTemporalResolve(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordTemporalResolve(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
 	FullscreenPass pass;
-	pass.target = Hdr(m_currentFrame).view;
-	pass.extent = m_targets.extent;
+	pass.target = Hdr(m_pView->turn).view;
+	pass.extent = m_pView->targets.extent;
 	pass.pipeline = m_temporalPipeline;
 	pass.set = kPostTemporal;
 	pass.first.x = MeansWithoutHistory() ? 1.0f : 0.0f;
@@ -6284,9 +6382,9 @@ void Renderer::RecordTemporalResolve(const FrameData &frame, VkCommandBuffer com
 }
 
 
-void Renderer::RecordClusterBounds(const FrameData &frame, VkCommandBuffer commandBuffer)
+void Renderer::RecordClusterBounds(const ViewFrame &frame, VkCommandBuffer commandBuffer)
 {
-	if (m_clusterBoundsView == m_frameClusterView)
+	if (m_pView->clusterBoundsView == m_pView->frameClusterView)
 		return;
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_clusterBoundsPipeline);
 	vkCmdBindDescriptorSets(
@@ -6296,11 +6394,11 @@ void Renderer::RecordClusterBounds(const FrameData &frame, VkCommandBuffer comma
 
 	// Every frame after this one reads what this dispatch writes, in submission order, and the
 	// plan's barriers order their reads after it.
-	m_clusterBoundsView = m_frameClusterView;
+	m_pView->clusterBoundsView = m_pView->frameClusterView;
 }
 
 
-void Renderer::RecordClusterLights(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordClusterLights(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_clusterLightsPipeline);
 	vkCmdBindDescriptorSets(
@@ -6310,9 +6408,9 @@ void Renderer::RecordClusterLights(const FrameData &frame, VkCommandBuffer comma
 }
 
 
-void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordParticles(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
-	if (m_emitterDraws.empty())
+	if (m_pView->emitterDraws.empty())
 		return;
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_particleLayout, 0, 1, &frame.frameSet, 0,
@@ -6332,16 +6430,16 @@ void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBu
 	// Every emitter, in view or not: what it made goes on moving while the camera looks away. Each
 	// dispatch touches its own share of the pool alone, so none waits on another, but for those that
 	// others leave particles in, which are the last and wait on all the rest.
-	std::size_t left = m_emitterDraws.size();
-	for (const EmitterDraw &draw : m_emitterDraws)
+	std::size_t left = m_pView->emitterDraws.size();
+	for (const EmitterDraw &draw : m_pView->emitterDraws)
 		if (draw.gpu.pushed.z != 0u)
 			left = std::min(left, std::size_t{draw.gpu.pushed.z} - 1);
 	VkPipeline bound = VK_NULL_HANDLE;
-	for (std::size_t emitter = 0; emitter < m_emitterDraws.size(); ++emitter)
+	for (std::size_t emitter = 0; emitter < m_pView->emitterDraws.size(); ++emitter)
 	{
 		if (emitter == left)
 			vkCmdPipelineBarrier2(commandBuffer, &dependency);
-		const EmitterDraw &draw = m_emitterDraws[emitter];
+		const EmitterDraw &draw = m_pView->emitterDraws[emitter];
 		const VkPipeline step = Pushed(draw)  ? Lands(draw) ? m_pushedLandingParticleStepPipeline
 		                                                    : m_pushedParticleStepPipeline
 		                        : Lands(draw) ? m_landingParticleStepPipeline
@@ -6353,10 +6451,10 @@ void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBu
 		vkCmdPushConstants(
 		    commandBuffer, m_particleLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pushConstants),
 		    &pushConstants);
-		const std::uint32_t slots = m_emitterDraws[emitter].gpu.slots.y;
+		const std::uint32_t slots = m_pView->emitterDraws[emitter].gpu.slots.y;
 		vkCmdDispatch(commandBuffer, Math::DivideUp(slots, kParticleGroupSize), 1, 1);
 	}
-	if (m_sortedEmitters.empty())
+	if (m_pView->sortedEmitters.empty())
 		return;
 
 	// Each dispatch of a sort reads what the one before wrote, the first what the step wrote. The
@@ -6364,9 +6462,9 @@ void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBu
 	// steps (ParticleSortPasses).
 	std::vector<std::vector<ParticleSortPass>> sorts;
 	std::size_t longest = 0;
-	for (const std::uint32_t emitter : m_sortedEmitters)
+	for (const std::uint32_t emitter : m_pView->sortedEmitters)
 	{
-		sorts.push_back(ParticleSortPasses(m_emitterDraws[emitter].gpu.slots.y));
+		sorts.push_back(ParticleSortPasses(m_pView->emitterDraws[emitter].gpu.slots.y));
 		longest = std::max(longest, sorts.back().size());
 	}
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_particleSortPipeline);
@@ -6379,7 +6477,7 @@ void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBu
 				continue;
 			const ParticleSortPass &pass = sorts[index][step];
 			const ParticlePushConstants pushConstants{
-			    m_sortedEmitters[index], pass.kind, pass.width, pass.stride};
+			    m_pView->sortedEmitters[index], pass.kind, pass.width, pass.stride};
 			vkCmdPushConstants(
 			    commandBuffer, m_particleLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pushConstants),
 			    &pushConstants);
@@ -6389,7 +6487,7 @@ void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBu
 }
 
 
-void Renderer::RecordDeform(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordDeform(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
 	if (m_frameStats.deformedDraws == 0)
 		return;
@@ -6397,18 +6495,18 @@ void Renderer::RecordDeform(const FrameData &frame, VkCommandBuffer commandBuffe
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_deformLayout, 0, 1, &frame.frameSet, 0,
 	    nullptr);
-	RecordDeformDispatches(commandBuffer, m_deformLayout, m_deformRanges);
+	RecordDeformDispatches(commandBuffer, m_deformLayout, m_pView->deformRanges);
 }
 
 
-void Renderer::RecordClusterReadback(FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordClusterReadback(ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
 	if (!m_checkClusters)
 		return;
-	const VkBufferCopy grid{0, 0, m_clusterGrid.size};
-	vkCmdCopyBuffer(commandBuffer, m_clusterGrid.handle, frame.gridReadback.handle, 1, &grid);
-	const VkBufferCopy list{0, 0, m_lightIndices.size};
-	vkCmdCopyBuffer(commandBuffer, m_lightIndices.handle, frame.indexReadback.handle, 1, &list);
+	const VkBufferCopy grid{0, 0, m_pView->clusterGrid.size};
+	vkCmdCopyBuffer(commandBuffer, m_pView->clusterGrid.handle, frame.gridReadback.handle, 1, &grid);
+	const VkBufferCopy list{0, 0, m_pView->lightIndices.size};
+	vkCmdCopyBuffer(commandBuffer, m_pView->lightIndices.handle, frame.indexReadback.handle, 1, &list);
 	RecordHostRead(commandBuffer);
 	frame.checkPending = true;
 }
@@ -6470,13 +6568,14 @@ void Renderer::ReadScreenshot(const FrameData &frame, Screenshot &shot) const
 
 void Renderer::SetViewport(VkCommandBuffer commandBuffer) const
 {
-	const VkViewport viewport{0.0f,
-	                          0.0f,
-	                          static_cast<float>(m_targets.extent.width),
-	                          static_cast<float>(m_targets.extent.height),
-	                          0.0f,
-	                          1.0f};
-	const VkRect2D scissor{{0, 0}, m_targets.extent};
+	const VkViewport viewport{
+	    0.0f,
+	    0.0f,
+	    static_cast<float>(m_pView->targets.extent.width),
+	    static_cast<float>(m_pView->targets.extent.height),
+	    0.0f,
+	    1.0f};
+	const VkRect2D scissor{{0, 0}, m_pView->targets.extent};
 	vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 	vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 }
@@ -6485,7 +6584,7 @@ void Renderer::SetViewport(VkCommandBuffer commandBuffer) const
 bool Renderer::DrawsGlossy()
 {
 	return std::ranges::any_of(
-	    m_viewBatches,
+	    m_pView->viewBatches,
 	    [&](const DrawBatch &batch)
 	    {
 		    const BatchKey &key = batch.key;
@@ -6502,11 +6601,11 @@ bool Renderer::DrawsGlossy()
 }
 
 
-void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffer)
+void Renderer::RecordOpaque(const ViewFrame &frame, VkCommandBuffer commandBuffer)
 {
 	VkRenderingAttachmentInfo color{};
 	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	color.imageView = m_targets.sceneColourView;
+	color.imageView = m_pView->targets.sceneColourView;
 	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 	color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
 	color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -6515,7 +6614,7 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	// The prepass's depth; the stencil cleared, every opaque surface writing its bits.
 	VkRenderingAttachmentInfo depth{};
 	depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	depth.imageView = m_targets.depthView;
+	depth.imageView = m_pView->targets.depthView;
 	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
 	depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -6528,7 +6627,7 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 
 	VkRenderingInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-	rendering.renderArea = {{0, 0}, m_targets.extent};
+	rendering.renderArea = {{0, 0}, m_pView->targets.extent};
 	rendering.layerCount = 1;
 	rendering.colorAttachmentCount = 1;
 	rendering.pColorAttachments = &color;
@@ -6549,17 +6648,17 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 
 	// What leaves a glossy reflection first, in a rendering of its own with the two images it leaves it
 	// in, so no other pipeline need name them; the depth is laid already, so the order draws the same.
-	if (m_frameGlossy)
+	if (m_pView->frameGlossy)
 	{
 		std::array<VkRenderingAttachmentInfo, 3> colors{color, color, color};
-		colors[1].imageView = m_targets.glossyPixels.view;
+		colors[1].imageView = m_pView->targets.glossyPixels.view;
 		colors[1].clearValue.color = {.uint32 = {0u, 0u, 0u, 0u}};
-		colors[2].imageView = m_targets.glossyWeights.view;
+		colors[2].imageView = m_pView->targets.glossyWeights.view;
 		colors[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 		rendering.colorAttachmentCount = static_cast<std::uint32_t>(colors.size());
 		rendering.pColorAttachments = colors.data();
 		vkCmdBeginRendering(commandBuffer, &rendering);
-		for (const DrawBatch &batch : m_viewBatches)
+		for (const DrawBatch &batch : m_pView->viewBatches)
 			RecordMeshBatch(commandBuffer, batch, boundPipeline, boundModel, true, true);
 		vkCmdEndRendering(commandBuffer);
 
@@ -6587,9 +6686,9 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	vkCmdBeginRendering(commandBuffer, &rendering);
 
 	// Front to back, batch by batch (render/DrawBatches.h).
-	for (const DrawBatch &batch : m_viewBatches)
+	for (const DrawBatch &batch : m_pView->viewBatches)
 		RecordMeshBatch(commandBuffer, batch, boundPipeline, boundModel, true);
-	m_pPlants->RecordOpaque(commandBuffer, m_frameRayShadows);
+	m_pView->pPlants->RecordOpaque(commandBuffer, m_pView->frameRayShadows);
 
 	m_pDeviceContext->BeginDebugLabel(commandBuffer, "sky");
 
@@ -6607,16 +6706,17 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 
 	// In this rendering, as the sky is, rather than one of their own, but in a frame that reads the
 	// opaque surfaces' copy or their copied depth.
-	if (!m_frameRefraction && !m_frameSoft)
+	if (!m_pView->frameRefraction && !m_pView->frameSoft)
 		RecordOverOpaque(
-		    frame, commandBuffer, m_frameRayShadows ? m_rayParticlePipeline : m_particlePipeline);
+		    frame, commandBuffer,
+		    m_pView->frameRayShadows ? m_rayParticlePipeline : m_particlePipeline);
 	vkCmdEndRendering(commandBuffer);
 }
 
 
 void Renderer::BindRays(VkCommandBuffer commandBuffer) const
 {
-	if (!m_frameRayShadows)
+	if (!m_pView->frameRayShadows)
 		return;
 	const VkDescriptorSet rays = m_pRays->Set(m_currentFrame);
 	vkCmdBindDescriptorSets(
@@ -6625,9 +6725,9 @@ void Renderer::BindRays(VkCommandBuffer commandBuffer) const
 
 
 void Renderer::RecordOverOpaque(
-    const FrameData &frame, VkCommandBuffer commandBuffer, VkPipeline particlePipeline)
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, VkPipeline particlePipeline)
 {
-	if (!m_transparentBatches.empty())
+	if (!m_pView->transparentBatches.empty())
 	{
 		m_pDeviceContext->BeginDebugLabel(commandBuffer, "transparent");
 		RecordTransparent(commandBuffer, particlePipeline, false);
@@ -6637,7 +6737,7 @@ void Renderer::RecordOverOpaque(
 	if (m_lineVertices != 0)
 	{
 		const VkDeviceSize offset = 0;
-		vkCmdBindVertexBuffers(commandBuffer, 0, 1, &frame.lines.handle, &offset);
+		vkCmdBindVertexBuffers(commandBuffer, 0, 1, &m_frames[m_currentFrame].lines.handle, &offset);
 		vkCmdBindDescriptorSets(
 		    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_lineLayout, 0, 1, &frame.frameSet, 0,
 		    nullptr);
@@ -6657,13 +6757,13 @@ void Renderer::RecordOverOpaque(
 
 void Renderer::RecordOpaqueCopy(VkCommandBuffer commandBuffer) const
 {
-	const VkImage copy = m_targets.opaqueCopy.handle;
+	const VkImage copy = m_pView->targets.opaqueCopy.handle;
 	VkImageCopy whole{};
 	whole.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 	whole.dstSubresource = whole.srcSubresource;
-	whole.extent = {m_targets.extent.width, m_targets.extent.height, 1};
+	whole.extent = {m_pView->targets.extent.width, m_pView->targets.extent.height, 1};
 	vkCmdCopyImage(
-	    commandBuffer, m_targets.sceneColour.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy,
+	    commandBuffer, m_pView->targets.sceneColour.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy,
 	    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
 
 	// Each level is filtered from the one above, which is read once it is written; then the levels
@@ -6676,9 +6776,9 @@ void Renderer::RecordOpaqueCopy(VkCommandBuffer commandBuffer) const
 		    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, written, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
 		    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
 	};
-	auto width = static_cast<std::int32_t>(m_targets.extent.width);
-	auto height = static_cast<std::int32_t>(m_targets.extent.height);
-	for (std::uint32_t level = 1; level < m_targets.opaqueCopyLevels; ++level)
+	auto width = static_cast<std::int32_t>(m_pView->targets.extent.width);
+	auto height = static_cast<std::int32_t>(m_pView->targets.extent.height);
+	for (std::uint32_t level = 1; level < m_pView->targets.opaqueCopyLevels; ++level)
 	{
 		levels(
 		    level - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -6694,25 +6794,25 @@ void Renderer::RecordOpaqueCopy(VkCommandBuffer commandBuffer) const
 		    commandBuffer, copy, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy,
 		    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &half, VK_FILTER_LINEAR);
 	}
-	if (m_targets.opaqueCopyLevels > 1)
+	if (m_pView->targets.opaqueCopyLevels > 1)
 		levels(
-		    0, m_targets.opaqueCopyLevels - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		    0, m_pView->targets.opaqueCopyLevels - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 		    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_2_NONE);
 }
 
 
-void Renderer::RecordTransparentPass(const FrameData &frame, VkCommandBuffer commandBuffer)
+void Renderer::RecordTransparentPass(const ViewFrame &frame, VkCommandBuffer commandBuffer)
 {
 	// Over the colour, depth and stencil the opaque pass stored.
 	VkRenderingAttachmentInfo color{};
 	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	color.imageView = m_targets.sceneColourView;
+	color.imageView = m_pView->targets.sceneColourView;
 	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 	color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 	VkRenderingAttachmentInfo depth{};
 	depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	depth.imageView = m_targets.depthView;
+	depth.imageView = m_pView->targets.depthView;
 	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
 	depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -6721,7 +6821,7 @@ void Renderer::RecordTransparentPass(const FrameData &frame, VkCommandBuffer com
 
 	VkRenderingInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-	rendering.renderArea = {{0, 0}, m_targets.extent};
+	rendering.renderArea = {{0, 0}, m_pView->targets.extent};
 	rendering.layerCount = 1;
 	rendering.colorAttachmentCount = 1;
 	rendering.pColorAttachments = &color;
@@ -6736,7 +6836,8 @@ void Renderer::RecordTransparentPass(const FrameData &frame, VkCommandBuffer com
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
 	BindRays(commandBuffer);
 	RecordOverOpaque(
-	    frame, commandBuffer, m_frameRayShadows ? m_raySoftParticlePipeline : m_softParticlePipeline);
+	    frame, commandBuffer,
+	    m_pView->frameRayShadows ? m_raySoftParticlePipeline : m_softParticlePipeline);
 	vkCmdEndRendering(commandBuffer);
 }
 
@@ -6746,30 +6847,30 @@ void Renderer::RecordFrameCopy(VkCommandBuffer commandBuffer) const
 	VkImageCopy whole{};
 	whole.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 	whole.dstSubresource = whole.srcSubresource;
-	whole.extent = {m_targets.extent.width, m_targets.extent.height, 1};
+	whole.extent = {m_pView->targets.extent.width, m_pView->targets.extent.height, 1};
 	vkCmdCopyImage(
-	    commandBuffer, Hdr(m_currentFrame).image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-	    m_targets.sceneColour.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
+	    commandBuffer, Hdr(m_pView->turn).image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+	    m_pView->targets.sceneColour.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
 }
 
 
-void Renderer::RecordParticleLight(const FrameData &frame, VkCommandBuffer commandBuffer)
+void Renderer::RecordParticleLight(const ViewFrame &frame, VkCommandBuffer commandBuffer)
 {
 	VkRenderingAttachmentInfo color{};
 	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	color.imageView = m_targets.sceneColourView;
+	color.imageView = m_pView->targets.sceneColourView;
 	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 	color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 	VkRenderingAttachmentInfo depth = color;
-	depth.imageView = m_targets.depthView;
+	depth.imageView = m_pView->targets.depthView;
 	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
 	VkRenderingAttachmentInfo stencil = depth;
 	stencil.imageLayout = VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL;
 
 	VkRenderingInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-	rendering.renderArea = {{0, 0}, m_targets.extent};
+	rendering.renderArea = {{0, 0}, m_pView->targets.extent};
 	rendering.layerCount = 1;
 	rendering.colorAttachmentCount = 1;
 	rendering.pColorAttachments = &color;
@@ -6816,13 +6917,13 @@ void Renderer::RecordMeshBatch(
 		if (batch.key.primitives != BatchPrimitives::All &&
 		    !material.DrawnIn(batch.key.primitives == BatchPrimitives::Transparent))
 			continue;
-		if (opaque && m_frameGlossy && material.Glossy() != glossy)
+		if (opaque && m_pView->frameGlossy && material.Glossy() != glossy)
 			continue;
 		const bool fringe = !opaque && !material.transparent;
 		const VkPipeline pipeline =
 		    glossy   ? (batch.key.meshlets ? material.glossyMeshletPipeline : material.glossyPipeline)
-		    : fringe ? (m_frameRayShadows ? material.rayFringePipeline : material.fringePipeline)
-		    : m_frameRayShadows
+		    : fringe ? (m_pView->frameRayShadows ? material.rayFringePipeline : material.fringePipeline)
+		    : m_pView->frameRayShadows
 		        ? (batch.key.meshlets ? material.rayMeshletPipeline : material.rayPipeline)
 		        : (batch.key.meshlets ? material.meshletPipeline : material.pipeline);
 		if (pipeline != boundPipeline)
@@ -6836,7 +6937,7 @@ void Renderer::RecordMeshBatch(
 		{
 			RecordMeshlets(
 			    commandBuffer, batch, primitiveIndex, material.parameterOffset, 0, 0, true,
-			    m_frameOcclusion ? MeshletOcclusion::Shown : MeshletOcclusion::Off);
+			    m_pView->frameOcclusion ? MeshletOcclusion::Shown : MeshletOcclusion::Off);
 			continue;
 		}
 		const DrawPushConstants pushConstants{material.parameterOffset, 0u, model.m_streamAddress};
@@ -6844,7 +6945,7 @@ void Renderer::RecordMeshBatch(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants), &pushConstants);
 		const ModelPrimitive &primitive = model.m_primitives[primitiveIndex];
 		if (batch.indirect != 0)
-			m_pStills->DrawIndirect(commandBuffer, batch, index, 0);
+			m_pView->pStills->DrawIndirect(commandBuffer, batch, index, 0);
 		else
 			vkCmdDrawIndexed(
 			    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
@@ -6858,9 +6959,9 @@ void Renderer::RecordTransparent(
 {
 	VkPipeline boundPipeline = VK_NULL_HANDLE;
 	const Model *boundModel = nullptr;
-	for (const SortedBatch &sorted : m_transparentBatches)
+	for (const SortedBatch &sorted : m_pView->transparentBatches)
 	{
-		if ((sorted.particles && m_lightAlone[sorted.emitter] != 0) != lightAlone)
+		if ((sorted.particles && m_pView->lightAlone[sorted.emitter] != 0) != lightAlone)
 			continue;
 		if (!sorted.particles)
 		{
@@ -6868,11 +6969,12 @@ void Renderer::RecordTransparent(
 			continue;
 		}
 		VkPipeline pipeline = particlePipeline;
-		if (const std::uint32_t picture = m_emitterDraws[sorted.emitter].gpu.picture.z;
+		if (const std::uint32_t picture = m_pView->emitterDraws[sorted.emitter].gpu.picture.z;
 		    picture == kParticleVolume)
 			pipeline = m_particleVolumePipeline;
 		else if (picture == kParticlePicture)
-			pipeline = m_frameRayShadows ? m_rayParticlePicturePipeline : m_particlePicturePipeline;
+			pipeline =
+			    m_pView->frameRayShadows ? m_rayParticlePicturePipeline : m_particlePicturePipeline;
 		if (boundPipeline != pipeline)
 		{
 			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -6884,7 +6986,7 @@ void Renderer::RecordTransparent(
 		const DrawPushConstants pushConstants{sorted.emitter, 0u};
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants), &pushConstants);
-		const glm::uvec4 &slots = m_emitterDraws[sorted.emitter].gpu.slots;
+		const glm::uvec4 &slots = m_pView->emitterDraws[sorted.emitter].gpu.slots;
 		vkCmdDraw(commandBuffer, 6, slots.y, 0, slots.x);
 	}
 }
@@ -6894,18 +6996,19 @@ void Renderer::PlanMean(const CameraView &camera, double seconds)
 {
 	if (!m_pMean)
 		m_pMean = std::make_unique<FrameMean>(
-		    m_pDeviceContext, *m_pPipelines, m_targets.extent,
+		    m_pDeviceContext, *m_pPipelines, m_pView->targets.extent,
 		    FrameMean::Output{
 		        .sets = {m_frameSetLayout, m_postSetLayout},
 		        .pushBytes = sizeof(PostPushConstants),
 		        .state = m_outputState,
 		        .sampler = m_outputSampler});
-	if (m_sample->index == 0 || (m_lastView && CameraCut(m_lastView->camera, camera, seconds)))
+	if (m_sample->index == 0 ||
+	    (m_pView->lastView && CameraCut(m_pView->lastView->camera, camera, seconds)))
 		m_pMean->Restart();
 }
 
 
-void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex)
+void Renderer::RecordOutput(const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex)
 {
 	VkRenderingAttachmentInfo color{};
 	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -6919,7 +7022,7 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 	// The UI's clip mask, which the overlay's mask draws write and its clipped draws test.
 	VkRenderingAttachmentInfo stencil{};
 	stencil.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	stencil.imageView = m_targets.uiStencilView;
+	stencil.imageView = m_uiStencilView;
 	stencil.imageLayout = VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL;
 	stencil.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
 	stencil.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -6927,13 +7030,14 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 
 	VkRenderingInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-	rendering.renderArea = {{0, 0}, m_targets.extent};
+	rendering.renderArea = {{0, 0}, m_pView->targets.extent};
 	rendering.layerCount = 1;
 	rendering.colorAttachmentCount = 1;
 	rendering.pColorAttachments = &color;
 	rendering.pStencilAttachment = &stencil;
 
-	const std::array<VkDescriptorSet, 2> sets{frame.frameSet, m_postSets[m_currentFrame][kPostOutput]};
+	const std::array<VkDescriptorSet, 2> sets{
+	    frame.frameSet, m_pView->postSets[m_pView->turn][kPostOutput]};
 	const bool mean = MeansSamples();
 	const PostPushConstants output{
 	    glm::vec4{m_fadeColor, m_fade},
@@ -6952,7 +7056,7 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 	// A frame whose UI has layers draws the scene into the overlay's base layer, which the overlay
 	// copies into the swapchain image once its layers are composited (OverlayRenderer::Record).
 	if (m_pOverlay->Layered(m_currentFrame))
-		m_pOverlay->BeginBase(commandBuffer, m_targets.uiStencilView, m_targets.extent);
+		m_pOverlay->BeginBase(commandBuffer, m_uiStencilView, m_pView->targets.extent);
 	else
 		vkCmdBeginRendering(commandBuffer, &rendering);
 	SetViewport(commandBuffer);
@@ -6971,14 +7075,14 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 	// first stored would need a barrier between them, which the pass list does not place inside a
 	// pass. ImGui's pipelines declare the stencil and leave it untested.
 	m_pOverlay->Record(
-	    commandBuffer, m_currentFrame, m_targets.extent, color.imageView, m_targets.uiStencilView);
+	    commandBuffer, m_currentFrame, m_pView->targets.extent, color.imageView, m_uiStencilView);
 	ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
 	vkCmdEndRendering(commandBuffer);
 }
 
 
 void Renderer::RecordFullscreen(
-    const FrameData &frame, VkCommandBuffer commandBuffer, const FullscreenPass &pass) const
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, const FullscreenPass &pass) const
 {
 	std::array<VkRenderingAttachmentInfo, 2> colors{};
 	for (VkRenderingAttachmentInfo &color : colors)
@@ -6995,7 +7099,7 @@ void Renderer::RecordFullscreen(
 	// know of.
 	VkRenderingAttachmentInfo stencil{};
 	stencil.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	stencil.imageView = m_targets.depthCopyView;
+	stencil.imageView = m_pView->targets.depthCopyView;
 	stencil.imageLayout = VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL;
 	stencil.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	stencil.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
@@ -7019,7 +7123,7 @@ void Renderer::RecordFullscreen(
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline);
 	const VkPipelineLayout layout = pass.rays ? m_rayPostLayout : m_postLayout;
 	const std::array<VkDescriptorSet, 4> sets{
-	    frame.frameSet, m_postSets[m_currentFrame][pass.set],
+	    frame.frameSet, m_pView->postSets[m_pView->turn][pass.set],
 	    pass.rays ? m_pRays->Set(m_currentFrame) : VK_NULL_HANDLE, m_pMaterials->GetTextureSet()};
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, pass.rays ? 4 : 2, sets.data(), 0,
@@ -7047,54 +7151,57 @@ void Renderer::RecordCanopy(const FrameData &frame, VkCommandBuffer commandBuffe
 
 
 void Renderer::RecordAmbientOcclusion(
-    const FrameData &frame, VkCommandBuffer commandBuffer, bool blur) const
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, bool blur) const
 {
-	if (!m_frameAmbientOcclusion)
+	if (!m_pView->frameAmbientOcclusion)
 		return;
 	FullscreenPass pass;
-	pass.target = blur ? m_targets.accessBlurred.view : m_targets.access.view;
-	pass.extent = m_targets.extent;
-	pass.rays = m_frameRayOcclusion && !blur;
+	pass.target = blur ? m_pView->targets.accessBlurred.view : m_pView->targets.access.view;
+	pass.extent = m_pView->targets.extent;
+	pass.rays = m_pView->frameRayOcclusion && !blur;
 	pass.pipeline = blur ? m_ssaoBlurPipeline : pass.rays ? m_raySsaoPipeline : m_ssaoPipeline;
 	pass.set = blur ? kPostSsaoBlur : kPostSsao;
 	pass.first = {kAoRadius, kAoIntensity, kAoDistance, 0.0f};
-	pass.second = {kPixelCentre - m_jitter, 0.0f, 0.0f};
+	pass.second = {kPixelCentre - m_pView->jitter, 0.0f, 0.0f};
 	RecordFullscreen(frame, commandBuffer, pass);
 }
 
 
 void Renderer::RecordSoftShadows(
-    const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t passIndex, bool lamp) const
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex, bool lamp) const
 {
-	if (!(lamp ? m_frameSoftLamps : m_frameSoftShadows))
+	if (!(lamp ? m_pView->frameSoftLamps : m_pView->frameSoftShadows))
 		return;
 	const SoftShadowPasses &passes = lamp ? m_lampShadowPasses : m_sunShadowPasses;
 
 	// Where in a pixel its sample is, and whether there is a history.
-	const glm::vec2 sample = kPixelCentre - m_jitter;
+	const glm::vec2 sample = kPixelCentre - m_pView->jitter;
 	const float history =
-	    (lamp ? m_lastSoftLamps : m_lastSoftShadows) && !MeansWithoutHistory() ? 1.0f : 0.0f;
+	    (lamp ? m_pView->lastSoftLamps : m_pView->lastSoftShadows) && !MeansWithoutHistory() ? 1.0f
+	                                                                                         : 0.0f;
 	FullscreenPass pass;
-	pass.extent = m_targets.extent;
+	pass.extent = m_pView->targets.extent;
 	if (passIndex == passes.rays)
 	{
-		pass.target = m_targets.shadowRays.view;
-		pass.secondTarget = lamp ? VkImageView{m_targets.lamps[m_currentFrame].view} : VK_NULL_HANDLE;
+		pass.target = m_pView->targets.shadowRays.view;
+		pass.secondTarget =
+		    lamp ? VkImageView{m_pView->targets.lamps[m_pView->turn].view} : VK_NULL_HANDLE;
 		pass.pipeline = lamp ? m_lampRaysPipeline : m_shadowRaysPipeline;
 		pass.set = lamp ? kPostLampRays : kPostShadowRays;
-		pass.first = {sample, static_cast<float>(m_jitterIndex % Glsl::kDiscPlaces), history};
+		pass.first = {sample, static_cast<float>(m_pView->jitterIndex % Glsl::kDiscPlaces), history};
 		pass.rays = true;
 	}
 	else if (passIndex == passes.change)
 	{
-		pass.target = m_targets.shadowTiles.view;
-		pass.extent = m_targets.shadowTilesExtent;
+		pass.target = m_pView->targets.shadowTiles.view;
+		pass.extent = m_pView->targets.shadowTilesExtent;
 		pass.pipeline = m_shadowChangePipeline;
 		pass.set = kPostShadowChange;
 	}
 	else if (passIndex == passes.history)
 	{
-		pass.target = (lamp ? m_targets.lampHistory : m_targets.shadowHistory)[m_currentFrame].view;
+		pass.target =
+		    (lamp ? m_pView->targets.lampHistory : m_pView->targets.shadowHistory)[m_pView->turn].view;
 		pass.pipeline = lamp ? m_lampHistoryPipeline : m_shadowHistoryPipeline;
 		pass.set = lamp ? kPostLampHistory : kPostShadowHistory;
 		pass.first = {history, 0.0f, 0.0f, 0.0f};
@@ -7102,9 +7209,9 @@ void Renderer::RecordSoftShadows(
 	else
 	{
 		const bool down = passIndex == passes.blur;
-		pass.target = !down  ? m_targets.maskAcross.view
-		              : lamp ? m_targets.lampMask.view
-		                     : m_targets.sunMask.view;
+		pass.target = !down  ? m_pView->targets.maskAcross.view
+		              : lamp ? m_pView->targets.lampMask.view
+		                     : m_pView->targets.sunMask.view;
 		pass.pipeline = lamp ? m_lampBlurPipeline : m_shadowBlurPipeline;
 		if (lamp)
 			pass.set = down ? kPostLampBlur : kPostLampBlurAcross;
@@ -7117,26 +7224,26 @@ void Renderer::RecordSoftShadows(
 
 
 void Renderer::RecordGlossy(
-    const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const
 {
-	if (!m_frameGlossy)
+	if (!m_pView->frameGlossy)
 		return;
-	const glm::vec2 sample = kPixelCentre - m_jitter;
-	const float history = m_lastGlossy && !MeansWithoutHistory() ? 1.0f : 0.0f;
+	const glm::vec2 sample = kPixelCentre - m_pView->jitter;
+	const float history = m_pView->lastGlossy && !MeansWithoutHistory() ? 1.0f : 0.0f;
 	FullscreenPass pass;
-	pass.extent = m_targets.extent;
+	pass.extent = m_pView->targets.extent;
 
 	// All but the last have a texel for each ray.
 	const auto side = static_cast<std::uint32_t>(GlossyQualityOf(m_paths.glossyLevel).raySide);
 	if (passIndex != m_glossyBlurPass)
 	{
 		pass.extent = {
-		    Math::DivideUp(m_targets.extent.width, side),
-		    Math::DivideUp(m_targets.extent.height, side)};
+		    Math::DivideUp(m_pView->targets.extent.width, side),
+		    Math::DivideUp(m_pView->targets.extent.height, side)};
 	}
 	if (passIndex == m_glossyRaysPass)
 	{
-		pass.target = m_targets.glossyRays.view;
+		pass.target = m_pView->targets.glossyRays.view;
 		pass.pipeline = m_glossyRaysPipeline;
 		pass.set = kPostGlossyRays;
 		pass.first = {sample, 0.0f, 0.0f};
@@ -7144,16 +7251,16 @@ void Renderer::RecordGlossy(
 	}
 	else if (passIndex == m_glossyChangePass)
 	{
-		pass.target = m_targets.glossyTiles[m_currentFrame].view;
-		pass.extent = m_targets.glossyTilesExtent;
+		pass.target = m_pView->targets.glossyTiles[m_pView->turn].view;
+		pass.extent = m_pView->targets.glossyTilesExtent;
 		pass.pipeline = m_glossyChangePipeline;
 		pass.set = kPostGlossyChange;
 		pass.first = {0.0f, history, 0.0f, 0.0f};
 	}
 	else if (passIndex == m_glossyHistoryPass)
 	{
-		pass.target = m_targets.glossyLight[m_currentFrame].view;
-		pass.secondTarget = m_targets.glossySurfaces[m_currentFrame].view;
+		pass.target = m_pView->targets.glossyLight[m_pView->turn].view;
+		pass.secondTarget = m_pView->targets.glossySurfaces[m_pView->turn].view;
 		pass.pipeline = m_glossyHistoryPipeline;
 		pass.set = kPostGlossyHistory;
 		pass.first = {0.0f, history, 0.0f, 0.0f};
@@ -7162,7 +7269,7 @@ void Renderer::RecordGlossy(
 	{
 		const bool down = passIndex == m_glossyBlurPass;
 		pass.target =
-		    down ? VkImageView{m_targets.sceneColourView} : VkImageView{Hdr(m_currentFrame).view};
+		    down ? VkImageView{m_pView->targets.sceneColourView} : VkImageView{Hdr(m_pView->turn).view};
 		pass.pipeline = !down      ? m_glossyBlurAcrossPipeline
 		                : side > 1 ? m_glossyBlurBetweenPipeline
 		                           : m_glossyBlurPipeline;
@@ -7175,17 +7282,18 @@ void Renderer::RecordGlossy(
 
 
 void Renderer::RecordBloom(
-    const FrameData &frame, VkCommandBuffer commandBuffer, bool down, std::uint32_t level) const
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, bool down, std::uint32_t level) const
 {
 	if (m_bloom <= 0.0f)
 		return;
 
 	// The way down reads the level above, the frame for the first; the way up the level below.
-	const VkExtent2D source = down ? (level == 0 ? m_targets.extent : m_targets.bloomExtents[level - 1])
-	                               : m_targets.bloomExtents[level + 1];
+	const VkExtent2D source =
+	    down ? (level == 0 ? m_pView->targets.extent : m_pView->targets.bloomExtents[level - 1])
+	         : m_pView->targets.bloomExtents[level + 1];
 	FullscreenPass pass;
-	pass.target = m_targets.bloom[level].view;
-	pass.extent = m_targets.bloomExtents[level];
+	pass.target = m_pView->targets.bloom[level].view;
+	pass.extent = m_pView->targets.bloomExtents[level];
 	pass.pipeline = down ? m_bloomDownPipeline : m_bloomUpPipeline;
 	pass.set = static_cast<PostSet>((down ? kPostBloomDown : kPostBloomUp) + level);
 	pass.first = {
@@ -7196,13 +7304,13 @@ void Renderer::RecordBloom(
 }
 
 
-void Renderer::RecordOutlineSeeds(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordOutlineSeeds(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
-	if (!m_frameGlows)
+	if (!m_pView->frameGlows)
 		return;
 	FullscreenPass pass;
-	pass.target = m_targets.flood[0].view;
-	pass.extent = m_targets.extent;
+	pass.target = m_pView->targets.flood[0].view;
+	pass.extent = m_pView->targets.extent;
 	pass.pipeline = m_outlineSeedPipeline;
 	pass.set = kPostOutlineSeed;
 	RecordFullscreen(frame, commandBuffer, pass);
@@ -7210,13 +7318,13 @@ void Renderer::RecordOutlineSeeds(const FrameData &frame, VkCommandBuffer comman
 
 
 void Renderer::RecordFlood(
-    const FrameData &frame, VkCommandBuffer commandBuffer, std::uint32_t step) const
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, std::uint32_t step) const
 {
-	if (!m_frameGlows)
+	if (!m_pView->frameGlows)
 		return;
 	FullscreenPass pass;
-	pass.target = m_targets.flood[(step + 1) % 2].view;
-	pass.extent = m_targets.extent;
+	pass.target = m_pView->targets.flood[(step + 1) % 2].view;
+	pass.extent = m_pView->targets.extent;
 	pass.pipeline = m_outlineFloodPipeline;
 	pass.set = step % 2 == 0 ? kPostFloodFromFirst : kPostFloodFromSecond;
 	pass.first = {static_cast<float>(Post::FloodStride(static_cast<int>(step))), 0.0f, 0.0f, 0.0f};
@@ -7224,13 +7332,13 @@ void Renderer::RecordFlood(
 }
 
 
-void Renderer::RecordDepthOfField(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordDepthOfField(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
 	if (m_depthOfFieldShown <= 0.0f)
 		return;
 	FullscreenPass pass;
-	pass.target = m_targets.depthOfField.view;
-	pass.extent = m_targets.depthOfFieldExtent;
+	pass.target = m_pView->targets.depthOfField.view;
+	pass.extent = m_pView->targets.depthOfFieldExtent;
 	pass.pipeline = m_depthOfFieldPipeline;
 	pass.set = kPostDepthOfField;
 	pass.first = {m_focus, m_fNumber, 0.0f, 0.0f};
@@ -7238,13 +7346,14 @@ void Renderer::RecordDepthOfField(const FrameData &frame, VkCommandBuffer comman
 }
 
 
-void Renderer::RecordOutlines(const FrameData &frame, VkCommandBuffer commandBuffer, bool motion) const
+void Renderer::RecordOutlines(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool motion) const
 {
-	if (m_outlineScratch.empty() || (motion && !m_frameHistory))
+	if (m_pView->outlineScratch.empty() || (motion && !m_pView->frameHistory))
 		return;
 	FullscreenPass pass;
-	pass.target = motion ? VkImageView{m_targets.motion.view} : VkImageView{m_targets.sceneColourView};
-	pass.extent = m_targets.extent;
+	pass.target = motion ? VkImageView{m_pView->targets.motion.view}
+	                     : VkImageView{m_pView->targets.sceneColourView};
+	pass.extent = m_pView->targets.extent;
 	pass.pipeline = motion ? m_outlineMotionPipeline : m_outlinesPipeline;
 	pass.set = kPostOutlines;
 	pass.load = true;
