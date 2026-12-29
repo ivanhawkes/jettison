@@ -221,7 +221,10 @@ the frame system `terrain.stream`, J136g). 8 km square is the most it is made fo
 - **A cluster's groups are read beside the frame** and made 256 parts a frame at most (`kGroupStepsAFrame`), one cluster at a time in the order they were asked for, then
   its tiles ([how](scene.md#groups)). The far model stays until all of it is there. It is all placed at once, as it was before J192, in two cases:
   where loads are settled (`--frame-step`), so a capture's frames hang on no thread; and for a cluster first asked for when it is already near enough to be drawn, which a scene's
-  first frame, a cinematic's cut and a teleport do and a camera that travels does not.
+  first frame and a cut or a teleport nobody foresaw do, and a camera that travels does not.
+- **A cut foreseen has its clusters ready** (J199). A sequence says where its camera will be in the next 10 s (`kSequenceAhead`), the game's camera after its end included, and a game about to move its player asks by `Scene::ReadyTerrain(scene, resources, place)`,
+  each frame until it has moved: what is about the place is loaded as a traveller's is, a share a frame, under its far model, and the call returns whether it is all there. The models load as any do. What is asked for no longer is let go. A cut that comes sooner has the rest placed in its frame.
+  Where loads are settled it is only read ahead, on the scene's thread, and placed as the camera is there, so a recording has the same frames and does not wait for the reading.
 - **A group** is placed by a file and nothing else: put one where the table above says, and the index names it, before the one the cook makes of the cluster's roads. It may hold what any group may. It is
   only seen, so a house in it stops nobody; what does is the game's. What in it stands still [has no entity](scene.md#groups) until it is named.
 - **A cluster with a broken file** keeps its far model, and the log says which file. A far model that is missing leaves a hole until the tiles are in.

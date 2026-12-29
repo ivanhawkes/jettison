@@ -1056,5 +1056,9 @@ struct SequencePlayerComponent
 	bool backward{false};
 	SequenceEntry entry{SequenceEntry::Game};
 	std::vector<SequenceLag> lags;
+
+	// Runtime: the places far off the camera will be at in the seconds to come (kSequenceAhead), over
+	// the scene's terrain if it has one, so that the ground there is ready for a cut (ReadyTerrain).
+	std::vector<glm::dvec3> ahead;
 };
 } // namespace Jettison::Scene

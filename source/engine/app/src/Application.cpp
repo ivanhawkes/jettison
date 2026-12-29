@@ -1945,8 +1945,11 @@ float Application::SettingVolume(std::string_view name)
 
 void Application::StreamTerrain()
 {
-	Scene::StreamTerrain(
-	    *m_pScene, *m_pResources, Render::ActiveCameraView(m_pScene->Registry()).position);
+	const entt::registry &registry = m_pScene->Registry();
+	for (const auto [camera, player] : registry.view<const Scene::SequencePlayerComponent>().each())
+		for (const glm::dvec3 &place : player.ahead)
+			Scene::ReadyTerrain(*m_pScene, *m_pResources, place);
+	Scene::StreamTerrain(*m_pScene, *m_pResources, Render::ActiveCameraView(registry).position);
 }
 
 

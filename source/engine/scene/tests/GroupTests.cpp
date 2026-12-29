@@ -7,6 +7,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <format>
@@ -351,6 +352,44 @@ TEST_CASE("Groups: a mod's groups are bounded in depth, in parts, in bytes and i
 	fixture.scratch.Put(
 	    "base/groups/long.yaml", "version: 3\nentities: [{id: " + std::string(255, 'r') + "}]\n");
 	CHECK_THROWS_WITH_AS(place("long"), doctest::Contains("over 256 letters"), std::runtime_error);
+}
+
+
+TEST_CASE("Groups: a file read on every core is what it is read whole, and an error names its line")
+{
+	Fixture fixture;
+	std::string text = "version: 3\n# A comment.\nentities:\n  - id: r\n";
+	const auto put = [&](const std::string &end)
+	{ fixture.scratch.Put("base/groups/large.yaml", text + end); };
+	for (int index = 0; index < 1000; ++index)
+		text += std::format(
+		    "  - id: p{}\n    parent: r\n\n    # - not a part\n    transform:\n      translation:\n"
+		    "        - {}\n        - 0\n        - 1\n",
+		    index, index);
+	put("");
+	fixture.scene.AddGroup("a", "groups/large.yaml");
+	CHECK(fixture.Count() == 1002);
+	CHECK(fixture.Get<TransformComponent>("a/p0").translation.x == 0.0);
+	CHECK(fixture.Get<TransformComponent>("a/p999").translation.x == 999.0);
+
+	// What only the whole of it holds: a value named in one part and used in one far on.
+	const std::size_t first = text.find("  - id: p0\n");
+	text.insert(first, "  - {id: named, parent: r, transform: &place {translation: [7, 8, 9]}}\n");
+	put("  - {id: uses, parent: r, transform: *place}\n");
+	fixture.scene.ReloadChangedGroups();
+	CHECK(fixture.Get<TransformComponent>("a/uses").translation == glm::dvec3{7.0, 8.0, 9.0});
+
+	const auto lines = std::ranges::count(text, '\n');
+	Fixture other;
+	other.scratch.Put("base/groups/large.yaml", text + "  - {id: bad, parent: r, colour: 1}\n");
+	CHECK_THROWS_WITH_AS(
+	    other.scene.AddGroup("b", "groups/large.yaml"),
+	    doctest::Contains(std::format("line {}", lines + 1).c_str()), std::runtime_error);
+	Fixture twice;
+	twice.scratch.Put("base/groups/large.yaml", text + "  - {id: p3, parent: r}\n");
+	CHECK_THROWS_WITH_AS(
+	    twice.scene.AddGroup("b", "groups/large.yaml"), doctest::Contains("unique"),
+	    std::runtime_error);
 }
 
 

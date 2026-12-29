@@ -171,6 +171,9 @@ scene's own reads, patches, parses and checks it, one group at a time in the ord
 call as the caller has steps for, two a part: first every entity with its place, since any may name any other, then the rest of each, both in the
 file's order. So they are those `AddGroup` would make, in the same order.
 
+Where a frame waits for it instead, by `AddGroup` or a scene's file, a group's file of 64 KiB or more is cut between its entities and read on every core (`SharesOf`, J199), nearly all of the time being the YAML's. One a mod patches, or that is not laid out as a list of entities, is
+read by one thread, and so again is one with an error, which then names its line.
+
 - **Until it is whole** the group is the scene's alone: a game neither changes nor destroys a part of it, and a change of its file waits. Whoever asked
   for it keeps it from being seen.
 - **All that is placed of a file is of one reading of it.** Where the rest of the scene has read the file anew since, the group is read again from that.

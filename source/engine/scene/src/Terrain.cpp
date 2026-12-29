@@ -1,8 +1,10 @@
 #include <jettison/scene/Terrain.h>
 
 #include <algorithm>
+#include <compare>
 #include <cstddef>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -30,12 +32,17 @@ struct ComingCluster
 
 	// How many of them are whole.
 	std::size_t whole{0};
+
+	// Asked for ahead of the camera (ReadyTerrain), which has not come near since.
+	bool ahead{false};
 };
 
-// Those there are, in the order they were asked for, in the context of the scene's registry.
+// Those there are, in the order they were asked for, and the places asked for since the last
+// StreamTerrain, in the context of the scene's registry.
 struct ComingClusters
 {
 	std::vector<ComingCluster> clusters;
+	std::vector<glm::dvec3> places;
 };
 
 
@@ -146,6 +153,47 @@ void Load(Scene &scene, Resource::ResourceManager &resources, entt::entity entit
 }
 
 
+// What is left to make of a cluster asked for ahead, at once: from what was read of it, or anew where
+// that is not all in yet.
+void Finish(Scene &scene, Resource::ResourceManager &resources, entt::entity entity)
+{
+	auto &coming = scene.Registry().ctx().get<ComingClusters>().clusters;
+	const auto found = std::ranges::find(coming, entity, &ComingCluster::entity);
+	std::size_t steps = std::numeric_limits<std::size_t>::max();
+	try
+	{
+		for (; found->whole < found->groups.size(); ++found->whole)
+			if (!scene.ContinueGroup(*found->groups[found->whole], steps))
+			{
+				LetGo(scene, entity);
+				Load(scene, resources, entity);
+				return;
+			}
+	}
+	catch (const std::exception &error)
+	{
+		LeaveAsFar(scene, entity, ClusterOf(scene.Registry(), entity).groups[found->whole], error);
+		return;
+	}
+	coming.erase(found);
+	MakeTiles(scene, resources, entity);
+}
+
+
+// How far a place is from the nearest point of a cluster's box.
+double DistanceTo(const entt::registry &registry, entt::entity entity, const glm::dvec3 &place)
+{
+	const entt::entity terrain = registry.get<const ParentComponent>(entity).entity;
+	const auto &index = registry.get<const TerrainComponent>(terrain).index;
+	const Geometry::TerrainCluster &cluster = ClusterOf(registry, entity);
+	const double side = double{index.spacing} * index.squares * index.tiles;
+	const glm::dvec3 least = registry.get<const TransformComponent>(terrain).translation +
+	                         PlaceOf(index, cluster) + glm::dvec3{0.0, cluster.lowest, 0.0};
+	const glm::dvec3 most = least + glm::dvec3{side, cluster.highest - cluster.lowest, side};
+	return glm::distance(place, glm::clamp(place, least, most));
+}
+
+
 // A frame's share of the clusters on their way, each whole before the next is begun.
 void Continue(Scene &scene, Resource::ResourceManager &resources)
 {
@@ -162,6 +210,8 @@ void Continue(Scene &scene, Resource::ResourceManager &resources)
 			    Drop(scene, cluster);
 		    return gone;
 	    });
+	if (resources.SettlesLoads())
+		return;
 	std::size_t steps = kGroupStepsAFrame;
 	while (!coming.empty())
 	{
@@ -207,46 +257,90 @@ entt::entity AddTerrain(
 }
 
 
+bool ReadyTerrain(Scene &scene, const Resource::ResourceManager &resources, const glm::dvec3 &place)
+{
+	entt::registry &registry = scene.Registry();
+	auto &asked = registry.ctx().emplace<ComingClusters>();
+	asked.places.push_back(place);
+	if (resources.SettlesLoads())
+		return true;
+	return std::ranges::all_of(
+	    registry.view<const TerrainClusterComponent>().each(),
+	    [&](const auto &each)
+	    {
+		    const auto &[entity, cluster] = each;
+		    return DistanceTo(registry, entity, place) > kClusterDrawDistance ||
+		           (cluster.loaded &&
+		            std::ranges::find(asked.clusters, entity, &ComingCluster::entity) ==
+		                asked.clusters.end());
+	    });
+}
+
+
 void StreamTerrain(Scene &scene, Resource::ResourceManager &resources, const glm::dvec3 &camera)
 {
 	entt::registry &registry = scene.Registry();
-	std::vector<std::pair<double, entt::entity>> wanted;
-	std::vector<entt::entity> left;
-	for (const auto [entity, cluster, standIn, parent] :
-	     registry.view<TerrainClusterComponent, StandInComponent, const ParentComponent>().each())
+	auto &asked = registry.ctx().emplace<ComingClusters>();
+	auto &coming = asked.clusters;
+	const std::vector<glm::dvec3> places = std::exchange(asked.places, {});
+
+	// Those the camera is at come before those asked for ahead.
+	struct Wanted
 	{
-		const auto &index = registry.get<const TerrainComponent>(parent.entity).index;
-		const Geometry::TerrainCluster &of = index.clusters[cluster.cluster];
-		const double side = double{index.spacing} * index.squares * index.tiles;
-		const glm::dvec3 least = registry.get<const TransformComponent>(parent.entity).translation +
-		                         PlaceOf(index, of) + glm::dvec3{0.0, of.lowest, 0.0};
-		const glm::dvec3 most = least + glm::dvec3{side, of.highest - of.lowest, side};
-		const double distance = glm::distance(camera, glm::clamp(camera, least, most));
+		bool ahead{false};
+		double distance{0.0};
+		entt::entity entity{entt::null};
+
+		auto operator<=>(const Wanted &) const = default;
+	};
+	std::vector<Wanted> wanted;
+	std::vector<entt::entity> left;
+	for (const auto [entity, cluster, standIn] :
+	     registry.view<TerrainClusterComponent, StandInComponent>().each())
+	{
+		const double distance = DistanceTo(registry, entity, camera);
 		standIn.near =
 		    cluster.whole && distance <= kClusterDrawDistance + (standIn.near ? kClusterSlack : 0.0);
-		if (distance > kClusterLoadDistance + (cluster.loaded ? kClusterSlack : 0.0))
+		double nearest = distance;
+		for (const glm::dvec3 &place : places)
+			nearest = std::min(nearest, DistanceTo(registry, entity, place));
+		if (nearest > kClusterLoadDistance + (cluster.loaded ? kClusterSlack : 0.0))
 		{
 			if (std::exchange(cluster.loaded, false))
 				left.push_back(entity);
+			continue;
 		}
-		else if (!std::exchange(cluster.loaded, true))
-			wanted.emplace_back(distance, entity);
+		const bool ahead = distance > kClusterLoadDistance;
+		const auto found =
+		    cluster.whole ? coming.end() : std::ranges::find(coming, entity, &ComingCluster::entity);
+		if (!std::exchange(cluster.loaded, true) || (found != coming.end() && found->ahead && !ahead))
+			wanted.emplace_back(ahead, ahead ? nearest : distance, entity);
 	}
 	for (const entt::entity entity : left)
 		LetGo(scene, entity);
 	std::ranges::sort(wanted);
-	auto &coming = registry.ctx().emplace<ComingClusters>().clusters;
-	for (const auto &[distance, entity] : wanted)
+	for (const auto &[ahead, distance, entity] : wanted)
 	{
+		const auto found = std::ranges::find(coming, entity, &ComingCluster::entity);
 		const bool near = distance <= kClusterDrawDistance;
-		if (near || resources.SettlesLoads())
+		if (!ahead && (near || resources.SettlesLoads()))
 		{
-			Load(scene, resources, entity);
+			if (found != coming.end())
+				Finish(scene, resources, entity);
+			else
+				Load(scene, resources, entity);
 			registry.get<StandInComponent>(entity).near =
 			    near && registry.get<const TerrainClusterComponent>(entity).whole;
 			continue;
 		}
+		if (found != coming.end())
+		{
+			// The camera travels to it, so it goes on by shares.
+			found->ahead = false;
+			continue;
+		}
 		ComingCluster &cluster = coming.emplace_back(entity);
+		cluster.ahead = ahead;
 		for (const std::string &group : ClusterOf(registry, entity).groups)
 			cluster.groups.push_back(scene.BeginGroup(GroupId(group), group, entity));
 	}

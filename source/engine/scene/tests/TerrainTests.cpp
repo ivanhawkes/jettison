@@ -361,10 +361,11 @@ TEST_CASE("A cluster's groups are made a bounded share a frame, and it is drawn 
 TEST_CASE(
     "What is on the clusters comes as the same entities in the same order, at once or read beside")
 {
-	const auto entities = [](bool settles, std::chrono::milliseconds pause)
+	const auto entities = [](bool settles, std::chrono::milliseconds pause, bool ahead = false)
 	{
+		// Enough that what is placed at once is read on every core (kSharedGroupBytes).
 		Fixture fixture{settles};
-		fixture.scratch.Put("groups/many.yaml", Boxes(700));
+		fixture.scratch.Put("groups/many.yaml", Boxes(1500));
 		fixture.scratch.Put(
 		    "groups/few.yaml",
 		    Boxes(3) + "  - {id: crate, parent: root, mesh: {model: models/crate.glb}}\n");
@@ -373,6 +374,17 @@ TEST_CASE(
 		index.clusters[2].groups = {"groups/few.yaml"};
 		Scene::AddTerrain(fixture.scene, index, fixture.resources);
 		constexpr glm::dvec3 kTwoComing{-1100.0, 25.0, 1000.0};
+		if (ahead)
+		{
+			// Where loads are settled one asked for ahead is read, and nothing of it is placed.
+			const std::size_t far = Placed(fixture);
+			CHECK(Scene::ReadyTerrain(fixture.scene, fixture.resources, kTwoComing));
+			Scene::StreamTerrain(fixture.scene, fixture.resources, kGone);
+			std::this_thread::sleep_for(pause);
+			Scene::ReadyTerrain(fixture.scene, fixture.resources, kTwoComing);
+			Scene::StreamTerrain(fixture.scene, fixture.resources, kGone);
+			CHECK(Placed(fixture) == far);
+		}
 		Scene::StreamTerrain(fixture.scene, fixture.resources, kTwoComing);
 		CHECK(Whole(fixture) == settles);
 		std::this_thread::sleep_for(pause);
@@ -389,9 +401,81 @@ TEST_CASE(
 		return found;
 	};
 	const auto atOnce = entities(true, {});
-	CHECK(atOnce.size() > 700);
+	CHECK(atOnce.size() > 1500);
 	CHECK(entities(false, {}) == atOnce);
 	CHECK(entities(false, std::chrono::milliseconds{100}) == atOnce);
+	CHECK(entities(true, {}, true) == atOnce);
+	CHECK(entities(true, std::chrono::milliseconds{300}, true) == atOnce);
+}
+
+
+TEST_CASE("Ground asked for ahead of a cut comes a share a frame, and is whole as the camera is there")
+{
+	Fixture fixture;
+	constexpr std::size_t kBoxes = 1500;
+	fixture.scratch.Put("groups/boxes.yaml", Boxes(kBoxes));
+	Geometry::TerrainIndex index = Wide(1);
+	index.clusters[0].groups = {"groups/boxes.yaml"};
+	Scene::AddTerrain(fixture.scene, index, fixture.resources);
+	const std::size_t far = Placed(fixture);
+	constexpr glm::dvec3 kThere{500.0, 25.0, 500.0};
+	const auto asked = [&]
+	{
+		const bool ready = Scene::ReadyTerrain(fixture.scene, fixture.resources, kThere);
+		const std::size_t before = Placed(fixture) + Named(fixture);
+		Scene::StreamTerrain(fixture.scene, fixture.resources, kGone);
+		CHECK(
+		    Placed(fixture) + Named(fixture) - before <=
+		    Scene::kGroupStepsAFrame + index.clusters[0].tiles.size());
+		std::this_thread::sleep_for(std::chrono::microseconds{200});
+		return ready;
+	};
+	const auto until = [&](auto done)
+	{
+		const auto end = std::chrono::steady_clock::now() + std::chrono::seconds{60};
+		while (!done() && std::chrono::steady_clock::now() < end)
+			;
+		return done();
+	};
+
+	// Ready, all of it is there and none of it is drawn; the cut adds nothing.
+	CHECK_FALSE(asked());
+	REQUIRE(until(asked));
+	CHECK(Named(fixture) == kBoxes + 2);
+	CHECK(fixture.Drawn() == 0);
+	const std::size_t ready = Placed(fixture);
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kThere);
+	CHECK(Placed(fixture) == ready);
+	CHECK(fixture.Drawn() == 1);
+
+	// Asked for no more, it goes.
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kGone);
+	CHECK(Placed(fixture) == far);
+
+	// A cut that comes first, as it is read and as it is made, has it whole too.
+	CHECK_FALSE(asked());
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kThere);
+	CHECK(Named(fixture) == kBoxes + 2);
+	CHECK(fixture.Drawn() == 1);
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kGone);
+	REQUIRE(until(
+	    [&]
+	    {
+		    asked();
+		    return Named(fixture) != 0;
+	    }));
+	CHECK(Named(fixture) < kBoxes);
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kThere);
+	CHECK(Named(fixture) == kBoxes + 2);
+	CHECK(fixture.Drawn() == 1);
+
+	// One that is broken is not waited for.
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kGone);
+	fixture.scratch.Put("groups/boxes.yaml", "version: 3\nentities: [");
+	fixture.scene.ReloadChangedGroups();
+	const Test::LogCapture log{"terrain", Core::Severity::Error};
+	REQUIRE(until(asked));
+	CHECK(Placed(fixture) == far);
 }
 
 

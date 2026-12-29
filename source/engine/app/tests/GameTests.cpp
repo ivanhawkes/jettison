@@ -1532,6 +1532,7 @@ TEST_CASE("Game: the ground comes in about where the frame is seen from, a cinem
 		     registry.view<const Scene::TerrainClusterComponent>().each())
 			if (cluster.loaded)
 				clusters.push_back(cluster.cluster);
+		std::ranges::sort(clusters);
 		return clusters;
 	};
 	const entt::entity camera = registry.create();
@@ -1540,6 +1541,12 @@ TEST_CASE("Game: the ground comes in about where the frame is seen from, a cinem
 	auto &player = registry.emplace<Scene::SequencePlayerComponent>(camera);
 	player.started = true;
 	player.pose.position = {8300.0, 10.0, 0.0};
+	CHECK(loaded() == std::vector<std::size_t>{1});
+
+	// And about where it says it will be.
+	player.ahead = {{8300.0, 10.0, 0.0}, {0.0, 0.0, 0.0}};
+	CHECK(loaded() == std::vector<std::size_t>{0, 1});
+	player.ahead.clear();
 	CHECK(loaded() == std::vector<std::size_t>{1});
 }
 

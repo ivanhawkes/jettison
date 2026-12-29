@@ -116,6 +116,13 @@ namespace Jettison::Scene
 inline constexpr std::uint32_t kSequenceVersion = 1;
 inline constexpr std::size_t kNoRole = std::numeric_limits<std::size_t>::max();
 
+// How far ahead of itself, in seconds, a sequence says where its camera will be, and how often on the
+// way there: twice what 50,000 things take to come in (docs/terrain.md, "Clusters"), and closer than
+// shots are cut. shortcut: a shot shorter than the step may be missed, and its ground is then placed at
+// once; look at each shot's start once a sequence cuts so fast between places a kilometre apart.
+inline constexpr double kSequenceAhead = 10.0;
+inline constexpr double kSequenceAheadStep = 0.5;
+
 // Samples of a rail's spline a span, which its even speed is measured over.
 inline constexpr std::size_t kRailSamples = 32;
 

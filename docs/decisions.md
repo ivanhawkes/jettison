@@ -91,6 +91,10 @@ the game's ([Process](#process)).
   frame makes hangs on no machine's speed. The entities are the scene's, which the simulation never sees, so no world hash can move; and where loads are settled, all is placed at once as
   before, so no capture can. The thread is the scene's own: behind the resource manager's, a group of 20,000 would hold up every texture for a second. Rejected: a cluster at a cut read beside
   the frame too, which would show its far model for as long as the reading takes. [Scenes](scene.md#groups), [Terrain](terrain.md#clusters)
+- **Ground is made ready by saying each frame where the camera is about to be** (2026-12-29, J199; 10 s ahead and a look each half second are best guesses, open to change). What is not said again is let go, so nothing has to be given back and nothing is held for a cut that never came. Rejected: a
+  handle to a place, which a game could forget to drop. [Terrain](terrain.md#clusters)
+- **A large group a frame waits for is read on every core as text cut between its entities** (2026-12-29, J199): 20,000 parts took 1.1 s, of which 95 % was the YAML's, and take 0.24. Any refusal has it read again whole, so what is accepted and what an error says are as before. Rejected: a
+  binary copy made by the cook, quicker still, but another file to go stale and nothing for a mod's groups or a tool's; and another YAML library. [Scenes](scene.md#groups)
 - **A world is streamed in pieces, places by name** (2026-12-27, agreed by the user; designed, not
   built). A piece is a definition for the simulation and a group to draw. What has a state stays in the
   world always; only still ground comes and goes, by saved state and never by a camera, and a loose body

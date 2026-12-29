@@ -424,6 +424,9 @@ removed (`sequence stop`, Escape), which cuts to the rigs' camera, or until a ga
 played round, that blend is from the last shot's end, as any later shot's is. With no such blend, a loop round is a cut
 unless its rail ends where it starts.
 
+**Ground ahead.** Over a [terrain](terrain.md#clusters) a player says what far places its camera will be at in the next 10 s (`SequencePlayerComponent::ahead`), looked at every half second, so that the ground is
+ready where it cuts to. Its first shot is not foreseen: a game asks for that ground itself before it plays the sequence.
+
 **Exposure.** A shot's `exposure` is the [exposure value](rendering.md#exposure) it holds over the scene's, by the share of a blend that is
 the shot's; between two shots that each have one it is mixed. A scene that adapts goes on adapting to the frame underneath, and shows
 what it has come to once the shot is over.

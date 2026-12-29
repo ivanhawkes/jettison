@@ -10,10 +10,12 @@
 #include <cstdint>
 #include <exception>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -32,6 +34,7 @@
 #include <jettison/cues/Tags.h>
 #include <jettison/geometry/Material.h>
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/math/Vector.h>
 #include <jettison/profile/FrameEvents.h>
 #include <jettison/reflect/Reflect.h>
@@ -64,6 +67,11 @@ constexpr std::size_t kMaxGroupDepth = 8;
 constexpr std::size_t kMaxGroupParts = 65536;
 constexpr std::uintmax_t kMaxGroupBytes = 16 * 1024 * 1024;
 constexpr std::size_t kMaxPartId = 256;
+
+// A group's text from here up, some 300 parts, is read on every core where the frame waits for it; and
+// the shares a thread has of it, more than one so that none waits long for the last.
+constexpr std::size_t kSharedGroupBytes = 64 * 1024;
+constexpr std::size_t kSharesAThread = 4;
 
 // What the file says, field for field, where the scene's components hold it differently: a part an
 // entity may not have is an optional, so the archive leaves it out when it is absent and reads it as
@@ -1401,12 +1409,87 @@ void PutUnder(EntityRecord &part, const EntityRecord &placement)
 }
 
 
+// Cuts a group's text into documents of so many bytes or a little more, each with the version and some
+// of the entities, in order; or into none, where it is not laid out as a list of entities at the end of
+// it. Where an entity begins is told by its line alone: in YAML nothing within one is indented as
+// little as it. What that does not hold for, or an alias of another share's anchor, is refused by the
+// reader.
+std::vector<std::string> SharesOf(std::string_view text, std::size_t bytes)
+{
+	constexpr std::string_view kList{"\nentities:\n"};
+	constexpr std::string_view kItem{"- "};
+	const std::size_t list = text.find(kList);
+	if (list == std::string_view::npos || text.find("\n---") != std::string_view::npos ||
+	    text.find("\n...") != std::string_view::npos)
+		return {};
+	const std::string_view head = text.substr(0, list + kList.size());
+	std::string_view rest = text.substr(head.size());
+	const std::size_t indent = rest.find_first_not_of(' ');
+	if (indent == std::string_view::npos || !rest.substr(indent).starts_with(kItem))
+		return {};
+	const std::string begins = std::format("\n{:{}}{}", "", indent, kItem);
+	std::vector<std::string> shares;
+	while (!rest.empty())
+	{
+		const std::size_t next = rest.find(begins, std::min(bytes, rest.size()));
+		const std::size_t end = next == std::string_view::npos ? rest.size() : next + 1;
+		shares.push_back(std::format("{}{}", head, rest.substr(0, end)));
+		rest.remove_prefix(end);
+	}
+	return shares;
+}
+
+
+// A group's document, on every core for a large one of one layer.
+SceneDocument ReadGroupDocument(std::span<const Serialise::YamlLayer> layers, bool shared)
+{
+	const auto read = [](std::span<const Serialise::YamlLayer> given)
+	{
+		return Serialise::YamlArchive::ReadLayered<SceneDocument>(
+		    given, Serialise::FormatVersion{Scene::kFormatVersion});
+	};
+	if (!shared || layers.size() != 1 || layers.front().text.size() < kSharedGroupBytes)
+		return read(layers);
+	Jobs::WorkerPool workers;
+	const std::vector<std::string> shares = SharesOf(
+	    layers.front().text, layers.front().text.size() / ((workers.Threads() + 1) * kSharesAThread));
+	if (shares.empty())
+		return read(layers);
+	std::vector<SceneDocument> parts;
+	try
+	{
+		parts = workers.ComputeInOrder(
+		    shares.size(), 1,
+		    [&](std::size_t share)
+		    {
+			    const Serialise::YamlLayer layer{layers.front().name, shares[share]};
+			    return read({&layer, 1});
+		    });
+	}
+	catch (const std::runtime_error &)
+	{
+		// Read whole, which names the line of what is wrong, or finds that nothing is.
+		return read(layers);
+	}
+	SceneDocument document;
+	document.entities.reserve(
+	    std::accumulate(
+	        parts.begin(), parts.end(), std::size_t{0},
+	        [](std::size_t sum, const SceneDocument &part) { return sum + part.entities.size(); }));
+	for (SceneDocument &part : parts)
+		std::ranges::move(part.entities, std::back_inserter(document.entities));
+	return document;
+}
+
+
 // Gives the placements of one scene, or one addition, their parts, reading each group's file once: from
 // files where it was read before, or else from the mounts.
 class GroupPlacer
 {
   public:
-	GroupPlacer(const Vfs::FileSystem *pMounts, GroupFiles &files) : m_pMounts{pMounts}, m_files{files}
+	// Shared, a large file is read on every core, for a caller the frame waits for.
+	GroupPlacer(const Vfs::FileSystem *pMounts, GroupFiles &files, bool shared = true)
+	    : m_pMounts{pMounts}, m_files{files}, m_shared{shared}
 	{
 	}
 
@@ -1494,8 +1577,7 @@ class GroupPlacer
 			if (placement.changes)
 				for (const Serialise::YamlTree &tree : *placement.changes)
 					layers.push_back({change, {}, tree.pNode.get()});
-			auto group = Serialise::YamlArchive::ReadLayered<SceneDocument>(
-			    layers, Serialise::FormatVersion{Scene::kFormatVersion});
+			SceneDocument group = ReadGroupDocument(layers, m_shared);
 			CheckOwnIds(group.entities);
 			std::ranges::for_each(group.entities, CheckHasNoneOfTheScenes);
 			const auto roots = std::ranges::count_if(
@@ -1518,6 +1600,7 @@ class GroupPlacer
 
 	const Vfs::FileSystem *m_pMounts;
 	GroupFiles &m_files;
+	bool m_shared;
 
 	// The groups being placed, the outermost first.
 	std::vector<std::string> m_open;
@@ -1527,10 +1610,11 @@ class GroupPlacer
 
 
 // A document as it was read, given its groups' parts and checked whole.
-void Complete(SceneDocument &document, const Vfs::FileSystem *pMounts, GroupFiles &files)
+void Complete(
+    SceneDocument &document, const Vfs::FileSystem *pMounts, GroupFiles &files, bool shared = true)
 {
 	CheckOwnIds(document.entities);
-	GroupPlacer{pMounts, files}.Place(document.entities);
+	GroupPlacer{pMounts, files, shared}.Place(document.entities);
 	Validate(document);
 }
 
@@ -1538,7 +1622,7 @@ void Complete(SceneDocument &document, const Vfs::FileSystem *pMounts, GroupFile
 // A group a game places, as the document of its placement and its parts.
 SceneDocument ReadGroup(
     std::string_view id, std::string_view path, const TransformComponent &transform,
-    const Vfs::FileSystem *pMounts, GroupFiles &files)
+    const Vfs::FileSystem *pMounts, GroupFiles &files, bool shared)
 {
 	EntityRecord placement;
 	placement.id = id;
@@ -1547,7 +1631,7 @@ SceneDocument ReadGroup(
 	placement.built = true;
 	SceneDocument document;
 	document.entities.push_back(std::move(placement));
-	Complete(document, pMounts, files);
+	Complete(document, pMounts, files, shared);
 	return document;
 }
 
@@ -2061,7 +2145,7 @@ entt::entity Scene::AddGroup(
 	RegisterTypes();
 	CheckIsNew(id, path);
 	File file;
-	file.document = ReadGroup(id, path, transform, GroupMounts(), m_pGroups->files);
+	file.document = ReadGroup(id, path, transform, GroupMounts(), m_pGroups->files, true);
 	if (parted)
 		file.still = TakeStill(file.document);
 	file.under = parent;
@@ -2102,7 +2186,7 @@ void Scene::Read(const std::shared_ptr<ComingGroup> &group)
 		    {
 			    coming->file = std::make_shared<File>();
 			    File &file = *coming->file;
-			    file.document = ReadGroup(coming->id, coming->path, {}, pMounts, files);
+			    file.document = ReadGroup(coming->id, coming->path, {}, pMounts, files, false);
 			    file.still = TakeStill(file.document);
 			    file.under = coming->parent;
 			    const std::vector<EntityRecord> &records = file.document.entities;

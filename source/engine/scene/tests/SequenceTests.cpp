@@ -22,6 +22,7 @@
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/SceneSystems.h>
+#include <jettison/scene/Terrain.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/test/Checks.h>
 #include <jettison/test/Scratch.h>
@@ -1471,6 +1472,51 @@ TEST_CASE("Sequence moves: a sequence goes there and back with no step, until it
 		stage.system.Update(stage.registry, kFrame, &events);
 	CHECK(frames == static_cast<int>(std::ceil(5.0 / kFrame)));
 	CHECK(events.size() == 4);
+}
+
+
+TEST_CASE("Sequence moves: a player over a terrain says where its camera will be, a cut's place too")
+{
+	const Scratch scratch;
+	scratch.Put(
+	    "cinematics/cut.sequence.yaml",
+	    "version: 1\nshots:\n  - {duration: 12, rail: [1, 0, 0], lookAt: [1, 0, 9]}\n"
+	    "  - {duration: 4, rail: [5000, 0, 0], lookAt: [0, 0, 0]}\n");
+	Stage stage{scratch.Directory()};
+	SequencePlayerComponent &player = stage.Play("cut");
+	const auto at = [&](double time, bool backward, SequenceLoop loop)
+	{
+		player.time = time;
+		player.backward = backward;
+		player.loop = loop;
+		stage.system.Update(stage.registry, 0.0, nullptr);
+		return player.ahead;
+	};
+	const auto has = [](const std::vector<glm::dvec3> &places, const glm::dvec3 &place)
+	{
+		return std::ranges::any_of(
+		    places, [&](const glm::dvec3 &each) { return glm::distance(each, place) < 1e-6; });
+	};
+	const glm::dvec3 first{1.0, 0.0, 0.0};
+	const glm::dvec3 second{5000.0, 0.0, 0.0};
+	CHECK(at(5.0, false, SequenceLoop::Once).empty());
+	stage.registry.emplace<TerrainComponent>(stage.registry.create());
+
+	// Ten seconds before the cut, and before the game's camera is back.
+	CHECK(at(1.0, false, SequenceLoop::Once).empty());
+	CHECK(has(at(2.5, false, SequenceLoop::Once), second));
+	CHECK_FALSE(has(at(5.5, false, SequenceLoop::Once), kGame.position));
+	CHECK(has(at(6.5, false, SequenceLoop::Once), kGame.position));
+
+	// Round it is at its first shot again, and so it is on its way back, and never the game's.
+	CHECK_FALSE(has(at(13.0, false, SequenceLoop::Once), first));
+	CHECK(has(at(13.0, false, SequenceLoop::Round), first));
+	CHECK(has(at(13.0, false, SequenceLoop::Back), first));
+	CHECK(has(at(15.0, true, SequenceLoop::Back), first));
+	CHECK_FALSE(has(at(15.0, true, SequenceLoop::Back), kGame.position));
+
+	// Let end on its way back, it plays all of it again before it is over.
+	CHECK_FALSE(has(at(1.0, true, SequenceLoop::Once), kGame.position));
 }
 
 

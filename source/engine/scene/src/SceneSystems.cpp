@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -24,6 +25,7 @@
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
+#include <jettison/scene/Terrain.h>
 
 namespace Jettison::Scene
 {
@@ -1072,6 +1074,46 @@ double TimeAt(const SequencePlayerComponent &player, double now, double time)
 }
 
 
+// Where a player will have the camera over the seconds to come, as the roles are now: through its ends
+// as the loop has it, and on the game's camera once it is over. Only those further from the one before,
+// and the first from where the camera is, than ground is loaded beyond where it is drawn: about any
+// other it is loaded for that one.
+std::vector<glm::dvec3> PlacesAhead(
+    const SequencePlayerComponent &player, const Sequence &sequence, SequenceLoop loop,
+    std::span<const glm::dmat4> roles, const CameraSetting &game, const SequencePlay &play,
+    glm::dvec3 last)
+{
+	std::vector<glm::dvec3> places;
+	const auto add = [&](const glm::dvec3 &place)
+	{
+		if (glm::distance(place, last) > kClusterLoadDistance - kClusterDrawDistance)
+			places.push_back(last = place);
+	};
+	for (double after = kSequenceAheadStep; after <= kSequenceAhead; after += kSequenceAheadStep)
+	{
+		// On its way back it is as far on as if it had turned at its end already.
+		double time =
+		    player.backward ? (2.0 * sequence.duration) - player.time + after : player.time + after;
+		const double over = (player.backward ? 3.0 : 1.0) * sequence.duration;
+		if (loop == SequenceLoop::Once && time >= over)
+		{
+			add(game.pose.position);
+			break;
+		}
+		if (loop == SequenceLoop::Round)
+			time = std::fmod(time, sequence.duration);
+		else
+		{
+			time = std::fmod(time, 2.0 * sequence.duration);
+			time = std::min(time, (2.0 * sequence.duration) - time);
+		}
+		add(SampleSequence(sequence, time, roles, game.pose, game.verticalFovDegrees, play)
+		        .pose.position);
+	}
+	return places;
+}
+
+
 // What a sequence has a light at a time into it, or where flashing is held down, at the presentation
 // time given, on its way between what it has it at the moments the frame's other lights turn at.
 SequenceLightLevel ShownLevel(
@@ -1208,9 +1250,12 @@ void SequenceSystem::Update(
 		AdvanceLags(sequence, frames, deltaTime, player.lags);
 
 		const bool ends = loop == SequenceLoop::Once && !player.backward;
-		const SequenceView view = SampleSequence(
-		    sequence, player.time, frames, game.pose, game.verticalFovDegrees,
-		    {aspect, player.entry, ends, player.lags, cameras});
+		const SequencePlay play{aspect, player.entry, ends, player.lags, cameras};
+		const SequenceView view =
+		    SampleSequence(sequence, player.time, frames, game.pose, game.verticalFovDegrees, play);
+		player.ahead.clear();
+		if (!registry.view<const TerrainComponent>().empty())
+			player.ahead = PlacesAhead(player, sequence, loop, frames, game, play, view.pose.position);
 		player.pose = view.pose;
 		player.verticalFovDegrees = view.verticalFovDegrees;
 		player.fadeColor = sequence.fadeColor;

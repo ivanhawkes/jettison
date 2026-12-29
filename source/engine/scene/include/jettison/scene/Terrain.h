@@ -55,14 +55,25 @@ entt::entity AddTerrain(
     Scene &scene, const Geometry::TerrainIndex &index, Resource::ResourceManager &resources,
     const glm::dvec3 &origin = glm::dvec3{0.0});
 
-// Brings in the tiles and the groups of each cluster near the camera, nearest first, and lets go those
-// of the ones it has left, of every terrain in the scene. A tile that cannot be loaded leaves its
+// Has the ground about a place made ready, as it is about a traveller's camera, a share a frame, and
+// returns whether it is: whether the camera would find every cluster near it whole there. For whoever
+// is about to move the camera at once: a game before it moves its player, called each frame until it
+// has, as what is not asked for again by the next StreamTerrain but one is let go. The models load as
+// any do, which the resource manager's Loading tells. Where loads are settled a place is always ready,
+// as all of it is placed at once when the camera is there.
+bool ReadyTerrain(Scene &scene, const Resource::ResourceManager &resources, const glm::dvec3 &place);
+
+// Brings in the tiles and the groups of each cluster near the camera, or near a place asked for since
+// the last call (ReadyTerrain), nearest first, and lets go those of the ones it has left, of every
+// terrain in the scene. A tile that cannot be loaded leaves its
 // cluster's far model drawn, and is reported by the resource manager; so does a group, which is logged
 // here. Nothing in the simulation can tell. Called each frame, once the camera is placed.
 //
 // The groups are read beside the frame and made kGroupStepsAFrame a frame, a cluster at a time in the
 // order they were asked for, so the entities come in the same order however fast they are read. They
 // are placed at once where the resources settle their loads, whose frames are to be the same every run,
-// and for a cluster asked for when it is already to be drawn: a scene's first frame, or a cut's.
+// and for a cluster first asked for when it is already to be drawn: a scene's first frame, or a cut's.
+// So is what is left to make of one asked for ahead when the camera is there. Until then, where loads
+// are settled, one asked for ahead is only read.
 void StreamTerrain(Scene &scene, Resource::ResourceManager &resources, const glm::dvec3 &camera);
 } // namespace Jettison::Scene

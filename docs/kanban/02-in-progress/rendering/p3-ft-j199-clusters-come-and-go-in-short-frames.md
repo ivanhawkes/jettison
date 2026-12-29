@@ -18,11 +18,25 @@ A traveller, and a film's cut, bring ground and groups in and let them go with n
 
 ## What remains
 
-- **A cut** to a place whose clusters are not loaded reads and places their groups in its one frame, since whoever cuts there is to get them whole: 300 ms for 10,000 objects. A sequence, which knows its next shot, is to have the clusters of where it cuts to loaded ahead, a share
-  a frame as a traveller's are.
 - **As a cluster goes,** all under it that is an entity is destroyed in one frame, after a walk of every parent in the scene for each of its tiles and groups: some 10 ms at 100,000 objects (roughly), not looked into.
 - **A tile's arrival:** its model placed in 4.1 ms, its ray structures 4.8, a plants texture 3.0.
 - **Frames of 8 to 10 ms** in which nothing arrives and the render alone is long: why is not known.
+
+## The cut
+
+Built on 2026-12-29: ground is [made ready where a sequence cuts to, or a game says](../../../terrain.md#clusters), and a large group is [read on every core](../../../scene.md#groups) where a frame waits for it. The frame of the cut back in `stress-come` with 50,000 objects, on the RTX 5070 Ti at 1440p, one run each on a machine nearly quiet:
+
+| | Before | After |
+| --- | --- | --- |
+| The cut back, foreseen | 1,462 ms, groups 1,454 | 15, groups 0 |
+| A scene's first frame, not foreseen | 1,514 ms, groups 1,496 | 351, groups 335 |
+| The largest cluster of it, 20,000 objects | 1,103 | 239 |
+| At a fixed step, as a recording runs: groups at the cut back | 2,075 | 0.3 |
+
+Where the 1.1 s of one cluster went, by a profile: 95 % was the YAML's, two thirds of the whole its parsing (yaml-cpp), a seventh the freeing of its nodes and another the records made of them. Checks, copies and the parting are the other 5 %, and half of what is left now.
+
+- **A fixed step still waits 0.7 s at the cut** for the models of the clusters it placed, as it waits for every load.
+- **Not at once drawn near:** the far models give way over `fade_in`'s time after a cut, as before.
 
 ## Measured by
 
