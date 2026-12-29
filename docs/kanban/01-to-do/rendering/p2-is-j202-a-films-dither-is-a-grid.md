@@ -19,7 +19,7 @@ Dots fixed to the screen on plain surfaces.
 
 ## What was wrong
 
-Since [J175](../../03-done/rendering/p4-ft-j175-the-last-rounding-dithered.md) a recording's change of colour goes by 10 bits and was brought down to 8 by swscale's ordered dither: a grid of 8 by 8 fixed to the screen, which x264 keeps in some blocks and smooths off in others. It was a small part of the noise the user saw in the corridor's film (2026-12-29), and all of it that was on the painted walls; the rest is on metal, by glossy reflections ([J203](p2-is-j203-blotches-crawl-on-shiny-metal.md)).
+Since [J175](../../03-done/rendering/p4-ft-j175-the-last-rounding-dithered.md) a recording's change of colour goes by 10 bits and was brought down to 8 by swscale's ordered dither: a grid of 8 by 8 fixed to the screen, which x264 keeps in some blocks and smooths off in others. It was a small part of the noise the user saw in the corridor's film (2026-12-29), and all of it that was on the painted walls; the rest is on metal, by glossy reflections ([J203](../../03-done/rendering/p2-is-j203-blotches-crawl-on-shiny-metal.md)).
 
 ## What is built
 

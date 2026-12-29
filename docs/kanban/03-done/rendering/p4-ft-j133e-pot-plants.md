@@ -36,7 +36,7 @@ What was settled, and why, is in the [decisions](../../../decisions.md#rendering
 - What is behind a leaf is not lit through it: its shadow is an opaque thing's.
 - A [soft shadow's](../../../rendering.md#soft-shadows-by-a-lamp) mask is of what faces the lamp, so light from behind has a hard edge.
 - **A few of the fig's leaves glint and flicker** where [glossy reflections](../../../rendering.md#glossy-reflections) are on, as `--best` has them (the user's, 2026-12-29): blobs of light flash on some five leaves that
-  mirror the room near its lamp, and are gone with that setting off. It is what [J203](../../01-to-do/rendering/p2-is-j203-blotches-crawl-on-shiny-metal.md) has on shiny metal, and is to be mended there.
+  mirror the room near its lamp, and are gone with that setting off. It is what [J203](p2-is-j203-blotches-crawl-on-shiny-metal.md) has on shiny metal, and is to be mended there.
 - The extension's textures, which no exporter of ours writes.
 - Wind over fields of plants is [J136b](../../01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md)'s.
 
