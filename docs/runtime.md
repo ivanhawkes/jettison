@@ -213,7 +213,7 @@ writes outside its asset tree. It follows the XDG base directory specification (
 | --- | --- | --- | --- |
 | `userData` | `XDG_DATA_HOME` | `~/.local/share/<name>` | Saves, the user's mods |
 | `config` | `XDG_CONFIG_HOME` | `~/.config/<name>` | Settings, keybindings, the mod list |
-| `state` | `XDG_STATE_HOME` | `~/.local/state/<name>` | Logs, console history, crash reports |
+| `state` | `XDG_STATE_HOME` | `~/.local/state/<name>` | Logs, console history, crash reports, where the dev tools' windows are (`dev-tools.ini`; a run offscreen or by `--smoke-test` keeps none) |
 | `cache` | `XDG_CACHE_HOME` | `~/.cache/<name>` | What is made again where it is gone: the [pipelines](rendering.md#pipelines-made-off-the-frame) the driver made |
 
 A variable that is empty or relative is ignored, as the specification says; `HOME` is needed only

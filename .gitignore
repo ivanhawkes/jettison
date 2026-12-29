@@ -14,7 +14,7 @@
 # Compiled shaders, produced by glslc during the build
 *.spv
 
-# Dear ImGui writes its window layout into the current working directory at run time
+# Dear ImGui's window layout, which programs built before 2026-12-30 write wherever they are started
 imgui.ini
 
 # Editor / OS

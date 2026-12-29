@@ -626,6 +626,10 @@ class Application final : private Shell
 	std::unique_ptr<Jobs::WorkerPool> m_pWorkers;
 	std::unique_ptr<Resource::ResourceManager> m_pResources;
 
+	// Where a run at the desktop keeps the dev tools' windows' places, a name ImGui holds on to until
+	// the renderer goes.
+	std::string m_devToolsLayout;
+
 	// The subsystems, in the order Init builds them. The renderer is the interface alone: the
 	// window, the device and everything on it are behind it.
 	std::unique_ptr<Scene::Scene> m_pScene;

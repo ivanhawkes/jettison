@@ -33,6 +33,10 @@ void ImGuiRenderer::Init(
 
 	ImGuiIO &io = ImGui::GetIO();
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+
+	// Kept nowhere unless the shell says where: ImGui's own is imgui.ini in whatever directory the
+	// program was started from.
+	io.IniFilename = nullptr;
 	m_faces = LoadDevToolFaces(*m_pAssets, kFontSize);
 
 	// No style is set here. The shell applies the dev tools' theme once the renderer is made

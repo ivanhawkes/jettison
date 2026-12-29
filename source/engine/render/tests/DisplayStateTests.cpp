@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include <GLFW/glfw3.h>
+#include <imgui.h>
 
 #include <algorithm>
 #include <array>
@@ -262,6 +263,9 @@ TEST_CASE("Display state: a budget is held to the device's memory, and offscreen
 	CHECK(state.vsyncOffered.empty());
 	CHECK_FALSE(state.canFullscreen);
 	CHECK(bench.warnings.Messages().empty());
+
+	// Nor does it leave a file of the dev tools' where it was started.
+	CHECK(ImGui::GetIO().IniFilename == nullptr);
 	constexpr std::uint64_t kBudget = std::uint64_t{256} << 20;
 	bench.pRenderer->SetTextureBudget(kBudget);
 	bench.Shot();

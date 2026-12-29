@@ -77,6 +77,20 @@ def test_each_fault_is_named(tmp_path):
         assert expected in problems
 
 
+def test_a_file_git_ignores_is_no_card(tmp_path):
+    root = jettison(tmp_path)
+    kanban_of_three(root)
+    make(root, {".gitignore": "imgui.ini\n"})
+    stage = os.path.join(root, "docs", "kanban", "01-to-do")
+    for folder in (stage, os.path.join(stage, "render")):
+        with open(os.path.join(folder, "imgui.ini"), "w", encoding="utf-8") as f:
+            f.write("[Window]\n")
+    assert kanban.check(root) == []
+    with open(os.path.join(stage, "p3-ft-j03-loose.md"), "w", encoding="utf-8") as f:
+        f.write(card("Loose"))
+    assert kanban.check(root) == ["docs/kanban/01-to-do/p3-ft-j03-loose.md: not in a group's folder in its stage"]
+
+
 def test_a_move_carries_its_links(tmp_path):
     root = jettison(tmp_path)
     kanban_of_three(root)

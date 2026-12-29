@@ -1950,6 +1950,13 @@ void Application::InitRenderer()
 	if (m_arguments.best)
 		m_pRenderer->SetLodThreshold(kBestLodThreshold);
 	m_devTools.console.monoFace = m_pRenderer->ConsoleFace();
+
+	// Named only here, once and for the desktop: a run with no one at it has no layout to keep.
+	if (!m_arguments.offscreen && !m_arguments.smokeTest)
+	{
+		m_devToolsLayout = (m_userPaths.state / "dev-tools.ini").string();
+		ImGui::GetIO().IniFilename = m_devToolsLayout.c_str();
+	}
 	BeginPrefetch();
 }
 

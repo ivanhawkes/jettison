@@ -43,16 +43,11 @@ LINK = re.compile(r"\]\(([^)\s]+)\)")
 
 
 def card_paths(root):
-    """Every card, as a path relative to root: the Markdown files two folders under the kanban."""
-    out = []
-    for stage in STAGES:
-        base = os.path.join(root, KANBAN, stage)
-        if not os.path.isdir(base):
-            continue
-        for group in sorted(os.listdir(base)):
-            for name in sorted(os.listdir(os.path.join(base, group))):
-                out.append(os.path.join(KANBAN, stage, group, name))
-    return out
+    """Every file under the stages, as a path relative to root, less what git ignores: a program run from there
+    may leave files of its own."""
+    listed = subprocess.run(["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+                             *(f"{KANBAN}/{stage}" for stage in STAGES)], check=True, capture_output=True, text=True)
+    return sorted(p for p in set(listed.stdout.split("\0")) if p and os.path.exists(os.path.join(root, p)))
 
 
 def front_matter(text):
@@ -80,6 +75,9 @@ def check(root):
         match = CARD_NAME.match(name)
         if not match:
             problems.append(f"{path}: not named p<priority>-<kind>-<id>-<slug>.md")
+            continue
+        if path.count(os.sep) != 4:
+            problems.append(f"{path}: not in a group's folder in its stage")
             continue
         kind = match.group(2)
         if kind not in KINDS:
