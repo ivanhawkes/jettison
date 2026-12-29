@@ -1124,6 +1124,58 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Glossy reflections: a sheet seen from behind does not mirror itself")
+{
+	MirrorStage stage{MirrorStage::kMiddle};
+	if (!stage.pRenderer)
+		return;
+
+	// The far wall of a room that glows, seen from within the room, turned so that its triangles are at
+	// no round numbers; and a dark room about that wall and the camera. What the wall mirrors is the
+	// back of a dark one.
+	constexpr float kGlow = 0.4f;
+	const auto sheet = [&](const std::string &name, float color, float roughness, float glow)
+	{
+		stage.Put(
+		    "base/" + name,
+		    "version: 1\nprogram: mesh\nparameters:\n  - {name: baseColor, value: [" +
+		        std::to_string(color) + ", " + std::to_string(color) + ", " + std::to_string(color) +
+		        ", 1]}\n  - {name: metallicRoughness, value: [1, " + std::to_string(roughness) +
+		        ", 0, 0]}\n  - {name: emissive, value: [" + std::to_string(glow) + ", " +
+		        std::to_string(glow) + ", " + std::to_string(glow) +
+		        ", 1000]}\n  - {name: doubleSided, value: [1, 0, 0, 0]}\n");
+	};
+	sheet("materials/dark-sheet.material.yaml", 0.0f, 1.0f, 0.0f);
+	stage.PlaceBox(
+	    stage.scene.Registry().create(), {0.0, 0.0, 8.0}, glm::dvec3{12.0},
+	    "materials/dark-sheet.material.yaml");
+	stage.pRenderer->SetExposure(0.0f, 0.0f);
+	for (const float roughness : {0.1f, 0.4f})
+	{
+		CAPTURE(roughness);
+		const std::string mirror =
+		    "materials/mirror-sheet-" + std::to_string(roughness) + ".material.yaml";
+		sheet(mirror, 1.0f, roughness, kGlow);
+		stage.PlaceBox(stage.box, {0.0, 0.0, 14.5}, glm::dvec3{15.5}, mirror);
+		glm::dmat4 &matrix =
+		    stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.box).matrix;
+		matrix = glm::rotate(glm::dmat4{1.0}, 0.1, glm::normalize(glm::dvec3{1.0, 2.0, 0.5})) * matrix;
+		stage.Frames(Stage::kSettled);
+		const TextureData frame = stage.Shot();
+		float least = 1.0f;
+		float most = 0.0f;
+		for (std::uint32_t y = 20; y < frame.height - 20; ++y)
+			for (std::uint32_t x = 20; x < frame.width - 20; ++x)
+			{
+				least = std::min(least, MirrorStage::LightAt(frame, x, y));
+				most = std::max(most, MirrorStage::LightAt(frame, x, y));
+			}
+		CHECK(least > 0.95f * kGlow);
+		CHECK(most < 1.05f * kGlow);
+	}
+}
+
+
 TEST_CASE("Glossy reflections over time: a picture of eight samples is as still as a frame of its own")
 {
 	// A thing that few of a lobe's rays meet, and a picture of so many samples, each a step on.

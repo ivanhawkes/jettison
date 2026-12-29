@@ -438,6 +438,10 @@ bool BodyBefore(vec3 origin, vec3 direction, float distance)
 	return false;
 }
 
+// How far off a surface what stands on it begins, as a share of how far its rays start: nearer is the surface's own
+// triangle, which rounding has now before and now behind the place drawn of it.
+const float kOwnTriangle = 0.05;
+
 // The nearest thing a surface's reflection meets, along a ray that starts off the surface. Where something
 // stands on the surface, closer to it than the ray starts, the ray starts inside it, and would leave by its
 // far side unseen: a dark line round every contact in a mirror. So a first hit from within is looked into:
@@ -457,7 +461,7 @@ bool TraceReflection(vec3 surface, inout vec3 origin, inout vec3 direction, out 
 		vec3 from = toStart ? surface : origin;
 		vec3 way = toStart ? lift / height : direction;
 		if (TraceNearest(
-		        from, way, 0.0, toStart ? height : kFarthestRay,
+		        from, way, toStart ? kOwnTriangle * height : 0.0, toStart ? height : kFarthestRay,
 		        gl_RayFlagsCullBackFacingTrianglesEXT, hit))
 		{
 			origin = from;

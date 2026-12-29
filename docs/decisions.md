@@ -1371,6 +1371,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   the others', and a film had more noise than play: eight rays a pixel for up to thirty-two. Against 128 samples with no history the walk down the
   corridor is nearer with it, 0.94 levels of 255 for 1.10 (the root of the mean square). Not done: soft shadows' history kept too, which has a third of the
   flicker among leaves at eight samples and is further off where the camera walks. [Recording](recording.md#many-drawn-for-each-written)
+- **A sheet seen from behind does not mirror itself** (2026-12-29, J203). Where a reflection's ray first meets a back, what stands between the surface and
+  the ray's start is looked for, from the surface; on a double-sided sheet seen from behind that was its own triangle, or not, as rounding had it,
+  so whole triangles of a leaf flashed as the camera's jitter moved. The look begins a twentieth of the way off. [Reflections by rays](rendering.md#reflections-by-rays)
 - **A glossy program keeps its sharp ray wherever the ray program has one** (2026-12-27, J49c). It was built without for a material
   rougher than the roughness a lobe begins to spread from, by a test the shader's own did not agree with: at that very roughness, 0.15
   by default, neither traced and the mirror showed the cube alone, and an anisotropic lobe, which is never spread, lost its sharp ray

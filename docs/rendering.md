@@ -894,7 +894,8 @@ reflections](#glossy-reflections), which the player may ask for, blur it by that
 - **Where the ray starts** is where [the shadows'](#sun-shadows-by-rays) do (`RayStart`): off the surface by the
   levels' stray and a few pixels' breadth. Where something stands on the surface that start may be inside it: a first
   hit on a back face has the way from the surface to the start traced too, and what is met there is what is mirrored,
-  or every contact in a mirror would have a dark line round it. A normal map may send the reflection into the triangle
+  or every contact in a mirror would have a dark line round it. That way begins a twentieth of itself off the surface (`kOwnTriangle`), past
+  the surface's own triangle. A normal map may send the reflection into the triangle
   it leaves, and it is turned back up out of its plane.
 - **At a hit** the surface is lit as plain metallic roughness, with its textures and normal map, by the sun with a
   shadow ray of its own, the local lights, the environment and its glow, the draw's own `emissiveScale` and
