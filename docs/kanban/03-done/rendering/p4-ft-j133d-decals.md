@@ -56,8 +56,8 @@ the same rays, so what bounces off a decal is by its colour, as it was when they
 
 **Done when, as met.** The `decals` reference view has the stripe over the corridor's decks, the number on the door
 that slides and the scorch over the corner. Fourteen reference views without a decal came out as they were before, and
-`kit` and `interior` took the same time, to a hundredth of a millisecond, as in a build without decals. A hundred in view cost 0.20 ms on an RTX 5070 Ti
-and 0.38 ms on an RTX 5060 Ti at 1440p, roughly, as other work was running.
+`kit` and `interior` took the same time, to a hundredth of a millisecond, as in a build without decals. A hundred in view cost 0.19 ms on an RTX 5070 Ti
+and 0.37 ms on an RTX 5060 Ti at 1440p, on a quiet machine.
 
 **Left out:**
 

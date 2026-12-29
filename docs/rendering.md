@@ -1602,14 +1602,14 @@ added to the surface's, whose relief shows through paint. The decals in view are
 call says otherwise) the oldest fades over 3 s and is gone. They are no part of the scene's file. The console's `decal` does it by hand.
 A material used only in play is loaded as it is first laid, and that decal shows once it is in.
 
-**What it costs**, on the opaque pass at 2560 x 1440, as the scenes of `scripts/make-decal-benchmark.py` have it. Rough figures, taken beside other work (2026-12-29):
+**What it costs**, on the opaque pass at 2560 x 1440, as the scenes of `scripts/make-decal-benchmark.py` have it. On a quiet machine (2026-12-29):
 
 | | RTX 5060 Ti | RTX 5070 Ti |
 | --- | --- | --- |
-| a hundred in view, over half of it | 0.38 ms | 0.20 ms |
+| a hundred in view, over half of it | 0.37 ms | 0.19 ms |
 | one over the whole view, with all three maps | 0.42 ms | 0.22 ms |
-| none in view, once the scene has had one | 0.10 ms | 0.05 ms |
-| a mirror as large as the view, a hundred in it | 0.39 ms | 0.22 ms |
+| none in view, once the scene has had one | 0.09 ms | 0.05 ms |
+| a mirror as large as the view, a hundred in it | 0.39 ms | 0.19 ms |
 
 **A scene with none pays nothing**: the code is compiled in at the first decal, as that for the [lights' shapes](#light-shapes) is (`PipelineCache::FitLights`), and stays for the rest of the run.
 
