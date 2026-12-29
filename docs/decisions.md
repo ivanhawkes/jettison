@@ -664,9 +664,18 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 - **Haze is a closed form asked for by whatever is seen through it, and one pass over the opaque surfaces** (2026-12-29, J134a). Its density falls off by
   height exponentially, which a straight way integrates exactly. What covers part of what is behind it adds that part of its haze, so no draw's order
-  changes. It is in nits of its own, not lit by the sun, until fog is lit ([J134b](kanban/01-to-do/rendering/p4-ft-j134b-light-shafts-in-fog.md)). Rejected:
+  changes. It is in nits of its own, and the sun and the lamps add to that only with light shafts on. Rejected:
   haze in each surface's own shader, which the glossy reflections laid over them after would shine through; a grid, which the closed form has no need of.
   [Rendering](rendering.md#haze)
+- **Light shafts are a grid of light over the view, and the haze stays a closed form** (2026-12-29, J134b, from Wronski's and Hillaire's papers). Both keep in the grid how much is let through as
+  well, which would show the cells at every edge; here the grid holds the mean light alone. What is averaged over the frames is the share that is shadowed, not the
+  light, so that a lamp that moves leaves no trail, which Hillaire's leaves open. History goes by where the haze's entity was, not by the world, for a room in a ship. Two rays a
+  cell, with the lamp picked by its light, so the cost does not grow with the lamps. Rejected: shadow maps for lamps, which there are none of; marching from each pixel, which every pane and particle
+  would pay again. [Rendering](rendering.md#light-shafts)
+- **A haze says what it sends on, a lamp how much of its light the haze takes, and a haze may fill a box** (2026-12-29, J134b). `albedo` is 0 unless given, so a haze made before is what it was. The box is one, and
+  the scene's haze still one: several, and soft edges, are [J134c](kanban/01-to-do/rendering/p4-ft-j134c-fog-placed-by-artists.md)'s.
+- **The numbers of light shafts** (2026-12-29, J134b, best guesses, open to change): 160 × 90 × 64 cells for every day and 240 × 135 × 128 on the high level; 64 m; a sixteenth
+  new each frame; 0.35 for how far forwards the light goes on; off unless asked for, as other costly effects are.
 - **A body's air is over what stands in it by the same function, with half the samples** (2026-12-29, J134a; 4 is a best guess from measurements, open to change).
   The `planet` program goes on laying its own over itself, with its descriptor saying so, since its clouds and rings are in the same sum. A frame
   is looked at for anything in the air by the draws alone, so from orbit nothing is paid.

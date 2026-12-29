@@ -37,6 +37,7 @@ constexpr std::string_view kWordsKeys = "ui.";
 
 constexpr std::string_view kOn = "true";
 constexpr std::string_view kOnByName = "on";
+constexpr std::string_view kShaftsOff = "off";
 constexpr std::string_view kOff = "false";
 constexpr std::string_view kNoLimit = "0";
 
@@ -72,6 +73,7 @@ enum class Kind : std::uint8_t
 	Glossy,
 	Plants,
 	Probes,
+	Shafts,
 	Number
 };
 
@@ -143,6 +145,11 @@ constexpr std::array kRules{
         .name = "display.setting.probe_updates",
         .kind = Kind::Probes,
         .standard = kOnByName},
+    Rule{
+        .key = kLightShaftsKey,
+        .name = "display.setting.light_shafts",
+        .kind = Kind::Shafts,
+        .standard = kShaftsOff},
     Rule{.key = kReduceFlashingKey, .name = "display.setting.reduce_flashing", .standard = kOff},
     Rule{
         .key = kMeshletsKey,
@@ -247,6 +254,9 @@ std::optional<std::string> Read(const Rule &rule, std::string_view text)
 		case Kind::Probes:
 			return Named(Render::kProbeUpdatesNames, text) ? std::optional{std::string{text}}
 			                                               : std::nullopt;
+		case Kind::Shafts:
+			return Named(Render::kLightShaftsNames, text) ? std::optional{std::string{text}}
+			                                              : std::nullopt;
 		case Kind::Number:
 		{
 			const std::optional<double> number = Core::ParseNumber<double>(text);
@@ -391,6 +401,10 @@ std::optional<std::string> DisplayControl::Held(std::string_view key) const
 		return m_arguments.probeUpdates
 		           ? std::optional{NameOf(Render::kProbeUpdatesNames, *m_arguments.probeUpdates)}
 		           : std::nullopt;
+	if (key == kLightShaftsKey)
+		return m_arguments.lightShafts
+		           ? std::optional{NameOf(Render::kLightShaftsNames, *m_arguments.lightShafts)}
+		           : std::nullopt;
 	if (key == kGeometryBudgetKey)
 		return budget(m_arguments.geometryBudgetMiB);
 	if (key == kTextureBudgetKey)
@@ -471,6 +485,8 @@ void DisplayControl::Fill(Render::RendererOptions &options) const
 	    *Named(Render::kPlantDetailNames, Asked(kPlantsKey).value_or(std::string{kOnByName}));
 	options.probeUpdates =
 	    *Named(Render::kProbeUpdatesNames, Asked(kProbeUpdatesKey).value_or(std::string{kOnByName}));
+	options.lightShafts =
+	    *Named(Render::kLightShaftsNames, Asked(kLightShaftsKey).value_or(std::string{kShaftsOff}));
 	options.reduceFlashing = AskedSwitch(kReduceFlashingKey).value_or(false);
 }
 
@@ -587,6 +603,10 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 				for (const auto &[name, level] : Render::kProbeUpdatesNames)
 					setting.choices.push_back(
 					    {std::string{name}, std::format("display.value.{}", name), {}, {}});
+			else if (rule.kind == Kind::Shafts)
+				for (const auto &[name, level] : Render::kLightShaftsNames)
+					setting.choices.push_back(
+					    {std::string{name}, std::format("display.value.{}", name), {}, {}});
 		}
 		else if (rule.key == kVsyncKey)
 		{
@@ -687,6 +707,8 @@ std::string DisplayControl::Set(
 		renderer.SetPlants(*Named(Render::kPlantDetailNames, *read));
 	else if (key == kProbeUpdatesKey)
 		renderer.SetProbeUpdates(*Named(Render::kProbeUpdatesNames, *read));
+	else if (key == kLightShaftsKey)
+		renderer.SetLightShafts(*Named(Render::kLightShaftsNames, *read));
 	else if (key == kReduceFlashingKey)
 		renderer.SetReduceFlashing(*AskedSwitch(key));
 	else if (key == kVsyncKey)

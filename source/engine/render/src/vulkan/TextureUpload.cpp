@@ -236,7 +236,8 @@ Buffer StageGrade(
 	{
 		deviceContext.WriteBuffer(staging, texels.data(), bytes);
 		image = deviceContext.CreateVolumeImage(
-		    lut.size, kFormat, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, name);
+		    {lut.size, lut.size, lut.size}, kFormat,
+		    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, name);
 		view = deviceContext.CreateImageView(
 		    image.handle, kFormat, VK_IMAGE_VIEW_TYPE_3D, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1});
 		deviceContext.SetDebugName(view, name + "-view");

@@ -495,9 +495,9 @@ class DeviceContext
 	    uint32_t width, uint32_t height, uint32_t layers, VkFormat format, VkImageUsageFlags usage,
 	    const std::string &name);
 
-	// A device-local 3D image, one level, single-sampled, a cube of texels: a colour grade's table.
+	// A device-local 3D image, one level, single-sampled: a colour grade's table, a grid of light.
 	Image CreateVolumeImage(
-	    uint32_t size, VkFormat format, VkImageUsageFlags usage, const std::string &name);
+	    VkExtent3D size, VkFormat format, VkImageUsageFlags usage, const std::string &name);
 
 	Owned<VkImageView> CreateImageView(
 	    VkImage image, VkFormat format, VkImageAspectFlags aspectFlags, uint32_t mipLevels);

@@ -33,6 +33,7 @@ jettison_add_module(render
 		include/jettison/render/GeometryBudget.h
 		include/jettison/render/Haze.h
 		include/jettison/render/IRenderer.h
+		include/jettison/render/LightShafts.h
 		include/jettison/render/Mesh.h
 		include/jettison/render/MeshletCull.h
 		include/jettison/render/MeshletResidency.h
@@ -73,6 +74,7 @@ jettison_add_module(render
 		src/Overlay.cpp
 		src/Particles.cpp
 		src/LightLobes.h
+		src/LightShafts.cpp
 		src/PassList.cpp
 		src/Plants.cpp
 		src/PostProcess.cpp
@@ -135,9 +137,12 @@ jettison_add_module(render
 		src/vulkan/RendererHaze.cpp
 		src/vulkan/RendererProbes.cpp
 		src/vulkan/RendererRecording.cpp
+		src/vulkan/RendererShafts.cpp
 		src/vulkan/Renderer.h
 		src/vulkan/SceneDraws.cpp
 		src/vulkan/SceneDraws.h
+		src/vulkan/ShaftGrid.cpp
+		src/vulkan/ShaftGrid.h
 		src/vulkan/StillRenderer.cpp
 		src/vulkan/StillRenderer.h
 		src/vulkan/ScreenRenderer.cpp
@@ -220,6 +225,7 @@ jettison_add_module(render
 	TEST_PARTS
 		frames "Display state:*,Lights:*,Reflections:*,Screens:*,Views:*"
 		haze "Haze:*"
+		light_shafts "Light shafts:*"
 		glossy "Glossy reflections:*"
 		glossy_lights "Glossy reflections of a light:*"
 		glossy_over_time "Glossy reflections over time:*"

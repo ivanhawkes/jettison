@@ -275,6 +275,10 @@ struct LightComponent
 	// housing wider than that has the light stand outside it.
 	bool castsShadows{false};
 
+	// How much of its light the scene's haze is lit by, from 0 to 1 (docs/rendering.md, "Light
+	// shafts"): less for one that casts no shadow, whose light is seen in the haze past a wall.
+	float haze{1.0f};
+
 	// How wide the lamp is, in metres across: the edge of a shadow by it widens with that, where the
 	// player asks for soft shadows (docs/rendering.md, "Soft shadows by a lamp"). 0, a point, has a
 	// hard one. A ball's or a tube's is as wide as its light is too, and is above 0.
@@ -733,6 +737,15 @@ struct HazeComponent
 
 	// The metres up over which it thins by e, 0 for one that is the same at every height.
 	float height{0.0f};
+
+	// The share of the sun's and the lamps' light it stops that it sends on, by colour, which shows the
+	// light's way through it where the player has light shafts on (docs/rendering.md, "Light shafts"):
+	// 0 for a haze that is seen by its own light alone.
+	glm::vec3 albedo{0.0f};
+
+	// It fills the box a shape of box is, by the entity's transform, a room's, and there is none
+	// outside.
+	bool boxed{false};
 
 	friend bool operator==(const HazeComponent &, const HazeComponent &) = default;
 };

@@ -118,6 +118,7 @@ struct LightRecord
 	std::optional<float> outerConeAngle;
 	bool active{LightComponent{}.active};
 	bool castsShadows{LightComponent{}.castsShadows};
+	float haze{LightComponent{}.haze};
 	float size{LightComponent{}.size};
 	std::optional<LightShape> shape;
 	std::optional<float> length;
@@ -395,7 +396,9 @@ void RegisterTypes()
 		RegisterType<HazeComponent>("Scene.Haze")
 		    .Field<&HazeComponent::color>("color", kSaved, kNotNegative)
 		    .Field<&HazeComponent::density>("density", kSaved, kNotNegative)
-		    .Field<&HazeComponent::height>("height", kSaved, kNotNegative);
+		    .Field<&HazeComponent::height>("height", kSaved, kNotNegative)
+		    .Field<&HazeComponent::albedo>("albedo", kSaved, kShare)
+		    .Field<&HazeComponent::boxed>("boxed", kSaved);
 		RegisterType<AtmosphereComponent>("Scene.Atmosphere")
 		    .Field<&AtmosphereComponent::height>("height", kSaved, kPositive)
 		    .Field<&AtmosphereComponent::rayleigh>("rayleigh", kSaved, kNotNegative)
@@ -422,6 +425,7 @@ void RegisterTypes()
 		    .Field<&LightRecord::outerConeAngle>("outerConeAngle", kSaved, kConeLimits)
 		    .Field<&LightRecord::active>("active", kSaved)
 		    .Field<&LightRecord::castsShadows>("castsShadows", kSaved)
+		    .Field<&LightRecord::haze>("haze", kSaved, kShare)
 		    .Field<&LightRecord::size>("size", kSaved, kNotNegative)
 		    .Field<&LightRecord::shape>("shape", kSaved)
 		    .Field<&LightRecord::length>("length", kSaved, kPositive)
@@ -1264,6 +1268,7 @@ LightComponent ToComponent(const LightRecord &record)
 	light.outerConeAngle = record.outerConeAngle.value_or(light.outerConeAngle);
 	light.active = record.active;
 	light.castsShadows = record.castsShadows;
+	light.haze = record.haze;
 	light.size = record.size;
 	light.shape = record.shape;
 	if (light.size == 0.0f && light.shape == LightShape::Tube)
@@ -1296,6 +1301,7 @@ LightRecord ToRecord(const LightComponent &light)
 	}
 	record.active = light.active;
 	record.castsShadows = light.castsShadows;
+	record.haze = light.haze;
 	record.size = light.size;
 	record.shape = light.shape;
 	if (light.shape == LightShape::Tube || light.shape == LightShape::Panel)

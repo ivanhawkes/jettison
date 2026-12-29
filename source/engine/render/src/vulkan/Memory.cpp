@@ -318,12 +318,12 @@ Image DeviceContext::CreateCubeImage(
 
 
 Image DeviceContext::CreateVolumeImage(
-    uint32_t size, VkFormat format, VkImageUsageFlags usage, const std::string &name)
+    VkExtent3D size, VkFormat format, VkImageUsageFlags usage, const std::string &name)
 {
 	VkImageCreateInfo imageInfo{};
 	imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
 	imageInfo.imageType = VK_IMAGE_TYPE_3D;
-	imageInfo.extent = {size, size, size};
+	imageInfo.extent = size;
 	imageInfo.mipLevels = 1;
 	imageInfo.arrayLayers = 1;
 	imageInfo.format = format;

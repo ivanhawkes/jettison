@@ -103,6 +103,8 @@ void TakeBest(AppArguments &arguments)
 		arguments.plants = Render::PlantDetail::High;
 	if (!arguments.probeUpdates)
 		arguments.probeUpdates = Render::ProbeUpdates::High;
+	if (!arguments.lightShafts)
+		arguments.lightShafts = Render::LightShafts::High;
 	if (arguments.geometryBudgetMiB == 0.0)
 		arguments.geometryBudgetMiB = kBestGeometryMiB;
 	if (arguments.textureBudgetMiB == 0.0)
@@ -172,6 +174,7 @@ void PrintUsage(const char *argv0)
 	             "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
 	             "[--[no-]cinematic-hair] [--[no-]fine-smoke] [--plants <off | on | high>] "
 	             "[--probe-updates <off | on | high>] "
+	             "[--light-shafts <off | on | high>] "
 	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
 	             " [--no-sound] "
 	             "[--screenshot <file.png> [--after-frames <n>]]"
@@ -310,6 +313,18 @@ std::optional<AppArguments> ParseAppArguments(
 				return std::nullopt;
 			}
 			arguments.probeUpdates = level->second;
+		}
+		else if (argument == "--light-shafts" && index + 1 < argc)
+		{
+			const auto level = std::ranges::find(
+			    Render::kLightShaftsNames, std::string_view{argv[++index]},
+			    [](const auto &named) { return named.first; });
+			if (level == Render::kLightShaftsNames.end())
+			{
+				PrintUsage(argv[0]);
+				return std::nullopt;
+			}
+			arguments.lightShafts = level->second;
 		}
 		else if (argument == "--cinematic-hair")
 			arguments.cinematicHair = true;

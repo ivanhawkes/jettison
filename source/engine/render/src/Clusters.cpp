@@ -154,7 +154,8 @@ GpuLight PackLight(
 	packed.positionRange = glm::vec4{renderPosition, light.range};
 	packed.colorCandelas = glm::vec4{light.color, light.lumens / Scene::LightSolidAngle(light)};
 	const float casts = light.castsShadows ? Glsl::kLightCasts : 0.0f;
-	packed.directionType.w = Glsl::kLightPoint + casts;
+	packed.directionType.w = Glsl::kLightPoint + casts +
+	                         ((1.0f - std::clamp(light.haze, 0.0f, 1.0f)) * Glsl::kLightOutOfHaze);
 	packed.lamp.x = light.castsShadows ? light.size * 0.5f : 0.0f;
 	if (light.shape || !light.profile.empty() || !light.pattern.empty())
 	{

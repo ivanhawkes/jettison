@@ -1,0 +1,162 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+#ifdef RAY_QUERY
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_ray_query : require
+#define HITS_ALONE
+#define SHAFTS_SET 3
+#endif
+
+#include "frame.glsl"
+#include "colour.glsl"
+#include "light_reach.glsl"
+#include "shafts_cells.glsl"
+
+// Each cell of a view's grid lit (docs/rendering.md, "Light shafts"): what its middle has of every lamp of its cluster,
+// and a sample of what is shadowed of that and of the sun, from a place in the cell that is another each frame. A lamp is
+// picked for the sample by its share of the light, so that a cell's cost is two rays however many reach it, and what is
+// not shadowed is told of as a share, so that a lamp that moves or goes out leaves nothing behind (shafts_steady.comp).
+layout(local_size_x = kShaftsGroup, local_size_y = kShaftsGroup, local_size_z = kShaftsGroup) in;
+
+layout(set = 0, binding = 23) uniform sampler2D prepassDepth;
+layout(set = SHAFTS_SET, binding = 0, rgba16f) uniform writeonly image3D cellLight;
+layout(set = SHAFTS_SET, binding = 1, rgba16f) uniform writeonly image3D cellSample;
+
+// The steps of a sequence that fills a cube evenly, and a line (Roberts, "The Unreasonable Effectiveness of Quasirandom
+// Sequences", 2018).
+const vec3 kCubeSteps = vec3(0.8191725134, 0.6710436067, 0.5497004779);
+const float kLineStep = 0.6180339887;
+
+// How far inside the box's faces a sample is kept, in half sides: off the walls that stand there.
+const float kInsideBox = 0.999;
+
+// How much nearer than the surface seen there a sample is kept, by its depth: off the surface.
+const float kBeforeSurface = 0.99;
+
+// Marsaglia and others' mixing as Jarzynski and Olano have it for three numbers ("Hash Functions for GPU Rendering", 2020).
+uvec3 Mixed(uvec3 value)
+{
+	value = value * 1664525u + 1013904223u;
+	value.x += value.y * value.z;
+	value.y += value.z * value.x;
+	value.z += value.x * value.y;
+	value ^= value >> 16u;
+	value.x += value.y * value.z;
+	value.y += value.z * value.x;
+	value.z += value.x * value.y;
+	return value;
+}
+
+float Share(uint value)
+{
+	return float(value >> 8u) / 16777216.0;
+}
+
+// A place brought into the haze's box.
+vec3 InBox(vec3 place)
+{
+	if (frame.haze.air.y == 0.0)
+		return place;
+	vec3 at = place;
+	for (uint axis = 0u; axis < 3u; ++axis)
+	{
+		vec3 row = frame.haze.toBox[axis].xyz;
+		float along = dot(row, at) + frame.haze.toBox[axis].w;
+		place += row * ((clamp(along, -kInsideBox, kInsideBox) - along) / dot(row, row));
+	}
+	return place;
+}
+
+void main()
+{
+	ivec3 cell = ivec3(gl_GlobalInvocationID);
+	vec3 cells = frame.haze.cells.xyz;
+	if (any(greaterThanEqual(vec3(cell), cells)))
+		return;
+	vec3 middle = ShaftsPlaceInRender(vec3(cell) + 0.5);
+	vec3 way = normalize(middle);
+	float metres = length(middle) / ViewDepth(middle);
+	float nearSide = ShaftsDepth(float(cell.z) / cells.z) * metres;
+	float farSide = ShaftsDepth(float(cell.z + 1) / cells.z) * metres;
+	imageStore(cellLight, cell, vec4(0.0));
+	imageStore(cellSample, cell, vec4(kNoSample));
+	if (HazeThicknessInBox(frame.haze, way * nearSide, way, farSide - nearSide) <= 0.0)
+		return;
+
+	uvec3 random = Mixed(uvec3(cell));
+	float turn = frame.haze.cells.w;
+	vec3 within = fract(vec3(Share(random.x), Share(random.y), Share(random.z)) + turn * kCubeSteps);
+	float pick = fract(Share(random.x ^ (random.y << 1u)) + turn * kLineStep);
+	vec3 at = vec3(cell) + within;
+
+	// Not from behind the surface seen there: what lights a wall's far side is not in the room.
+	float surface = ViewDepthOfReversed(
+	    texelFetch(prepassDepth, ivec2(at.xy / cells.xy * frame.clusterTile.zw), 0).r, frame.clusterDepth.x);
+	float share = ShaftsShare(surface * kBeforeSurface) * cells.z;
+	bool hidden = share <= float(cell.z);
+	if (!hidden)
+		at.z = min(at.z, share);
+	vec3 place = InBox(ShaftsPlaceInRender(at));
+	middle = InBox(middle);
+
+	float sun = 1.0;
+	if (frame.sunDirection.w != 0.0)
+		sun = SunShadow(place, frame.sunDirection.xyz, ViewDepth(place));
+
+	// A cell about a lamp has the mean of its light, and not what its middle has, which has no bound.
+	vec3 size = ShaftsPlaceInRender(vec3(cell) + 1.0) - ShaftsPlaceInRender(vec3(cell));
+	float breadthSquared = dot(size, size) / 12.0;
+	vec3 all = vec3(0.0);
+	float whole = 0.0;
+	uint picked = kNoLight;
+	vec3 pickedLight = vec3(0.0);
+	float pickedWhole = 1.0;
+	uint cluster = ClusterAt(
+	    (vec2(cell.xy) + 0.5) / cells.xy * frame.clusterTile.zw, ViewDepth(middle), frame.clusterTile.xy,
+	    frame.clusterDepth.x, frame.clusterDepth.y);
+	uvec2 entry = cluster < kClusterCount ? clusterLights[cluster] : uvec2(0u);
+	uint count = ClusterLightCount(entry);
+	for (uint index = 0u; index < count; ++index)
+	{
+		uint light = ClusterLight(entry, index);
+		vec3 toLight = lights[light].positionRange.xyz - middle;
+		float awaySquared = dot(toLight, toLight);
+		LightArrival arrival = ArrivalOf(lights[light], middle);
+		vec3 comes = lights[light].colorCandelas.rgb *
+		             (lights[light].colorCandelas.a * arrival.attenuation *
+		              LightInHaze(lights[light].directionType.w) * awaySquared / (awaySquared + breadthSquared) *
+		              HazePhase(dot(arrival.direction, way)));
+		float bright = Luminance(comes);
+		if (bright <= 0.0)
+			continue;
+		all += comes;
+		whole += bright;
+		float chance = bright / whole;
+		if (pick < chance)
+		{
+			picked = light;
+			pickedLight = comes;
+			pickedWhole = bright;
+			pick /= chance;
+		}
+		else
+			pick = (pick - chance) / (1.0 - chance);
+	}
+	vec3 lamps = vec3(kNoSample);
+	if (picked != kNoLight)
+	{
+		float reaches = 1.0;
+#ifdef RAY_QUERY
+		if (LightCastsShadows(lights[picked].directionType.w))
+			reaches = LocalShadow(place, vec3(0.0), lights[picked], 0.0);
+#endif
+		lamps = pickedLight * (whole / pickedWhole * reaches) / max(all, vec3(1.0e-20));
+	}
+	imageStore(cellLight, cell, vec4(min(all, vec3(kShaftsMostLight)), 0.0));
+	vec4 told = vec4(lamps, sun);
+	if (hidden)
+		told += vec4(greaterThanEqual(told, vec4(0.0))) * kHiddenSample;
+	imageStore(cellSample, cell, told);
+}

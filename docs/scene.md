@@ -56,7 +56,7 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `layer` | `LayerComponent` | [Layers](#layers) |
 | `transform` | `TransformComponent`: translation (double), rotation (Euler radians), scale | [coordinates](coordinates.md) |
 | `camera` | `CameraComponent`, and `OrbitCameraComponent` if it has an `orbit` | [Camera rigs](#camera-rigs) |
-| `light` | `LightComponent`: a point or spot light with a range, optionally animated, of a [shape](rendering.md#light-shapes), with a maker's profile or a pattern; its colour its own, or a [flame's](rendering-effects.md#the-colour-of-fire) | [rendering](rendering.md) |
+| `light` | `LightComponent`: a point or spot light with a range, optionally animated, of a [shape](rendering.md#light-shapes), with a maker's profile or a pattern; its colour its own, or a [flame's](rendering-effects.md#the-colour-of-fire); and how much of it lights the [haze](rendering.md#light-shafts) | [rendering](rendering.md) |
 | `room` | `RoomComponent`: the box of the entity's transform, in which what is heard rings, and its sides that stand open | [audio](audio.md#rooms) |
 | `probes` | `ProbeVolumeComponent`: the box of the entity's transform, which is lit by the light that bounces in it, and the metres between its probes | [rendering](rendering.md#rooms-lit-by-probes) |
 | `decal` | `DecalComponent`: a marking laid over what is in the box of the entity's transform, its material, its order over others and how often its picture repeats | [rendering](rendering.md#decals) |
@@ -65,7 +65,7 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `structure` | `StructureComponent`: what carries the sounds fixed to it to its rooms, by the name of how it sounds | [audio](audio.md#structures) |
 | `soundRanks` | `SoundRanksComponent`: the level's set of sound ranks, by name, in force where the game asks for no other | [audio](audio.md#which-set-is-in-force) |
 | `sun`, `sky` | `SunComponent`, `SkyComponent`: the scene's one directional light and its environment | [rendering](rendering.md) |
-| `haze` | `HazeComponent`: the scene's haze, by its light, its density at the entity's place and the metres it thins over | [rendering](rendering.md#haze) |
+| `haze` | `HazeComponent`: the scene's haze, by its light, its density at the entity's place and the metres it thins over; the share of the sun's and the lamps' light it sends on (`albedo`), and whether it fills only the box of the entity's transform (`boxed`) | [rendering](rendering.md#haze) |
 | `mesh` | `MeshComponent` (a model or a shape, a material, and a scale on its glow, `emissiveScale`), and `RigComponent` for a model | [rendering](rendering.md) |
 | `body`, `atmosphere`, `rings` | `BodyComponent`, `AtmosphereComponent`, `RingsComponent` | [rendering](rendering.md) |
 | `particles`, `forceField`, `outline`, `mask`, `grade` | `ParticleEmitterComponent`, `ForceFieldComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` | [effects](rendering-effects.md) |

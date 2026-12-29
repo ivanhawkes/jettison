@@ -46,10 +46,20 @@ struct GpuHaze
 	// base.
 	alignas(16) glm::vec4 rise{0.0f};
 
-	// x: 1 in a frame with something in a body's air.
+	// x: 1 in a frame with something in a body's air; y: 1 for a haze in a box.
 	alignas(16) glm::vec4 air{0.0f};
+
+	// rgb: the share of the sun's and the lamps' light it stops that it sends on; a: 1 in a view with a
+	// grid of that light (Render::ShaftGrid).
+	alignas(16) glm::vec4 albedo{0.0f};
+
+	// The grid's cells across, down and deep, and w: the frame's turn.
+	alignas(16) glm::vec4 cells{0.0f};
+
+	// The box's axes, xyz: how many half sides a metre each way is along each, w: the camera's place.
+	alignas(16) std::array<glm::vec4, 3> toBox{};
 };
-static_assert(sizeof(GpuHaze) == 48);
+static_assert(sizeof(GpuHaze) == 128);
 
 struct FrameUBO
 {
@@ -136,7 +146,7 @@ struct FrameUBO
 	alignas(16) glm::vec4 toShared{0.0f};
 	alignas(16) GpuHaze haze{};
 };
-static_assert(sizeof(FrameUBO) == 1952);
+static_assert(sizeof(FrameUBO) == 2032);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorLux) == 144);

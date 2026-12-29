@@ -253,6 +253,7 @@ and ends the program with failure.
 | `--fine-smoke`, `--no-fine-smoke` | The light on [particles with pictures](rendering-effects.md#particles-with-pictures) worked out at each pixel, or once for each, over the setting `render.fineSmoke` |
 | `--probe-updates <off \| on \| high>` | How the light that bounces in a room [follows](rendering.md#probes-follow) its lamps and doors, over the setting `render.probeUpdates` |
 | `--plants <off \| on \| high>` | How much of the ground's [plants](rendering.md#plants) is drawn, over the setting `render.plants` |
+| `--light-shafts <off \| on \| high>` | [Light shafts](rendering.md#light-shafts) in a scene's haze, over the setting `render.lightShafts` |
 | `--ui-stencil <s8 \| d24 \| d32>` | Forces the UI stencil's format (`S8_UINT`, `D24_UNORM_S8_UINT`, `D32_SFLOAT_S8_UINT`), so a run draws a fallback the device would not choose; fails if the device lacks it |
 | `--meshlet-pool <slots>` | The meshlet page pool's slots, in place of its share of the geometry budget ([the page pool](rendering.md#the-meshlet-page-pool)): a small pool shows the streaming give way |
 | `--geometry-budget <MiB>` | The most geometry holds on the device, in MiB, fractions too, over the setting `render.geometryBudget` ([the geometry budget](rendering.md#the-geometry-budget)): a small one shows the indexed levels give way |
@@ -432,6 +433,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.fineSmoke` | `true`, `false` ([particles with pictures](rendering-effects.md#particles-with-pictures)) | `false` | At once |
 | `render.probeUpdates` | `off`, `on`, `high` ([how a room's bounced light follows](rendering.md#probes-follow)), where there are ray queries | `on` | At once |
 | `render.plants` | `off`, `on`, `high` ([plants](rendering.md#plants)) | `on` | At once |
+| `render.lightShafts` | `off`, `on`, `high` ([light shafts](rendering.md#light-shafts)) | `off` | At once |
 | `render.reduceFlashing` | `true`, `false` ([flashing held down](rendering.md#flashing-held-down)), for a player whom flashing harms | `false` | At once |
 | `render.meshlets` | `true`, `false` | `true` where the device can | From the next start |
 | `render.geometryBudget` | MiB, 64 to the device's memory | 1024 | From the next start |

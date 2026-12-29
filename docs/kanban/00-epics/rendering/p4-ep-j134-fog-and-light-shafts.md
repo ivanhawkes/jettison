@@ -17,7 +17,7 @@ Haze over distance, fog that shows the light passing through it, and fog an arti
 
 ## What it is
 
-There is a scene's [haze](../../../rendering.md#haze) and a planet's air, which no lamp lights. In three steps, each of use alone. Everything seen through the fog reads the same
+There is a scene's [haze](../../../rendering.md#haze) and a planet's air, and the haze shows [light shafts](../../../rendering.md#light-shafts). In three steps, each of use alone. Everything seen through the fog reads the same
 fog by one function: surfaces, glass, particles and rays' hits, or it shows a seam ([the
 rules](../../../rendering.md#what-a-new-effect-keeps-to)).
 

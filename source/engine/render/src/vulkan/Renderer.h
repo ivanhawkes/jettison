@@ -80,6 +80,7 @@ class ModelCache;
 class Overlay;
 class OverlayRenderer;
 class ProbeField;
+class ShaftPrograms;
 class ScreenRenderer;
 struct ScreenSource;
 struct ShownScreen;
@@ -445,6 +446,17 @@ class Renderer : private GradeTables
 	PlantDetail GetPlants() const
 	{
 		return m_plantDetail;
+	}
+
+	// IRenderer::SetLightShafts.
+	void SetLightShafts(LightShafts level)
+	{
+		m_lightShafts = level;
+	}
+
+	LightShafts GetLightShafts() const
+	{
+		return m_lightShafts;
 	}
 
 	// IRenderer::SetReduceFlashing.
@@ -994,6 +1006,17 @@ class Renderer : private GradeTables
 
 	void RecordHaze(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
+	// RendererShafts.cpp: whether the scene has a haze to light, and the player has it lit; the view's
+	// grid made, or let go, as that says, which waits for the device; how it goes on from the last
+	// frame's, once the haze is planned and the rays chosen; and its pass.
+	bool WantsShafts(const entt::registry &registry) const;
+
+	void PlaceShafts(const entt::registry &registry);
+
+	void PlanShafts(FrameUBO &constants, const entt::registry &registry);
+
+	void RecordShafts(const ViewFrame &frame, VkCommandBuffer commandBuffer);
+
 	// Whether a draw's program lays its body's air over it (ProgramDefinition::ownAir).
 	bool LaysOwnAir(std::size_t draw) const;
 
@@ -1173,6 +1196,7 @@ class Renderer : private GradeTables
 	// whether it traces for them, for that or to keep them up. A filling begins once what its rays meet
 	// is as it is to be: after so many frames in a row that traced for it with nothing streaming in.
 	std::unique_ptr<ProbeField> m_pProbes;
+	std::unique_ptr<ShaftPrograms> m_pShaftPrograms;
 	bool m_frameFillsProbes{false};
 	bool m_frameTracesProbes{false};
 	bool m_probesReady{false};
@@ -1447,6 +1471,7 @@ class Renderer : private GradeTables
 	bool m_cinematicHair{false};
 	bool m_fineSmoke{false};
 	PlantDetail m_plantDetail{PlantDetail::On};
+	LightShafts m_lightShafts{LightShafts::Off};
 	bool m_reduceFlashing{false};
 
 	bool m_occlusionCulling{true};
@@ -1687,6 +1712,7 @@ class Renderer : private GradeTables
 	uint32_t m_glossyBlurAcrossPass{kNoPass};
 	uint32_t m_glossyBlurPass{kNoPass};
 	uint32_t m_hazePass{kNoPass};
+	uint32_t m_shaftsPass{kNoPass};
 	uint32_t m_depthOfFieldPass{0};
 	uint32_t m_viewsPass{0};
 	uint32_t m_viewOutputPass{0};

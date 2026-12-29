@@ -15,6 +15,7 @@ display:
     fine_smoke: "Fumée détaillée"
     plants: "Végétation"
     probe_updates: "Lumière réfléchie des pièces"
+    light_shafts: "Rayons de lumière dans la brume"
     reduce_flashing: "Réduire les clignotements"
     meshlets: "Géométrie par meshlets"
     geometry_budget: "Mémoire pour la géométrie"

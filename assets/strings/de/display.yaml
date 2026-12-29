@@ -15,6 +15,7 @@ display:
     fine_smoke: "Feiner Rauch"
     plants: "Pflanzen"
     probe_updates: "Streulicht in Räumen"
+    light_shafts: "Lichtstrahlen im Dunst"
     reduce_flashing: "Flackern verringern"
     meshlets: "Meshlet-Geometrie"
     geometry_budget: "Speicher für Geometrie"

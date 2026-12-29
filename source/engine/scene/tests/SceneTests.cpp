@@ -986,20 +986,26 @@ TEST_CASE("Scene: a haze is saved and loaded, one a scene, of a density and a he
 	Scene scene;
 	scene.LoadText(
 	    "version: 3\nentities:\n  - id: mist\n    haze:\n      color: [90, 100, 120]\n"
-	    "      density: 0.02\n      height: 6\n");
+	    "      density: 0.02\n      height: 6\n      albedo: [0.9, 0.8, 0.7]\n      boxed: true\n");
 	const std::string saved = scene.SaveText();
 	scene.LoadText(saved);
 	CHECK(scene.SaveText() == saved);
 	const auto hazes = scene.Registry().view<const HazeComponent>();
 	REQUIRE(hazes.size() == 1);
 	CHECK(
-	    hazes.get<const HazeComponent>(hazes.front()) ==
-	    HazeComponent{.color = {90.0f, 100.0f, 120.0f}, .density = 0.02f, .height = 6.0f});
+	    hazes.get<const HazeComponent>(hazes.front()) == HazeComponent{
+	                                                         .color = {90.0f, 100.0f, 120.0f},
+	                                                         .density = 0.02f,
+	                                                         .height = 6.0f,
+	                                                         .albedo = {0.9f, 0.8f, 0.7f},
+	                                                         .boxed = true});
 
 	CheckRefused(scene, "  - id: a\n    haze: {}\n  - id: b\n    haze: {}\n", "only one haze");
 	CheckRefused(scene, "  - id: a\n    haze: {density: -1}\n", "0 or more");
 	CheckRefused(scene, "  - id: a\n    haze: {height: .inf}\n", "0 or more");
 	CheckRefused(scene, "  - id: a\n    haze: {color: [1, -1, 1]}\n", "0 or more");
+	CheckRefused(scene, "  - id: a\n    haze: {albedo: [1, 1.5, 1]}\n", "from 0 to 1");
+	CheckRefused(scene, "  - id: a\n    light: {range: 5, haze: 1.5}\n", "from 0 to 1");
 }
 
 

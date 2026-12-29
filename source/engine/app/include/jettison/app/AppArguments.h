@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include <jettison/render/LightShafts.h>
 #include <jettison/render/PathSettings.h>
 #include <jettison/render/Plants.h>
 #include <jettison/render/Probes.h>
@@ -163,6 +164,10 @@ struct AppArguments
 	// How a room's bounced light follows what changes (--probe-updates off, on or high), over the
 	// setting render.probeUpdates; empty for the setting's (Render::IRenderer::SetProbeUpdates).
 	std::optional<Render::ProbeUpdates> probeUpdates;
+
+	// How well the light a haze scatters is drawn (--light-shafts), over the setting
+	// render.lightShafts; empty for the setting's (Render::IRenderer::SetLightShafts).
+	std::optional<Render::LightShafts> lightShafts;
 
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), for a run that draws a fallback
 	// the device would not choose (Render::PathSettings::uiStencil); empty for the renderer's

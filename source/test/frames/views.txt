@@ -438,5 +438,10 @@ leaves --scene $CONTENT/scene/leaves.yaml --ray-shadows --ray-reflections
 # that shows the crates again in it. And towers in a planet's air (scene/tower.yaml), hazed as the ground at each one's foot.
 haze --scene $CONTENT/scene/haze.yaml --ray-shadows --ray-reflections
 tower --scene $CONTENT/scene/tower.yaml
+# Light shafts (scene/shafts.yaml, J134b): the sun by a window and a floodlight through a grille in a room of haze, broken by a post and a
+# crate, seen through a pane, past smoke and again in a mirror floor; at both levels, and by the sun's shadow maps on a device with no rays.
+shafts --scene $CONTENT/scene/shafts.yaml --ray-shadows --ray-reflections --light-shafts on --after-frames 48
+shafts-high --scene $CONTENT/scene/shafts.yaml --ray-shadows --ray-reflections --light-shafts high --after-frames 48
+shafts-maps --scene $CONTENT/scene/shafts.yaml --no-ray-shadows --light-shafts on --after-frames 48
 # A figure that turns in a panel of the UI, as a camera of its own sees it (J146).
 panel --scene $CONTENT/scene/item.yaml --run camera|-|item|item-camera|306|408|0 --run document|ui/item.rml --ambient-occlusion

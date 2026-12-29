@@ -160,6 +160,12 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	set(kProbeUpdatesKey, "off");
 	CHECK(run.renderer.probeUpdates == Render::ProbeUpdates::Off);
 
+	// Light shafts are off until the player asks for them.
+	CHECK(run.renderer.lightShafts == Render::LightShafts::Off);
+	set(kLightShaftsKey, "high");
+	CHECK(run.renderer.lightShafts == Render::LightShafts::High);
+	CHECK_FALSE(run.Of(kLightShaftsKey).restart);
+
 	// Flashing is as it is until the player asks, and held down at once.
 	CHECK(run.Of(kReduceFlashingKey).value == "false");
 	CHECK_FALSE(run.renderer.reduceFlashing);
@@ -186,6 +192,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(next.options.fineSmoke);
 	CHECK(next.options.plants == Render::PlantDetail::Off);
 	CHECK(next.options.probeUpdates == Render::ProbeUpdates::Off);
+	CHECK(next.options.lightShafts == Render::LightShafts::High);
 	CHECK(next.options.reduceFlashing);
 	CHECK(next.options.geometryBudget == std::uint64_t{512} << 20);
 	CHECK(next.options.textureBudget == std::uint64_t{4} << 30);

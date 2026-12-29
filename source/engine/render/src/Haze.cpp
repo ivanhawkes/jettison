@@ -1,6 +1,7 @@
 #include <jettison/render/Haze.h>
 
 #include <algorithm>
+#include <cstring>
 
 #include <jettison/scene/Components.h>
 
@@ -12,13 +13,26 @@ using namespace glm;
 #include "haze.glsl"
 } // namespace Glsl
 
-static_assert(sizeof(Glsl::Haze) == sizeof(GpuHaze));
-
 
 GpuHaze PackHaze(const Scene::HazeComponent &haze, const glm::dmat4 &world, const glm::dvec3 &camera)
 {
 	GpuHaze packed;
 	packed.light = glm::vec4{haze.color, haze.density};
+	packed.albedo = glm::vec4{haze.albedo, 0.0f};
+	if (haze.boxed)
+	{
+		const glm::dmat3 halfSides{world};
+
+		// A box of no size has none of it.
+		if (glm::determinant(halfSides) == 0.0)
+			return {};
+		const glm::dmat3 toBox = glm::transpose(glm::inverse(halfSides));
+		const glm::dvec3 from = camera - glm::dvec3{world[3]};
+		for (glm::length_t axis = 0; axis < 3; ++axis)
+			packed.toBox.at(static_cast<std::size_t>(axis)) =
+			    glm::vec4{glm::dvec4{toBox[axis], glm::dot(toBox[axis], from)}};
+		packed.air.y = 1.0f;
+	}
 	if (haze.height > 0.0f)
 	{
 		const glm::dvec3 rise = glm::normalize(glm::dvec3{world[1]}) / double{haze.height};
@@ -30,8 +44,11 @@ GpuHaze PackHaze(const Scene::HazeComponent &haze, const glm::dmat4 &world, cons
 
 HazeSample HazeAlong(const GpuHaze &haze, const glm::vec3 &from, const glm::vec3 &way, float distance)
 {
-	const Glsl::Veil veil = Glsl::HazeVeil({haze.light, haze.rise, haze.air}, from, way, distance);
-	return {veil.light, veil.through};
+	Glsl::Haze source;
+	static_assert(sizeof(source) == sizeof(haze));
+	std::memcpy(&source, &haze, sizeof(haze));
+	const float through = std::exp(-Glsl::HazeThicknessInBox(source, from, way, distance));
+	return {glm::vec3{source.light} * (1.0f - through), glm::vec3{through}};
 }
 
 

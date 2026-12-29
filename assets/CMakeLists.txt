@@ -63,6 +63,9 @@ jettison_compile_shaders(jettison_assets
 	shaders/ray_check.comp
 	shaders/rays_view.frag
 	shaders/screen_picture.frag
+	shaders/shafts_light.comp
+	shaders/shafts_steady.comp
+	shaders/shafts_sum.comp
 	shaders/shadow_blur.frag
 	shaders/shadow_change.frag
 	shaders/shadow_depth_masked.frag
@@ -225,6 +228,8 @@ endforeach()
 # Ambient occlusion by rays, in place of the samples of the screen (docs/rendering-effects.md).
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/ssao.frag OUTPUT shaders/ssao_rays.frag DEFINES RAY_QUERY)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/shafts_light.comp OUTPUT shaders/shafts_light_rays.comp DEFINES RAY_QUERY)
 # The soft shadows' passes again for a lamp's, which differ from the sun's.
 foreach(program IN ITEMS shadow_rays shadow_history shadow_blur)
 	jettison_compile_shader_variant(jettison_assets

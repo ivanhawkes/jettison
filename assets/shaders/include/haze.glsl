@@ -16,8 +16,15 @@ struct Haze
 	vec4 light;
 	// A place's height over the base, in the heights the haze thins by e over: along xyz, from the camera's, w.
 	vec4 rise;
-	// x: 1 in a frame with something in a body's air.
+	// x: 1 in a frame with something in a body's air; y: 1 for a haze that fills its box and no more.
 	vec4 air;
+	// rgb: the share of the sun's and the lamps' light it stops that it sends on; a: 1 in a view with a grid of that
+	// light (shafts.glsl), 0 in one that shows none of it.
+	vec4 albedo;
+	// The grid's cells across, down and deep, and w: the frame's turn.
+	vec4 cells;
+	// The box's axes, xyz: how many half sides a metre each way is along each, w: the camera's place, from the middle.
+	vec4 toBox[3];
 };
 
 // What lies along a way: the light it adds, in nits, and the share of what is behind it that it lets through.
@@ -37,6 +44,21 @@ const float kHazeLevel = 0.02f;
 // How far a way that meets nothing goes, in metres: past any haze that thins.
 const float kHazeFarthest = 1.0e9f;
 
+// The half sides of its box a metre has to climb for a way not to be along a face.
+const float kHazeAlongFace = 1.0e-9f;
+
+// How much more of the light goes on nearly as it came than back: Henyey and Greenstein's g. A best guess, for a haze of
+// dust and droplets; a thick fog's own is over 0.8, and hides all but a lamp's glare.
+const float kHazeForwards = 0.35f;
+
+// The share of the light that comes to a place that goes on a way, a steradian, by the cosine between the two.
+float HazePhase(float along)
+{
+	const float g = kHazeForwards;
+	float across = 1.0f + g * g - 2.0f * g * along;
+	return (1.0f - g * g) / (4.0f * 3.14159265f * across * sqrt(across));
+}
+
 // How thick the haze is along a way: the share let through is e to the less of it.
 float HazeThickness(Haze haze, vec3 from, vec3 way, float distance)
 {
@@ -48,6 +70,42 @@ float HazeThickness(Haze haze, vec3 from, vec3 way, float distance)
 	if (abs(climbed) >= kHazeLevel)
 		mean = max((here - there) / climbed, min(here, there));
 	return haze.light.a * distance * mean;
+}
+
+// The metres along a way at which it comes into the haze's box and leaves it: none of it is where the second is no more
+// than the first.
+vec2 HazeInBox(Haze haze, vec3 from, vec3 way, float distance)
+{
+	float enters = 0.0f;
+	float leaves = distance;
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		float at = dot(vec3(haze.toBox[axis]), from) + haze.toBox[axis].w;
+		float goes = dot(vec3(haze.toBox[axis]), way);
+		if (abs(goes) < kHazeAlongFace)
+		{
+			if (abs(at) > 1.0f)
+				return vec2(0.0f, 0.0f);
+			continue;
+		}
+		float low = (-1.0f - at) / goes;
+		float high = (1.0f - at) / goes;
+		enters = max(enters, min(low, high));
+		leaves = min(leaves, max(low, high));
+	}
+	return vec2(enters, leaves);
+}
+
+// The same of a haze that may fill its box and no more. Apart, for the programs of one that does not are to be those
+// they were, to the last bit of what they work out.
+float HazeThicknessInBox(Haze haze, vec3 from, vec3 way, float distance)
+{
+	if (haze.air.y == 0.0f)
+		return HazeThickness(haze, from, way, distance);
+	vec2 inside = HazeInBox(haze, from, way, distance);
+	if (inside.y <= inside.x)
+		return 0.0f;
+	return HazeThickness(haze, from + way * inside.x, way, inside.y - inside.x);
 }
 
 Veil HazeVeil(Haze haze, vec3 from, vec3 way, float distance)

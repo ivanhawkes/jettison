@@ -128,7 +128,8 @@ struct Light
 	// rgb: linear colour, a: intensity in candelas.
 	vec4 colorCandelas;
 	// xyz: the way a spot, a panel or a profile points, unit length, w: kLightPoint or kLightSpot, kLightCasts more
-	// for one that casts shadows, and its shape's steps of kLightShapeStep (clusters.glsl).
+	// for one that casts shadows, and its shape's steps of kLightShapeStep; and up to kLightOutOfHaze for how much of its
+	// light the haze is not lit by (clusters.glsl).
 	vec4 directionType;
 	// x, y: the spot's angular falloff as a scale and offset on the cosine past the outer angle's
 	// (SpotAttenuation), 0 and 1 for a point light; z, w: the outer cone angle's cosine and sine.

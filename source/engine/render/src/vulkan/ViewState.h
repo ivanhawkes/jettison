@@ -18,6 +18,7 @@
 #include "vulkan/Owned.h"
 #include "vulkan/PlantRenderer.h"
 #include "vulkan/SceneDraws.h"
+#include "vulkan/ShaftGrid.h"
 #include "vulkan/StillRenderer.h"
 #include <jettison/math/Bounds.h>
 #include <jettison/render/Camera.h>
@@ -371,6 +372,14 @@ struct ViewState
 	// what stands in it; and whether it has the second.
 	bool frameHaze{false};
 	bool frameAir{false};
+
+	// The grid its haze is lit in, null where none is (docs/rendering.md, "Light shafts"); whether the
+	// frame lights it; and, for the next frame to go on from, the way from the haze's own space to the
+	// clip space it was seen in.
+	std::unique_ptr<ShaftGrid> pShafts;
+	bool frameShafts{false};
+	glm::dmat4 shaftsClip{1.0};
+	ShaftsPush shaftsPush;
 
 	// This frame's view, each draw's level of detail and the planets that hide what is behind them;
 	// the batches the view and each cascade draw, whose instances are runs of the frame's instance

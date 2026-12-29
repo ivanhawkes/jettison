@@ -18,6 +18,7 @@ display:
     fine_smoke: "Fine smoke"
     plants: "Plants"
     probe_updates: "Bounced light in rooms"
+    light_shafts: "Light shafts in haze"
     reduce_flashing: "Reduce flashing"
     meshlets: "Meshlet geometry"
     geometry_budget: "Geometry memory"

@@ -17,18 +17,27 @@ Fog that the sun and the lamps light and that things shadow, so a beam is seen i
 
 <!--more-->
 
+## What was built
+
+[Light shafts](../../../rendering.md#light-shafts) has how they work, what they cost and their limits; [decisions](../../../decisions.md#rendering) has why.
+
+- The haze's `albedo` and `boxed`, and a lamp's `haze`, how much it lights the haze.
+- The grid: `shafts_light.comp`, `shafts_steady.comp` and `shafts_sum.comp`, `ShaftGrid.cpp` and `RendererShafts.cpp`, read by `hazed.glsl` for all that is seen through a haze.
+- The setting, `--light-shafts` and `render.lightShafts`: `off`, `on` and `high`.
+- The scene `shafts`, and the reference views `shafts`, `shafts-high` and `shafts-maps`, the last with no rays.
+
+**Against sums.** The render suite holds a wall, a board, a pane that refracts, a particle and the sky, seen through a haze the sun lights, to the closed form within two steps of the 8 bits
+shown, and the haze about a lamp to a sum over 20,000 steps.
+
+**No trail.** A lamp swung four metres in a fifth of a second, with a post before it, leaves the next frame within 8 steps of one where it has long stood there. One put out leaves nothing in the very next frame.
+A room flown on by a hundred metres each frame keeps its picture within 4.
+
+**With it off** a haze with an albedo is the one without to the bit, and fourteen reference views, `haze` and `tower` among them, came out as they were.
+
 ## What remains
 
-- **A grid over the view**, its cells growing with distance: a compute pass lights each cell, a second adds them up
-  from the camera outwards, and J134a's function reads the sum. To read first: Wronski, "Volumetric Fog" (SIGGRAPH
-  2014), and Hillaire's physically based version of it (SIGGRAPH 2015).
-- **Its lights** are the clusters' and the sun, by the functions lit particles have (`ShadeVolume`), shadowed by rays
-  where the device can and by the cascades for the sun where it cannot. A spot with no shadow shines through walls, so
-  a lamp says how much it lights the fog.
-- **Steadiness:** few samples a cell, moved each frame and averaged with the last frame's grid, so a moving light must
-  leave no trail.
-- **Cost:** a best guess of 1 ms at 1440p on the 5060 Ti for the everyday level, set before building, and a finer grid
-  for the costly one.
+- **The timings on a quiet machine**, both levels at 1440p on both GPUs. Those in the table were taken beside other work, before
+  J135b and J201 were in the tree.
 
 **Done when** the sun through the lounge's window and a spot through a grille show shafts that a passing figure
 breaks; a lamp swung through fog leaves no trail a viewer would notice; smoke and glass stand in it with no seam; both

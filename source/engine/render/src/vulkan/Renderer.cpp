@@ -45,6 +45,7 @@
 #include "vulkan/PipelineCache.h"
 #include "vulkan/ProbeField.h"
 #include "vulkan/ScreenRenderer.h"
+#include "vulkan/ShaftGrid.h"
 #include "vulkan/TextureUpload.h"
 
 #include "vulkan/PassBarriers.h"
@@ -200,6 +201,8 @@ constexpr std::uint32_t kFieldsBinding = 38;
 constexpr std::uint32_t kProbeLightBinding = 39;
 constexpr std::uint32_t kProbeDistancesBinding = 40;
 constexpr std::uint32_t kProbeVolumesBinding = 41;
+constexpr std::uint32_t kShaftsBeforeBinding = 48;
+constexpr std::uint32_t kShaftsLightBinding = 49;
 constexpr std::uint32_t kDecalsBinding = 43;
 constexpr std::uint32_t kDecalClustersBinding = 44;
 constexpr std::uint32_t kDecalSlabsBinding = 45;
@@ -484,6 +487,7 @@ void Renderer::Init()
 
 	// Before the frames: their sets name its atlases, and the environment's cubes and lookup table.
 	m_pProbes = std::make_unique<ProbeField>(m_pDeviceContext, kFramesInFlight);
+	m_pShaftPrograms = std::make_unique<ShaftPrograms>(m_pDeviceContext);
 	m_pEnvironment = std::make_unique<Environment>(m_pDeviceContext, *m_pPipelines);
 	m_pEnvironment->Init();
 	CreateFrames();
@@ -655,7 +659,8 @@ void Renderer::CreateLayouts()
 	    {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr},
 	    {9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr},
-	    {10, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kDrawStages, nullptr},
+	    {10, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kDrawStages | VK_SHADER_STAGE_COMPUTE_BIT,
+	     nullptr},
 	    {11, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, m_drawStages, nullptr},
 	    {12, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kDrawStages, nullptr},
 	    {13, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
@@ -706,7 +711,8 @@ void Renderer::CreateLayouts()
 	     nullptr});
 	frameBindings.push_back(
 	    {kLightLobesBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kFragmentCompute, nullptr});
-	for (const std::uint32_t binding : {kProbeLightBinding, kProbeDistancesBinding})
+	for (const std::uint32_t binding :
+	     {kProbeLightBinding, kProbeDistancesBinding, kShaftsBeforeBinding, kShaftsLightBinding})
 		frameBindings.push_back({binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kLit, nullptr});
 	frameBindings.push_back(
 	    {kProbeVolumesBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr});
@@ -1122,6 +1128,17 @@ void Renderer::CreatePassList()
 	m_landingParticlePass =
 	    m_passes.AddPass("particles-landing", PassKind::Compute, std::move(particleUses));
 
+	// The light that the scene's haze scatters (docs/rendering.md, "Light shafts"), before anything is
+	// seen through it, a mirror's picture included. The grid's images are its own to order (ShaftGrid).
+	std::vector<PassUse> shaftUses{
+	    {m_depthResource, Usage::SampledCompute},
+	    {m_shadowMapResource, Usage::SampledCompute},
+	    {m_clusterGridResource, Usage::StorageReadCompute},
+	    {m_lightIndicesResource, Usage::StorageReadCompute}};
+	if (m_rayShadows)
+		shaftUses.push_back({m_structuresResource, Usage::StructuresReadCompute});
+	m_shaftsPass = m_passes.AddPass("light-shafts", PassKind::Compute, std::move(shaftUses));
+
 	// Ambient occlusion, before the opaque pass shades: the prepass's depth and normals read, and the
 	// result blurred. Recorded in a frame that has it on. By rays it reads each pixel's
 	// draw too, for how far its triangles stray.
@@ -1522,7 +1539,9 @@ void Renderer::CreatePassList()
 				return m_passes.Compile(without);
 			};
 			return Plans{
-			    plan({m_hazePass, m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
+			    plan(
+			        {m_hazePass, m_shaftsPass, m_opaqueCopyPass, m_softTransparentPass,
+			         m_transparentPass}),
 			    plan({m_opaqueCopyPass, m_transparentPass}), plan({m_softTransparentPass})};
 		};
 		return std::array{plans(m_landingParticlePass), plans(m_particlePass)};
@@ -1535,7 +1554,8 @@ void Renderer::CreatePassList()
 	const auto viewPlan = [&](std::initializer_list<std::uint32_t> without)
 	{ return m_passes.Compile(std::vector<std::uint32_t>{without}, m_sharedPasses); };
 	m_viewPlans = {
-	    viewPlan({m_hazePass, m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
+	    viewPlan(
+	        {m_hazePass, m_shaftsPass, m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
 	    viewPlan({m_opaqueCopyPass, m_transparentPass}), viewPlan({m_softTransparentPass})};
 	if (!rays)
 	{
@@ -2198,6 +2218,17 @@ void Renderer::WriteFrameSet(ViewFrame &frame)
 		image.pImageInfo = &laidProbes[index];
 		writes.push_back(image);
 	}
+
+	const VkDescriptorImageInfo shaftsBefore =
+	    m_pView->pShafts ? m_pView->pShafts->Before() : m_pShaftPrograms->Nothing();
+	image.dstBinding = kShaftsBeforeBinding;
+	image.pImageInfo = &shaftsBefore;
+	writes.push_back(image);
+	const VkDescriptorImageInfo shaftsLight =
+	    m_pView->pShafts ? m_pView->pShafts->Light() : m_pShaftPrograms->Nothing();
+	image.dstBinding = kShaftsLightBinding;
+	image.pImageInfo = &shaftsLight;
+	writes.push_back(image);
 	if (m_rayShadows)
 	{
 		for (std::uint32_t index = 0; index < softShadows.size(); ++index)
@@ -3077,6 +3108,7 @@ void Renderer::WriteFrame(
 				WriteFrameSet(each);
 		PlanProbes(sceneRegistry, draws, camera);
 	}
+	PlaceShafts(sceneRegistry);
 	WriteLights(frame, sceneRegistry, camera);
 	if (window)
 	{
@@ -3109,6 +3141,7 @@ void Renderer::WriteFrame(
 	}
 	PlanHaze(constants, sceneRegistry, camera, draws);
 	ChooseRays(draws, camera);
+	PlanShafts(constants, sceneRegistry);
 	constants.sunDisc.w = m_pView->frameSoftShadows ? 1.0f : 0.0f;
 	constants.clusterDepth.z = m_pView->frameSoftLamps ? 1.0f : 0.0f;
 	if (m_pView->frameRayShadows || (m_frameTracesProbes && window))
@@ -5776,10 +5809,17 @@ bool Renderer::Render(
 		}
 	if (m_pRays && !scene.Registry().view<const Scene::ProbeVolumeComponent>().empty())
 		fits |= kFitsProbes;
-	if (!scene.Registry().view<const Scene::HazeComponent>().empty())
-		fits |= kFitsHaze;
+	for (const auto [entity, haze] : scene.Registry().view<const Scene::HazeComponent>().each())
+		fits |= haze.boxed ? kFitsHaze | kFitsHazeBox : kFitsHaze;
 	if (m_seesAir)
 		fits |= kFitsAir;
+	if (WantsShafts(scene.Registry()))
+	{
+		fits |= kFitsShafts;
+		m_pShaftPrograms->Ask(
+		    *m_pPipelines, m_frameSetLayout, m_textureSetLayout,
+		    m_rayShadows ? m_pRays->SetLayout() : VK_NULL_HANDLE);
+	}
 	if (fits != 0)
 		m_pPipelines->FitLights(fits);
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
@@ -6153,6 +6193,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	m_pModels->RecordUploads(commandBuffer);
 	m_pMaterials->RecordUploads(commandBuffer);
 	m_pProbes->RecordNew(commandBuffer);
+	m_pShaftPrograms->RecordNew(commandBuffer);
 	for (StagedGrade &staged : m_stagedGrades)
 	{
 		RecordGradeCopy(commandBuffer, staged.staging, staged.image, staged.size);
@@ -6414,6 +6455,8 @@ void Renderer::RecordPasses(
 			RecordGlossy(viewFrame, commandBuffer, planned.pass);
 		else if (planned.pass == m_hazePass)
 			RecordHaze(viewFrame, commandBuffer);
+		else if (planned.pass == m_shaftsPass)
+			RecordShafts(viewFrame, commandBuffer);
 		else if (planned.pass == m_overlaidMotionPass)
 			RecordOverlaidMotion(viewFrame, commandBuffer);
 		else if (planned.pass == m_outlineMotionPass)

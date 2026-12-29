@@ -186,6 +186,18 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetLightShafts(Render::LightShafts level) override
+	{
+		lightShafts = level;
+	}
+
+
+	Render::LightShafts GetLightShafts() const override
+	{
+		return lightShafts;
+	}
+
+
 	void SetReduceFlashing(bool enabled) override
 	{
 		reduceFlashing = enabled;
@@ -373,6 +385,7 @@ class QuietRenderer final : public Render::IRenderer
 		fineSmoke = options.fineSmoke;
 		plants = options.plants;
 		probeUpdates = options.probeUpdates;
+		lightShafts = options.lightShafts;
 		reduceFlashing = options.reduceFlashing;
 		if (options.geometryBudget != 0)
 			state.geometryBudget = options.geometryBudget;
@@ -473,6 +486,7 @@ class QuietRenderer final : public Render::IRenderer
 	bool fineSmoke{false};
 	Render::PlantDetail plants{Render::PlantDetail::Off};
 	Render::ProbeUpdates probeUpdates{Render::ProbeUpdates::Off};
+	Render::LightShafts lightShafts{Render::LightShafts::High};
 	bool reduceFlashing{false};
 	float exposure{0.0f};
 	float exposureShare{0.0f};

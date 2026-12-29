@@ -1,0 +1,53 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "frame.glsl"
+#include "shadows.glsl"
+#include "shafts_cells.glsl"
+#include "shafts_light.glsl"
+
+// What each cell sends to the camera, and the light added up from the camera to each cell's far side (docs/rendering.md,
+// "Light shafts"): the mean of the cells' by how much of the haze seen is in each, for how much that is altogether
+// haze.glsl gives in closed form, to the pixel's own depth.
+layout(local_size_x = kShaftsColumnGroup, local_size_y = kShaftsColumnGroup) in;
+
+layout(set = SHAFTS_SET, binding = 0, rgba16f) uniform image3D cellLight;
+layout(set = SHAFTS_SET, binding = 2, rgba16f) uniform readonly image3D cellReach;
+layout(set = SHAFTS_SET, binding = 4, rgba16f) uniform writeonly image3D lightBefore;
+
+// The thickness under which what it stops is as good as it: 1 less e to the less of it would lose itself in a float.
+const float kThinHaze = 1.0e-3;
+
+void main()
+{
+	ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+	vec3 cells = frame.haze.cells.xyz;
+	if (any(greaterThanEqual(vec2(column), cells.xy)))
+		return;
+	vec3 along = ShaftsPlaceInRender(vec3(vec2(column) + 0.5, cells.z));
+	vec3 way = normalize(along);
+	float metres = length(along) / kShaftsReach;
+	vec3 sunlight = SunInHaze(way);
+	vec3 beyond = LightBeyondShafts(way);
+	vec3 sum = vec3(0.0);
+	float whole = 0.0;
+	float through = 1.0;
+	float nearSide = 0.0;
+	for (int slice = 0; slice < int(cells.z); ++slice)
+	{
+		ivec3 cell = ivec3(column, slice);
+		float farSide = ShaftsDepth(float(slice + 1) / cells.z);
+		vec4 reach = imageLoad(cellReach, cell);
+		vec3 light = frame.haze.light.rgb +
+		             frame.haze.albedo.rgb * (imageLoad(cellLight, cell).rgb * reach.rgb + sunlight * reach.a);
+		light = min(mix(light, beyond, ShadowCascadeBlend(farSide, kShaftsReach)), vec3(kShaftsMostLight));
+		float thickness = HazeThicknessInBox(frame.haze, way * (nearSide * metres), way, (farSide - nearSide) * metres);
+		float seen = through * (thickness < kThinHaze ? thickness : 1.0 - exp(-thickness));
+		sum += light * seen;
+		whole += seen;
+		through *= exp(-thickness);
+		imageStore(cellLight, cell, vec4(light, 1.0));
+		imageStore(lightBefore, cell, vec4(whole > 0.0 ? sum / whole : light, 1.0));
+		nearSide = farSide;
+	}
+}

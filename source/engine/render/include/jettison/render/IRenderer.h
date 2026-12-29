@@ -18,6 +18,7 @@
 #include <jettison/render/Clusters.h>
 #include <jettison/render/DisplayState.h>
 #include <jettison/render/FrameStats.h>
+#include <jettison/render/LightShafts.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/PathSettings.h>
 #include <jettison/render/Plants.h>
@@ -232,6 +233,9 @@ struct RendererOptions
 	// IRenderer::SetProbeUpdates, as the renderer starts.
 	ProbeUpdates probeUpdates{ProbeUpdates::On};
 
+	// IRenderer::SetLightShafts, as the renderer starts.
+	LightShafts lightShafts{LightShafts::Off};
+
 	// IRenderer::SetReduceFlashing, as the renderer starts.
 	bool reduceFlashing{false};
 
@@ -385,6 +389,12 @@ class IRenderer
 	virtual void SetProbeUpdates(ProbeUpdates level) = 0;
 
 	virtual ProbeUpdates GetProbeUpdates() const = 0;
+
+	// How well the light that a scene's haze scatters is drawn (docs/rendering.md, "Light shafts"),
+	// from the next frame, which waits for the device.
+	virtual void SetLightShafts(LightShafts level) = 0;
+
+	virtual LightShafts GetLightShafts() const = 0;
 
 	// Flashing held down, for a player it would harm: the lights' animations and what glows by a wave
 	// are eased so that none turns from bright to dark and back more than three times a second

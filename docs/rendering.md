@@ -107,6 +107,7 @@ flowchart TD
     bounds["cluster-bounds<br/>(when stale)"]
     lights["cluster-lights"]
     particles["particles"]
+    shafts["light-shafts<br/>(a haze lit)"]
     ao["ambient-occlusion, -blur"]
     opaque["opaque: surfaces, sky, air,<br/>transparent draws"]
     copy["opaque-copy, transparent<br/>(a refracting frame);<br/>soft-transparent (a soft frame)"]
@@ -118,6 +119,7 @@ flowchart TD
     readback["cluster-readback, screenshot"]
     exposure["exposure,<br/>exposure-readback"]
     cpu --> screens --> exposure --> deform --> shadows --> stills --> prepass --> pyramid --> plants --> reset --> bounds --> lights --> particles --> ao --> opaque
+    particles -.-> shafts -.-> opaque
     opaque --> outlines --> temporal --> bloom --> dof --> output --> readback
     opaque -.-> copy -.-> outlines
 ```
@@ -151,7 +153,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 8. **`particles`** (compute). Steps every live emitter's particles in place, then sorts each smoky
    emitter in view furthest first ([particles](rendering-effects.md#particles)). A frame with an emitter whose particles
    land runs **`particles-landing`** in its place, which reads the prepass's depth and normals
-   ([particles that land](rendering-effects.md#particles-that-land)).
+   ([particles that land](rendering-effects.md#particles-that-land)). In a frame with [light shafts](#light-shafts), **`light-shafts`**
+   (compute) then lights the haze, in a grid of its own.
 9. **`canopy`** (transfer), in a frame with trees: [the leaves over each place](#light-under-trees) copied to their image. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
    each pixel, from the prepass's depth and normals, [by rays](rendering-effects.md#ambient-occlusion-by-rays)
    where the frame traces them. Where [soft shadows](#soft-shadows) are on, **`shadow-rays`** to **`shadow-blur`**
@@ -229,7 +232,8 @@ The screen's size is the view's. The console's `camera <entity> <place> <camera>
   screen is seen, in the window, in the window's UI or on another screen that is seen. Of those that go by a rate only the one furthest behind is drawn in a frame, so
   that several do not fall in the same one. Between pictures the screen shows the last. There are 4 at most; those past them draw nothing,
   logged once.
-- **What it has.** Ambient occlusion, by depth and never by rays; reflections by rays and soft shadows only if the component asks. The game's
+- **What it has.** Ambient occlusion, by depth and never by rays; reflections by rays and soft shadows only if the component asks. No
+  [light shafts](#light-shafts): its haze is seen by its own light. The game's
   effects on the window are not on it: fade, letterbox, lens, a sequence's grade, held exposure. Its exposure is its own.
 - **What it shares.** The passes in `m_sharedPasses` run once, for all: deforms, structures, the particles' step, probes, screens. A draw's
   level in the structures, and the level its vertices are deformed at, is the finest any view wants. A structure and a probe volume are placed
@@ -1103,10 +1107,45 @@ That and a body's air lie over everything that is seen through them (J134a, `Ren
 - **What it costs** at 2560 × 1440, roughly, beside other work (2026-12-29): 0.12 ms on an RTX 5060 Ti and 0.06 on a 5070 Ti with every pixel hazed, of which
   0.11 on the first is the blending's memory and next to none the arithmetic. A pixel with none before it is not blended: four towers on a planet, 0.09 and 0.05.
 
-What it does not do: it takes no light from the sun or the lamps on their way to a surface, and lamps do not light it
-([J134b](kanban/01-to-do/rendering/p4-ft-j134b-light-shafts-in-fog.md)). The environment's cubes and the probes are filled without it,
+- **In a box**, `boxed`, it fills the box of its entity's transform, half sides by its scale as a [probe volume's](#rooms-lit-by-probes), and there is none outside: a
+  room's, whose window shows the stars.
+
+What it does not do: it takes no light from the sun or the lamps on their way to a surface, and they light it only with [light shafts](#light-shafts) on. The environment's cubes and the probes are filled without it,
 so a rough surface's reflection of the sky is as clear as on a day with none. What a ray does not meet, glass and particles, is not in a mirror, hazed or not. A particle that is
 metres deep has the haze of its middle all through. A still thing or a particle seen from outside a body's air does not by itself have the air drawn.
+
+### Light shafts
+
+A haze with an `albedo`, the share it sends on of the sun's and the lamps' light that it stops, is lit by them and shows the shadows in it, where the player has
+that on: `--light-shafts` or `render.lightShafts`, off by default (J134b, `ShaftGrid.cpp`, `RendererShafts.cpp`). Its own `color` stays, as what comes to it from all round.
+
+- **A grid over the view**, after [Wronski](https://bartwronski.com/publications/) and [Hillaire](https://www.ea.com/frostbite/news/physically-based-unified-volumetric-rendering-in-frostbite): as many
+  cells across and down whatever the window's size, and away from it to 64 m, each deeper than the one before. The first is 8 cm deep and one 10 m off 70 on the everyday level (`shafts.glsl`,
+  which the render suite runs as C++). Three programs, in the pass `light-shafts`: `shafts_light` lights each cell, `shafts_steady` steadies its shadows over the frames, `shafts_sum` adds the
+  cells up from the camera. How the light goes on is Henyey and Greenstein's function, somewhat forwards.
+- **The grid holds light alone.** How thick the haze is on the way to a thing is the [closed form's](#haze), to that thing's own depth, and the grid gives the mean light of what
+  is seen of it. So glass, smoke and the surfaces behind them stand in the shafts with no seam, and past the grid's end it is lit by the sun unshadowed, into which the last tenth fades; one in a box by its own light. A mirror's ray
+  takes six places along its way from the cells, and where it is out of the view, the cell it starts in.
+- **What lights a cell** is the sun and its cluster's lamps, with their shapes, profiles and patterns, as they light a [particle](rendering-effects.md#particles). Two rays a cell at most, however many lamps: the sun's, and one
+  to a lamp picked by its share of the light. A cell behind the surface seen there is lit as well, so that what a figure uncovers is steady at once, but gives nothing to those before it. Without rays the sun's shadow is the maps' and a lamp has none.
+- **A lamp's share** is its `haze`, from 0 to 1. A lamp that casts no shadow lights the haze behind a wall as well, and is to be given less.
+- **Steady, with no trail.** Each frame's rays start from another place in each cell, and are averaged with the last frames', a sixteenth new, from where the haze's own entity was then, so that a room in a ship that flies keeps its shafts.
+  What is averaged is the share that is *not shadowed*, and never the light, which each frame works out anew: a lamp that swings or goes out leaves nothing. The history is held
+  within one and a half deviations of the cells around, which a shadow that passes changes at once.
+- **Its views.** The window's, and each of its two halves, have a grid. A [camera's picture](#views) on a screen has none, which would cost as much for a few pixels.
+- **Off, no cost.** The programs are made and the code compiled in at the first haze to light with the setting on. Off, the frame is the haze's alone to the byte.
+
+**What it costs** the whole frame at 2560 × 1440, roughly, beside other work (2026-12-29, milliseconds of the GPU, the pass's own in brackets; the rest is mostly the mirrors' and the opaque surfaces' look into the grid).
+The mark was 1 ms for the everyday level on the RTX 5060 Ti. The grid takes 35 MiB on that level and 158 on the high.
+
+| | 5060 Ti, on | high | 5070 Ti, on | high |
+| --- | --- | --- | --- | --- |
+| A room with the sun and a floodlight, over a mirror (`scene/shafts.yaml`) | 0.5 (0.23) | 1.4 (0.97) | 0.3 (0.12) | 0.7 (0.49) |
+| Open haze over a mirror (`scene/haze.yaml` with an albedo) | 0.5 (0.22) | 1.4 (0.95) | 0.3 (0.11) | 0.7 (0.47) |
+| The lounge, the haze in its box | 0.8 (0.34) | 2.0 (1.38) | 0.5 (0.17) | 1.0 (0.66) |
+
+What it does not do: the haze takes none of the light on its way to a cell, so a thick one is as bright deep inside as at its edge. A haze with no box leaks by up to a cell past a thin wall. What
+is narrower than a cell, 16 pixels at 1440p on the everyday level and 11 on the high, blurs. Lamps shine no further into the haze than their range. The light that bounces in a room does not light it, nor do glowing surfaces.
 
 ### Materials and programs
 
