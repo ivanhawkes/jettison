@@ -11,10 +11,12 @@
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
 #include <jettison/app/Footing.h>
+#include <jettison/app/HeadSettings.h>
 #include <jettison/app/SmokeSequence.h>
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/Rooms.h>
@@ -86,6 +88,14 @@ constexpr std::chrono::milliseconds kDelayStep{5};
 // Into how many a key parts the music's own tempo, to turn it by one.
 constexpr double kSpeedSteps = 20.0;
 constexpr std::string_view kOwnVoice = "audio/voice/hail.wav";
+
+// How far off the sound about the player's head is, in metres, which any of the rooms has space for in
+// its middle, and how long it takes to go round, slow enough to say at any moment where it is.
+constexpr double kGuideMetres = 1.5;
+constexpr double kGuideSeconds = 12.0;
+
+// Seconds after a slider last moved that the player's settings are written, and not at each step of it.
+constexpr double kKeepSeconds = 0.5;
 
 // The frames after a swap in which its loudness is matched, the first of which still hear what was: the
 // wall between is asked about by turns.
@@ -228,6 +238,8 @@ void LabGame::Register(App::Shell &shell)
 	m_actions.helmet = button("lab_helmet", Character('h'));
 	m_actions.vacuum = button("lab_vacuum", Character('v'));
 	m_actions.headphones = button("lab_headphones", Character('p'));
+	m_actions.guide = button("lab_guide", Character('g'));
+	m_actions.guideNext = button("lab_guide_next", Character('j'));
 	m_actions.listen = button("lab_listen", Character('m'));
 	m_actions.input = button("lab_input", Character('i'));
 	m_actions.hear = button("lab_hear", Character('o'));
@@ -256,7 +268,8 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 	    "1>|"
 	    "speaker <n> <programme>|speaker <n> off|panel <on|off>|line <walls|floor|ceiling> <surface>|"
 	    "set <number> <value>|free <number>|back <number>|start <n>|more "
-	    "<on|off>|swap|away|save|say|talk|helmet <on|off>|vacuum <on|off>|headphones <on|off>",
+	    "<on|off>|swap|away|save|say|talk|helmet <on|off>|vacuum <on|off>|headphones <on|off>|"
+	    "head <name>|guide <round|left|ahead|right|behind|off|next>",
 	    [this, &shell](Console::Console &on, std::span<const std::string> arguments)
 	    { Command(arguments, on, shell); });
 	console.RegisterCommand(
@@ -419,6 +432,23 @@ void LabGame::Command(
 		Empty(shell, *Core::ParseSwitch(arguments[1]));
 	else if (is("headphones", 1) && Core::ParseSwitch(arguments[1]) && shell.Audio() != nullptr)
 		shell.Audio()->SetHeadphones(*Core::ParseSwitch(arguments[1]));
+	else if (is("head", 1) && std::ranges::find(Audio::kHeads, arguments[1]) != Audio::kHeads.end())
+	{
+		m_tuning->Now().head = arguments[1];
+		Apply(shell);
+	}
+	else if (is("guide", 1) && arguments[1] == "next")
+		m_guide.programme = (m_guide.programme + 1) % m_programmes.size();
+	else if (is("guide", 1))
+	{
+		const auto place = std::ranges::find(kGuidePlaces, arguments[1], &GuidePlace::name);
+		if (place == kGuidePlaces.end() && arguments[1] != "off")
+			throw std::invalid_argument{std::format("there is no '{}' about you", arguments[1])};
+		PutGuide(
+		    place != kGuidePlaces.end()
+		        ? std::optional{static_cast<std::size_t>(place - kGuidePlaces.begin())}
+		        : std::nullopt);
+	}
 	else if (is("talk", 0))
 		Talk(shell);
 	else if (is("line", 2))
@@ -485,7 +515,9 @@ void LabGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 		     Walk(scene, shell, seconds);
 		     OpenDoors(scene, shell);
 		     PlaySpeakers(scene, shell, seconds);
+		     MoveGuide(scene, shell, seconds);
 		     ClapAlong(shell, seconds);
+		     KeepHead(shell);
 		     m_sinceShown += seconds;
 	     },
 	     .before = {"scene.update"}});
@@ -516,7 +548,9 @@ void LabGame::SceneLoaded(App::Shell &shell)
 		if (starts == nullptr)
 			throw std::runtime_error(std::format("{} has no '{}'", kRoomStartDirectory, kCommonRooms));
 		m_starts = starts->rooms;
-		m_tuning.emplace(LoadedSetting(definitions), m_origins);
+		Setting loaded = LoadedSetting(definitions);
+		loaded.Take(App::SavedHead(shell.UserSettings()));
+		m_tuning.emplace(std::move(loaded), m_origins);
 
 		// Those a room can be seen to be of: a door's, or another's in a mod, is a surface with no
 		// material.
@@ -663,6 +697,7 @@ void LabGame::SceneLoaded(App::Shell &shell)
 	scene.emplace<Scene::ParentComponent>(m_feet, m_walkerProxy);
 	m_mouth = Put(scene, {{0.0, kWalkerEyes - kWalkerMiddle, 0.0}});
 	scene.emplace<Scene::ParentComponent>(m_mouth, m_walkerProxy);
+	m_guide.sound = Put(scene, {});
 	Bind(shell);
 	shell.SetGameContext(kContext);
 }
@@ -798,6 +833,13 @@ void LabGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 		Empty(shell, !m_vacuum);
 	if (input.WasPressedThisFrame(m_actions.headphones))
 		SwitchHeadphones(shell);
+	if (input.WasPressedThisFrame(m_actions.guide))
+	{
+		const std::size_t next = m_guideAt ? *m_guideAt + 1 : 0;
+		PutGuide(next < kGuidePlaces.size() ? std::optional{next} : std::nullopt);
+	}
+	if (input.WasPressedThisFrame(m_actions.guideNext))
+		m_guide.programme = (m_guide.programme + 1) % m_programmes.size();
 }
 
 
@@ -1025,29 +1067,80 @@ void LabGame::PlaySpeakers(entt::registry &scene, App::Shell &shell, double seco
 	for (std::size_t index = 0; index < m_speakers.size(); ++index)
 	{
 		Standing &speaker = m_speakers[index];
-		const bool bolted = Speakers()[index].bolted;
-		const Programme &programme = m_programmes[speaker.programme];
 		scene.get<Scene::MeshComponent>(speaker.light).emissiveScale.a = speaker.on ? kLit : 0.0f;
-		auto *playing = scene.try_get<Audio::SoundComponent>(speaker.sound);
-		if (!speaker.on || programme.sound.empty())
-		{
-			if (playing != nullptr)
-				scene.remove<Audio::SoundComponent>(speaker.sound);
-		}
-		else if (playing == nullptr || playing->sound != programme.sound)
-			scene.emplace_or_replace<Audio::SoundComponent>(
-			    speaker.sound, Audio::SoundComponent{
-			                       .sound = programme.sound,
-			                       .volume = programme.volume,
-			                       .falloff = kSpeakerFalloff,
-			                       .structure = bolted ? 1.0f : 0.0f});
-		speaker.since += seconds;
-		if (speaker.on && !programme.cue.empty() && speaker.since >= programme.period)
-		{
-			speaker.since = 0.0;
-			shell.Cues().Send({.name = programme.cue, .entity = speaker.sound});
-		}
+		Play(scene, shell, speaker, m_programmes[speaker.programme], Speakers()[index].bolted, seconds);
 	}
+}
+
+
+void LabGame::Play(
+    entt::registry &scene, App::Shell &shell, Standing &speaker, const Programme &programme,
+    bool bolted, double seconds)
+{
+	auto *playing = scene.try_get<Audio::SoundComponent>(speaker.sound);
+	if (!speaker.on || programme.sound.empty())
+	{
+		if (playing != nullptr)
+			scene.remove<Audio::SoundComponent>(speaker.sound);
+	}
+	else if (playing == nullptr || playing->sound != programme.sound)
+		scene.emplace_or_replace<Audio::SoundComponent>(
+		    speaker.sound, Audio::SoundComponent{
+		                       .sound = programme.sound,
+		                       .volume = programme.volume,
+		                       .falloff = kSpeakerFalloff,
+		                       .structure = bolted ? 1.0f : 0.0f});
+	speaker.since += seconds;
+	if (speaker.on && !programme.cue.empty() && speaker.since >= programme.period)
+	{
+		speaker.since = 0.0;
+		shell.Cues().Send({.name = programme.cue, .entity = speaker.sound});
+	}
+}
+
+
+void LabGame::PutGuide(std::optional<std::size_t> place)
+{
+	m_guideAt = place;
+	m_guide.on = place.has_value();
+	if (place)
+		m_guideTurn = m_yaw + kGuidePlaces[*place].left;
+}
+
+
+void LabGame::MoveGuide(entt::registry &scene, App::Shell &shell, double seconds)
+{
+	if (m_guideAt && kGuidePlaces[*m_guideAt].name == "round")
+		m_guideTurn -= 2.0 * std::numbers::pi / kGuideSeconds * seconds;
+	scene.get<Scene::TransformComponent>(m_guide.sound).translation =
+	    m_eye +
+	    glm::angleAxis(m_guideTurn, glm::dvec3{0.0, 1.0, 0.0}) * glm::dvec3{0.0, 0.0, -kGuideMetres};
+
+	// The voice as a cue says it stays where it began, and this one is to go round.
+	Programme programme = m_programmes[m_guide.programme];
+	if (m_guide.programme == 0 && programme.sound.empty())
+		programme = {.name = programme.name, .sound = std::string{kOwnVoice}};
+	Play(scene, shell, m_guide, programme, false, seconds);
+}
+
+
+void LabGame::StepHead(App::Shell &shell, int by)
+{
+	std::string &head = m_tuning->Now().head;
+	const auto count = static_cast<int>(Audio::kHeads.size());
+	const auto at = static_cast<int>(std::ranges::find(Audio::kHeads, head) - Audio::kHeads.begin());
+	head = Audio::kHeads[static_cast<std::size_t>((at + by + count) % count)];
+	Apply(shell);
+}
+
+
+void LabGame::KeepHead(App::Shell &shell)
+{
+	if (m_keepsHead || m_sinceMoved < kKeepSeconds)
+		return;
+	m_keepsHead = true;
+	App::KeepHead(shell.UserSettings(), m_tuning->Now().HeardHead());
+	shell.SaveSettings();
 }
 
 
@@ -1086,7 +1179,9 @@ void LabGame::Apply(App::Shell &shell)
 		for (const auto &[name, surface] : setting.surfaces)
 			audio->SetSurface(name, surface);
 		audio->SetReflected(static_cast<std::size_t>(setting.reflected));
+		audio->SetHead(setting.HeardHead());
 	}
+	m_keepsHead = setting.HeardHead() == App::SavedHead(shell.UserSettings());
 	m_workedOut.clear();
 	m_said.clear();
 }

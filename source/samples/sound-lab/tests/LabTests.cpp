@@ -11,22 +11,26 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/app/Game.h>
+#include <jettison/app/HeadSettings.h>
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundSources.h>
 #include <jettison/audio/Structures.h>
 #include <jettison/audio/SurfaceSounds.h>
 #include <jettison/console/Console.h>
+#include <jettison/core/Config.h>
 #include <jettison/core/File.h>
 #include <jettison/cues/CueQueue.h>
 #include <jettison/ecs/Scheduler.h>
@@ -47,6 +51,8 @@
 #include <jettison/test/Scratch.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
+
+#include <glm/gtc/quaternion.hpp>
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -276,14 +282,17 @@ class LabShell final : public App::Shell
 
 	Core::Config &UserSettings() override
 	{
-		throw std::logic_error{"not read"};
+		return settings;
 	}
 
 
 	void SaveSettings() override
 	{
-		throw std::logic_error{"not read"};
+		++saved;
 	}
+
+	Core::Config settings;
+	int saved{0};
 
 	std::unique_ptr<Host::Session> session{Started()};
 	Vfs::FileSystem assets;
@@ -304,8 +313,9 @@ class LabShell final : public App::Shell
 // The lab as it is played, a frame at a time, with its console.
 struct Played
 {
-	Played()
+	explicit Played(const Audio::Head &head = {})
 	{
+		App::KeepHead(shell.settings, head);
 		game.Register(shell);
 		game.AddCommands(console, shell);
 		const auto named = [&](std::string name, std::vector<std::string> after, auto run)
@@ -709,6 +719,96 @@ TEST_CASE("The lab: P puts the headphones on and takes them off, and the panel s
 }
 
 
+TEST_CASE("The lab: a head is chosen and fitted as it plays, by A and B, and is kept as the player's")
+{
+	Played lab;
+	lab.Say("lab go hall");
+	lab.Say("lab panel on");
+	const auto shown = [&] { return lab.game.BuildPanel(lab.shell); };
+	CHECK(shown().ears.empty());
+	lab.Say("lab headphones on");
+	CHECK(shown().head == "dummy");
+	REQUIRE(shown().ears.size() == 2);
+	CHECK(shown().ears[0].text == "100 %");
+	lab.Frames(2);
+	CHECK(lab.shell.saved == 0);
+
+	lab.Say("lab head small");
+	lab.Say("lab set head-size 92");
+	lab.Say("lab set head-shadow 500");
+	const Audio::Head &head = lab.shell.audio->HeardByHead();
+	CHECK(head == Audio::Head{"small", {0.92f, 1.5f}});
+	lab.Frames(2);
+	CHECK(lab.shell.saved == 1);
+	CHECK(App::SavedHead(lab.shell.settings) == head);
+	CHECK(lab.game.Tuned().Changes().empty());
+
+	lab.Say("lab swap");
+	CHECK(head == Audio::Head{});
+	lab.Say("lab swap");
+	CHECK(head.name == "small");
+	lab.Say("lab back head-size");
+	CHECK(head.fit.size == 1.0f);
+
+	// One who comes back has it as they left it.
+	Played again{{"large", {1.1f, 0.8f}}};
+	again.Say("lab headphones on");
+	again.Say("lab panel on");
+	const PanelScreen there = again.game.BuildPanel(again.shell);
+	CHECK(there.head == "large");
+	CHECK(there.ears[0].text == "110 %");
+	CHECK(there.ears[1].text == "80 %");
+	again.Frames(2);
+	CHECK(again.shell.saved == 0);
+}
+
+
+TEST_CASE("The lab: a sound about the player goes round or stands to a side of where they faced")
+{
+	Played lab;
+	lab.Say("lab go hall");
+	lab.Say("lab look 0.5 0");
+	lab.Frames(30);
+	const auto heard = [&]() -> std::optional<glm::dvec3>
+	{
+		for (const Audio::HeardSound &sound : lab.shell.audio->Heard())
+		{
+			const glm::dvec3 to = sound.position - lab.Eye();
+			if (std::abs(glm::length(to) - 1.5) < 0.05)
+				return glm::angleAxis(-0.5, glm::dvec3{0.0, 1.0, 0.0}) * (to / 1.5);
+		}
+		return std::nullopt;
+	};
+	CHECK_FALSE(heard());
+	for (const auto &[place, x, z] :
+	     {std::tuple{"left", -1.0, 0.0}, std::tuple{"ahead", 0.0, -1.0}, std::tuple{"right", 1.0, 0.0},
+	      std::tuple{"behind", 0.0, 1.0}})
+	{
+		CAPTURE(place);
+		lab.Say(std::format("lab guide {}", place));
+		lab.Frames(10);
+		REQUIRE(heard());
+		CHECK(glm::distance(*heard(), glm::dvec3{x, 0.0, z}) < 0.05);
+
+		// It stays where it is as they turn.
+		lab.Say("lab look 1.5 0");
+		lab.Frames(5);
+		REQUIRE(heard());
+		CHECK(glm::distance(*heard(), glm::dvec3{x, 0.0, z}) < 0.05);
+		lab.Say("lab look 0.5 0");
+	}
+	lab.Say("lab guide round");
+	lab.Frames(180);
+	REQUIRE(heard());
+	CHECK(glm::distance(*heard(), glm::dvec3{1.0, 0.0, 0.0}) < 0.05);
+	lab.Frames(180);
+	CHECK(glm::distance(*heard(), glm::dvec3{0.0, 0.0, 1.0}) < 0.05);
+	lab.Say("lab guide off");
+	lab.Frames(10);
+	CHECK_FALSE(heard());
+}
+
+
 TEST_CASE("Starts: the panel's common rooms and its controls are the guide's")
 {
 	Played lab;
@@ -737,13 +837,15 @@ TEST_CASE("Starts: the panel's common rooms and its controls are the guide's")
 
 	lab.Say("lab go cabin");
 	lab.Say("lab helmet on");
+	lab.Say("lab headphones on");
 	lab.Say("lab panel on");
 	lab.Say("lab more on");
 	lab.Frames(30);
 	const PanelScreen panel = lab.game.BuildPanel(lab.shell);
 	CHECK(panel.numbers.size() == 4);
 	CHECK(panel.others.size() == 15);
-	for (const std::vector<NumberRow> &rows : {panel.numbers, panel.others})
+	CHECK(panel.ears.size() == 2);
+	for (const std::vector<NumberRow> &rows : {panel.numbers, panel.others, panel.ears})
 		for (const NumberRow &row : rows)
 		{
 			CAPTURE(row.name);

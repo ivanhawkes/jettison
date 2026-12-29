@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <jettison/acoustics/Air.h>
+#include <jettison/acoustics/Ears.h>
 #include <jettison/acoustics/Linings.h>
 #include <jettison/acoustics/Modes.h>
 #include <jettison/acoustics/Reflections.h>
@@ -161,8 +162,19 @@ using MusicPieces = std::map<std::string, MusicPiece, std::less<>>;
 // What a level or a game asks for by name to have no ranks, whatever is in force.
 inline constexpr std::string_view kNoRanks = "none";
 
-// What headphones are heard by (AudioSystem::SetHeadphones), of the engine's own assets.
-inline constexpr std::string_view kEarsFile = "audio/ears.bin";
+// The heads headphones may be heard by, each a file in kEarsDirectory of the engine's own assets, with
+// ".bin" after its name: a dummy's, and three people's by how large they are.
+inline constexpr std::array<std::string_view, 4> kHeads{"dummy", "small", "middle", "large"};
+inline constexpr std::string_view kEarsDirectory = "audio/ears/";
+
+// Whose head and ears those with headphones on hear by, one of kHeads, and how they are made to fit.
+struct Head
+{
+	std::string name{kHeads.front()};
+	Acoustics::EarFit fit;
+
+	bool operator==(const Head &) const = default;
+};
 
 // The most a sound is said to matter, or not to (AudioSystem::SetMatters), in decibels: past all that
 // can be heard, whatever its volume.
@@ -185,7 +197,7 @@ struct RoomWalls
 	glm::dvec3 middle{0.0};
 	glm::dmat3 axes{1.0};
 	glm::dvec3 half{0.0};
-	std::array<Acoustics::Absorption, Acoustics::Reflections::kCount> absorbs{};
+	std::array<Acoustics::Absorption, Acoustics::Reflections::kWalls> absorbs{};
 };
 
 // A room as it is heard from where the listener is (Rooms::At).
@@ -717,13 +729,22 @@ class AudioSystem
 	// behind, above or below, for whoever listens with headphones; on speakers it colours the sound.
 	// From the next Update, with no click, and off as it starts, when the mix is as it is without, to
 	// the bit. A flat sound, the wearer's own in their helmet, and what comes from no one side, the
-	// rooms' rings and the structure, are left as they are; so are the walls' first reflections and
-	// the echoes, each to its side by loudness alone. The first time on reads kEarsFile: where that is
-	// missing or damaged they stay off, and the log is given a warning, as a player's setting stops
-	// no game.
+	// rooms' rings and the structure, are left as they are; so are the echoes, each to its side by
+	// loudness alone. The walls' first reflections come to each ear as late and as loud, by lows,
+	// middle and highs, as from their side. The first time on reads the head's file: where that is
+	// missing or damaged they stay off, and the log is given a warning, as a player's setting stops no
+	// game.
 	void SetHeadphones(bool on);
 
 	bool Headphones() const;
+
+	// Whose head that is by, heard at once where they are on, with no click; the first of kHeads as
+	// it was measured, as it starts. The fit is brought within the least and the most there are. Throws
+	// std::invalid_argument for a name that is none; where its file is missing or damaged the log is
+	// given a warning and the head is as it was.
+	void SetHead(const Head &head);
+
+	const Head &HeardByHead() const;
 
 	// How much of a positioned sound rings in the room, from 0 to 1, as it starts: 0 for one heard
 	// by radio, say, or within a helmet. A flat sound rings in none.

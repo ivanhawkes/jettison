@@ -1,6 +1,6 @@
-ears.bin: how a head and its ears change a sound from each side, taken from the SADIE II database of the
-University of York, version 2-2, subject D1 (https://www.york.ac.uk/sadie-project/database.html,
-https://doi.org/10.5281/zenodo.12092466).
+dummy.bin, small.bin, middle.bin and large.bin: how a head and its ears change a sound from each side, taken
+from the SADIE II database of the University of York, version 2-2, its subjects D1, H10, H7 and H3
+(https://www.york.ac.uk/sadie-project/database.html, https://doi.org/10.5281/zenodo.12092466).
 
 Copyright 2018, University of York. All measurements are copyright University of York.
 
@@ -8,10 +8,11 @@ The database is licensed under the Apache License, Version 2.0, as its own page 
 2026-12-29. The licence is copied below. The University of York makes no representation or warranties
 with respect to the contents of the database.
 
-The file is not the database's own. scripts/make-ears.py made it from the responses under
-D1_HRIR_WAV/48K_24bit: 938 of the directions there are, the two ears made mirror images of one another,
-each response made its shortest filter and cut from 512 frames to 64, the time it comes kept beside it,
-and all of them made as loud together as the sound itself.
+The files are not the database's own. scripts/make-ears.py made them from the responses under each
+subject's HRIR_WAV/48K_24bit: 938 of the directions there are, those H10 was not measured from being
+between their neighbours, the two ears made mirror images of one another, each response made its shortest
+filter and cut to 64 frames, the time it comes kept beside it, and all of a subject's made as loud
+together as the sound itself.
 
 The database is described in: C. Armstrong, L. Thresh, D. Murphy and G. Kearney, "A Perceptual Evaluation
 of Individual and Non-Individual HRTFs: A Case Study of the SADIE II Database", Applied Sciences 8(11),

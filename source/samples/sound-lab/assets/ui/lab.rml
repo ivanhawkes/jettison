@@ -104,7 +104,7 @@
 	</div>
 	<div id="dot" data-if="!screen.panel"></div>
 	<div id="prompt">{{screen.prompt}}</div>
-	<div id="keys" class="muted">WASD walk · Shift run · R clap · T talk · H helmet · V vacuum outside · P headphones · Tab panel · X swap A and B · 1 to 8 go to a room</div>
+	<div id="keys" class="muted">WASD walk · Shift run · R clap · T talk · H helmet · V vacuum outside · P headphones · G a sound about you · J another · Tab panel · X swap A and B · 1 to 8 go to a room</div>
 	<div id="panel" class="panel" data-if="screen.panel">
 	<div id="all">
 		<h1>{{screen.title}}</h1>
@@ -118,6 +118,26 @@
 			<button id="vacuum" data-class-chosen="screen.vacuum" data-event-click="empty()">Vacuum outside</button>
 			<button id="headphones" data-class-chosen="screen.headphones" data-event-click="headphones()"
 			        data-event-mouseover="about('headphones')">Headphones</button>
+		</div>
+		<div class="row" data-if="screen.headphones" data-event-mouseover="about('head')">
+			<span class="name">Whose head</span>
+			<button id="head-back" data-event-click="head(-1)">&lt;</button>
+			<span class="surface">{{screen.head}}</span>
+			<button id="head-on" data-event-click="head(1)">&gt;</button>
+		</div>
+		<div class="row" data-for="number : screen.ears" data-event-mouseover="about(number.key)">
+			<span class="name" data-class-changed="number.changed" data-event-click="back(number.key)">{{number.name}}</span>
+			<input type="range" class="range" min="0" max="200" step="1" data-attr-id="number.key"
+			       data-attr-value="number.position" data-event-change="slide(number.key, ev.value)"/>
+			<span class="value" data-class-changed="number.changed" data-event-click="back(number.key)">{{number.text}}</span>
+		</div>
+		<div class="row" data-if="screen.headphones" data-event-mouseover="about('guide')">
+			<button id="guide-round" data-class-chosen="screen.guide == 'round'" data-event-click="guide(0)">Round</button>
+			<button id="guide-left" data-class-chosen="screen.guide == 'left'" data-event-click="guide(1)">Left</button>
+			<button id="guide-ahead" data-class-chosen="screen.guide == 'ahead'" data-event-click="guide(2)">Ahead</button>
+			<button id="guide-right" data-class-chosen="screen.guide == 'right'" data-event-click="guide(3)">Right</button>
+			<button id="guide-behind" data-class-chosen="screen.guide == 'behind'" data-event-click="guide(4)">Behind</button>
+			<button id="guide-next" data-event-click="another()">{{screen.guideSound}}</button>
 		</div>
 		<div class="row" data-if="screen.linings.size > 0" data-event-mouseover="about('start')">
 			<span class="name">Start from</span>

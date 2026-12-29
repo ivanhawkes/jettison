@@ -1,4 +1,6 @@
+#include <jettison/acoustics/Ears.h>
 #include <jettison/audio/AudioSystem.h>
+#include <jettison/core/File.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
@@ -12,14 +14,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <format>
 #include <functional>
 #include <limits>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -170,6 +175,30 @@ double Energy(std::span<const float> samples)
 }
 
 
+// In the middle of a room of 8 m by 4 by 10, whose walls each give back as they are given, all alike if
+// one.
+void StandInRoom(
+    AudioSystem &audio,
+    const std::array<Acoustics::Absorption, Acoustics::Reflections::kWalls> &absorbs = {
+        {{0.1f, 0.1f, 0.2f},
+         {0.1f, 0.1f, 0.2f},
+         {0.1f, 0.1f, 0.2f},
+         {0.1f, 0.1f, 0.2f},
+         {0.1f, 0.1f, 0.2f},
+         {0.1f, 0.1f, 0.2f}}})
+{
+	const std::array rooms{Audio::HeardRoom{
+	    .name = "room",
+	    .sound = {.seconds = 0.6f},
+	    .share = 1.0f,
+	    .id = 1,
+	    .walls = Audio::RoomWalls{.half = {4.0, 2.0, 5.0}, .absorbs = absorbs}}};
+	audio.SetRooms(rooms);
+	audio.SetRoomWays([](const glm::dvec3 &sound, std::uint64_t)
+	                  { return Audio::RoomWay{.metres = glm::length(sound), .within = 1.0f}; });
+}
+
+
 std::vector<float> HearClick(const glm::dvec3 &from, bool headphones)
 {
 	System system;
@@ -267,6 +296,101 @@ TEST_CASE("Headphones: a sound is heard from its side, and one behind is not one
 }
 
 
+TEST_CASE(
+    "Headphones: from every side a sound is as loud as the ears there have it, and no speaker's pan")
+{
+	const Acoustics::Ears ears{Core::ReadFile(JETTISON_ASSET_SOURCE_DIR "/audio/ears/dummy.bin")};
+	const auto energies = [](std::span<const float> samples)
+	{
+		std::array<double, 2> energy{};
+		for (std::size_t at = 0; at < samples.size(); ++at)
+			energy[at % 2] += double{samples[at]} * double{samples[at]};
+		return energy;
+	};
+	for (const double degrees : {0.0, 30.0, 60.0, 90.0, 120.0, 180.0, 270.0})
+	{
+		CAPTURE(degrees);
+		const double turn = degrees * std::numbers::pi / 180.0;
+		const auto heard =
+		    energies(HearClick({2.0 * std::sin(turn), 0.0, -2.0 * std::cos(turn)}, true));
+		const Acoustics::Ears::Side side =
+		    ears.From({static_cast<float>(std::sin(turn)), 0.0f, static_cast<float>(std::cos(turn))});
+
+		// Half of it by its distance and half on the mean of the speakers.
+		for (std::size_t ear = 0; ear < 2; ++ear)
+			CHECK(
+			    std::sqrt(heard[ear]) ==
+			    doctest::Approx(0.25 * std::sqrt(Energy(side.taps[ear]))).epsilon(0.02));
+	}
+}
+
+
+TEST_CASE("Headphones: what a wall gives back comes to each ear from the wall's side")
+{
+	// A click ahead, and one wall that gives anything back, 4 m to the left.
+	const auto back = [](bool headphones)
+	{
+		const auto hear = [&](std::size_t reflected)
+		{
+			System system;
+			AudioSystem &audio = *system.audio;
+			audio.SetHeadphones(headphones);
+			audio.SetReflected(reflected);
+			std::array<Acoustics::Absorption, Acoustics::Reflections::kWalls> absorbs;
+			absorbs.fill({1.0f, 1.0f, 1.0f});
+			absorbs[0] = {0.1f, 0.1f, 0.1f};
+			StandInRoom(audio, absorbs);
+			audio.PlayStream(Click(), Bus::Effects, {0.0, 0.0, -1.0}, kNear);
+			std::vector<float> heard = system.Hear(3);
+			CHECK(audio.Counters().reflected == std::min<std::size_t>(reflected, 1));
+			return heard;
+		};
+		std::vector<float> with = hear(8);
+		const std::vector<float> without = hear(0);
+		for (std::size_t at = 0; at < with.size(); ++at)
+			with[at] -= without[at];
+
+		// When each ear has the loudest of it, past the first 10 ms, and how loud that is.
+		std::array<std::pair<float, std::size_t>, 2> loudest{};
+		for (std::size_t at = 960; at < with.size(); ++at)
+			loudest[at % 2] = std::max(loudest[at % 2], std::pair{std::abs(with[at]), at / 2});
+		return loudest;
+	};
+	const auto speakers = back(false);
+	CHECK(speakers[0].second == speakers[1].second);
+	const auto ears = back(true);
+	const auto later = static_cast<double>(ears[1].second) - static_cast<double>(ears[0].second);
+	CHECK(later > 28.0);
+	CHECK(later < 40.0);
+	CHECK(ears[0].first > 3.0f * ears[1].first);
+}
+
+
+TEST_CASE("Headphones: another head is heard at once and kept while they are off, and none is refused")
+{
+	System system;
+	AudioSystem &audio = *system.audio;
+	CHECK(audio.HeardByHead() == Audio::Head{});
+	audio.SetHead({"small", {2.0f, 0.0f}});
+	CHECK(audio.HeardByHead() == Audio::Head{"small", {1.3f, 0.5f}});
+	audio.SetHead({"small", {std::numeric_limits<float>::quiet_NaN(), 1.0f}});
+	CHECK(audio.HeardByHead().fit.size == 1.3f);
+	CHECK_THROWS_AS(audio.SetHead({"nobody", {}}), std::invalid_argument);
+	audio.SetHead({});
+	audio.SetHeadphones(true);
+	audio.PlayStream(Tone(700.0), Bus::Effects, kLeft, kNear);
+	system.Hear(20);
+	const std::vector<float> dummy = system.Hear(6);
+	audio.SetHead({"large", {1.0f, 1.5f}});
+	system.Hear(20);
+	CHECK(LeftOver(system.Hear(6)) > LeftOver(dummy) + 2.0);
+	audio.SetHead({});
+	system.Hear(20);
+	CHECK(LeftOver(system.Hear(6)) == doctest::Approx(LeftOver(dummy)).epsilon(0.01));
+	CHECK(audio.Problems() == 0);
+}
+
+
 TEST_CASE("Headphones: a voice in the next room is heard from its door, and one at the ear from none")
 {
 	System system;
@@ -343,6 +467,14 @@ TEST_CASE("Headphones: no step as the listener turns and walks, a sound goes by,
 	CHECK(rough([&](int frame) { audio.SetHeadphones(frame / 10 % 2 == 0); }) < kBend);
 	audio.SetHeadphones(true);
 	CHECK(
+	    rough(
+	        [&](int frame)
+	        {
+		        const float fit = frame / 10 % 2 == 0 ? 0.8f : 1.2f;
+		        audio.SetHead({frame / 20 % 2 == 0 ? "dummy" : "small", {fit, fit}});
+	        }) < kBend);
+	audio.SetHead({});
+	CHECK(
 	    rough([&](int frame) { audio.SetPosition(tone, frame / 15 % 2 == 0 ? kLeft : -kLeft); }) <
 	    kBend);
 }
@@ -360,8 +492,8 @@ TEST_CASE(
 	audio.SetHeadphones(true);
 	CHECK_FALSE(audio.Headphones());
 	CHECK(log.Messages().size() == 1);
-	CHECK(log.Contains(Audio::kEarsFile));
-	scratch.Put(std::string{Audio::kEarsFile}, "not a head");
+	CHECK(log.Contains("audio/ears/dummy.bin"));
+	scratch.Put("audio/ears/dummy.bin", "not a head");
 	audio.SetHeadphones(true);
 	CHECK_FALSE(audio.Headphones());
 	CHECK(log.Messages().size() == 2);
@@ -379,11 +511,14 @@ TEST_CASE("Headphones: they go on and off, and sounds come and go, as a device's
 {
 	System system{Audio::Output::Null};
 	AudioSystem &audio = *system.audio;
+	StandInRoom(audio);
 	std::vector<Audio::SourceHandle> tones;
 	for (int frame = 0; frame < 150; ++frame)
 	{
 		if (frame % 10 == 0)
 			audio.SetHeadphones(frame % 20 == 0);
+		const float fit = 0.7f + 0.004f * static_cast<float>(frame);
+		audio.SetHead({frame / 25 % 2 == 0 ? "dummy" : "large", {fit, fit}});
 		audio.SetListener(glm::dvec3{0.0}, Turned(0.1 * frame));
 		tones.push_back(
 		    audio.PlayStream(Tone(200.0), Bus::Effects, {std::sin(frame), 0.5, 1.0}, kNear));
@@ -402,13 +537,16 @@ TEST_CASE("Headphones: they go on and off, and sounds come and go, as a device's
 TEST_CASE("Headphones benchmark: 40 sounds, by speakers and by the ears" * doctest::skip())
 {
 	std::printf("%-28s %10s %14s\n", "", "update us", "mix 10 ms us");
-	for (const auto &[headphones, turns] :
-	     {std::pair{false, false}, std::pair{false, true}, std::pair{true, false},
-	      std::pair{true, true}})
+	for (const auto &[headphones, turns, walled] :
+	     {std::tuple{false, false, false}, std::tuple{false, true, false},
+	      std::tuple{true, false, false}, std::tuple{true, true, false}, std::tuple{false, false, true},
+	      std::tuple{true, false, true}, std::tuple{true, true, true}})
 	{
 		System system;
 		AudioSystem &audio = *system.audio;
 		audio.SetHeadphones(headphones);
+		if (walled)
+			StandInRoom(audio);
 		for (int sound = 0; sound < 40; ++sound)
 			audio.PlayStream(
 			    std::make_shared<Feed>([](std::uint64_t frame)
@@ -432,6 +570,7 @@ TEST_CASE("Headphones benchmark: 40 sounds, by speakers and by the ears" * docte
 		}
 		std::printf(
 		    "%-10s %-17s %10.1f %14.1f\n", headphones ? "headphones" : "speakers",
-		    turns ? "turning" : "still", update, mix);
+		    std::format("{}{}", turns ? "turning" : "still", walled ? ", in a room" : "").c_str(),
+		    update, mix);
 	}
 }

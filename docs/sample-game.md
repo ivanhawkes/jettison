@@ -416,6 +416,8 @@ loudspeaker or two and a **plinth**, whose screen says how large the room is, wh
 | H | Puts on a [helmet](audio.md#a-helmet), or takes it off |
 | V | Lets the air out of doors out, so that there is a [vacuum](audio.md#a-vacuum-outside) about the cabin, or back in |
 | P | Has it heard by [headphones](audio.md#headphones), or by speakers again. Not saved here; the console's `headphones on` is |
+| G | Puts a sound 1.5 m from your head: it goes round you in 12 seconds, then stands to the left, ahead, to the right and behind of where you face as you press, then goes. It comes along as you walk and stays there as you turn. The panel has a button for each. In the console `lab guide <round\|left\|ahead\|right\|behind\|off>` |
+| J | Has it play the next thing: a voice, an engine, music, a clap, and any clip of your own; `lab guide next` |
 | 1 to 8 | Goes to a room, the yard or the cabin |
 | M | Shows the notes and pedals played on every [MIDI](ui.md#midi) instrument plugged in, and the tempo and beat of [each clock that comes](ui.md#following-anothers-clock); again, with music and [each note's place in it](audio.md#the-time-of-a-note); again, off. `midi <off\|on\|along>` in the console, and `midi feed 90 3c 64` for a message as if an instrument had sent it |
 | N | Chooses the next [MIDI port to send to](ui.md#midi-output), or none after the last. Nothing is chosen as the lab starts, and nothing goes to a port until B or C. M goes on listening to it |
@@ -451,7 +453,9 @@ What each does, and numbers to start from, are in [the guide for artists](tuning
 
 **Clips of your own**, WAV, FLAC or MP3 and best mono, go in `audio/clips` in the lab's [data directory](app-shell.md#the-users-directories), `~/.local/share/jettison-sound-lab`; the script puts those of `build/show/cc0-clips` there. One whose name starts with `voice` is what is played as a voice.
 
-The console's `lab` does all of it by words, for a run with no hands on it: `lab go hall`, `lab line walls carpet`, `lab set seconds 3`, `lab swap`, `lab vacuum on`, `lab helmet on`, `lab headphones on`, `lab say`.
+The console's `lab` does all of it by words, for a run with no hands on it: `lab go hall`, `lab line walls carpet`, `lab set seconds 3`, `lab swap`, `lab vacuum on`, `lab helmet on`, `lab headphones on`, `lab head small`, `lab set head-size 95`, `lab say`.
+
+With headphones on the panel has [whose head](audio.md#a-head-that-fits) they are by and its two numbers. They are part of A and of B, and the one in use is kept in the player's settings, half a second after a slider rests, and in no file of the lab's.
 
 **How it is made.** `src/Plan.cpp` is a table of the rooms, doors, plinths and loudspeakers, which the bodies, what is drawn and what is heard are all laid by; a door's opening is left out of both shells it goes through. `src/LabWorld.cpp` is the world, with a [character](physics.md) that walks and doors that slide; a slab has a shape for each surface, so that a room is lined anew by giving its bodies others. `src/LabGame.cpp` is the presentation, `src/LabScreens.cpp` its documents and `src/Tuning.cpp` A, B and the files. One cannot walk through a wall or a door, and can through the furniture.
 

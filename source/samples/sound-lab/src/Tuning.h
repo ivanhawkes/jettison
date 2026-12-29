@@ -44,6 +44,12 @@ struct Setting
 	std::map<std::string, Audio::RoomDefinition, std::less<>> rooms;
 	std::map<std::string, Audio::SurfaceSound, std::less<>> surfaces;
 	float reflected{float{Audio::kMostReflected}};
+
+	// Whose head headphones are heard by, and how it is made to fit, in hundredths of what was
+	// measured: the player's own settings, and no definition's.
+	std::string head{Audio::kHeads.front()};
+	float headSize{100.0f};
+	float headShadow{100.0f};
 	Audio::StructureSound frame;
 	Pitches framePitches;
 	Audio::HelmetSound helmet;
@@ -52,6 +58,9 @@ struct Setting
 	// The two as they are heard, their pitches moved.
 	Audio::StructureSound HeardFrame() const;
 	Audio::HelmetSound HeardHelmet() const;
+
+	Audio::Head HeardHead() const;
+	void Take(const Audio::Head &worn);
 
 	bool operator==(const Setting &) const = default;
 };

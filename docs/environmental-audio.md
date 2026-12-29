@@ -187,6 +187,12 @@ Where no box is placed, rays give a rough size. The Division 2 is said to cast t
 - **Headphones.** Filters of the head and ears (HRTF) put a sound outside the head. Measured: 12 µs a sound for two ears of 128 taps, so 0.5 ms for forty; through a shared field of sixteen channels the cost no longer
   grows with the sounds (inferred). SADIE II, of 20 heads, is Apache 2.0 [31]; MIT's KEMAR asks only to be cited [32]; SONICOM, of 300, does not state its terms where we looked [33]. Another's ears blur up from down and
   front from back, less when the head is tracked [34]. Strictly a setting: on speakers it colours the sound and must be off. [Built](audio.md#headphones) by J190, on SADIE II's KU100: 64 taps do for 128, and forty sounds take some 0.2 ms, or 0.5 as the head turns.
+- **What puts a sound at the side where it should be**, looked for on 2026-12-30, when the user heard ahead and behind but not the sides. In order of what the studies found it to be worth:
+  1. **The first reflections, each ear by itself.** Six listeners in a lecture room rated a voice significantly further outside the head with a room's early reflections than without, and about the same with the late ring besides; in a room with no echo of its own they gained nothing sure [47]. What rings alike in both ears does not help, and for a sound at the side it is what the far ear has that counts [48].
+  2. **The time between the ears.** Of all that makes a head one's own, taken out part by part, only the time and the fine colour changed where a sound was heard to the side, by 1 to 2 degrees in sounds of a quarter of a second; the broad loudness by side did not [49]. It goes with the size of the head, so one number scales it [50].
+  3. **The loudness between the ears** helps to put a sound outside at every pitch, the time only under 1 kHz [48].
+  4. **Whose ears** is disputed: some studies find one's own better outside the head [47] and some no different [48], and with the head turning one's own were better placed [34].
+  So all eight sounds' reflections go by the ears, the head has a size and a shadow, and three people's heads stand beside the dummy's, which cost no more than their files.
 - **Speakers.** What the user listens on needs none of that, only that the ring has no phase tricks. Ours sums to one speaker with no loss, and the trials' two channels have as little in common.
 - **Surround.** The mix is stereo, and widening it touches every bus. Nothing asks for it yet.
 
@@ -340,3 +346,7 @@ Read on 2026-12-28. "Extract" means a search engine's summary of the page, not t
 44. AMD, [TrueAudio Next](https://github.com/GPUOpen-LibrariesAndSDKs/TAN).
 45. Abel and Huang, [A simple, robust measure of reverberation echo density](https://www.aes.org/e-lib/browse.cfm?elib=13819), 2006, and their study of 2007. Extracts.
 46. ITU-R, [BS.1534-3](https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1534-3-201510-I!!PDF-E.pdf), 2015.
+47. Mróz, Zotter and others, [Experiment on externalization in binaural directional-source auralization](https://pub.dega-akustik.de/DAGA_2018/data/articles/000252.pdf), DAGA, 2018.
+48. Best, Baumgartner and others, [Sound externalization: a review of recent research](https://doi.org/10.1177/2331216520948390), Trends in Hearing, 2020.
+49. Romigh and Simpson, [Do you hear where I hear?](https://pmc.ncbi.nlm.nih.gov/articles/PMC4249451/), Frontiers in Neuroscience, 2014.
+50. Gutierrez-Parera and others, [Interaural time difference individualization in HRTF by scaling through anthropometric parameters](https://doi.org/10.1186/s13636-022-00241-y), 2022. Extract.

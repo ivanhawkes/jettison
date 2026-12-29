@@ -10,6 +10,8 @@
 #include <unistd.h>
 #include <vector>
 
+#include <jettison/app/HeadSettings.h>
+#include <jettison/core/Config.h>
 #include <jettison/core/File.h>
 #include <jettison/input/Actions.h>
 
@@ -146,4 +148,17 @@ TEST_CASE("Settings: a file that does not read leaves the defaults, and a bind t
 	again.Load(next.input);
 	CHECK(next.input.Bindings("shell", next.jump) == std::vector<Binding>{{Character('l')}});
 	std::filesystem::remove_all(directory);
+}
+
+
+TEST_CASE("Settings: the head headphones are heard by is kept, and one there is none of is the first")
+{
+	Core::Config settings;
+	CHECK(App::SavedHead(settings) == Audio::Head{});
+	const Audio::Head head{"small", {0.92f, 1.1f}};
+	App::KeepHead(settings, head);
+	CHECK(App::SavedHead(settings) == head);
+	settings.Set("audio.head", "nobody");
+	settings.Set("audio.head_size", "wide");
+	CHECK(App::SavedHead(settings) == Audio::Head{"dummy", {1.0f, 1.1f}});
 }

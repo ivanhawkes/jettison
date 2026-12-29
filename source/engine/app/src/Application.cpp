@@ -80,6 +80,7 @@
 #include <jettison/app/Fonts.h>
 #include <jettison/app/Footing.h>
 #include <jettison/app/Game.h>
+#include <jettison/app/HeadSettings.h>
 #include <jettison/app/Mounts.h>
 #include <jettison/app/Obstruction.h>
 #include <jettison/audio/DuckRules.h>
@@ -986,7 +987,9 @@ Application::Application(
 	m_console.RegisterCommand(
 	    "headphones",
 	    "Says whether each sound comes to the two ears from its own side, for whoever listens with "
-	    "headphones, or sets and saves it: headphones [on|off]",
+	    "headphones, and by whose head, or sets and saves it: headphones [on|off|head <name>|size "
+	    "<percent>|shadow <percent>], a head's size being how far apart in time its ears hear, and its "
+	    "shadow how much quieter the far one is",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    { UseHeadphones(console, arguments); });
 	m_console.RegisterCommand(
@@ -2063,6 +2066,8 @@ void Application::InitAudio()
 	        m_settings ? m_settings->Values().GetNumber(kReflectionsSetting) : std::nullopt)
 		m_pAudio->SetReflected(
 		    static_cast<std::size_t>(std::max(0.0, std::min(*sounds, double{Audio::kMostReflected}))));
+	if (m_settings)
+		m_pAudio->SetHead(SavedHead(m_settings->Values()));
 	if (m_settings && m_settings->Values().GetBool(kHeadphonesSetting).value_or(false))
 		m_pAudio->SetHeadphones(true);
 
@@ -3397,11 +3402,29 @@ void Application::UseHeadphones(Console::Console &console, std::span<const std::
 {
 	if (!m_pAudio)
 		return;
-	if (!arguments.empty())
+	if (arguments.size() == 2)
+	{
+		Audio::Head head = m_pAudio->HeardByHead();
+		const std::optional<float> percent = Core::ParseNumber<float>(arguments[1]);
+		if (arguments[0] == "head")
+			head.name = arguments[1];
+		else if (arguments[0] == "size" && percent)
+			head.fit.size = *percent / 100.0f;
+		else if (arguments[0] == "shadow" && percent)
+			head.fit.shadow = *percent / 100.0f;
+		else
+			throw std::invalid_argument{
+			    "headphones [on|off|head <name>|size <percent>|shadow <percent>]"};
+		m_pAudio->SetHead(head);
+		KeepHead(m_settings->Values(), m_pAudio->HeardByHead());
+		SaveSettings();
+	}
+	else if (!arguments.empty())
 	{
 		const std::optional<bool> on = Core::ParseSwitch(arguments[0]);
 		if (!on || arguments.size() > 1)
-			throw std::invalid_argument{"headphones [on|off]"};
+			throw std::invalid_argument{
+			    "headphones [on|off|head <name>|size <percent>|shadow <percent>]"};
 		m_pAudio->SetHeadphones(*on);
 		if (m_pAudio->Headphones() != *on)
 		{
@@ -3411,7 +3434,15 @@ void Application::UseHeadphones(Console::Console &console, std::span<const std::
 		m_settings->Values().Set(kHeadphonesSetting, *on ? "true" : "false");
 		SaveSettings();
 	}
-	console.Print(std::format("headphones: {}", m_pAudio->Headphones() ? "on" : "off"));
+	const Audio::Head &head = m_pAudio->HeardByHead();
+	std::string heads;
+	for (const std::string_view name : Audio::kHeads)
+		heads += std::format("{}{}", heads.empty() ? "" : ", ", name);
+	console.Print(
+	    std::format(
+	        "headphones: {}, by the {} head of {}, size {:.0f} %, shadow {:.0f} %",
+	        m_pAudio->Headphones() ? "on" : "off", head.name, heads, head.fit.size * 100.0f,
+	        head.fit.shadow * 100.0f));
 }
 
 

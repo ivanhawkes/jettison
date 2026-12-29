@@ -814,8 +814,8 @@ struct MuffleNode
 	// How many metres of air the sound comes through.
 	std::atomic<float> metres{0.0f};
 
-	// The ears it is heard by, with headphones on, null for none; and which way it is from them.
-	std::atomic<const Acoustics::Ears *> pEars{nullptr};
+	// Whether it is heard by the ears there are, with headphones on; and which way it is from them.
+	std::atomic<bool> byEars{false};
 	std::array<std::atomic<float>, 3> toward{};
 
 	// An echo it comes back by, written ahead into its line: how loud, as send is, and in how many
@@ -861,6 +861,7 @@ struct MuffleNode
 	const ma_gainer *pDistance{nullptr};
 	const float *pDucked{nullptr};
 	const std::atomic<const Acoustics::AirLosses *> *ppAir{nullptr};
+	const std::atomic<const Acoustics::Ears *> *ppEars{nullptr};
 	EchoNode *pEchoes{nullptr};
 	ReflectionNode *pReflections{nullptr};
 	ModesNode *pStructure{nullptr};
@@ -929,7 +930,9 @@ struct MuffleNode
 			self.heard.Process(in, out, to);
 		self.passed.Process(out, self.way.load(std::memory_order_relaxed));
 		self.ears.Process(
-		    out, self.pEars.load(std::memory_order_acquire),
+		    out,
+		    self.byEars.load(std::memory_order_acquire) ? self.ppEars->load(std::memory_order_acquire)
+		                                                : nullptr,
 		    {self.toward[0].load(std::memory_order_relaxed),
 		     self.toward[1].load(std::memory_order_relaxed),
 		     self.toward[2].load(std::memory_order_relaxed)});
@@ -1997,20 +2000,44 @@ class AudioState
 	void HearByEars(const Source &source, const glm::vec3 &relative) const
 	{
 		MuffleNode &muffle = *source.pMuffle;
-		if (!m_headphones || WithinHelmet(source))
+		if (!ByEars(source))
 		{
-			muffle.pEars.store(nullptr, std::memory_order_relaxed);
+			muffle.byEars.store(false, std::memory_order_relaxed);
 			return;
 		}
+		const Acoustics::Toward toward = TowardOf(relative);
+		muffle.toward[0].store(toward.right, std::memory_order_relaxed);
+		muffle.toward[1].store(toward.up, std::memory_order_relaxed);
+		muffle.toward[2].store(toward.ahead, std::memory_order_relaxed);
+		muffle.byEars.store(true, std::memory_order_release);
+	}
+
+
+	bool ByEars(const Source &source) const
+	{
+		return m_headphones && !WithinHelmet(source);
+	}
+
+
+	static Acoustics::Toward TowardOf(const glm::vec3 &relative)
+	{
 		const float metres = glm::length(relative);
 		const glm::vec3 toward =
 		    metres > kWithinHead
 		        ? relative / metres * Share((metres - kWithinHead) / (kBesideHead - kWithinHead))
 		        : glm::vec3{0.0f};
-		muffle.toward[0].store(toward.x, std::memory_order_relaxed);
-		muffle.toward[1].store(toward.y, std::memory_order_relaxed);
-		muffle.toward[2].store(-toward.z, std::memory_order_relaxed);
-		muffle.pEars.store(m_pEars.get(), std::memory_order_release);
+		return {toward.x, toward.y, -toward.z};
+	}
+
+
+	// How much louder than from ahead miniaudio has a sound on the mean of the two speakers, which is
+	// what the ears are given: the far one keeps a fifth of what is wholly at the side.
+	static float PanOf(const glm::vec3 &relative)
+	{
+		constexpr float kFarSpeaker = 0.2f;
+		const float metres = glm::length(relative);
+		const float aside = metres > 0.0f ? std::abs(relative.x) / metres : 0.0f;
+		return 0.5f * (1.0f + aside) + std::max(0.5f * (1.0f - aside), kFarSpeaker);
 	}
 
 
@@ -2048,6 +2075,8 @@ class AudioState
 		}
 		if (ByStructure(source) > 0.0f)
 			level *= TaperAt(source, DistanceOf(source));
+		if (ByEars(source))
+			level /= PanOf(RelativeOf(source));
 		source.pMuffle->target.store(muffled, std::memory_order_relaxed);
 		source.pMuffle->way.store(level, std::memory_order_relaxed);
 	}
@@ -2910,7 +2939,8 @@ class AudioState
 		const double straight = glm::distance(heard, sound);
 		const float whole = std::sqrt(ringing.fall) * ringing.within * m_walls->share;
 		float energy = 0.0f;
-		for (std::size_t wall = 0; wall < aims.size(); ++wall)
+		std::array<Acoustics::Toward, Reflections::kWalls> toward{};
+		for (std::size_t wall = 0; wall < Reflections::kWalls; ++wall)
 		{
 			const auto axis = static_cast<glm::length_t>(wall / 2);
 			const double way = wall % 2 == 0 ? -1.0 : 1.0;
@@ -2931,6 +2961,7 @@ class AudioState
 			const float level = whole * std::sqrt(1.0f - absorbs.middle) * nearer *
 			                    Share((1.0f - aim.delay / Reflections::kMostDelay) / kFarReflection);
 			const glm::dvec3 from = m_listenerInverse * (walls.axes * to);
+			toward[wall] = TowardOf(glm::vec3{from});
 			aim.sides = SidesOf(metres > 0.0 ? from.x / metres : 0.0);
 			for (std::size_t channel = 0; channel < kMixChannels; ++channel)
 			{
@@ -2941,7 +2972,69 @@ class AudioState
 					          Share(1.0f - std::abs(aim.delay - aims[other].delay) / kTogetherFrames);
 			}
 		}
+		for (std::size_t wall = 0; wall < Reflections::kWalls; ++wall)
+			GiveToEars(toward[wall], aims[wall], aims[Reflections::kWalls + wall]);
 		return energy;
+	}
+
+
+	// Parts what a wall gives back in two with headphones on, one for each ear, by when and how loud it
+	// hears that side. With none the second waits, silent, where the first is.
+	void GiveToEars(
+	    const Acoustics::Toward &toward, Acoustics::Reflection &left,
+	    Acoustics::Reflection &right) const
+	{
+		right = left;
+		right.sides = {};
+		if (!m_headphones || left.sides == right.sides)
+			return;
+		const float level = std::hypot(left.sides[0], left.sides[1]) / std::numbers::sqrt2_v<float>;
+		const auto rough = m_pEars->RoughlyFrom(toward);
+		for (std::size_t ear = 0; ear < kMixChannels; ++ear)
+		{
+			Acoustics::Reflection &aim = ear == 0 ? left : right;
+			const auto &[low, middle, high] = rough[ear].bands;
+			aim.delay += rough[ear].delay;
+			aim.sides = {};
+			aim.sides[ear] = level * middle;
+			aim.low *= low / middle;
+			aim.high *= high / middle;
+		}
+	}
+
+
+	// Reads the head's file and has it heard. False, with a warning in the log, where there is none.
+	bool WearHead(const Head &head)
+	{
+		if (m_pEars && head == m_worn)
+			return true;
+		const std::string file = std::format("{}{}.bin", kEarsDirectory, head.name);
+		std::unique_ptr<const Acoustics::Ears> pEars;
+		try
+		{
+			const std::optional<std::vector<std::byte>> bytes = m_vfs.pFiles->Read(file);
+			if (!bytes)
+				throw std::runtime_error("there is no such file");
+			pEars = std::make_unique<const Acoustics::Ears>(*bytes, head.fit);
+		}
+		catch (const std::exception &error)
+		{
+			Core::Log(
+			    Core::Severity::Warning, kAudio, "Headphones are left as they were: {}: {}", file,
+			    error.what());
+			return false;
+		}
+
+		// The mix may still be at a buffer that began with the ears before.
+		const ma_uint64 now = ma_engine_get_time_in_pcm_frames(&m_engine);
+		std::erase_if(
+		    m_pastEars, [now](const auto &past) { return now > past.second + kUnheardFrames; });
+		if (m_pEars)
+			m_pastEars.emplace_back(std::move(m_pEars), now);
+		m_pEars = std::move(pEars);
+		m_ears.store(m_pEars.get(), std::memory_order_release);
+		m_worn = head;
+		return true;
 	}
 
 
@@ -3227,8 +3320,13 @@ class AudioState
 	std::uint64_t m_helmetWorn{0};
 	bool m_helmetHears{false};
 
-	// The ears headphones are heard by, once they have been asked for, and whether they are on.
+	// The ears headphones are heard by, once they have been asked for, and whose they are; the head
+	// there is to be, and whether they are on.
 	std::unique_ptr<const Acoustics::Ears> m_pEars;
+	std::atomic<const Acoustics::Ears *> m_ears{nullptr};
+	std::vector<std::pair<std::unique_ptr<const Acoustics::Ears>, ma_uint64>> m_pastEars;
+	Head m_worn;
+	Head m_head;
 	bool m_headphones{false};
 	bool m_logMade{false};
 	bool m_resourcesMade{false};
@@ -3406,6 +3504,7 @@ SourceHandle AudioSystem::StartPlaced(
 		return {};
 	pSource->pMuffle->pDistance = &pSound->engineNode.spatializer.gainer;
 	pSource->pMuffle->ppAir = &m_pState->m_losses;
+	pSource->pMuffle->ppEars = &m_pState->m_ears;
 	ma_sound_set_positioning(pSound, ma_positioning_relative);
 	ma_sound_set_attenuation_model(pSound, ma_attenuation_model_inverse);
 	pSource->falloff = falloff;
@@ -3640,30 +3739,34 @@ std::size_t AudioSystem::Reflected() const
 
 void AudioSystem::SetHeadphones(bool on)
 {
-	if (on && !m_pState->m_pEars)
-	{
-		try
-		{
-			const std::optional<std::vector<std::byte>> bytes = m_pState->m_vfs.pFiles->Read(kEarsFile);
-			if (!bytes)
-				throw std::runtime_error("there is no such file");
-			m_pState->m_pEars = std::make_unique<const Acoustics::Ears>(*bytes);
-		}
-		catch (const std::exception &error)
-		{
-			Core::Log(
-			    Core::Severity::Warning, kAudio, "No headphones, and speakers instead: {}: {}",
-			    kEarsFile, error.what());
-			return;
-		}
-	}
-	m_pState->m_headphones = on;
+	if (!on || m_pState->WearHead(m_pState->m_head))
+		m_pState->m_headphones = on;
 }
 
 
 bool AudioSystem::Headphones() const
 {
 	return m_pState->m_headphones;
+}
+
+
+void AudioSystem::SetHead(const Head &head)
+{
+	if (std::ranges::find(kHeads, head.name) == kHeads.end())
+		throw std::invalid_argument{std::format("there is no head '{}'", head.name)};
+	using namespace Acoustics;
+	const Head within{
+	    head.name,
+	    {std::max(kLeastFit.size, std::min(kMostFit.size, head.fit.size)),
+	     std::max(kLeastFit.shadow, std::min(kMostFit.shadow, head.fit.shadow))}};
+	if (!m_pState->m_headphones || m_pState->WearHead(within))
+		m_pState->m_head = within;
+}
+
+
+const Head &AudioSystem::HeardByHead() const
+{
+	return m_pState->m_head;
 }
 
 

@@ -67,6 +67,21 @@ Pitch sliders, and **The frame is dull over**, are silent while they are dragged
 
 To judge it, start a voice in the hall, shut your eyes, turn with the mouse and stop. Point to where the voice is, then look. Behind and ahead are the ones to try: with it off they are the same.
 
+No two heads are alike, so **make it fit**, in five minutes, standing in the middle of the hall or the lounge with the panel open:
+
+1. **G**, and the voice goes round you, once in 12 seconds. Eyes shut, follow it with a finger. Listen at the sides: does it swing evenly, or stop short, jump, or stick to an ear?
+2. **Left**, then **Right**. The voice should be straight out from your shoulder, a step off. Move **Head size** until it is, a few steps at a time. Most people's is under 100 on the dummy head, 88 to 98.
+3. **The far ear's shadow**, with the voice still at the side: up if it leans to the middle, down if one ear feels stopped.
+4. **Whose head**, with the voice going round again: try all four, and keep the one that is evenest and most outside your head. Then do 2 once more.
+5. Swap to B with **X**, which is as it was, and back. Press **J** for a clap, which shows the sides best. Turn your head with the mouse while it stands still: it should stay in its place.
+
+| Control | Lower | Higher |
+| --- | --- | --- |
+| **Head size** | The voice stops short of your side, or is in your head | It smears, or clings to the ear |
+| **The far ear's shadow** | Both ears share it, nearer the middle | Further out, and at last as if one ear were stopped |
+
+What you leave it on is kept, for this lab. In another game it is `headphones head`, `size` and `shadow` in the console.
+
 ## Rooms to start from
 
 **The game works out** is the ring from the size and materials alone, of an empty room with its doors shut. **Set by hand** is where to begin for the same room in use, with its furniture, shelves and people. Real rooms are nearly always shorter than empty ones, and bare concrete and stone are worked out with more rumble than is pleasant.

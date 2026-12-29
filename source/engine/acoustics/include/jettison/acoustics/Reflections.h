@@ -22,9 +22,9 @@ struct Reflection
 	float high{1.0f};
 };
 
-// What six walls give back of one sound, each a copy of it later, from its own side and by three bands.
-// As whoever hears it walks, a copy goes smoothly to where it is aimed, between samples too. One aimed
-// far from where it is fades, and comes up there, so nothing is heard to glide.
+// What six walls give back of one sound, each one copy, or one an ear, of it later, from its own side
+// and by three bands. As whoever hears it walks, a copy goes smoothly to where it is aimed, between
+// samples too. One aimed far from where it is fades, and comes up there, so nothing is heard to glide.
 class Reflections
 {
 	// Frames worked on at once.
@@ -34,7 +34,11 @@ class Reflections
 	static constexpr std::size_t kLineFrames = std::size_t{1} << 13;
 
   public:
-	static constexpr std::size_t kCount = 6;
+	static constexpr std::size_t kWalls = 6;
+
+	// One for each wall, and another for whoever has it come to the two ears apart, a Reflection each:
+	// by when, how loud and how dull each ear hears that side. One that is silent costs nothing.
+	static constexpr std::size_t kCount = kWalls * kChannels;
 	static constexpr std::size_t kMostDelay = kLineFrames - kBlock - 2;
 	using Each = std::array<Reflection, kCount>;
 

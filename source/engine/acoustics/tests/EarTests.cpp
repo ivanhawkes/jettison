@@ -6,10 +6,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstddef>
+#include <format>
 #include <numbers>
 #include <span>
 #include <stdexcept>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace Jettison;
@@ -24,24 +28,29 @@ constexpr Toward kLeft{-1.0f, 0.0f, 0.0f};
 constexpr Toward kRight{1.0f, 0.0f, 0.0f};
 
 
-std::vector<std::byte> File()
+constexpr std::array kHeads{"dummy", "small", "middle", "large"};
+
+
+std::vector<std::byte> File(std::string_view head = "dummy")
 {
-	return Core::ReadFile(JETTISON_ASSET_SOURCE_DIR "/audio/ears.bin");
+	return Core::ReadFile(std::format("{}/audio/ears/{}.bin", JETTISON_ASSET_SOURCE_DIR, head));
+}
+
+
+std::complex<double> At(std::span<const float> taps, double hertz)
+{
+	std::complex<double> sum;
+	for (std::size_t tap = 0; tap < taps.size(); ++tap)
+		sum +=
+		    double{taps[tap]} * std::polar(1.0, -2.0 * kPi * hertz * static_cast<double>(tap) / kRate);
+	return sum;
 }
 
 
 // How loud a filter has a pitch, as a power.
-double PowerAt(const std::array<float, Ears::kTaps> &taps, double hertz)
+double PowerAt(std::span<const float> taps, double hertz)
 {
-	double cosine = 0.0;
-	double sine = 0.0;
-	for (std::size_t tap = 0; tap < taps.size(); ++tap)
-	{
-		const double turn = 2.0 * kPi * hertz * static_cast<double>(tap) / kRate;
-		cosine += double{taps[tap]} * std::cos(turn);
-		sine += double{taps[tap]} * std::sin(turn);
-	}
-	return cosine * cosine + sine * sine;
+	return std::norm(At(taps, hertz));
 }
 
 
@@ -75,6 +84,58 @@ Toward Round(double turn)
 {
 	return {static_cast<float>(std::sin(turn)), 0.0f, static_cast<float>(std::cos(turn))};
 }
+
+
+// What each ear hears of a click from there.
+std::array<std::vector<float>, kChannels> Click(const Ears &ears, const Toward &toward)
+{
+	std::vector<float> stereo(256 * kChannels);
+	stereo[0] = stereo[1] = 1.0f;
+	EarFilter filter;
+	filter.Process(stereo, &ears, toward);
+	std::array<std::vector<float>, kChannels> heard;
+	for (std::size_t at = 0; at < stereo.size(); ++at)
+		heard[at % kChannels].push_back(stereo[at]);
+	return heard;
+}
+
+
+// How many microseconds later the far ear has a sound than the near one, by the lows a side is told by:
+// where the two are most alike. scripts/make-ears.py measures it so.
+double Later(std::span<const float> near, std::span<const float> far)
+{
+	std::vector<std::pair<double, std::complex<double>>> alike;
+	for (double hertz = 200.0; hertz < 1000.0; hertz += 25.0)
+		alike.emplace_back(hertz, At(far, hertz) * std::conj(At(near, hertz)));
+	double most = 0.0;
+	double later = 0.0;
+	for (double micros = -200.0; micros < 1400.0; micros += 2.0)
+	{
+		double sum = 0.0;
+		for (const auto &[hertz, both] : alike)
+			sum += (both * std::polar(1.0, 2.0 * kPi * hertz * micros * 1e-6)).real();
+		if (sum > most)
+		{
+			most = sum;
+			later = micros;
+		}
+	}
+	return later;
+}
+
+
+// How much louder the near ear has the pitches between two, in decibels.
+double Louder(std::span<const float> near, std::span<const float> far, double from, double to)
+{
+	double nears = 0.0;
+	double fars = 0.0;
+	for (double hertz = from; hertz < to; hertz += 25.0)
+	{
+		nears += PowerAt(near, hertz);
+		fars += PowerAt(far, hertz);
+	}
+	return Decibels(nears / fars);
+}
 } // namespace
 
 
@@ -101,6 +162,135 @@ TEST_CASE("Ears: a sound from a side is sooner and louder in that ear, and the t
 }
 
 
+TEST_CASE("Ears: the dummy's two are as far apart, in time and by band, as was measured of it")
+{
+	// Of the database's own responses for subject D1, the mean of the two sides, by degrees from ahead:
+	// microseconds, and decibels from 250 Hz an octave each. Those that are no fives lie between two
+	// sides of the file.
+	struct Measured
+	{
+		double degrees;
+		double later;
+		std::array<double, 5> louder;
+	};
+	const Ears ears{File()};
+	for (const Measured &measured : std::array<Measured, 9>{
+	         {{30.0, 400.0, {2.6, 7.1, 6.6, 10.7, 11.8}},
+	          {32.0, 428.0, {2.7, 7.4, 7.1, 11.2, 12.4}},
+	          {60.0, 742.0, {3.8, 6.8, 14.0, 13.0, 19.0}},
+	          {63.0, 760.0, {3.8, 6.6, 12.9, 14.3, 19.5}},
+	          {88.0, 832.0, {4.0, 6.0, 7.7, 8.8, 25.0}},
+	          {90.0, 832.0, {4.0, 6.0, 7.8, 9.1, 26.2}},
+	          {92.0, 832.0, {4.0, 6.0, 8.0, 9.8, 25.5}},
+	          {118.0, 734.0, {4.2, 7.5, 15.6, 7.1, 19.6}},
+	          {120.0, 717.0, {4.2, 7.7, 15.3, 7.2, 18.7}}}})
+		for (const double side : {-1.0, 1.0})
+		{
+			CAPTURE(measured.degrees * side);
+			const auto heard = Click(ears, Round(measured.degrees * side * kPi / 180.0));
+			const std::vector<float> &near = heard[side > 0.0 ? 1 : 0];
+			const std::vector<float> &far = heard[side > 0.0 ? 0 : 1];
+			CHECK(std::abs(Later(near, far) - measured.later) < 10.0);
+			double from = 250.0;
+			for (const double louder : measured.louder)
+			{
+				CAPTURE(from);
+				CHECK(std::abs(Louder(near, far, from, 2.0 * from) - louder) < 1.0);
+				from *= 2.0;
+			}
+		}
+}
+
+
+TEST_CASE(
+    "Ears: a head's size is how far apart its ears hear, and its shadow how much quieter the far one")
+{
+	for (const std::string_view head : kHeads)
+	{
+		CAPTURE(head);
+		const Ears measured{File(head)};
+		for (const double degrees : {30.0, 60.0, 90.0, 120.0})
+		{
+			CAPTURE(degrees);
+			const Toward toward = Round(-degrees * kPi / 180.0);
+			const Ears::Side as = measured.From(toward);
+			const auto was = Click(measured, toward);
+			const double later = Later(was[0], was[1]);
+			for (const float size : {0.8f, 1.2f})
+			{
+				const Ears fit{File(head), {.size = size}};
+				CHECK(fit.From(toward).taps == as.taps);
+				const auto is = Click(fit, toward);
+				CHECK(std::abs(Later(is[0], is[1]) - double{size} * later) < 20.0);
+			}
+			for (const float shadow : {0.5f, 1.5f})
+			{
+				const Ears fit{File(head), {.shadow = shadow}};
+				const Ears::Side side = fit.From(toward);
+				CHECK(side.taps[0] == as.taps[0]);
+				for (const double hertz : {400.0, 1000.0, 2500.0, 6000.0})
+				{
+					CAPTURE(hertz);
+					const double were =
+					    Decibels(PowerAt(as.taps[0], hertz) / PowerAt(as.taps[1], hertz));
+					const double are =
+					    Decibels(PowerAt(side.taps[0], hertz) / PowerAt(side.taps[1], hertz));
+					CHECK(std::abs(are - double{shadow} * were) < 2.0);
+				}
+				const auto is = Click(fit, toward);
+				CHECK(std::abs(Later(is[0], is[1]) - later) < 40.0);
+			}
+		}
+
+		// The most of both, and the least, keep within what a filter keeps of a sound.
+		for (const float size : {kLeastFit.size, kMostFit.size})
+			for (const float shadow : {kLeastFit.shadow, kMostFit.shadow})
+			{
+				const Ears fit{File(head), {size, shadow}};
+				for (int degrees = 0; degrees < 360; degrees += 5)
+					for (const float up : {-0.7f, 0.0f, 0.7f})
+					{
+						Toward toward = Round(degrees * kPi / 180.0);
+						toward.up = up;
+						const Ears::Side side = fit.From(toward);
+						CHECK(std::ranges::min(side.delays) >= 1.0f);
+						CHECK(std::ranges::max(side.delays) < float{Ears::kMostDelay});
+						CHECK(
+						    std::ranges::all_of(
+						        side.taps[0], [](float tap) { return std::abs(tap) < 4.0f; }));
+					}
+			}
+	}
+}
+
+
+TEST_CASE("Ears: a side told roughly is as late as it is, and as loud by lows, middle and highs")
+{
+	const Ears ears{File()};
+	for (int degrees = 0; degrees < 360; degrees += 15)
+	{
+		CAPTURE(degrees);
+		const Toward toward = Round(degrees * kPi / 180.0);
+		const Ears::Side side = ears.From(toward);
+		const auto rough = ears.RoughlyFrom(toward);
+		for (std::size_t ear = 0; ear < kChannels; ++ear)
+		{
+			CHECK(rough[ear].delay == side.delays[ear]);
+			const std::array<std::pair<double, double>, 3> bands{
+			    {{100.0, 350.0}, {400.0, 1600.0}, {2000.0, 7500.0}}};
+			for (std::size_t band = 0; band < bands.size(); ++band)
+				CHECK(
+				    std::abs(
+				        20.0 * std::log10(rough[ear].bands[band]) -
+				        Band(side.taps[ear], bands[band].first, bands[band].second)) < 2.0);
+		}
+	}
+	const auto within = ears.RoughlyFrom({});
+	CHECK(within[0].bands == std::array{1.0f, 1.0f, 1.0f});
+	CHECK(within[0].delay == within[1].delay);
+}
+
+
 TEST_CASE("Ears: what is behind is duller than what is ahead, and what is above is neither")
 {
 	const Ears ears{File()};
@@ -117,26 +307,28 @@ TEST_CASE("Ears: what is behind is duller than what is ahead, and what is above 
 
 TEST_CASE("Ears: from all sides together a sound is as loud as it is, at any pitch")
 {
-	const Ears ears{File()};
-	for (const double hertz : {100.0, 300.0, 1000.0, 3000.0, 6000.0, 10000.0, 15000.0})
-	{
-		CAPTURE(hertz);
-		double power = 0.0;
-		double weight = 0.0;
-		for (int up = -8; up <= 8; ++up)
-			for (int round = 0; round < 36; ++round)
-			{
-				const double height = up * kPi / 18.0;
-				const double turn = round * kPi / 18.0;
-				const auto side = ears.From(
-				    {static_cast<float>(std::cos(height) * std::sin(turn)),
-				     static_cast<float>(std::sin(height)),
-				     static_cast<float>(std::cos(height) * std::cos(turn))});
-				power += std::cos(height) * PowerAt(side.taps[0], hertz);
-				weight += std::cos(height);
-			}
-		CHECK(std::abs(Decibels(power / weight)) < 1.5);
-	}
+	for (const std::string_view head : kHeads)
+		for (const double hertz : {100.0, 300.0, 1000.0, 3000.0, 6000.0, 10000.0, 15000.0})
+		{
+			CAPTURE(head);
+			const Ears ears{File(head)};
+			CAPTURE(hertz);
+			double power = 0.0;
+			double weight = 0.0;
+			for (int up = -8; up <= 8; ++up)
+				for (int round = 0; round < 36; ++round)
+				{
+					const double height = up * kPi / 18.0;
+					const double turn = round * kPi / 18.0;
+					const auto side = ears.From(
+					    {static_cast<float>(std::cos(height) * std::sin(turn)),
+					     static_cast<float>(std::sin(height)),
+					     static_cast<float>(std::cos(height) * std::cos(turn))});
+					power += std::cos(height) * PowerAt(side.taps[0], hertz);
+					weight += std::cos(height);
+				}
+			CHECK(std::abs(Decibels(power / weight)) < 1.5);
+		}
 }
 
 
@@ -179,7 +371,7 @@ TEST_CASE("Ears: no side is far from the next, right round, over the top and dow
 }
 
 
-TEST_CASE("Ears: a file of another length, or an ear that hears too soon or too late, is refused")
+TEST_CASE("Ears: a file of another length, or an ear too soon or too late or with no start, is refused")
 {
 	std::vector<std::byte> bytes = File();
 	CHECK_THROWS_AS(Ears{std::span{bytes}.first(bytes.size() - 2)}, std::runtime_error);
@@ -192,6 +384,8 @@ TEST_CASE("Ears: a file of another length, or an ear that hears too soon or too 
 	}
 	bytes[1] = before;
 	CHECK_NOTHROW(Ears{bytes});
+	bytes[2] = bytes[3] = std::byte{0};
+	CHECK_THROWS_AS(Ears{bytes}, std::runtime_error);
 }
 
 
@@ -231,11 +425,26 @@ TEST_CASE("Ear filter: a click comes to each ear as its side says, however the m
 			    &ears, toward);
 		for (std::size_t ear = 0; ear < kChannels; ++ear)
 		{
-			const auto late = static_cast<std::size_t>(std::lround(side.delays[ear]));
+			// The nearer ear on a whole frame, and the far one by the cubic between two.
+			const float sooner = std::ranges::min(side.delays);
+			const float late = std::round(sooner) + side.delays[ear] - sooner;
+			const auto whole = static_cast<std::ptrdiff_t>(late);
+			const float past = late - static_cast<float>(whole);
+			CHECK((past == 0.0f) == (side.delays[ear] == sooner));
+			const auto tap = [&](std::ptrdiff_t at)
+			{
+				return at >= 0 && at < std::ptrdiff_t{Ears::kTaps}
+				           ? side.taps[ear][static_cast<std::size_t>(at)]
+				           : 0.0f;
+			};
 			for (std::size_t frame = 0; frame < 480; ++frame)
 			{
-				const std::size_t tap = frame - late;
-				const float expected = frame >= late && tap < Ears::kTaps ? side.taps[ear][tap] : 0.0f;
+				const std::ptrdiff_t at = static_cast<std::ptrdiff_t>(frame) - whole;
+				const float expected =
+				    std::lerp(tap(at), tap(at - 1), past) -
+				    0.5f * past * (1.0f - past) *
+				        ((1.0f - past) * (tap(at + 1) - 2.0f * tap(at) + tap(at - 1)) +
+				         past * (tap(at) - 2.0f * tap(at - 1) + tap(at - 2)));
 				REQUIRE(stereo[frame * kChannels + ear] == doctest::Approx(expected).epsilon(1e-5));
 			}
 		}
@@ -290,4 +499,45 @@ TEST_CASE(
 		        hertz, [](std::size_t) { return kLeft; },
 		        [](std::size_t frame) { return frame / 20 % 2 == 0; }) < 4.0f * steady);
 	}
+}
+
+
+TEST_CASE("Ear filter: another head is gone over to where a sound stands, with no step")
+{
+	const Ears ears{File()};
+	const Ears others{File("small"), {.size = 0.8f, .shadow = 0.6f}};
+	constexpr std::size_t kFrame = 800;
+	std::vector<float> heard = Tone(200.0, kFrame * 60);
+	std::vector<float> steady = heard;
+	EarFilter filter;
+	EarFilter one;
+	EarFilter other;
+	std::vector<float> then = heard;
+	for (std::size_t frame = 0; frame < 60; ++frame)
+	{
+		const auto part = [frame](std::vector<float> &all)
+		{ return std::span{all}.subspan(frame * kFrame * kChannels, kFrame * kChannels); };
+		filter.Process(part(heard), frame / 20 % 2 == 0 ? &ears : &others, kLeft);
+		one.Process(part(steady), &ears, kLeft);
+		other.Process(part(then), &others, kLeft);
+	}
+	const auto roughest = [](const std::vector<float> &all)
+	{
+		float most = 0.0f;
+		for (std::size_t at = kFrame * kChannels; at < all.size(); ++at)
+			most = std::max(most, std::abs(all[at] - 2.0f * all[at - 2] + all[at - 4]));
+		return most;
+	};
+	CHECK(roughest(heard) < 4.0f * std::max(roughest(steady), roughest(then)));
+	const auto alike = [](const std::vector<float> &a, const std::vector<float> &b, std::size_t frame)
+	{
+		for (std::size_t at = frame * kFrame * kChannels; at < (frame + 1) * kFrame * kChannels; ++at)
+			if (std::abs(a[at] - b[at]) > 1e-4f)
+				return false;
+		return true;
+	};
+	CHECK(alike(heard, steady, 15));
+	CHECK_FALSE(alike(steady, then, 35));
+	CHECK(alike(heard, then, 35));
+	CHECK(alike(heard, steady, 55));
 }

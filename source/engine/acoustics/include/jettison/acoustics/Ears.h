@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <vector>
 
@@ -18,15 +19,32 @@ struct Toward
 	float ahead{0.0f};
 };
 
+// How a measured head is made to fit whoever listens, 1 for as it was measured: how much later the far
+// ear hears a sound than the near one, as by a larger head; and how much quieter, in decibels, pitch by
+// pitch.
+struct EarFit
+{
+	float size{1.0f};
+	float shadow{1.0f};
+
+	bool operator==(const EarFit &) const = default;
+};
+
+// People's heads lie within 7 hundredths of their middle by the first, and the dummy's is as far above
+// it.
+inline constexpr EarFit kLeastFit{0.7f, 0.5f};
+inline constexpr EarFit kMostFit{1.3f, 1.5f};
+
 // What a head and its ears make of a sound from each side, by which one that is behind is heard to be,
-// with headphones on: measured on a dummy head, and no change to a sound from all sides together.
+// with headphones on: as measured on one head, and no change to a sound from all sides together.
 class Ears
 {
   public:
 	static constexpr std::size_t kTaps = 64;
 
 	// How late an ear hears a sound at most, in frames; the nearer one, at its soonest, is one late.
-	static constexpr std::size_t kMostDelay = 40;
+	// Those measured are 36 at most, and the largest and the least shadowed fit of them under 60.
+	static constexpr std::size_t kMostDelay = 60;
 
 	// What the left ear and the right one hear from one side: a filter that starts at once, and how
 	// many frames late.
@@ -36,21 +54,43 @@ class Ears
 		std::array<float, kChannels> delays{};
 	};
 
-	// Reads a file scripts/make-ears.py wrote. Throws std::runtime_error for what is not one.
-	explicit Ears(std::span<const std::byte> bytes);
+	// How loud an ear hears one side's lows, middle and highs, as Reflection has them, and how many
+	// frames late: a side told by as little as will do.
+	struct Rough
+	{
+		float delay{0.0f};
+		std::array<float, 3> bands{};
+	};
+
+	// Reads a file scripts/make-ears.py wrote, and has it fit, by a fit between the two there are.
+	// Throws std::runtime_error for what is no such file.
+	explicit Ears(std::span<const std::byte> bytes, const EarFit &fit = {});
 
 	Side From(const Toward &toward) const;
+	std::array<Rough, kChannels> RoughlyFrom(const Toward &toward) const;
+
+	// No two have the same, not even one made where another was.
+	std::uint64_t Id() const
+	{
+		return m_id;
+	}
 
   private:
 	struct Heard
 	{
 		std::array<float, kTaps> taps{};
-		float delay{0.0f};
+		Rough rough;
 	};
+
+	void Fit(const EarFit &fit);
+
+	// Each of those a side lies between, for each ear, with its share.
+	template <typename Take> void Between(const Toward &toward, const Take &take) const;
 
 	// By the left ear: from straight below up, and at each height from ahead round by the left. The
 	// right one hears the mirrored side so.
 	std::vector<Heard> m_heard;
+	std::uint64_t m_id;
 };
 
 // One sound as it is heard by headphones, over interleaved stereo. It allocates and locks nothing.
@@ -84,6 +124,7 @@ class EarFilter
 	Ears::Side m_next;
 	std::size_t m_crossed{0};
 	Toward m_toward;
+	std::uint64_t m_heardBy{0};
 
 	// How late each ear is, and what that follows, which follows where it is to be: so the pitch has no
 	// steps as the head turns, a frame of the picture at a time.

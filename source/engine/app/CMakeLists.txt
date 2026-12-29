@@ -34,6 +34,7 @@ jettison_add_module(app
 		include/jettison/app/Fonts.h
 		include/jettison/app/Footing.h
 		include/jettison/app/Game.h
+		include/jettison/app/HeadSettings.h
 		include/jettison/app/Mounts.h
 		include/jettison/app/Obstruction.h
 		include/jettison/app/PoseParts.h
@@ -56,6 +57,7 @@ jettison_add_module(app
 		src/Game.cpp
 		src/GlfwInput.cpp
 		src/GlfwInput.h
+		src/HeadSettings.cpp
 		src/Mounts.cpp
 		src/Obstruction.cpp
 		src/PadMotors.cpp

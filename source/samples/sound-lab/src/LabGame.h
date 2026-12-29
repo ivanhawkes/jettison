@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string>
@@ -108,8 +109,29 @@ struct PanelScreen
 	bool vacuum{false};
 	bool headphones{false};
 
+	// Whose head those are by and how it is made to fit, while they are on; where the sound about the
+	// player's head is, empty for nowhere, and what it is.
+	std::string head{};
+	std::vector<NumberRow> ears;
+	std::string guide{};
+	std::string guideSound{};
+
 	bool operator==(const PanelScreen &) const = default;
 };
+
+// Where the sound about the player's head can be, by name, and how far to the left of ahead, in
+// radians.
+struct GuidePlace
+{
+	std::string_view name;
+	double left;
+};
+inline constexpr std::array<GuidePlace, 5> kGuidePlaces{
+    {{"round", 0.0},
+     {"left", std::numbers::pi / 2.0},
+     {"ahead", 0.0},
+     {"right", -std::numbers::pi / 2.0},
+     {"behind", std::numbers::pi}}};
 
 struct RingRow
 {
@@ -245,6 +267,19 @@ class LabGame final : public App::Game
 	void Walk(entt::registry &scene, App::Shell &shell, double seconds);
 	void OpenDoors(entt::registry &scene, const App::Shell &shell) const;
 	void PlaySpeakers(entt::registry &scene, App::Shell &shell, double seconds);
+	static void Play(
+	    entt::registry &scene, App::Shell &shell, Standing &speaker, const Programme &programme,
+	    bool bolted, double seconds);
+
+	// Puts a sound about the player's head to judge headphones by, by its place among kGuidePlaces: it
+	// goes round them or stands to a side of where they now face, comes along as they walk and stays
+	// there as they turn. None takes it away.
+	void PutGuide(std::optional<std::size_t> place);
+	void MoveGuide(entt::registry &scene, App::Shell &shell, double seconds);
+	void StepHead(App::Shell &shell, int by);
+
+	// Has the player's settings keep the head in use, once a slider for it has come to rest.
+	void KeepHead(App::Shell &shell);
 	void Use(App::Shell &shell);
 	std::optional<Aim> Aimed() const;
 	void Clap(App::Shell &shell) const;
@@ -322,6 +357,8 @@ class LabGame final : public App::Game
 		Input::ActionId helmet;
 		Input::ActionId vacuum;
 		Input::ActionId headphones;
+		Input::ActionId guide;
+		Input::ActionId guideNext;
 		Input::ActionId listen;
 		Input::ActionId input;
 		Input::ActionId hear;
@@ -356,6 +393,13 @@ class LabGame final : public App::Game
 	std::vector<entt::entity> m_slabs;
 	std::vector<entt::entity> m_plinths;
 	std::vector<Standing> m_speakers;
+
+	// The sound about the player's head, where it is of kGuidePlaces, and which way from them, as a
+	// yaw.
+	Standing m_guide;
+	std::optional<std::size_t> m_guideAt;
+	double m_guideTurn{0.0};
+	bool m_keepsHead{true};
 
 	// Where the player looks from and which way, in radians; the place that is in; the velocity last
 	// sent; and what the render test walks by.

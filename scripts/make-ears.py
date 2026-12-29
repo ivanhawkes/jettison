@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
-# Rebuilds assets/audio/ears.bin, what a head and its ears make of a sound from each side, for whoever
-# listens with headphones (docs/audio.md, "Headphones"), from the archive of the SADIE II database's
-# subject D1, a Neumann KU100 dummy head. Its terms, and what is changed of it here, are in
-# assets/audio/ears-Apache-2.0.txt. The archive is read and never unpacked:
+# Rebuilds assets/audio/ears, what each of a few heads and its ears make of a sound from each side, for
+# whoever listens with headphones (docs/audio.md, "Headphones"), from the archives of the SADIE II
+# database's subjects named in HEADS. Its terms, and what is changed of it here, are in
+# assets/audio/ears/ears-Apache-2.0.txt. The archives are read and never unpacked:
 #
-#   curl -L -o D1.zip 'https://zenodo.org/records/12092466/files/D1.zip?download=1'
-#   python3 -I scripts/make-ears.py D1.zip
+#   for s in D1 H3 H7 H10; do curl -L -o $s.zip "https://zenodo.org/records/12092466/files/$s.zip?download=1"; done
+#   python3 -I scripts/make-ears.py <the folder they are in>
 #
-# The file is what Acoustics::Ears reads: for each elevation from -90 degrees, and for each azimuth from
+# A file is what Acoustics::Ears reads: for each elevation from -90 degrees, and for each azimuth from
 # straight ahead round by the left, how late the left ear hears a sound and the taps of its filter, 16-bit
 # little-endian numbers. The right ear's are those of the mirrored side.
 import hashlib, os, sys, zipfile
 
 import numpy as np
 
-MD5 = '468f0fce29c2f5880627c571b73e64c3'
-FOLDER = 'D1/D1_HRIR_WAV/48K_24bit/'
+# By the names Audio::kHeads has: the dummy head, a Neumann KU100, and three of the 18 people, by how late
+# the far ear hears a sound at the side: the soonest but one, one in the middle, and one of the latest.
+HEADS = {
+    'dummy': ('D1', '468f0fce29c2f5880627c571b73e64c3'),
+    'small': ('H10', '02870ec8bb9c7d29a2dd4c2a87cbb758'),
+    'middle': ('H7', 'c3acfad521c30f03723cddc88e86e993'),
+    'large': ('H3', '73e6a2a011ef3634576bfb90561e97ee'),
+}
+FOLDER = '{0}/{0}_HRIR_WAV/48K_24bit/'
 RATE = 48000
 
 # As Acoustics::Ears has them. 64 taps are within 0.3 dB of the measured 512, rms by thirds of an octave,
@@ -23,16 +30,19 @@ RATE = 48000
 TAPS = 64
 AZIMUTHS = 72
 ELEVATIONS = 13
-TAP_SCALE = 2 ** 14
+TAP_SCALE = 2 ** 13
 DELAY_SCALE = 2 ** 9
 MOST_DELAY = 40
 
-# The taps at the end that are faded out, the length of the transforms, and how finely, and under what
-# pitch, two ears' times are told apart: over it the waves are shorter than the head.
+# The taps at the end that are faded out, the length of the transforms, how finely a time is told, and by
+# which pitches when a sound comes, and how far apart it comes to the two ears. That is by the lows, which a
+# sound's side is told by: by all up to 8 kHz the two ears were up to 36 microseconds wrong on the horizon,
+# and by the lows they are up to 9.
 FADED = 16
 LENGTH = 2048
-FINER = 8
-TIMED_UNDER_HERTZ = 8000
+FINER = 64
+TIMED_HERTZ = (0, 8000)
+APART_HERTZ = (200, 1000)
 
 def read_wav(data):
     """A 24-bit stereo WAV at RATE, as an array of frames by two channels."""
@@ -56,36 +66,65 @@ def minimum_phase(magnitude):
     cepstrum[LENGTH // 2 + 1:] = 0
     return np.fft.irfft(np.exp(np.fft.rfft(cepstrum)))
 
-def delay_of(response, magnitude):
-    """When a response comes: where it is most like its own shortest filter, in frames."""
-    alike = np.fft.rfft(response, LENGTH) * np.conj(np.fft.rfft(minimum_phase(magnitude)))
-    alike[TIMED_UNDER_HERTZ * LENGTH // RATE:] = 0
-    return np.argmax(np.fft.irfft(alike, LENGTH * FINER)[:len(response) * FINER]) / FINER
+def later(response, than, hertz):
+    """How many frames later one comes than another: where, by those pitches, they are most alike."""
+    alike = np.fft.rfft(response, LENGTH) * np.conj(np.fft.rfft(than, LENGTH))
+    pitches = np.fft.rfftfreq(LENGTH, 1 / RATE)
+    alike[(pitches < hertz[0]) | (pitches >= hertz[1])] = 0
+    at = np.argmax(np.fft.irfft(alike, LENGTH * FINER))
+    return (at if at < LENGTH * FINER // 2 else at - LENGTH * FINER) / FINER
 
-def main(archive):
-    with open(archive, 'rb') as file:
-        if hashlib.file_digest(file, 'md5').hexdigest() != MD5:
-            sys.exit(f'{archive} is not the D1.zip this was made for')
+def make(archive, folder):
+    """The numbers of one head's file."""
     delays = np.zeros((ELEVATIONS, AZIMUTHS))
     magnitudes = np.zeros((ELEVATIONS, AZIMUTHS, LENGTH // 2 + 1))
     weights = np.zeros((ELEVATIONS, AZIMUTHS))
+    apart = np.zeros((ELEVATIONS, AZIMUTHS))
     with zipfile.ZipFile(archive) as files:
-        def measured(azimuth, elevation, ear):
-            name = f'azi_{azimuth:.1f}_ele_{elevation:.1f}'.replace('.', ',')
-            response = read_wav(files.read(f'{FOLDER}{name}.wav'))[:, ear]
-            return response, np.abs(np.fft.rfft(response, LENGTH)) + 1e-6
+        there = set(files.namelist())
 
+        def path(azimuth, elevation):
+            return folder + f'azi_{azimuth % 360:.1f}_ele_{elevation:.1f}'.replace('.', ',') + '.wav'
+
+        def measured(azimuth, elevation, ear):
+            both = read_wav(files.read(path(azimuth, elevation)))
+            magnitude = np.abs(np.fft.rfft(both[:, ear], LENGTH)) + 1e-6
+            when = later(both[:, ear], minimum_phase(magnitude), TIMED_HERTZ)
+            return when, magnitude, later(both[:, ear], both[:, 1 - ear], APART_HERTZ)
+
+        missing = []
         for row in range(ELEVATIONS):
             elevation = -90 + row * 180 // (ELEVATIONS - 1)
             pole = abs(elevation) == 90
             edges = np.radians(np.clip([elevation - 7.5, elevation + 7.5], -90, 90))
+            weights[row] = np.diff(np.sin(edges))[0]
             for column in range(AZIMUTHS):
                 # Straight up and down have no azimuth, and the head's two sides are made one.
                 azimuth = 0 if pole else column * 360 // AZIMUTHS
-                ears = [measured(azimuth, elevation, 0), measured(-azimuth % 360, elevation, 1)]
+                if not {path(azimuth, elevation), path(-azimuth, elevation)} <= there:
+                    missing.append((row, column))
+                    continue
+                ears = [measured(azimuth, elevation, 0), measured(-azimuth, elevation, 1)]
+                delays[row, column] = np.mean([when for when, _, _ in ears])
                 magnitudes[row, column] = np.sqrt(ears[0][1] * ears[1][1])
-                delays[row, column] = np.mean([delay_of(*ear) for ear in ears])
-                weights[row, column] = np.diff(np.sin(edges))[0]
+                apart[row, column] = np.mean([later for _, _, later in ears])
+
+    # Some people were measured each 10 degrees round, and what is between is between.
+    for row, column in missing:
+        sides = [(row, column - 1), (row, (column + 1) % AZIMUTHS)]
+        assert not set(sides) & set(missing)
+        delays[row, column] = np.mean([delays[side] for side in sides])
+        magnitudes[row, column] = np.sqrt(magnitudes[sides[0]] * magnitudes[sides[1]])
+        apart[row, column] = np.mean([apart[side] for side in sides])
+
+    # The two ears as far apart, filters and delays together, as they were measured.
+    for row in range(ELEVATIONS):
+        for near in range(1, AZIMUTHS // 2):
+            far = AZIMUTHS - near
+            filters = [minimum_phase(magnitudes[row, column]) for column in (far, near)]
+            half = (apart[row, far] - later(*filters, APART_HERTZ)) / 2
+            middle = (delays[row, near] + delays[row, far]) / 2
+            delays[row, near], delays[row, far] = middle - half, middle + half
 
     # As loud, over all sides together, as the sound itself; and the nearest ear a frame late, so that a
     # time between two frames is read by those on both sides of it.
@@ -102,12 +141,22 @@ def main(archive):
             numbers[row, column, 1:] = taps * TAP_SCALE
     numbers = np.round(numbers)
     assert np.abs(numbers).max() < 2 ** 15
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'audio', 'ears.bin')
-    with open(out, 'wb') as file:
-        file.write(numbers.astype('<i2').tobytes())
-    print(f'{os.path.normpath(out)}: {os.path.getsize(out)} bytes, {delays.max():.1f} frames at most')
+    return numbers
+
+def main(archives):
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'audio', 'ears')
+    for name, (subject, digest) in HEADS.items():
+        archive = os.path.join(archives, f'{subject}.zip')
+        with open(archive, 'rb') as file:
+            if hashlib.file_digest(file, 'md5').hexdigest() != digest:
+                sys.exit(f'{archive} is not the one this was made for')
+        numbers = make(archive, FOLDER.format(subject))
+        path = os.path.normpath(os.path.join(out, f'{name}.bin'))
+        with open(path, 'wb') as file:
+            file.write(numbers.astype('<i2').tobytes())
+        print(f'{path}: {os.path.getsize(path)} bytes, {numbers[:, :, 0].max() / DELAY_SCALE:.1f} frames at most')
 
 if __name__ == '__main__':
     if len(sys.argv) != 2:
-        sys.exit('make-ears.py <D1.zip>')
+        sys.exit('make-ears.py <the folder D1.zip, H3.zip, H7.zip and H10.zip are in>')
     main(sys.argv[1])

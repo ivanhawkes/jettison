@@ -158,12 +158,7 @@ void Reflections::Give(Copy &copy, const Reflection &aim, std::size_t frames, fl
 		const float delay = std::max(from + step * static_cast<float>(done + 1), 0.0f);
 		const auto whole = static_cast<std::size_t>(delay);
 		const float past = delay - static_cast<float>(whole);
-		auto left = static_cast<float>(frames - done);
-		if (step > 0.0f)
-			left = std::min(left, std::ceil((1.0f - past) / step));
-		else if (step < 0.0f)
-			left = std::min(left, std::floor(past / -step) + 1.0f);
-		const std::size_t run = std::max(static_cast<std::size_t>(left), std::size_t{1});
+		const std::size_t run = FramesBetween(past, step, frames - done);
 
 		const std::size_t at = m_at + kLineFrames + done - whole;
 		const float *pWhole = &m_lines[0][at];

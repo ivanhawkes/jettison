@@ -151,6 +151,17 @@ constexpr std::array kKnobs{
         "helmet-seconds", "And how long they ring", " x", 0.25f, 4.0f, true,
         "Press Voice to hear them. Lower: padded inside. Higher: bare plastic. Silent while it is "
         "dragged."},
+    Knob{
+        "head-size", "Head size", " %", 100.0f * Acoustics::kLeastFit.size,
+        100.0f * Acoustics::kMostFit.size, false,
+        "How much later the far ear hears. Have the voice stand left or right. Too low: it stops short "
+        "of your side, or is inside your head. Too high: it smears, or clings to the ear. 100 is the "
+        "head as measured."},
+    Knob{
+        "head-shadow", "The far ear's shadow", " %", 100.0f * Acoustics::kLeastFit.shadow,
+        100.0f * Acoustics::kMostFit.shadow, false,
+        "How much quieter and duller the far ear has it. Lower: both ears share it, nearer the middle. "
+        "Higher: further out, and at last as if one ear were stopped. 100 is the head as measured."},
 };
 
 // The first so many are shown always, the rest under "More".
@@ -183,6 +194,17 @@ constexpr std::array kTopics{
         "headphones", "Headphones",
         "For headphones alone: each sound comes from its own side, and one behind you from behind. On "
         "speakers it only colours the sound. Start a voice, turn your back on it, and press P."},
+    Topic{
+        "head", "Whose head",
+        "A dummy's, and three people's by size. Have the voice go round, eyes shut, and keep the head "
+        "whose circle is evenest: no jump, no hole at the sides, outside your head. Then set the two "
+        "numbers."},
+    Topic{
+        "guide", "A sound about you",
+        "It goes round you in 12 seconds, or stands to a side of where you face as you press, and "
+        "stays "
+        "there as you turn. Point at it with your eyes shut. Stand in the middle of a room. G steps "
+        "through these, and J through what it plays."},
     Topic{
         "compare", "A and B",
         "Change A only and leave B alone. X goes between the two at equal loudness, so the louder does "
@@ -372,6 +394,10 @@ void RegisterScreens()
 		    .Field<&PanelScreen::panel>("panel")
 		    .Field<&PanelScreen::helmet>("helmet")
 		    .Field<&PanelScreen::headphones>("headphones")
+		    .Field<&PanelScreen::head>("head")
+		    .Field<&PanelScreen::ears>("ears")
+		    .Field<&PanelScreen::guide>("guide")
+		    .Field<&PanelScreen::guideSound>("guideSound")
 		    .Field<&PanelScreen::vacuum>("vacuum");
 		RegisterType<RingRow>("SoundLab.RingRow")
 		    .Field<&RingRow::name>("name")
@@ -451,6 +477,16 @@ void LabGame::OpenUi(Ui::UiSystem &ui, App::Shell &shell)
 	on("wear", 0, [this, &shell](const Rml::VariantList &) { Wear(shell, !m_helmet); });
 	on("empty", 0, [this, &shell](const Rml::VariantList &) { Empty(shell, !m_vacuum); });
 	on("headphones", 0, [&shell](const Rml::VariantList &) { SwitchHeadphones(shell); });
+	on("head", 1,
+	   [this, &shell](const Rml::VariantList &arguments) { StepHead(shell, arguments[0].Get<int>()); });
+	on("guide", 1,
+	   [this](const Rml::VariantList &arguments)
+	   {
+		   const auto place = static_cast<std::size_t>(arguments[0].Get<int>());
+		   PutGuide(m_guideAt == place ? std::nullopt : std::optional{place});
+	   });
+	on("another", 0, [this](const Rml::VariantList &)
+	   { m_guide.programme = (m_guide.programme + 1) % m_programmes.size(); });
 	on("swap", 0, [this, &shell](const Rml::VariantList &) { Swap(shell); });
 	on("away", 0,
 	   [this, &shell](const Rml::VariantList &)
@@ -594,9 +630,15 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 			    {std::string{key}, std::string{name}, own.empty() ? pRoom->walls : own});
 		}
 	}
-	for (std::size_t index = 0; index < (m_more ? kKnobs.size() : kFirst); ++index)
+	screen.head = setting.head;
+	screen.guide = m_guideAt ? kGuidePlaces[*m_guideAt].name : std::string_view{};
+	screen.guideSound = m_programmes[m_guide.programme].name;
+	for (std::size_t index = 0; index < kKnobs.size(); ++index)
 	{
 		const Knob &knob = kKnobs[index];
+		const bool ears = knob.key.starts_with("head");
+		if (ears ? !screen.headphones : index >= kFirst && !m_more)
+			continue;
 		if (knob.key.starts_with("helmet") && !m_helmet)
 			continue;
 		NumberRow row{.key = std::string{knob.key}, .name = std::string{knob.name}};
@@ -618,7 +660,10 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 			continue;
 		row.text = std::format("{}{}", Written(value), knob.unit);
 		row.position = PositionOf(knob, value);
-		(index < kFirst ? screen.numbers : screen.others).push_back(std::move(row));
+		(ears             ? screen.ears
+		 : index < kFirst ? screen.numbers
+		                  : screen.others)
+		    .push_back(std::move(row));
 	}
 	const auto knob = std::ranges::find(kKnobs, m_help, &Knob::key);
 	const auto topic = std::ranges::find(kTopics, m_help, &Topic::key);
@@ -739,6 +784,10 @@ float *LabGame::FixedNumber(Setting &setting, std::string_view key) const
 {
 	if (key == "reflected")
 		return &setting.reflected;
+	if (key == "head-size")
+		return &setting.headSize;
+	if (key == "head-shadow")
+		return &setting.headShadow;
 	if (key == "helmet-decibels")
 		return &setting.helmet.shellDecibels;
 	if (key == "helmet-muffle")
@@ -802,7 +851,7 @@ void LabGame::SetNumber(App::Shell &shell, std::string_view key, float value)
 	Setting &setting = m_tuning->Now();
 	const std::string_view here = Room();
 	float set = AsWritten(std::clamp(value, knob.least, knob.most));
-	if (key == "reflected")
+	if (key == "reflected" || key.starts_with("head"))
 		set = std::round(set);
 	if (std::optional<float> *pFree =
 	        here.empty() ? nullptr : FreeNumber(setting.rooms.find(here)->second, key))

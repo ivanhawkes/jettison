@@ -129,6 +129,20 @@ Audio::RoomDefinition Like(const Audio::RoomDefinition &room, const Audio::RoomD
 }
 
 
+Audio::Head Setting::HeardHead() const
+{
+	return {head, {headSize / 100.0f, headShadow / 100.0f}};
+}
+
+
+void Setting::Take(const Audio::Head &worn)
+{
+	head = worn.name;
+	headSize = std::round(worn.fit.size * 100.0f);
+	headShadow = std::round(worn.fit.shadow * 100.0f);
+}
+
+
 Setting LoadedSetting(const Sim::DefinitionRegistry &definitions)
 {
 	Setting setting;
