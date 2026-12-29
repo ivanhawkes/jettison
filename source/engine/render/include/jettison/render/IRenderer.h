@@ -221,6 +221,9 @@ struct RendererOptions
 	// as for a mode asked for that it lacks (docs/rendering.md, "Presenting").
 	std::optional<Vsync> vsync;
 
+	// IRenderer::SetFineOcclusion, as the renderer starts.
+	bool fineOcclusion{false};
+
 	// IRenderer::SetCinematicHair, as the renderer starts.
 	bool cinematicHair{false};
 
@@ -362,6 +365,12 @@ class IRenderer
 	virtual void SetAmbientOcclusion(bool enabled) = 0;
 
 	virtual bool GetAmbientOcclusion() const = 0;
+
+	// Ambient occlusion found for every pixel, and not for one in each two by two and spread over them,
+	// which is much the cheaper. From the next frame.
+	virtual void SetFineOcclusion(bool enabled) = 0;
+
+	virtual bool GetFineOcclusion() const = 0;
 
 	// Hair as a close-up in a cinematic has it, and not as everyday, which is much the cheaper: every
 	// strand takes its own rays, and the faintest are drawn (docs/rendering.md, "Two qualities of

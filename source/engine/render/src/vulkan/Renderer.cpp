@@ -969,6 +969,8 @@ void Renderer::CreatePassList()
 	m_depthCopyResource = m_passes.AddImage("depth-copy");
 	m_stencilCopyResource = m_passes.AddImage("stencil-copy");
 	m_accessResource = m_passes.AddImage("ambient-access");
+	m_halfAccessResource = m_passes.AddImage("ambient-access-half");
+	m_halfAccessBlurredResource = m_passes.AddImage("ambient-access-half-blurred");
 	m_accessBlurredResource = m_passes.AddImage("ambient-access-blurred");
 	m_hdrResource = m_passes.AddImage("hdr");
 	m_opaqueCopyResource = m_passes.AddImage("opaque-copy");
@@ -1154,22 +1156,30 @@ void Renderer::CreatePassList()
 
 	// Ambient occlusion, before the opaque pass shades: the prepass's depth and normals read, and the
 	// result blurred. Recorded in a frame that has it on. By rays it reads each pixel's
-	// draw too, for how far its triangles stray.
+	// draw too, for how far its triangles stray. Everyday it is of half the frame's size.
 	std::vector<PassUse> ssaoUses{
 	    {m_depthResource, Usage::SampledFragment},
 	    {m_normalsResource, Usage::SampledFragment},
 	    {m_canopyResource, Usage::SampledFragment},
-	    {m_accessResource, Usage::ColorAttachment}};
+	    {m_accessResource, Usage::ColorAttachment},
+	    {m_halfAccessResource, Usage::ColorAttachment}};
 	if (m_rayOcclusion)
 	{
 		ssaoUses.push_back({m_objectIdsResource, Usage::SampledFragment});
 		ssaoUses.push_back({m_structuresResource, Usage::StructuresReadFragment});
 	}
 	m_ssaoPass = m_passes.AddPass("ambient-occlusion", PassKind::Graphics, std::move(ssaoUses));
+	m_ssaoHalfBlurPass = m_passes.AddPass(
+	    "ambient-occlusion-half-blur", PassKind::Graphics,
+	    {{m_normalsResource, Usage::SampledFragment},
+	     {m_halfAccessResource, Usage::SampledFragment},
+	     {m_halfAccessBlurredResource, Usage::ColorAttachment}});
 	m_ssaoBlurPass = m_passes.AddPass(
 	    "ambient-occlusion-blur", PassKind::Graphics,
 	    {{m_depthResource, Usage::SampledFragment},
+	     {m_normalsResource, Usage::SampledFragment},
 	     {m_accessResource, Usage::SampledFragment},
+	     {m_halfAccessBlurredResource, Usage::SampledFragment},
 	     {m_accessBlurredResource, Usage::ColorAttachment}});
 
 	// The light by probes on what the opaque pass shades, at half size, into two images that the frame
@@ -1763,6 +1773,11 @@ void Renderer::CreateTargets()
 		    m_pView->targets.bloomExtents[level], kHdrFormat, kRenderedAndRead,
 		    "bloom-" + std::to_string(level + 1));
 	}
+	m_pView->targets.halfAccess = target(
+	    m_pView->targets.bloomExtents[0], kHalfAccessFormat, kRenderedAndRead, "ambient-access-half");
+	m_pView->targets.halfAccessBlurred = target(
+	    m_pView->targets.bloomExtents[0], kHalfAccessFormat, kRenderedAndRead,
+	    "ambient-access-half-blurred");
 	for (std::uint32_t index = 0; index < 2; ++index)
 		m_pView->targets.flood[index] =
 		    target(extent, kSeedFormat, kRenderedAndRead, index == 0 ? "flood-a" : "flood-b");
@@ -2315,6 +2330,10 @@ void Renderer::WritePostSets()
 		    {kPostSsao, 2, m_pView->targets.objectIds.view, false},
 		    {kPostSsaoBlur, 0, m_pView->targets.access.view, false},
 		    {kPostSsaoBlur, 1, m_pView->targets.depthSampleView, false},
+		    {kPostSsaoBlur, 2, m_pView->targets.normals.view, false},
+		    {kPostSsaoBlur, 3, m_pView->targets.halfAccessBlurred.view, false},
+		    {kPostSsaoHalfBlur, 2, m_pView->targets.normals.view, false},
+		    {kPostSsaoHalfBlur, 3, m_pView->targets.halfAccess.view, false},
 		    {kPostOutlineSeed, 0, m_pView->targets.objectIds.view, false},
 		    {kPostFloodFromFirst, 0, m_pView->targets.flood[0].view, false},
 		    {kPostFloodFromSecond, 0, m_pView->targets.flood[1].view, false},
@@ -2708,6 +2727,11 @@ void Renderer::CreatePipelines()
 	post.colorFormat = kAccessFormat;
 	m_ssaoPipeline = m_pPipelines->Ask({"ssao", post, m_postLayout});
 	m_ssaoBlurPipeline = m_pPipelines->Ask({"ssao_blur", post, m_postLayout});
+	m_ssaoSpreadPipeline = m_pPipelines->Ask({"ssao_spread", post, m_postLayout});
+	RenderState halfSsao = post;
+	halfSsao.colorFormat = kHalfAccessFormat;
+	m_halfSsaoPipeline = m_pPipelines->Ask({"ssao_half", halfSsao, m_postLayout});
+	m_halfSsaoBlurPipeline = m_pPipelines->Ask({"ssao_half_blur", halfSsao, m_postLayout});
 	if (m_pRays)
 	{
 		RenderState probeLight = post;
@@ -2716,8 +2740,12 @@ void Renderer::CreatePipelines()
 		m_probeLightPipeline = m_pPipelines->Ask({"probe_light", probeLight, m_postLayout});
 	}
 	if (m_rayOcclusion)
+	{
 		m_raySsaoPipeline =
 		    m_pPipelines->Ask({std::string{"ssao"} + kRayVariantSuffix, post, m_rayPostLayout});
+		m_halfRaySsaoPipeline = m_pPipelines->Ask(
+		    {std::string{"ssao_half"} + kRayVariantSuffix, halfSsao, m_rayPostLayout});
+	}
 	if (m_softShadows)
 	{
 		m_shadowBlurPipeline = m_pPipelines->Ask({"shadow_blur", post, m_postLayout});
@@ -5463,7 +5491,7 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 		report(
 		    m_occlusionBy, "ambient occlusion",
 		    m_pView->frameRayOcclusion
-		        ? "by rays"
+		        ? m_fineOcclusion ? "by rays" : "by rays, at half size"
 		        : "by the screen's depth: " +
 		              (m_halves ? std::string{"the window is in halves"} : m_paths.rayOcclusion.why));
 }
@@ -6407,6 +6435,10 @@ std::vector<BoundResource> Renderer::BoundResources(uint32_t imageIndex) const
 	bound[m_stencilCopyResource.index] = {
 	    m_pView->targets.depthCopy.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
 	bound[m_accessResource.index] = {m_pView->targets.access.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_halfAccessResource.index] = {
+	    m_pView->targets.halfAccess.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_halfAccessBlurredResource.index] = {
+	    m_pView->targets.halfAccessBlurred.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_accessBlurredResource.index] = {
 	    m_pView->targets.accessBlurred.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
@@ -6614,10 +6646,10 @@ void Renderer::RecordPasses(
 		}
 		else if (planned.pass == m_debrisReadbackPass)
 			RecordDebrisReadback(frame, commandBuffer);
-		else if (planned.pass == m_ssaoPass)
-			RecordAmbientOcclusion(viewFrame, commandBuffer, false);
-		else if (planned.pass == m_ssaoBlurPass)
-			RecordAmbientOcclusion(viewFrame, commandBuffer, true);
+		else if (
+		    planned.pass == m_ssaoPass || planned.pass == m_ssaoHalfBlurPass ||
+		    planned.pass == m_ssaoBlurPass)
+			RecordAmbientOcclusion(viewFrame, commandBuffer, planned.pass);
 		else if (planned.pass == m_probeLightPass)
 			RecordProbeLight(viewFrame, commandBuffer);
 		else if (planned.pass == m_opaquePass)
@@ -8040,16 +8072,41 @@ void Renderer::RecordCanopy(const FrameData &frame, VkCommandBuffer commandBuffe
 
 
 void Renderer::RecordAmbientOcclusion(
-    const ViewFrame &frame, VkCommandBuffer commandBuffer, bool blur) const
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const
 {
-	if (!m_pView->frameAmbientOcclusion)
+	if (!m_pView->frameAmbientOcclusion || (passIndex == m_ssaoHalfBlurPass && m_fineOcclusion))
 		return;
 	FullscreenPass pass;
-	pass.target = blur ? m_pView->targets.accessBlurred.view : m_pView->targets.access.view;
 	pass.extent = m_pView->targets.extent;
-	pass.rays = m_pView->frameRayOcclusion && !blur;
-	pass.pipeline = blur ? m_ssaoBlurPipeline : pass.rays ? m_raySsaoPipeline : m_ssaoPipeline;
-	pass.set = blur ? kPostSsaoBlur : kPostSsao;
+	if (passIndex == m_ssaoBlurPass)
+	{
+		pass.target = m_pView->targets.accessBlurred.view;
+		pass.pipeline = m_fineOcclusion ? m_ssaoBlurPipeline : m_ssaoSpreadPipeline;
+		pass.set = kPostSsaoBlur;
+	}
+	else if (passIndex == m_ssaoHalfBlurPass)
+	{
+		pass.target = m_pView->targets.halfAccessBlurred.view;
+		pass.extent = m_pView->targets.bloomExtents[0];
+		pass.pipeline = m_halfSsaoBlurPipeline;
+		pass.set = kPostSsaoHalfBlur;
+	}
+	else
+	{
+		pass.rays = m_pView->frameRayOcclusion;
+		pass.set = kPostSsao;
+		if (m_fineOcclusion)
+		{
+			pass.target = m_pView->targets.access.view;
+			pass.pipeline = pass.rays ? m_raySsaoPipeline : m_ssaoPipeline;
+		}
+		else
+		{
+			pass.target = m_pView->targets.halfAccess.view;
+			pass.extent = m_pView->targets.bloomExtents[0];
+			pass.pipeline = pass.rays ? m_halfRaySsaoPipeline : m_halfSsaoPipeline;
+		}
+	}
 	pass.first = {kAoRadius, kAoIntensity, kAoDistance, 0.0f};
 	pass.second = {kPixelCentre - m_pView->jitter, 0.0f, 0.0f};
 	RecordFullscreen(frame, commandBuffer, pass);

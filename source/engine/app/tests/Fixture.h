@@ -150,6 +150,18 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetFineOcclusion(bool enabled) override
+	{
+		fineOcclusion = enabled;
+	}
+
+
+	bool GetFineOcclusion() const override
+	{
+		return fineOcclusion;
+	}
+
+
 	void SetFineSmoke(bool enabled) override
 	{
 		fineSmoke = enabled;
@@ -382,6 +394,7 @@ class QuietRenderer final : public Render::IRenderer
 		SetVsync(options.vsync.value_or(Render::Vsync::Mailbox));
 		state.fullscreen = options.fullscreen;
 		cinematicHair = options.cinematicHair;
+		fineOcclusion = options.fineOcclusion;
 		fineSmoke = options.fineSmoke;
 		plants = options.plants;
 		probeUpdates = options.probeUpdates;
@@ -483,6 +496,7 @@ class QuietRenderer final : public Render::IRenderer
 	Render::RenderPaths made;
 	Render::RenderPaths drawn;
 	bool cinematicHair{false};
+	bool fineOcclusion{false};
 	bool fineSmoke{false};
 	Render::PlantDetail plants{Render::PlantDetail::Off};
 	Render::ProbeUpdates probeUpdates{Render::ProbeUpdates::Off};

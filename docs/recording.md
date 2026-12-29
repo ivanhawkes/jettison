@@ -145,7 +145,7 @@ What was written until then may look whole and is not: the exit status says so, 
 ## At its best
 
 `--best` turns on, in any run, what is otherwise chosen for a frame rate: shadows, ambient occlusion and reflections by rays,
-soft shadows, glossy reflections and a room's [bounced light](rendering.md#probes-follow) at `high`, cinematic hair, fine smoke, a level of detail's error held to a quarter of a pixel
+soft shadows, glossy reflections and a room's [bounced light](rendering.md#probes-follow) at `high`, [fine ambient occlusion](rendering-effects.md#two-levels-of-ambient-occlusion), cinematic hair, fine smoke, a level of detail's error held to a quarter of a pixel
 (`kBestLodThreshold`), and 4 GiB for geometry and 6 GiB for textures. What a flag of its own says stands over it.
 
 At 3840 x 2160 on a card of 16 GB the test content's station kit, its polished interior and the ground sample each draw so, at 2.4 GiB with sixteen

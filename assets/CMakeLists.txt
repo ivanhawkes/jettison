@@ -80,6 +80,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/skin_lut.frag
 	shaders/ssao.frag
 	shaders/ssao_blur.frag
+	shaders/ssao_spread.frag
 	shaders/still_things.comp
 	shaders/temporal.frag
 	shaders/temporal_depths.comp
@@ -236,6 +237,12 @@ endforeach()
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/ssao.frag OUTPUT shaders/ssao_rays.frag DEFINES RAY_QUERY)
 jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/ssao.frag OUTPUT shaders/ssao_half.frag DEFINES HALF_SIZE)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/ssao.frag OUTPUT shaders/ssao_half_rays.frag DEFINES RAY_QUERY HALF_SIZE)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/ssao_spread.frag OUTPUT shaders/ssao_half_blur.frag DEFINES HALF_SIZE)
+jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/shafts_light.comp OUTPUT shaders/shafts_light_rays.comp DEFINES RAY_QUERY)
 # The soft shadows' passes again for a lamp's, which differ from the sun's.
 foreach(program IN ITEMS shadow_rays shadow_history shadow_blur)
@@ -290,7 +297,8 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle_picture.frag OUTPUT shaders/particle_picture_lens.frag DEFINES LENS_LAYER)
 # Every full-screen program's vertex stage is the one triangle.
 foreach(program IN ITEMS output output_mean frame_mean sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
-		prefilter_irradiance ssao ssao_rays ssao_blur probe_light bloom_down bloom_up outline_seed outline_flood outlines
+		prefilter_irradiance ssao ssao_rays ssao_half ssao_half_rays ssao_half_blur ssao_blur ssao_spread probe_light
+		bloom_down bloom_up outline_seed outline_flood outlines
 		depth_of_field depth_of_field_circles depth_of_field_mix
 		depth_of_field_tiles overlay_filter rays_view screen_picture outlines_motion temporal shadow_rays shadow_change
 		shadow_history shadow_blur shadow_rays_lamp shadow_history_lamp shadow_blur_lamp glossy_change

@@ -1213,6 +1213,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   ([measured](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md#as-built)). Directions
   that change by the frame would crawl until something accumulates them
   ([J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md)). [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
+- **Everyday, ambient occlusion is found for one pixel in four and spread by the plane of each pixel's surface** (2026-12-30, J25), fine for every pixel with `render.fineOcclusion`: 0.18 to 0.52 ms at 2560 x 1440 on the RTX 5070 Ti where it was 0.44 to 1.65. Rejected: the same pixel of
+  every four, by which a seam came out as dashes; weighing by depth alone, which lights the gaps between boards. Keeping it from frame to frame was not tried: it risks trailing behind what moves, and half
+  the size saved most of it. [Two levels](rendering-effects.md#two-levels-of-ambient-occlusion)
 - **Every other occlusion ray passes an everyday plant by, and the rest count it twice** (2026-12-30, J205), and its own
   pixels take the screen's samples: with rays alone five pot plants took 1.4 ms over the whole view at 2560 x 1440 on the
   5060 Ti, and so they take nothing, the view's mean brightness within 0.1%. Rejected: passed by for all, which was 0.3 ms

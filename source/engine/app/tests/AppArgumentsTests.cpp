@@ -128,6 +128,7 @@ TEST_CASE("a run at its best has every costly part on, but what a flag of its ow
 	CHECK(best->rayReflections == true);
 	CHECK(best->softShadows == true);
 	CHECK(best->ambientOcclusion == true);
+	CHECK(best->fineOcclusion == true);
 	CHECK(best->cinematicHair == true);
 	CHECK(best->fineSmoke == true);
 	CHECK(best->glossyReflections == Jettison::Render::GlossyReflections::High);
@@ -194,6 +195,10 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK_FALSE(defaults->lightShafts);
 	CHECK(Parse({"--light-shafts", "on"})->lightShafts == Jettison::Render::LightShafts::On);
 	CHECK_FALSE(Parse({"--light-shafts", "some"}));
+
+	CHECK_FALSE(defaults->fineOcclusion);
+	CHECK(Parse({"--fine-occlusion"})->fineOcclusion == true);
+	CHECK(Parse({"--no-fine-occlusion"})->fineOcclusion == false);
 
 	CHECK_FALSE(defaults->cinematicHair);
 	CHECK(Parse({"--cinematic-hair"})->cinematicHair == true);

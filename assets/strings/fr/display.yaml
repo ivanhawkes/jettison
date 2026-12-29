@@ -11,6 +11,7 @@ display:
     ray_reflections: "Reflets en ray tracing"
     soft_shadows: "Ombres douces"
     glossy_reflections: "Reflets satinés"
+    fine_occlusion: "Occlusion ambiante détaillée"
     cinematic_hair: "Cheveux cinématiques"
     fine_smoke: "Fumée détaillée"
     plants: "Végétation"

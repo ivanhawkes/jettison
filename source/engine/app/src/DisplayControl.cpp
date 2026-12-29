@@ -133,6 +133,7 @@ constexpr std::array kRules{
         .name = "display.setting.glossy_reflections",
         .kind = Kind::Glossy,
         .path = &Render::RenderPaths::glossyReflections},
+    Rule{.key = kFineOcclusionKey, .name = "display.setting.fine_occlusion", .standard = kOff},
     Rule{.key = kCinematicHairKey, .name = "display.setting.cinematic_hair", .standard = kOff},
     Rule{.key = kFineSmokeKey, .name = "display.setting.fine_smoke", .standard = kOff},
     Rule{
@@ -389,6 +390,8 @@ std::optional<std::string> DisplayControl::Held(std::string_view key) const
 		           ? std::optional{NameOf(
 		                 Render::kGlossyReflectionsNames, *m_arguments.glossyReflections)}
 		           : std::nullopt;
+	if (key == kFineOcclusionKey)
+		return either(m_arguments.fineOcclusion);
 	if (key == kCinematicHairKey)
 		return either(m_arguments.cinematicHair);
 	if (key == kFineSmokeKey)
@@ -479,6 +482,7 @@ void DisplayControl::Fill(Render::RendererOptions &options) const
 	options.fullscreen = AskedSwitch(kFullscreenKey).value_or(false);
 	if (const std::optional<std::string> vsync = Asked(kVsyncKey))
 		options.vsync = Named(kVsyncNames, *vsync);
+	options.fineOcclusion = AskedSwitch(kFineOcclusionKey).value_or(false);
 	options.cinematicHair = AskedSwitch(kCinematicHairKey).value_or(false);
 	options.fineSmoke = AskedSwitch(kFineSmokeKey).value_or(false);
 	options.plants =
@@ -699,6 +703,8 @@ std::string DisplayControl::Set(
 	}
 	else if (rule->path != nullptr)
 		renderer.SetPaths(Paths());
+	else if (key == kFineOcclusionKey)
+		renderer.SetFineOcclusion(*AskedSwitch(key));
 	else if (key == kCinematicHairKey)
 		renderer.SetCinematicHair(*AskedSwitch(key));
 	else if (key == kFineSmokeKey)

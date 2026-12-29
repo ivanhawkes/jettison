@@ -142,6 +142,7 @@ class Renderer : private GradeTables
 
 	// The ambient access the ambient occlusion passes leave, and the jump flood's nearest seeds.
 	static constexpr VkFormat kAccessFormat = VK_FORMAT_R8_UNORM;
+	static constexpr VkFormat kHalfAccessFormat = VK_FORMAT_R32_UINT;
 	static constexpr VkFormat kSeedFormat = VK_FORMAT_R16G16_UINT;
 
 	// Canopy's texels.
@@ -422,6 +423,17 @@ class Renderer : private GradeTables
 	bool GetAmbientOcclusion() const
 	{
 		return m_ambientOcclusion;
+	}
+
+	// IRenderer::SetFineOcclusion.
+	void SetFineOcclusion(bool enabled)
+	{
+		m_fineOcclusion = enabled;
+	}
+
+	bool GetFineOcclusion() const
+	{
+		return m_fineOcclusion;
 	}
 
 	// IRenderer::SetCinematicHair.
@@ -1206,7 +1218,9 @@ class Renderer : private GradeTables
 
 	void RecordCanopy(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
-	void RecordAmbientOcclusion(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool blur) const;
+	// One of ambient occlusion's passes, in a frame that has it at the level that pass is of.
+	void RecordAmbientOcclusion(
+	    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const;
 
 	void RecordProbeLight(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
@@ -1426,10 +1440,14 @@ class Renderer : private GradeTables
 	RenderState m_plantState;
 	PipelineRef m_ssaoPipeline;
 	PipelineRef m_ssaoBlurPipeline;
+	PipelineRef m_halfSsaoPipeline;
+	PipelineRef m_halfSsaoBlurPipeline;
+	PipelineRef m_ssaoSpreadPipeline;
 	PipelineRef m_probeLightPipeline;
 
 	// Where ambient occlusion may be traced.
 	PipelineRef m_raySsaoPipeline;
+	PipelineRef m_halfRaySsaoPipeline;
 	PipelineRef m_bloomDownPipeline;
 	PipelineRef m_bloomUpPipeline;
 	PipelineRef m_outlineSeedPipeline;
@@ -1553,6 +1571,7 @@ class Renderer : private GradeTables
 	std::uint64_t m_geometryBudget{0};
 	std::uint64_t m_textureBudget{0};
 	bool m_ambientOcclusion{true};
+	bool m_fineOcclusion{false};
 	bool m_cinematicHair{false};
 	bool m_fineSmoke{false};
 	PlantDetail m_plantDetail{PlantDetail::On};
@@ -1727,6 +1746,8 @@ class Renderer : private GradeTables
 	PassResource m_depthCopyResource;
 	PassResource m_stencilCopyResource;
 	PassResource m_accessResource;
+	PassResource m_halfAccessResource;
+	PassResource m_halfAccessBlurredResource;
 	PassResource m_accessBlurredResource;
 	std::array<PassResource, kBloomLevelCount> m_bloomResources{};
 	std::array<PassResource, 2> m_floodResources{};
@@ -1764,6 +1785,7 @@ class Renderer : private GradeTables
 	uint32_t m_transparentPass{0};
 	uint32_t m_softTransparentPass{0};
 	uint32_t m_ssaoPass{0};
+	uint32_t m_ssaoHalfBlurPass{0};
 	uint32_t m_ssaoBlurPass{0};
 	std::array<uint32_t, kBloomLevelCount> m_bloomDownPasses{};
 

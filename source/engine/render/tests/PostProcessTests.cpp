@@ -291,6 +291,22 @@ TEST_CASE("Post: the blur keeps to a surface, and specular occlusion leaves the 
 	CHECK(Glsl::AoBlurWeight(10.0f, 10.0f) == 1.0f);
 	CHECK(Glsl::AoBlurWeight(10.0f, 10.2f) > 0.5f);
 	CHECK(Glsl::AoBlurWeight(10.0f, 11.0f) == 0.0f);
+
+	// Spread from the half size it goes by how far off the pixel's plane a neighbour is, whose own is
+	// all but alone beside another's, and of two that are both of others the nearer counts.
+	CHECK(Glsl::AoSpreadWeight(0.0f) == 1.0f);
+	CHECK(Glsl::AoSpreadWeight(1.0f) > 0.9f);
+	CHECK(Glsl::AoSpreadWeight(-20.0f) < 1e-3f);
+	CHECK(Glsl::AoSpreadWeight(20.0f) > 10.0f * Glsl::AoSpreadWeight(40.0f));
+
+	// What a texel of the half size keeps comes out of its 32 bits, and no surface is taken for the
+	// sky.
+	const auto seen = Glsl::AoSeen(0.4f, 123.4f, 2u);
+	CHECK(Glsl::AoSeenAccess(seen) == doctest::Approx(0.4f).epsilon(1e-6));
+	CHECK(Glsl::AoSeenDepth(seen) == doctest::Approx(123.4f).epsilon(1e-4));
+	CHECK(Glsl::AoSeenPixel(seen) == glm::ivec2{0, 1});
+	CHECK(Glsl::AoSeen(0.0f, 0.1f, 0u) != 0u);
+
 	CHECK(Glsl::SpecularAccess(0.7f, 1.0f, 0.5f) == doctest::Approx(1.0f));
 	CHECK(Glsl::SpecularAccess(0.7f, 0.0f, 1.0f) == doctest::Approx(0.0f).epsilon(0.01));
 

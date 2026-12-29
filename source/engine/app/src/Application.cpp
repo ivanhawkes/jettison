@@ -2833,7 +2833,12 @@ void Application::DrawRendererPanel()
 	if (ImGui::Checkbox("Ambient occlusion", &occlusion))
 		m_pRenderer->SetAmbientOcclusion(occlusion);
 	if (occlusion)
+	{
 		ImGui::Text("Ambient occlusion by %s", stats.rayOcclusion ? "rays" : "the screen's depth");
+		bool fine = m_pRenderer->GetFineOcclusion();
+		if (ImGui::Checkbox("Of every pixel, not one in four", &fine))
+			m_pRenderer->SetFineOcclusion(fine);
+	}
 	ImGui::Text(
 	    "Exposure value %.2f%s", static_cast<double>(stats.exposureValue),
 	    m_heldExposure ? ", held (exposure auto lets it go)" : "");

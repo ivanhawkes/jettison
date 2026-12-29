@@ -75,6 +75,7 @@ class VulkanRenderer final : public IRenderer
 		m_pRenderer->SetRayCheck(m_options.rayCheck);
 		m_pRenderer->SetAmbientOcclusion(
 		    m_options.ambientOcclusion.value_or(!m_pDeviceContext->IsCpu()));
+		m_pRenderer->SetFineOcclusion(m_options.fineOcclusion);
 		m_pRenderer->SetCinematicHair(m_options.cinematicHair);
 		m_pRenderer->SetFineSmoke(m_options.fineSmoke);
 		m_pRenderer->SetPlants(m_options.plants);
@@ -242,6 +243,18 @@ class VulkanRenderer final : public IRenderer
 	bool GetCinematicHair() const override
 	{
 		return m_pRenderer->GetCinematicHair();
+	}
+
+
+	void SetFineOcclusion(bool enabled) override
+	{
+		m_pRenderer->SetFineOcclusion(enabled);
+	}
+
+
+	bool GetFineOcclusion() const override
+	{
+		return m_pRenderer->GetFineOcclusion();
 	}
 
 

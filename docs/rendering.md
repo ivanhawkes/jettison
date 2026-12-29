@@ -108,7 +108,7 @@ flowchart TD
     lights["cluster-lights"]
     particles["particles"]
     shafts["light-shafts<br/>(a haze lit)"]
-    ao["ambient-occlusion, -blur"]
+    ao["ambient-occlusion,<br/>-half-blur, -blur"]
     opaque["opaque: surfaces, sky, air,<br/>transparent draws"]
     copy["opaque-copy, transparent<br/>(a refracting frame);<br/>soft-transparent (a soft frame)"]
     bloom["bloom-down, bloom-up"]
@@ -156,7 +156,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    ([particles that land](rendering-effects.md#particles-that-land)), and then **`debris-prepass`** (graphics), which lays the depth of any
    [debris](rendering-effects.md#debris). In a frame with [light shafts](#light-shafts), **`light-shafts`** (compute) then lights the haze, in a
    grid of its own.
-9. **`canopy`** (transfer), in a frame with trees: [the leaves over each place](#light-under-trees) copied to their image. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
+9. **`canopy`** (transfer), in a frame with trees: [the leaves over each place](#light-under-trees) copied to their image. **`ambient-occlusion`**, **`ambient-occlusion-half-blur`** at [the everyday level](rendering-effects.md#two-levels-of-ambient-occlusion), **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
    each pixel, from the prepass's depth and normals, [by rays](rendering-effects.md#ambient-occlusion-by-rays)
    where the frame traces them. Where [soft shadows](#soft-shadows) are on, **`shadow-rays`** to **`shadow-blur`**
    (graphics) then leave the sun's, and **`lamp-shadow-rays`** to **`lamp-shadow-blur`** [a lamp's](#soft-shadows-by-a-lamp).

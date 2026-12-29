@@ -14,6 +14,7 @@ display:
     ray_reflections: "Ray-traced reflections"
     soft_shadows: "Soft shadows"
     glossy_reflections: "Glossy reflections"
+    fine_occlusion: "Fine ambient occlusion"
     cinematic_hair: "Cinematic hair"
     fine_smoke: "Fine smoke"
     plants: "Plants"

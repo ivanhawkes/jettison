@@ -52,6 +52,7 @@ struct Target
 enum PostSet : std::uint32_t
 {
 	kPostSsao,
+	kPostSsaoHalfBlur,
 	kPostSsaoBlur,
 	kPostBloomDown,
 	kPostBloomUp = kPostBloomDown + kBloomLevels,
@@ -128,8 +129,11 @@ struct Targets
 	// Its depth alone, which depth of field and the soft particles read.
 	Owned<VkImageView> depthCopySampleView;
 
-	// Ambient access, before and after its blur.
+	// Ambient access, before and after its blur, and at half size (post.glsl's AoSeen) in place of the
+	// first.
 	Target access;
+	Target halfAccess;
+	Target halfAccessBlurred;
 	Target accessBlurred;
 
 	// The soft shadows': the frame's rays, the tiles about them, what each frame in flight leaves

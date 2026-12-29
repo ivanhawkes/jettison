@@ -149,6 +149,11 @@ struct AppArguments
 	// (Render::PathSettings::glossyReflections).
 	std::optional<Render::GlossyReflections> glossyReflections;
 
+	// Ambient occlusion found for every pixel or for one in four (--fine-occlusion,
+	// --no-fine-occlusion), over the setting render.fineOcclusion; empty for the setting's
+	// (Render::IRenderer::SetFineOcclusion).
+	std::optional<bool> fineOcclusion;
+
 	// Hair at its best or everyday (--cinematic-hair, --no-cinematic-hair), over the setting
 	// render.cinematicHair; empty for the setting's (Render::IRenderer::SetCinematicHair).
 	std::optional<bool> cinematicHair;

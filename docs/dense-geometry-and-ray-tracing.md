@@ -829,7 +829,7 @@ RTX 5060 Ti at 1920 x 1080, about 4.4 ms more with all of them on. These are tar
 | Acceleration-structure upkeep (refits, TLAS of 10,000 instances) | 0.5 ms | 0.15 ms for 10,012 instances (0.14) |
 | Sun shadows | 0.5 ms | The frame 0.08 to 0.59 ms shorter by rays than by the cascades, structures included (from 0.02 longer to 0.24 shorter) |
 | Local shadows, 8 shadowed lights in view | 0.75 ms | 0.28 ms for 12 lights, and 0.05 for the structures (0.14 and 0.05) |
-| Ambient occlusion | 1.1 ms, 0.75 until it was measured ([decided](decisions.md#rendering)) | 0.02 to 1.03 ms by the scene (0.01 to 0.52) |
+| Ambient occlusion | 1.1 ms, 0.75 until it was measured ([decided](decisions.md#rendering)) | 0.02 to 1.03 ms by the scene (0.01 to 0.52), found for every pixel; everyday it is now [for one in four](rendering-effects.md#two-levels-of-ambient-occlusion) |
 | Sharp reflections | 1.5 ms | 0.01 to 0.37 ms by the scene (0.01 to 0.20) |
 | Glossy reflections, `on`, at 1440p | 2 ms in a room, 1 ms elsewhere | 0.19 to 1.86 ms by the scene (0.14 to 1.03); `high`, with no target, 0.52 to 5.33 (0.39 to 2.88) |
 
@@ -896,7 +896,7 @@ order, logging each step with the model's name:
 | [J19](kanban/03-done/content-and-mods/p2-ft-j19-a-pack-signed-as-a-whole.md) | Cooked files are signed with the pack; nothing new. |
 | [J20](kanban/03-done/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md) | Skinned draws stay on the indexed path. Its clip-events and cross-fade rows moved to the characters track |
 | [J24](kanban/03-done/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Transparent draws stay out of the TLAS; the tinted shadow, moved to [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md), would be the first any-hit shader. |
-| [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) | J46 changes how ambient occlusion samples, not whether it runs at half size. |
+| [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) | J46 changed how ambient occlusion samples; J25 then found it for one pixel in four, by rays or by samples. |
 | [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md) | Its level-of-detail row moves to J37. Point and spot shadows come with J45 on devices with ray queries; the fallback still has none. The cook's tangents unblock its normal-mapping row. The bodies' analytic shadow test is shared with its planets' shadows row. |
 | [J28](kanban/03-done/samples/p2-ft-j28-the-ground-samples-frames-held.md) | Its reference frames are recorded again as each path switches on. |
 | [Characters](characters.md) | J42 needs J51's deform pass; J59's hair is the first non-opaque ray-query geometry |

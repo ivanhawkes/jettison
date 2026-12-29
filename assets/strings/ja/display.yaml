@@ -11,6 +11,7 @@ display:
     ray_reflections: "レイトレーシングの反射"
     soft_shadows: "ソフトシャドウ"
     glossy_reflections: "光沢のぼけた反射"
+    fine_occlusion: "きめ細かい環境遮蔽"
     cinematic_hair: "シネマティックな髪"
     fine_smoke: "きめ細かい煙"
     plants: "草木"

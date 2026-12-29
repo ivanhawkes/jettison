@@ -94,8 +94,8 @@ void TakeBest(AppArguments &arguments)
 {
 	for (std::optional<bool> *pPart :
 	     {&arguments.ambientOcclusion, &arguments.rayShadows, &arguments.rayOcclusion,
-	      &arguments.rayReflections, &arguments.softShadows, &arguments.cinematicHair,
-	      &arguments.fineSmoke})
+	      &arguments.rayReflections, &arguments.softShadows, &arguments.fineOcclusion,
+	      &arguments.cinematicHair, &arguments.fineSmoke})
 		*pPart = pPart->value_or(true);
 	if (!arguments.glossyReflections)
 		arguments.glossyReflections = Render::GlossyReflections::High;
@@ -172,7 +172,8 @@ void PrintUsage(const char *argv0)
 	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
 	             "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
 	             "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
-	             "[--[no-]cinematic-hair] [--[no-]fine-smoke] [--plants <off | on | high>] "
+	             "[--[no-]fine-occlusion] [--[no-]cinematic-hair] [--[no-]fine-smoke] [--plants <off | "
+	             "on | high>] "
 	             "[--probe-updates <off | on | high>] "
 	             "[--light-shafts <off | on | high>] "
 	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
@@ -326,6 +327,10 @@ std::optional<AppArguments> ParseAppArguments(
 			}
 			arguments.lightShafts = level->second;
 		}
+		else if (argument == "--fine-occlusion")
+			arguments.fineOcclusion = true;
+		else if (argument == "--no-fine-occlusion")
+			arguments.fineOcclusion = false;
 		else if (argument == "--cinematic-hair")
 			arguments.cinematicHair = true;
 		else if (argument == "--no-cinematic-hair")

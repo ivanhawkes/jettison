@@ -177,6 +177,46 @@ float AoBlurWeight(float depth, float neighbourDepth)
 	return max(1.0f - abs(neighbourDepth - depth) / (kAoBlurDepthTolerance * depth), 0.0f);
 }
 
+// A texel of the half size in 32 bits: the view depth without its sign and its last nine bits, which are a tenth of a
+// pixel's breadth at 1440 lines and 50 degrees, then the access in eight, and in two which of the texel's four pixels it is of.
+const uint kAoSeenDepthLost = 9u;
+const uint kAoSeenDepthAt = 10u;
+const uint kAoSeenAccessAt = 2u;
+const uint kAoSeenAccessMost = 255u;
+
+uint AoSeen(float access, float depth, uint picked)
+{
+	uint kept = floatBitsToUint(depth) >> kAoSeenDepthLost;
+	return (kept << kAoSeenDepthAt) | (uint(access * float(kAoSeenAccessMost) + 0.5f) << kAoSeenAccessAt) |
+	       picked;
+}
+
+float AoSeenDepth(uint seen)
+{
+	return uintBitsToFloat((seen >> kAoSeenDepthAt) << kAoSeenDepthLost);
+}
+
+float AoSeenAccess(uint seen)
+{
+	return float((seen >> kAoSeenAccessAt) & kAoSeenAccessMost) / float(kAoSeenAccessMost);
+}
+
+// Which of the texel's two by two pixels.
+ivec2 AoSeenPixel(uint seen)
+{
+	return ivec2(int(seen & 1u), int((seen >> 1u) & 1u));
+}
+
+// How much a texel of the half size counts for a pixel, by how far its surface is off the plane of the pixel's, in the breadths a
+// pixel has there. It is never nothing, so that a pixel none lies near, as a wire's, has that of the nearest.
+const float kAoSpreadReach = 2.0f;
+
+float AoSpreadWeight(float pixelsOff)
+{
+	float off = pixelsOff / kAoSpreadReach;
+	return 1.0f / (1.0f + off * off * off * off);
+}
+
 // Jimenez's chain (Next Generation Post Processing in Call of Duty: Advanced Warfare, 2014): each
 // level is the one above it filtered down by thirteen bilinear taps, as five overlapping 4 x 4 boxes,
 // and on the way back up each level adds the one below it, filtered up by a tent. The first level

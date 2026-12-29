@@ -38,7 +38,7 @@ does not need stays in the plan, and the depth prepass are in
 flowchart LR
     prepass["depth-prepass<br/>depth, normals, object IDs"]
     particles["particles<br/>(compute: step the pool,<br/>sort the smoky emitters)"]
-    ao["ambient-occlusion<br/>and -blur"]
+    ao["ambient-occlusion,<br/>-half-blur and -blur"]
     opaque["opaque<br/>surfaces, sky, air,<br/>then transparent draws"]
     copy["opaque-copy<br/>(a refracting frame)"]
     transparent["transparent or soft-transparent<br/>(a refracting or soft frame)"]
@@ -605,7 +605,7 @@ prepass's depth and view-space normals.
 | Samples per pixel | 12, on a spiral of 7 turns |
 | Reach | 2 m (`kAoRadius`), falling off to nothing there |
 | Per-pixel turn | One of 16, in a 4 × 4 pattern the blur averages out |
-| Blur | Neighbours weighted by how near their depth is, so it keeps to a surface |
+| Blur | Neighbours weighted by how near their depth is, so it keeps to a surface; at half size, by how near they lie to its plane |
 | Cut-off | No occlusion where 2 m spans under three pixels, or past 1 km (`kAoDistance`), fading over the last fifth |
 
 Transparent draws and particles are not occluded: the image is of the opaque surfaces. A
@@ -621,6 +621,33 @@ where the prepass it needs costs too much
 ([decided](decisions.md#transparency-particles-and-post-processing)). `--ambient-occlusion` and
 `--no-ambient-occlusion` override the default, and the dev tools switch it live
 (`IRenderer::SetAmbientOcclusion`).
+
+#### Two levels of ambient occlusion
+
+By rays or by samples (J25). **Everyday** it is found for one pixel in each two by two and spread over them all. **Fine**, by `render.fineOcclusion` or `--fine-occlusion`, as `--best` and films have it, it is found for every pixel.
+
+- **The half size** is `ssao.frag` built with `HALF_SIZE`. A texel takes the nearest of its four pixels and the furthest by turns, as [the light by probes](rendering.md#rooms-lit-by-probes) does, so that of two surfaces that meet each has a place near by: with
+  the same pixel of every four, a seam a pixel wide came out as dashes. It keeps the depth, the access and which pixel it was in 32 bits (`AoSeen`).
+- **The spread** (`ssao_spread.frag`) is in two passes. `ambient-occlusion-half-blur`, still at half size, takes the mean of the texels about each, over which the pattern repeats. `ambient-occlusion-blur` then gives each pixel its own out of the four about it. In one
+  pass at the full size it took over twice as long.
+- **The surfaces are kept apart** by weighing each texel by how far its surface is off the plane of the pixel's own, in breadths of a pixel (`AoSpreadWeight`). So a gap between two boards stays dark, and what is before a wall takes nothing from it. A pixel with none near its plane, as a wire's, has the nearest's.
+- **Nothing is kept from frame to frame,** so nothing trails behind what moves, and a still camera's image is still.
+- **What it loses** is detail finer than some four pixels: a groove a pixel wide in a panel is fainter.
+
+Occlusion's passes and the whole frame, in ms at 2560 x 1440 in Release, everyday against fine (2026-12-30). On the RTX 5070 Ti they are medians of three runs of 300 frames; on the 5060 Ti the corridor by rays is too, and the rest are one run each, so rough.
+The rooms are `scene/two-rooms.yaml`.
+
+| View | 5070 Ti: occlusion | Frame | Frame without | 5060 Ti: occlusion | Frame | Frame without |
+| --- | --- | --- | --- | --- | --- | --- |
+| The corridor, by rays | 0.52, fine 1.65 | 3.42, fine 4.55 | 2.92 | 0.98, fine 3.24 | 6.29, fine 8.56 | 5.34 |
+| The lounge, by rays | 0.30, fine 0.80 | 7.51, fine 8.01 | 7.21 | | | |
+| The lounge's plants, by rays | 0.37, fine 1.04 | 6.61, fine 7.31 | 6.28 | | | |
+| The ground sample, by rays | 0.22, fine 0.62 | 2.46, fine 2.86 | 2.23 | 0.43, fine 1.24 | 4.23, fine 5.05 | 3.79 |
+| Its wood | 0.26, fine 0.61 | 3.88, fine 4.24 | 3.61 | 0.46, fine 1.04 | 6.69, fine 7.28 | 6.20 |
+| The corridor, no ray tracing | 0.26, fine 0.59 | 2.12, fine 2.46 | 1.88 | 0.44, fine 0.97 | 3.79, fine 4.34 | 3.37 |
+| The ground sample, no ray tracing | 0.18, fine 0.44 | 2.76, fine 3.02 | 2.57 | | | |
+
+Of 255 levels, a still frame of the rooms is 0.3 to 0.8 off the fine one in the mean, and one pixel in twenty thousand at most is over 24 off. As the camera moves, a frame changes from the last no more than a fine one does.
 
 #### Ambient occlusion by rays
 
@@ -666,7 +693,7 @@ same image (J46). `ssao.frag` is built a second time with `RAY_QUERY`, as `ssao_
   than the samples' where surfaces fill the frame from close by
   ([measured](dense-geometry-and-ray-tracing.md#performance-budgets)).
 
-The reference views `post-rays`, `kit-occlusion`, `traced-occlusion` and `eye-occlusion`, each of these
+The reference views `traced-occlusion-everyday` and `traced-occlusion-everyday-rays` are of the everyday level; the rest that show the occlusion alone are fine. The views `post-rays`, `kit-occlusion`, `traced-occlusion` and `eye-occlusion`, each of these
 three with its `-rays`, are of both kinds.
 
 ### Bloom
@@ -1205,8 +1232,7 @@ canopy in each outline style's shape), which the `canopy` frame holds.
   volume is not bent again on its way out, and its thickness is the material's in metres, which a
   transform that scales the model does not scale; a local light lets through from where the surface
   is, not from where the light leaves the volume: [refraction](#refraction).
-- No pick from the object IDs; the UI is not under a mask; ambient occlusion has no cheaper
-  half-size mode: [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
+- No pick from the object IDs; the UI is not under a mask: [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
 - Depth of field blurs a pixel by one circle, so what is seen through dense smoke or a bright reflection is blurred with it, and what lies behind
   a blurred thing in front is a guess from round about it: [depth of field](#depth-of-field).
 - Rendering items not yet placed: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).

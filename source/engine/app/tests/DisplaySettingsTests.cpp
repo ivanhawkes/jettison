@@ -135,6 +135,11 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK_FALSE(run.Of(kCinematicHairKey).restart);
 	CHECK(run.Of(kCinematicHairKey).current == "true");
 
+	CHECK_FALSE(run.renderer.fineOcclusion);
+	set(kFineOcclusionKey, "true");
+	CHECK(run.renderer.fineOcclusion);
+	CHECK_FALSE(run.Of(kFineOcclusionKey).restart);
+
 	CHECK_FALSE(run.renderer.fineSmoke);
 	set(kFineSmokeKey, "true");
 	CHECK(run.renderer.fineSmoke);
@@ -189,6 +194,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(next.display.FrameLimit() == 72.5);
 	CHECK_FALSE(next.options.paths.meshlets);
 	CHECK(next.options.cinematicHair);
+	CHECK(next.options.fineOcclusion);
 	CHECK(next.options.fineSmoke);
 	CHECK(next.options.plants == Render::PlantDetail::Off);
 	CHECK(next.options.probeUpdates == Render::ProbeUpdates::Off);

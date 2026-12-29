@@ -347,17 +347,20 @@ lamps-all-count --scene $CONTENT/scene/lamps-all.yaml --run view|shadow-rays --r
 # screen's samples: the post bench as `post` has it, then the share of the ambient light alone
 # (`view occlusion`), by the one and the other. The station from close by, no darker where its flat
 # tiles' normals are bent; the skinned figures, dark where they touch the deck and with no halo; and the
-# eye close up, its lid shaded by what is behind it.
+# eye close up, its lid shaded by what is behind it. All of these are of every pixel, but the figures' again
+# as they are everyday, found for one pixel in four and spread (J25).
 post-rays --scene $CONTENT/scene/post.yaml --after-frames 120 --ambient-occlusion --ray-occlusion
-kit-occlusion --scene $CONTENT/scene/kit.yaml --run orbit|2.2|0.5|14|hab --run view|occlusion --ambient-occlusion
-kit-occlusion-rays --scene $CONTENT/scene/kit.yaml --run orbit|2.2|0.5|14|hab --run view|occlusion --ambient-occlusion --ray-occlusion
-traced-occlusion --scene $CONTENT/scene/traced.yaml --run view|occlusion --ambient-occlusion
-traced-occlusion-rays --scene $CONTENT/scene/traced.yaml --run view|occlusion --ambient-occlusion --ray-occlusion
-eye-occlusion --scene $CONTENT/scene/eye.yaml --run view|occlusion --ambient-occlusion
-eye-occlusion-rays --scene $CONTENT/scene/eye.yaml --run view|occlusion --ambient-occlusion --ray-occlusion
+kit-occlusion --scene $CONTENT/scene/kit.yaml --run orbit|2.2|0.5|14|hab --run view|occlusion --ambient-occlusion --fine-occlusion
+kit-occlusion-rays --scene $CONTENT/scene/kit.yaml --run orbit|2.2|0.5|14|hab --run view|occlusion --ambient-occlusion --ray-occlusion --fine-occlusion
+traced-occlusion --scene $CONTENT/scene/traced.yaml --run view|occlusion --ambient-occlusion --fine-occlusion
+traced-occlusion-rays --scene $CONTENT/scene/traced.yaml --run view|occlusion --ambient-occlusion --ray-occlusion --fine-occlusion
+traced-occlusion-everyday --scene $CONTENT/scene/traced.yaml --run view|occlusion --ambient-occlusion
+traced-occlusion-everyday-rays --scene $CONTENT/scene/traced.yaml --run view|occlusion --ambient-occlusion --ray-occlusion
+eye-occlusion --scene $CONTENT/scene/eye.yaml --run view|occlusion --ambient-occlusion --fine-occlusion
+eye-occlusion-rays --scene $CONTENT/scene/eye.yaml --run view|occlusion --ambient-occlusion --ray-occlusion --fine-occlusion
 # The tuft by the screen's samples and by rays between its strands.
-hair-cards-occlusion --scene $CONTENT/scene/hair-cards.yaml --run view|occlusion --ambient-occlusion
-hair-cards-occlusion-rays --scene $CONTENT/scene/hair-cards.yaml --run view|occlusion --ambient-occlusion --ray-occlusion
+hair-cards-occlusion --scene $CONTENT/scene/hair-cards.yaml --run view|occlusion --ambient-occlusion --fine-occlusion
+hair-cards-occlusion-rays --scene $CONTENT/scene/hair-cards.yaml --run view|occlusion --ambient-occlusion --ray-occlusion --fine-occlusion
 # Reflections by rays (J47), which lavapipe traces only when asked (--ray-shadows --ray-reflections), beside the
 # environment's alone. The bench (scene/reflections.yaml): a deck, a ball and a wall that grows rougher to its
 # right, each with the figure as it is posed, the lamp, the crate, the plating and the display in it, the

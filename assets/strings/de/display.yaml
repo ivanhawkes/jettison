@@ -11,6 +11,7 @@ display:
     ray_reflections: "Raytracing-Spiegelungen"
     soft_shadows: "Weiche Schatten"
     glossy_reflections: "Matte Spiegelungen"
+    fine_occlusion: "Feine Umgebungsverdeckung"
     cinematic_hair: "Filmreifes Haar"
     fine_smoke: "Feiner Rauch"
     plants: "Pflanzen"

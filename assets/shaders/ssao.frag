@@ -21,7 +21,8 @@
 // before the opaque pass shades. Scalable Ambient Obscurance's estimator (post.glsl) over a spiral of
 // samples a view-space radius across, turned a pixel's own way in a 4 x 4 pattern that the blur after
 // it takes out. Built with RAY_QUERY as ssao_rays, by a few rays as long as the radius in the samples'
-// place, spread over the same pattern, but under trees.
+// place, spread over the same pattern, but under trees. With HALF_SIZE, as ssao_half and ssao_half_rays, it
+// is of one pixel in each two by two, for ssao_spread.frag to spread over them all.
 layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 1) uniform sampler2D sceneNormals;
 #ifdef RAY_QUERY
@@ -42,13 +43,20 @@ layout(std430, set = 0, binding = 36) readonly buffer StillLifts
 #include "post_pass.glsl"
 
 layout(location = 0) in vec2 fragUv;
+#ifdef HALF_SIZE
+// post.glsl's AoSeen, or 0 for the sky.
+layout(location = 0) out uint outSeen;
+#else
 layout(location = 0) out float outAccess;
+#endif
+
+// In all below, pixel is the surface's, and place the texel drawn, whose turn in the 4 x 4 pattern it has.
 
 #ifdef RAY_QUERY
 // The sum of the obscurance along the pixel's rays, each to the nearest thing within the radius, from
 // either side of it: one that starts inside something, where two surfaces meet closer than it starts off
 // its own, is kept in by it.
-float RaysObscurance(ivec2 pixel, float depth, vec3 n, float radius)
+float RaysObscurance(ivec2 pixel, ivec2 place, float depth, vec3 n, float radius)
 {
 	vec3 p = SampleAt(pixel, depth, post.more.xy);
 
@@ -67,12 +75,12 @@ float RaysObscurance(ivec2 pixel, float depth, vec3 n, float radius)
 	float sum = 0.0;
 	for (int ray = 0; ray < kAoRays; ++ray)
 	{
-		vec3 direction = AoAboutNormal(AoRayDirection(ray, pixel.x, pixel.y), n);
+		vec3 direction = AoAboutNormal(AoRayDirection(ray, place.x, place.y), n);
 		direction -= 2.0 * min(dot(direction, face), 0.0) * face;
 		float counts;
 		float distance = TraceOccluder(
 		    origin, toRender * direction, radius, radius * kAoNearEnough,
-		    uint(AoPixelOrder(pixel.x, pixel.y)), uint(ray), counts);
+		    uint(AoPixelOrder(place.x, place.y)), uint(ray), counts);
 		if (distance >= 0.0)
 			sum += counts * AoRayObscurance(distance, radius);
 	}
@@ -89,10 +97,10 @@ vec3 ViewAt(ivec2 pixel, float depth)
 }
 
 // The sum of the obscurance of the pixel's samples of the screen.
-float ScreenObscurance(ivec2 pixel, float depth, vec3 n, float radius, float screenRadius)
+float ScreenObscurance(ivec2 pixel, ivec2 place, float depth, vec3 n, float radius, float screenRadius)
 {
 	vec3 p = ViewAt(pixel, depth);
-	float angle = AoPixelAngle(pixel.x, pixel.y);
+	float angle = AoPixelAngle(place.x, place.y);
 	ivec2 last = ivec2(frame.clusterTile.zw) - 1;
 	float sum = 0.0;
 	for (int index = 0; index < kAoSamples; ++index)
@@ -115,13 +123,13 @@ const float kTreesFrom = 0.3;
 const float kTreesWhole = 1.5;
 const float kTreesReach = 0.6;
 
-bool UnderTrees(ivec2 pixel, float depth)
+bool UnderTrees(ivec2 pixel, ivec2 place, float depth)
 {
 	if (!HasCanopy())
 		return false;
 	vec3 at = transpose(mat3(frame.view)) * ViewAt(pixel, depth);
 	float share = smoothstep(kTreesFrom, kTreesWhole, CanopyAt(at.xz).r);
-	return share > (float(AoPixelOrder(pixel.x, pixel.y)) + 0.5) / float(kAoPattern);
+	return share > (float(AoPixelOrder(place.x, place.y)) + 0.5) / float(kAoPattern);
 }
 
 #ifdef RAY_QUERY
@@ -134,14 +142,9 @@ bool PassedBy(ivec2 pixel)
 }
 #endif
 
-void main()
+// The access of the surface at a depth in a pixel.
+float AccessAt(ivec2 pixel, ivec2 place, float depth)
 {
-	ivec2 pixel = ivec2(gl_FragCoord.xy);
-	float depth = texelFetch(sceneDepth, pixel, 0).r;
-	outAccess = 1.0;
-	// The sky, at the far end of the reversed range.
-	if (depth <= 0.0)
-		return;
 	float radius = post.parameters.x;
 	float viewDepth = ViewDepthOfReversed(depth, frame.clusterDepth.x);
 	float screenRadius =
@@ -149,9 +152,9 @@ void main()
 	// Under a few pixels across the samples would land on the pixel itself; and far off, a station's
 	// corners are not what the eye picks out.
 	if (screenRadius < 3.0 || viewDepth > post.parameters.z)
-		return;
+		return 1.0;
 	vec3 n = normalize(texelFetch(sceneNormals, pixel, 0).xyz * 2.0 - 1.0);
-	bool underTrees = UnderTrees(pixel, depth);
+	bool underTrees = UnderTrees(pixel, place, depth);
 	float intensity = post.parameters.y;
 	if (underTrees)
 	{
@@ -164,12 +167,45 @@ void main()
 	float access;
 #ifdef RAY_QUERY
 	if (!underTrees && !PassedBy(pixel))
-		access = AmbientAccessByRays(RaysObscurance(pixel, depth, n, radius), intensity);
+		access = AmbientAccessByRays(RaysObscurance(pixel, place, depth, n, radius), intensity);
 	else
 #endif
 		access = AmbientAccess(
-		    ScreenObscurance(pixel, depth, n, radius, screenRadius), float(kAoSamples), radius, intensity);
+		    ScreenObscurance(pixel, place, depth, n, radius, screenRadius), float(kAoSamples), radius, intensity);
 	// Faded out over the last fifth of its reach, so its end is not a line across the frame.
 	float fade = clamp((post.parameters.z - viewDepth) / (0.2 * post.parameters.z), 0.0, 1.0);
-	outAccess = mix(1.0, access, fade);
+	return mix(1.0, access, fade);
+}
+
+void main()
+{
+	ivec2 place = ivec2(gl_FragCoord.xy);
+#ifdef HALF_SIZE
+	// The nearest of the four and the furthest by turns, as probe_light.frag has it: of two surfaces that meet there each
+	// has a place near by.
+	bool nearest = ((place.x + place.y) & 1) == 0;
+	ivec2 last = ivec2(frame.clusterTile.zw) - 1;
+	ivec2 pixel = place * 2;
+	float depth = 0.0;
+	uint picked = 0u;
+	for (int index = 0; index < 4; ++index)
+	{
+		ivec2 at = min(place * 2 + ivec2(index & 1, index >> 1), last);
+		float here = texelFetch(sceneDepth, at, 0).r;
+		if (here > 0.0 && (depth == 0.0 || (nearest ? here > depth : here < depth)))
+		{
+			depth = here;
+			pixel = at;
+			picked = uint(index);
+		}
+	}
+	outSeen = 0u;
+	if (depth > 0.0)
+		outSeen = AoSeen(
+		    AccessAt(pixel, place, depth), ViewDepthOfReversed(depth, frame.clusterDepth.x), picked);
+#else
+	float depth = texelFetch(sceneDepth, place, 0).r;
+	// The sky is at the far end of the reversed range.
+	outAccess = depth > 0.0 ? AccessAt(place, place, depth) : 1.0;
+#endif
 }

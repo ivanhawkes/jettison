@@ -684,6 +684,64 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Ambient occlusion: found for one pixel in four it is as for every one, and keeps to its surface")
+{
+	RendererOptions options;
+	options.ambientOcclusion = true;
+	SUBCASE("by rays")
+	{
+		options.paths.rayOcclusion = true;
+	}
+	SUBCASE("by the screen's depth")
+	{
+		options.paths.rayOcclusion = false;
+	}
+	Stage stage{options};
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	const auto box = [&](const glm::dvec3 &centre, double half)
+	{
+		const entt::entity entity = registry.create();
+		registry.emplace<Scene::MeshComponent>(entity).shape = Scene::Shape::Box;
+		registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, centre), glm::dvec3{half});
+	};
+
+	// A wall facing the camera, its face at z = 0, and two blocks on it 0.4 m apart: dark between them,
+	// and their own faces in the open right beside that.
+	box({0.0, 0.0, -6.0}, 6.0);
+	box({-0.7, 0.0, 0.5}, 0.5);
+	box({0.7, 0.0, 0.5}, 0.5);
+	stage.pRenderer->SetDebugView(DebugView::AmbientAccess);
+	stage.Settle();
+	const Pixels everyday = stage.Shot();
+	stage.pRenderer->SetFineOcclusion(true);
+	const Pixels fine = stage.Shot();
+	CHECK(everyday.pixels.bytes != fine.pixels.bytes);
+
+	const std::uint32_t row = fine.pixels.height / 2;
+	const auto furthest = [&](double from, double to, double distance)
+	{
+		const double pixelsPerMetre = fine.pixels.height * 0.5 / distance;
+		int apart = 0;
+		for (double at = from * pixelsPerMetre; at <= to * pixelsPerMetre; ++at)
+		{
+			const auto across = static_cast<std::uint32_t>(fine.pixels.width * 0.5 + at);
+			apart = std::max(apart, std::abs(everyday.At(across, row).r - fine.At(across, row).r));
+		}
+		return apart;
+	};
+	CHECK(fine.At(fine.pixels.width / 2, row).r < 220);
+	CHECK(furthest(-0.15, 0.15, kCameraDistance) <= 24);
+
+	// A block's face up to its edge, which takes nothing from the dark beside it.
+	CHECK(furthest(0.22, 1.18, kCameraDistance - 1.0) <= 4);
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
 TEST_CASE("Materials: what lets light through is cut out where its alpha is under the cutoff")
 {
 	Stage stage;

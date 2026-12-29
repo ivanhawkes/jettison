@@ -250,6 +250,7 @@ and ends the program with failure.
 | `--antialiasing <word>` | Retired with MSAA: ignored, with a warning in the log |
 | `--ray-reflections`, `--no-ray-reflections` | [Reflections by rays](rendering.md#reflections-by-rays) or of the environment alone, over the setting `render.rayReflections` and the renderer's choice for the device |
 | `--glossy-reflections <off \| on \| high>` | [Glossy reflections](rendering.md#glossy-reflections), or rough surfaces that mirror the environment alone, over the setting `render.glossyReflections` |
+| `--fine-occlusion`, `--no-fine-occlusion` | Ambient occlusion found [for every pixel](rendering-effects.md#two-levels-of-ambient-occlusion), or for one in four, over the setting `render.fineOcclusion` |
 | `--cinematic-hair`, `--no-cinematic-hair` | [Hair at its best](rendering.md#two-qualities-of-hair) or everyday, over the setting `render.cinematicHair` |
 | `--fine-smoke`, `--no-fine-smoke` | The light on [particles with pictures](rendering-effects.md#particles-with-pictures) worked out at each pixel, or once for each, over the setting `render.fineSmoke` |
 | `--probe-updates <off \| on \| high>` | How the light that bounces in a room [follows](rendering.md#probes-follow) its lamps and doors, over the setting `render.probeUpdates` |
@@ -431,6 +432,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections` | `true`, `false` | The renderer's choice for the device | At once for a path the run started with; from the next start for one it did not |
 | `render.softShadows` | `true`, `false` ([soft shadows](rendering.md#soft-shadows), and [ball lights](rendering.md#light-shapes) at their best), with ray-traced shadows | `false` | At once where the run started with it; from the next start where not |
 | `render.glossyReflections` | `off`, `on`, `high` ([glossy reflections](rendering.md#glossy-reflections)), with ray-traced reflections | `off` | At once where the run started with it; from the next start where not |
+| `render.fineOcclusion` | `true`, `false` ([ambient occlusion's two levels](rendering-effects.md#two-levels-of-ambient-occlusion)) | `false` | At once |
 | `render.cinematicHair` | `true`, `false` ([two qualities of hair](rendering.md#two-qualities-of-hair)) | `false` | At once |
 | `render.fineSmoke` | `true`, `false` ([particles with pictures](rendering-effects.md#particles-with-pictures)) | `false` | At once |
 | `render.probeUpdates` | `off`, `on`, `high` ([how a room's bounced light follows](rendering.md#probes-follow)), where there are ray queries | `on` | At once |
