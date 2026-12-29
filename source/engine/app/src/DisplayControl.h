@@ -63,12 +63,18 @@ class DisplayControl
 
 	SubtitleSettings Subtitles() const;
 
+	// How strongly gamepads shake, from 0 to 1.
+	float Rumble() const;
+
   private:
 	// What the command line holds a setting at, or nothing.
 	std::optional<std::string> Held(std::string_view key) const;
 
 	// The value the run is to have: the command line's, then the player's, or nothing for the default.
 	std::optional<std::string> Asked(std::string_view key) const;
+
+	// The same of a setting whose rule has its default.
+	std::string AskedOrStandard(std::string_view key) const;
 
 	std::optional<bool> AskedSwitch(std::string_view key) const;
 

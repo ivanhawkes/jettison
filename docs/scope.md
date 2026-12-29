@@ -274,7 +274,8 @@ How: [UI, input and localisation](ui.md).
 | Input | In | Actions, stacked contexts, rebinding saved in settings, gamepads read a player each, joysticks named by device |
 | Localisation | In | String tables per language through the VFS, with formatting and plurals; more is [J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md) |
 | Subtitles and captions | In | Speech, sounds and films in words, cut and timed by the engine and drawn by a game's document ([J150](kanban/03-done/ui-and-localisation/p3-ft-j150-subtitles.md)) |
-| Rumble, input methods | Open | [J149](kanban/01-to-do/ui-and-localisation/p3-ft-j149-rumble.md), [J151](kanban/01-to-do/ui-and-localisation/p3-ft-j151-typing-in-japanese-and-chinese.md) |
+| Rumble | In | Shakes as data that answer cues, on the gamepad of the player it happened to ([J149](kanban/02-in-progress/ui-and-localisation/p3-ft-j149-rumble.md)) |
+| Input methods | Open | [J151](kanban/01-to-do/ui-and-localisation/p3-ft-j151-typing-in-japanese-and-chinese.md) |
 | Right-to-left and shaped scripts | Open | With the rest of localisation's open work ([J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md)) |
 | Screens, flows, the mod menu | Manifest | A game's |
 

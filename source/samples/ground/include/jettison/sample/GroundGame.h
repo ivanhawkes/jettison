@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <jettison/ai/Navigation.h>
@@ -86,6 +87,11 @@ struct SettingRow
 	std::vector<ChoiceRow> choices;
 };
 
+// A vehicle thrown about, by a landing, a hit or rough ground, is sent as this cue (docs/cues.md): the
+// vehicle, the simulation's entity, as the value vehicle, and how hard, in metres a second squared, as
+// pull.
+inline constexpr std::string_view kJoltCue = "vehicle.jolt";
+
 // A vehicle to drive as it is drawn: its kind's name, the group its hull is placed as, which is its
 // proxy too, its wheels, and what the game reads of its kind.
 struct DrawnVehicle
@@ -100,6 +106,13 @@ struct DrawnVehicle
 
 	// Its controls last sent.
 	Physics::FlightControls sent;
+
+	// How fast it went as it was last looked at for a jolt, and when, in the time shown; and the last
+	// jolt sent, and the time until which only a harder one is.
+	std::optional<glm::dvec3> velocity{};
+	double velocityAt{0.0};
+	double jolt{0.0};
+	double joltUntil{0.0};
 };
 
 // The ground sample's presentation (docs/sample-game.md): a game of no space composed into the shell,
@@ -176,6 +189,9 @@ class GroundGame final : public App::Game
 	// The events about the vehicle driven: physics', which name it as their vehicle.
 	bool Hears(const Sim::SimEvent &event) const override;
 
+	// What happens to a vehicle is felt by whoever drives it, and the rest by the first player.
+	std::optional<Input::PlayerDevice> Feels(const Cues::Cue &cue) const override;
+
 	std::optional<std::string> Describe(entt::entity entity) const override;
 
 	std::optional<App::PickSpace> PickIn(const App::Shell &shell) const override;
@@ -209,6 +225,9 @@ class GroundGame final : public App::Game
 
 	// Gets into a vehicle: the keys are its from this frame, as the world has it from its next step.
 	void GetInto(App::Shell &shell, entt::entity vehicle);
+
+	// A cue for each vehicle thrown about since the last look (kJoltCue).
+	void SendJolts(const entt::registry &scene, App::Shell &shell);
 
 	// The trailer drawn as the world comes to have one, and no longer as it does not.
 	void KeepTrailer(App::Shell &shell);

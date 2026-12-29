@@ -25,6 +25,7 @@
 #include <jettison/console/Console.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
+#include <jettison/cues/CueQueue.h>
 #include <jettison/cues/Tags.h>
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/physics/Components.h>
@@ -102,6 +103,16 @@ constexpr glm::vec3 kStripe{1.01f, 1.02f, 0.1f};
 constexpr std::string_view kSeatedTag = "body.seated";
 constexpr std::string_view kAirborneTag = "body.airborne";
 constexpr std::string_view kRiseValue = "rise";
+
+// The value of a jolt's cue that names its vehicle, and the one that says how hard it was.
+constexpr std::string_view kJoltVehicle = "vehicle";
+constexpr std::string_view kJoltPull = "pull";
+
+// How hard a vehicle is thrown before its driver feels it, in metres a second squared: past what its
+// tyres and its engine do on level ground. And for how long one jolt stands for those after it that are
+// no harder, in seconds, so that one landing is not a jolt a step.
+constexpr double kLeastJolt = 15.0;
+constexpr double kJoltSeconds = 0.15;
 
 // The model faces +Z, as glTF has it, and the walker forward along its -Z: the model's child is turned
 // half about, which also turns the walker's locomotion into the model's axes.
@@ -512,7 +523,11 @@ void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 	    Ecs::Access::Of<Scene::SimProxyComponent>()
 	        .Writing<Scene::TransformComponent, Animation::RotationAnimationComponent>(),
 	    {},
-	    [this, &shell](entt::registry &scene, double /*deltaTime*/) { TurnWheels(scene, shell); }};
+	    [this, &shell](entt::registry &scene, double /*deltaTime*/)
+	    {
+		    TurnWheels(scene, shell);
+		    SendJolts(scene, shell);
+	    }};
 	wheels.before = {"scene.update"};
 	frame.Register(std::move(wheels));
 
@@ -571,6 +586,11 @@ void GroundGame::Loaded(App::Shell &shell)
 	const entt::registry &world = shell.World().Registry();
 	m_steeredAt.reset();
 	m_rolledAt.reset();
+	for (DrawnVehicle &drawn : m_vehicles)
+	{
+		drawn.velocity.reset();
+		drawn.joltUntil = 0.0;
+	}
 	const auto *walking =
 	    m_walker != entt::null ? world.try_get<Physics::CharacterControls>(m_walker) : nullptr;
 	m_walkerSent = walking != nullptr ? *walking : Physics::CharacterControls{};
@@ -931,6 +951,31 @@ void GroundGame::TurnWheels(entt::registry &scene, App::Shell &shell)
 }
 
 
+void GroundGame::SendJolts(const entt::registry &scene, App::Shell &shell)
+{
+	const double now = shell.Snapshot().time;
+	for (DrawnVehicle &drawn : m_vehicles)
+	{
+		if (!scene.valid(drawn.proxy) || now == drawn.velocityAt)
+			continue;
+		const double seconds = now - std::exchange(drawn.velocityAt, now);
+		const std::optional<glm::dvec3> was =
+		    std::exchange(drawn.velocity, scene.get<Scene::SimProxyComponent>(drawn.proxy).velocity);
+		if (!was || !drawn.velocity)
+			continue;
+		const double pull = glm::length(*drawn.velocity - *was) / seconds;
+		if (pull < (now < drawn.joltUntil ? drawn.jolt : kLeastJolt))
+			continue;
+		drawn.jolt = pull;
+		drawn.joltUntil = now + kJoltSeconds;
+		Cues::Cue jolt{.name = kJoltCue, .entity = drawn.proxy};
+		jolt.Add(kJoltVehicle, drawn.vehicle);
+		jolt.Add(kJoltPull, pull);
+		shell.Cues().Send(jolt);
+	}
+}
+
+
 void GroundGame::KeepTrailer(App::Shell &shell)
 {
 	const entt::registry &world = shell.World().Registry();
@@ -1081,6 +1126,13 @@ bool GroundGame::Hears(const Sim::SimEvent &event) const
 {
 	const entt::entity vehicle = App::EventEntity(event, "vehicle");
 	return vehicle != entt::null && vehicle == m_driven;
+}
+
+
+std::optional<Input::PlayerDevice> GroundGame::Feels(const Cues::Cue &cue) const
+{
+	const auto *pVehicle = cue.Get<entt::entity>(kJoltVehicle);
+	return DriverOf(pVehicle != nullptr ? *pVehicle : m_driven);
 }
 
 

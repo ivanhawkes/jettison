@@ -34,6 +34,10 @@ inline constexpr std::string_view kCaptionsKey = "ui.captions";
 inline constexpr std::string_view kSubtitleSizeKey = "ui.subtitleSize";
 inline constexpr std::string_view kSubtitleBackingKey = "ui.subtitleBacking";
 
+// How strongly the player's gamepad shakes, in percent, 0 for not at all (docs/ui.md, "Rumble"). Listed
+// for a game whose content has shakes.
+inline constexpr std::string_view kRumbleKey = "pad.rumble";
+
 // Why a run is not in a value, as the key of its words in the engine's string tables
 // (strings/<language>/display.yaml), which a game may word again: the device lacks what it needs; the
 // device is a CPU, too slow for rays; it is drawn on ray tracing, or on ray-traced shadows or

@@ -1,0 +1,7 @@
+# The lander come down onto its pad: a thump that dies away.
+version: 1
+cue: lander.landed
+low: 1.0
+high: 0.4
+seconds: 0.15
+fadeSeconds: 0.6

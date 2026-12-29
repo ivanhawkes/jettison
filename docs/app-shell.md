@@ -60,6 +60,7 @@ nothing by default, so a game overrides only those it needs. It reads and drives
 | `PollInput`, `Back` | Each frame's input phase; on Escape | Reads its actions and sends commands; closes what it has open |
 | `UpdateUi` | Each frame's presentation phase | Refreshes its screens |
 | `Hears` | Each event of the steps | Says whether it is a [cue](cues.md), so whether its sound is heard |
+| `Feels` | Each cue a [shake](ui.md#rumble) answers | Says whose gamepad shakes; its one player's by default |
 | `Describe` | When the log names an entity | Gives the name; none leaves it to the shell |
 | `PickIn` | On a click | Says which physics frame a click picks in; none means the shell does not pick |
 | `WriteSave`, `ReadSave`, `Loaded` | Saving; before a load replaces the world; after it has | Adds its sections and details; refuses a save not its own; applies what it read |
@@ -112,11 +113,12 @@ flowchart TD
     U["User: the user's directories, the crash handler, settings.yaml and its bindings"]
     R["Resources: the mounts and mods.yaml, the I/O worker, the resource manager,<br/>the world's session (Host::Game's phases, the mods' scripts among them)"]
     S["Scene: --scene, or Game::DefaultScene through the mounts; Game::SceneLoaded"]
+    M["Rumble: the shakes and the cues they answer"]
     G["Renderer: the device, the swapchain and the frame"]
     W["Window: its title, input, and its size"]
     I["UI: fonts, the language from the settings, the saves screen, then Game::OpenUi"]
     A["Audio: the mixer, the bus volumes, the event sounds, and the music if the content has it"]
-    U --> R --> S --> G --> W --> I --> A
+    U --> R --> S --> M --> G --> W --> I --> A
 ```
 
 The scene loads before the renderer because it needs no device. A scene the content does not have is
@@ -156,7 +158,7 @@ flowchart LR
         y1["sim.sync"] --> y2["sim.events"]
     end
     subgraph Presentation
-        p0["scene.reload"] --> p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> pt["terrain.stream"] --> pc["cues.deliver"] --> p4["audio.update"]
+        p0["scene.reload"] --> p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> pt["terrain.stream"] --> pc["cues.deliver"] --> pr["pads.shake"] --> p4["audio.update"]
         p4 --> p5["scene.debug"] --> p6["shell.bodies"] --> p7["resource.update"]
         p7 --> p8["scripts.reload"] --> p9["render.reload"] --> p10["shell.ui"] --> p11["shell.marks"]
         p11 --> p12["ui.update"]
@@ -179,6 +181,7 @@ flowchart LR
 | `camera.rig`, `camera.sequence` | The orbit and pilot cameras, then a cinematic over them |
 | `terrain.stream` | The ground near the camera brought in, and what it has left let go ([clusters](terrain.md#clusters)) |
 | `cues.deliver` | The listener at the camera and the [rooms](audio.md#rooms) it is in, the clips' and sequences' events sent as cues, and every cue sent so far answered ([when](cues.md#when-cues-are-delivered)) |
+| `pads.shake` | The gamepads' motors given what is [under way](ui.md#rumble), nothing without the focus or while the world stands still |
 | `audio.update` | Loops, sources, driven sounds and the mixer ([audio](audio.md)); a game sets a driven sound's drive before it |
 | `scene.debug` | Each mesh's axes and each light, when F2 shows them, and the rooms' and the doors' boxes, when `rooms on` does |
 | `shell.bodies` | The bodies of the frame the game picks in, as Jolt has their shapes, when the Scene panel's Physics bodies or `bodies on` shows them ([seeing the bodies](physics.md#seeing-the-bodies)) |
@@ -376,8 +379,10 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `ui.captions` | `true`, `false`: sounds named | `false` | At once |
 | `ui.subtitleSize` | Percent of the document's own, 50 to 200 | 100 | At once |
 | `ui.subtitleBacking` | Percent, 0 for none behind them | 75 | At once |
+| `pad.rumble` | Percent, 0 for no shaking ([rumble](ui.md#rumble)) | 100 | At once |
 
-The subtitles' four are listed only where the content has a `ui/subtitles.rml` to show them.
+The subtitles' four are listed only where the content has a `ui/subtitles.rml` to show them, and rumble only where it has shakes
+(`defs/shakes`).
 
 How each reaches the picture is in [presenting](rendering.md#presenting). Of what is given:
 
@@ -531,7 +536,7 @@ be is in [history](history.md).
 
 | Module or tool | Key files |
 | --- | --- |
-| `app` (`source/engine/app`) | `app/RenderApplication.h` (the entry point), `app/Game.h` (`Game`, `Shell`, `kLocalPlayer`, `PickSpace`, `OrbitTarget`), `app/AppArguments.h`, `app/Mounts.h`, `app/SmokeSequence.h`; `app/DisplaySettings.h`; private `src/Application.h`, `src/DisplayControl.h`, `src/FramePacer.h`, `src/Settings.h`, `src/Saves.h` |
+| `app` (`source/engine/app`) | `app/RenderApplication.h` (the entry point), `app/Game.h` (`Game`, `Shell`, `kLocalPlayer`, `PickSpace`, `OrbitTarget`), `app/AppArguments.h`, `app/Mounts.h`, `app/SmokeSequence.h`; `app/DisplaySettings.h`; private `src/Application.h`, `src/DisplayControl.h`, `src/FramePacer.h`, `src/PadMotors.h`, `src/Settings.h`, `src/Saves.h` |
 | The packer | `source/tools/pack/main.cpp`, `vfs/Pack.h` ([files, packs and mods](files-and-mods.md#packs)) |
 | The render test | `source/test/main.cpp`, `source/test/CMakeLists.txt`, `scripts/smoke-test.sh`, `scripts/capture.sh` |
 | Build functions | `source/CMakeLists.txt`: `jettison_use_shared_assets`, `jettison_add_assets`, `jettison_use_content`, `jettison_add_pack`, `jettison_add_script` |

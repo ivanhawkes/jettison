@@ -22,6 +22,7 @@ display:
     captions: "効果音の字幕"
     subtitle_size: "字幕の大きさ"
     subtitle_backing: "字幕の背景"
+    rumble: "コントローラーの振動"
   value:
     on: "オン"
     off: "オフ"

@@ -22,6 +22,7 @@ display:
     captions: "Geräusche in Worten"
     subtitle_size: "Größe der Untertitel"
     subtitle_backing: "Hintergrund der Untertitel"
+    rumble: "Vibration des Gamepads"
   value:
     on: "Ein"
     off: "Aus"

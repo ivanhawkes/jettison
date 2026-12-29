@@ -233,6 +233,23 @@ TEST_CASE("Display settings: subtitles are on and captions off, and each is kept
 }
 
 
+TEST_CASE("Display settings: gamepads shake in full until the player says less, down to not at all")
+{
+	Core::Config kept;
+	Run run{kept};
+	CHECK(run.display.Rumble() == 1.0f);
+	CHECK(run.Of(kRumbleKey).choices.front().value == "0");
+	for (const auto &[value, strength] : {std::pair{"0", 0.0f}, {"75", 0.75f}})
+	{
+		kept.Set(kRumbleKey, run.display.Set(kRumbleKey, value, run.renderer));
+		CHECK(run.display.Rumble() == strength);
+		CHECK_FALSE(run.Of(kRumbleKey).restart);
+	}
+	CHECK(Run{kept}.display.Rumble() == 0.75f);
+	CHECK_THROWS_AS(run.display.Set(kRumbleKey, "101", run.renderer), std::invalid_argument);
+}
+
+
 TEST_CASE("Display settings: what is drawn on a ray path goes and comes back with it")
 {
 	Run run{Core::Config{}};

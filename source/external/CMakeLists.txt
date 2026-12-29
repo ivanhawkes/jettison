@@ -120,6 +120,8 @@ if(JETTISON_PRESENTATION)
 	  SYSTEM
 	)
 	FetchContent_MakeAvailable(glfw)
+	# Which device a joystick's slot is, for its motors (app/src/PadMotors.h).
+	target_sources(glfw PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/glfw/JoystickPath.c")
 
 	# Fonts, behind ui (phase 8b): one FreeType for the executable, which RmlUi's font engine and ImGui's
 	# rasteriser (imgui_freetype, below) both link, so the game UI and the dev tools draw text alike and

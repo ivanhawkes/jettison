@@ -108,6 +108,10 @@ constexpr std::uint32_t kBenchmarkWarmUp = 60;
 // paused.
 constexpr std::chrono::milliseconds kOffscreenLoadingPause{2};
 
+// How long the world stands still before the game is taken to be paused, and gamepads stop shaking:
+// past the odd frame in which a client's world waits for its server's.
+constexpr double kPausedSeconds = 0.1;
+
 // How long a frame finishes loads for, so that one with hundreds read is not held up by all of them: a
 // quarter of a frame at 60 Hz, a best guess, in which some hundred textures are placed. A scene held
 // behind its fade takes no limit.
@@ -1026,6 +1030,7 @@ void Application::RegisterFrameSystems()
 			     m_stepThread.reset();
 		     }
 		     const double seconds = m_shownSteps.seconds ? m_shownSteps.seconds(deltaTime) : deltaTime;
+		     m_stoodSeconds = seconds > 0.0 ? 0.0 : m_stoodSeconds + deltaTime;
 		     if (!m_stepThread)
 		     {
 			     const int steps = m_simStepper->Advance(seconds);
@@ -1179,6 +1184,22 @@ void Application::RegisterFrameSystems()
 	     {"light.sounds", "scene.update"},
 	     [this](entt::registry &registry, double) { DeliverCues(registry); }});
 
+	m_frame.Register(
+	    {"pads.shake",
+	     TickPhase::Presentation,
+	     {},
+	     {"cues.deliver"},
+	     [this](entt::registry &, double deltaTime)
+	     {
+		     // An offscreen run has a window that never has the focus.
+		     GLFWwindow *const window = m_pRenderer->GetGLFWWindow();
+		     m_padMotors->Drive(
+		         ShakePads(
+		             deltaTime,
+		             window != nullptr && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE),
+		         [this](std::uint8_t pad) { return m_glfwInput.PadPath(pad); });
+	     }});
+
 	// After the world transforms the sources follow.
 	m_frame.Register(
 	    {"audio.update",
@@ -1189,7 +1210,7 @@ void Application::RegisterFrameSystems()
 	         Scene::StructureComponent, Audio::DrivenSoundComponent, Audio::MattersComponent,
 	         Cues::TagsComponent>()
 	         .Writing<Audio::SoundComponent>(),
-	     {"cues.deliver"},
+	     {"pads.shake"},
 	     [this](entt::registry &registry, double deltaTime) { UpdateAudio(registry, deltaTime); }});
 	m_frame.Register(
 	    {"scene.debug",
@@ -1508,6 +1529,9 @@ void Application::Init()
 		m_recorder.emplace(*m_arguments.record, m_arguments.frameStep);
 	InitResources();
 	InitScene();
+
+	// Before the UI, where a game's screen first lists the settings: rumble is one if there are shakes.
+	InitRumble();
 	InitRenderer();
 	InitWindow();
 	InitUi();
@@ -1691,6 +1715,7 @@ void Application::InitResources()
 	Audio::RegisterSurfaceSounds();
 	Audio::RegisterRooms();
 	Audio::RegisterStructures();
+	RegisterShakeTypes();
 	RegisterModTypes();
 	m_registrationClosed.emplace();
 }
@@ -1904,6 +1929,23 @@ void Application::InitAudio()
 }
 
 
+void Application::InitRumble()
+{
+	Sim::DefinitionRegistry definitions{m_assets};
+	definitions.Load<Shake>(kShakeDirectory, Serialise::FormatVersion{kShakeVersion});
+	m_rumble.emplace(definitions);
+	m_padMotors.emplace();
+	for (const std::string &name : m_rumble->CueNames())
+		m_cues.Listen(
+		    name,
+		    [this, name](const Cues::Cue &cue)
+		    {
+			    if (const std::optional<std::uint8_t> pad = PadOf(m_pGame->Feels(cue), m_input))
+				    m_rumble->Answer(name, cue, *pad);
+		    });
+}
+
+
 std::optional<std::string_view> Application::SoundObstructed(
     const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter) const
 {
@@ -1993,6 +2035,14 @@ void Application::DeliverCues(const entt::registry &registry)
 		m_cues.Send({.name = event.name, .entity = event.entity});
 	HearForEmitters(registry);
 	m_cues.Deliver();
+}
+
+
+PadLevels Application::ShakePads(double seconds, bool focused)
+{
+	if (!focused || m_stoodSeconds > kPausedSeconds)
+		m_rumble->Stop();
+	return m_rumble->Update(seconds, m_display ? m_display->Rumble() : 1.0f);
 }
 
 
@@ -3661,6 +3711,9 @@ void Application::Shutdown() noexcept
 		// The window's callbacks go before the window does.
 		m_glfwInput.Detach();
 
+		// First of what is felt or heard, so nothing shakes through the rest.
+		m_padMotors.reset();
+
 		// The UI holds no device object: the renderer's copies of its textures go with the renderer.
 		m_pFilms.reset();
 		if (m_pAudio)
@@ -4223,6 +4276,9 @@ std::vector<DisplaySetting> Application::DisplaySettings() const
 	if (!m_display || !m_pRenderer)
 		return {};
 	std::vector<DisplaySetting> settings = m_display->Settings(*m_pRenderer);
+	if (!m_rumble || m_rumble->CueNames().empty())
+		std::erase_if(
+		    settings, [](const DisplaySetting &setting) { return setting.key == kRumbleKey; });
 	if (!m_hasSubtitlesDocument)
 		std::erase_if(
 		    settings,

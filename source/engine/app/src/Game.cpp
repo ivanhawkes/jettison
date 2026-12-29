@@ -1,5 +1,6 @@
 #include <jettison/app/Game.h>
 
+#include <jettison/input/Actions.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/sim/Events.h>
 
@@ -87,6 +88,12 @@ void Game::UpdateUi(Shell & /*shell*/)
 bool Game::Hears(const Sim::SimEvent & /*event*/) const
 {
 	return false;
+}
+
+
+std::optional<Input::PlayerDevice> Game::Feels(const Cues::Cue & /*cue*/) const
+{
+	return Input::PlayerDevice::All;
 }
 
 

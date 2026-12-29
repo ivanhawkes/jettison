@@ -87,7 +87,8 @@ An answer's cue, its texts included, is good for the call: what is kept is copie
 not listen or deliver.
 
 The console's `cue <name> [entity]` sends one, to try what answers it. A sound needs no code: a file in `defs/sounds` names the cue ([event sounds](audio.md#event-sounds)). Nor does a burst of particles: an
-emitter names it as its `burstOn` ([particles](rendering-effects.md#particles)).
+emitter names it as its `burstOn` ([particles](rendering-effects.md#particles)). Nor does a gamepad's shake: a file in
+`defs/shakes` ([rumble](ui.md#rumble)).
 
 ## Seeing them
 
@@ -100,7 +101,6 @@ or lets it go.
 - Scripts neither send a cue nor hold a tag: a script acts only by the commands it is granted
   ([scripts](scripts.md)), and one of those may raise an event, which is a cue as any event is.
 - A listener stays as long as the queue: there is no way to stop listening.
-- Rumble is to answer cues too ([J149](kanban/01-to-do/ui-and-localisation/p3-ft-j149-rumble.md)).
 
 ## Decisions
 

@@ -34,6 +34,7 @@
 #include <jettison/cues/Tags.h>
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/host/Session.h>
+#include <jettison/input/Actions.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/profile/FrameEvents.h>
@@ -202,6 +203,18 @@ struct ApplicationProbe
 	static void DeliverCues(Application &shell)
 	{
 		shell.DeliverCues(shell.m_pScene->Registry());
+	}
+
+
+	static void InitRumble(Application &shell)
+	{
+		shell.InitRumble();
+	}
+
+
+	static PadLevels ShakePads(Application &shell, double seconds, bool focused = true)
+	{
+		return shell.ShakePads(seconds, focused);
 	}
 
 
@@ -464,6 +477,18 @@ class FailingWorld final : public Host::Game
   private:
 	BallsWorld m_balls;
 	int m_steps{0};
+};
+
+
+// A game of two players, the second of whom has a gamepad: what happens is the one's the cue names.
+class ShakenGame final : public App::Game
+{
+  public:
+	std::optional<Input::PlayerDevice> Feels(const Cues::Cue &cue) const override
+	{
+		return cue.Get<double>("second") != nullptr ? Input::Pad(1)
+		                                            : Input::PlayerDevice::KeyboardMouse;
+	}
 };
 
 
@@ -1579,6 +1604,77 @@ TEST_CASE("Game: a scene's console displays go with it, their places free for th
 		}
 	}
 	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a cue shakes the gamepad of whom it happened to, but unfocused, paused or turned off")
+{
+	const Test::Scratch user{"game-rumble-tests"};
+	const Test::Scratch content{"game-rumble-content"};
+	ShakenGame game;
+	App::AppArguments arguments = WindowlessArguments(user.Directory());
+	arguments.content = content.Directory();
+	for (const bool shakes : {false, true})
+	{
+		if (shakes)
+			content.Put(
+			    "defs/shakes/knock.yaml", "version: 1\ncue: craft.knock\nlow: 0.8\nseconds: 5\n");
+		App::Application shell{arguments, "Rumble", &game};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::InitRumble(shell);
+		App::ApplicationProbe::OpenUi(shell, std::make_unique<App::QuietRenderer>());
+		App::Shell &seen = App::ApplicationProbe::AsShell(shell);
+		CHECK(
+		    std::ranges::count(seen.DisplaySettings(), App::kRumbleKey, &App::DisplaySetting::key) ==
+		    (shakes ? 1 : 0));
+		if (!shakes)
+			continue;
+		const auto knock = [&](bool second)
+		{
+			Cues::Cue cue{.name = "craft.knock"};
+			if (second)
+				cue.Add("second", 1.0);
+			seen.Cues().Send(cue);
+			App::ApplicationProbe::DeliverCues(shell);
+		};
+		const auto shaken = [&](bool focused = true)
+		{ return App::ApplicationProbe::ShakePads(shell, 0.01, focused); };
+		knock(false);
+		CHECK(shaken() == App::PadLevels{});
+		knock(true);
+		App::PadLevels second{};
+		second[1].low = 0.8f;
+		CHECK(shaken() == second);
+		seen.SetDisplaySetting(App::kRumbleKey, "50");
+		CHECK(shaken()[1].low == 0.4f);
+		seen.SetDisplaySetting(App::kRumbleKey, "0");
+		CHECK(shaken() == App::PadLevels{});
+		seen.SetDisplaySetting(App::kRumbleKey, "100");
+
+		// Over with the focus, and not come back with it.
+		CHECK(shaken() == second);
+		CHECK(shaken(false) == App::PadLevels{});
+		CHECK(shaken() == App::PadLevels{});
+
+		// And with the world standing still, but not for the one frame it is waited for in.
+		double pace = 0.0;
+		Host::Session paced{
+		    {{{"engine", JETTISON_ASSET_SOURCE_DIR}}, 1.0 / 60.0, 0}, std::make_unique<SeamWorld>()};
+		App::ApplicationProbe::Show(
+		    shell, &paced.World(), {[&](double seconds) { return seconds * pace; }, [] {}});
+		knock(true);
+		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		CHECK(shaken() == second);
+		for (int frame = 0; frame < 10; ++frame)
+			App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		CHECK(shaken() == App::PadLevels{});
+		pace = 1.0;
+		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		knock(true);
+		CHECK(shaken() == second);
+		App::ApplicationProbe::Show(shell, nullptr, {});
+		App::ApplicationProbe::Shutdown(shell);
+	}
 }
 
 

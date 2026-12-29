@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -144,6 +145,10 @@ class GlfwInput
 	// The joysticks plugged in now, by slot, with their GUIDs, the gamepad not among them
 	// (WithoutGamepad).
 	std::vector<Input::JoystickDevice> ConnectedJoysticks() const;
+
+	// The event device a gamepad is read through, by its number (Input::Pad), "/dev/input/event<N>",
+	// for its motors; empty for none connected.
+	std::string PadPath(std::uint8_t pad) const;
 
 	// The mouse's buttons and wheel are fed as far as they are the scene's: one a window has reads as
 	// released. typing is a text field's on the keyboard: every key but Escape and the function keys is

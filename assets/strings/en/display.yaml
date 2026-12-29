@@ -25,6 +25,7 @@ display:
     captions: "Sounds in words"
     subtitle_size: "Subtitle size"
     subtitle_backing: "Subtitle backing"
+    rumble: "Gamepad rumble"
   value:
     on: "On"
     off: "Off"

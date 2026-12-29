@@ -1605,7 +1605,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A joystick is named by its device** (2026-11-12). A bound joystick is named by its device's
   GUID, so a binding follows the device wherever it is plugged in, and defaults are unchanged
   ([bindings as settings](ui.md#bindings-as-settings)). Two devices of one model share a GUID;
-  telling them apart needs the device's path, which GLFW does not give. [UI, input and
+  telling them apart from run to run needs more than its path, which changes as it is plugged in again. [UI, input and
   localisation](ui.md)
 - **An action is read for one player by naming their device** (2026-12-29; J198, for Lexagon). Each read takes an
   `Input::PlayerDevice`, all of them by default, rather than each player having an `InputSystem`. With one each, a game
@@ -1614,6 +1614,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   is held once, by the game. A binding has no gamepad's number: it is on whichever the read names. A second
   gamepad of another model stays a joystick as well, since GLFW has mappings for some flight sticks, whose saved
   bindings must read as before. [UI, input and localisation](ui.md#several-players)
+- **Rumble is the kernel's force feedback, beside GLFW, and no library for all input** (2026-12-29, J149). GLFW 3.5.1 has no
+  call that shakes a gamepad, and SDL has, with gyros and touchpads; but the one thing against going round GLFW was finding
+  the pad it has. GLFW holds each slot's event device in a field its interface does not give, so a file of ten lines
+  compiled into GLFW reads it (`source/external/glfw/JoystickPath.c`). That is GLFW's own answer and no guess by GUID or by the order devices came in,
+  and a GLFW that moves the field fails the build. SDL is to weigh again if [typing in Japanese and
+  Chinese](kanban/01-to-do/ui-and-localisation/p3-ft-j151-typing-in-japanese-and-chinese.md) wants it too. [Rumble](ui.md#rumble)
+- **A shake answers a cue, and the game says whose hands it is in** (2026-12-29, J149). A shake is a definition of its own beside the
+  sound for the same cue and not a field of the sound, since one may be had without the other. The mixing is the engine's and not
+  the kernel's, whose rumble has neither a fade nor a bound a player sets. The strength is listed among the display settings, as the
+  subtitles' are, so a game's settings screen shows it with no code. The numbers are best guesses. [Rumble](ui.md#rumble)
 - **A game replaces the shell's defaults, and its own screen edits the bindings** (2026-12-13, the
   user's; J120). The shell's actions are ordinary ones in the input system, so a game sets its
   defaults and lists them among its own controls; the engine has no controls screen.

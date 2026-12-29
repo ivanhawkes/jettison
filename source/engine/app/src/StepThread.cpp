@@ -35,6 +35,13 @@ void StepThread::Start(std::function<void()> work)
 }
 
 
+bool StepThread::Busy()
+{
+	const std::scoped_lock lock{m_mutex};
+	return m_busy;
+}
+
+
 void StepThread::Wait()
 {
 	std::unique_lock lock{m_mutex};

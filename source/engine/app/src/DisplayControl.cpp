@@ -60,6 +60,7 @@ constexpr double kLeastSubtitleSize = 50.0;
 constexpr double kMostSubtitleSize = 200.0;
 constexpr std::array kSubtitleSizes{75.0, 100.0, 125.0, 150.0, 200.0};
 constexpr std::array kSubtitleBackings{0.0, 25.0, 50.0, 75.0, 100.0};
+constexpr std::array kRumbles{0.0, 25.0, 50.0, 75.0, 100.0};
 
 constexpr std::array<std::pair<std::string_view, Render::Vsync>, 3> kVsyncNames{
     {{"on", Render::Vsync::On}, {"mailbox", Render::Vsync::Mailbox}, {"off", Render::Vsync::Off}}};
@@ -176,7 +177,16 @@ constexpr std::array kRules{
         .text = "display.value.percent",
         .least = 0.0,
         .most = kWhole,
-        .standard = "75"}};
+        .standard = "75"},
+    Rule{
+        .key = kRumbleKey,
+        .name = "display.setting.rumble",
+        .kind = Kind::Number,
+        .steps = kRumbles,
+        .text = "display.value.percent",
+        .least = 0.0,
+        .most = kWhole,
+        .standard = "100"}};
 
 
 std::string NumberText(double value)
@@ -389,6 +399,12 @@ std::optional<std::string> DisplayControl::Asked(std::string_view key) const
 }
 
 
+std::string DisplayControl::AskedOrStandard(std::string_view key) const
+{
+	return Asked(key).value_or(std::string{std::ranges::find(kRules, key, &Rule::key)->standard});
+}
+
+
 std::optional<bool> DisplayControl::AskedSwitch(std::string_view key) const
 {
 	const std::optional<std::string> asked = Asked(key);
@@ -464,12 +480,16 @@ double DisplayControl::FrameLimit() const
 
 SubtitleSettings DisplayControl::Subtitles() const
 {
-	const auto asked = [&](std::string_view key)
-	{ return Asked(key).value_or(std::string{std::ranges::find(kRules, key, &Rule::key)->standard}); };
 	return {
-	    asked(kSubtitlesKey) == kOn, asked(kCaptionsKey) == kOn,
-	    *Core::ParseNumber<double>(asked(kSubtitleSizeKey)) / kWhole,
-	    *Core::ParseNumber<double>(asked(kSubtitleBackingKey)) / kWhole};
+	    AskedOrStandard(kSubtitlesKey) == kOn, AskedOrStandard(kCaptionsKey) == kOn,
+	    *Core::ParseNumber<double>(AskedOrStandard(kSubtitleSizeKey)) / kWhole,
+	    *Core::ParseNumber<double>(AskedOrStandard(kSubtitleBackingKey)) / kWhole};
+}
+
+
+float DisplayControl::Rumble() const
+{
+	return static_cast<float>(*Core::ParseNumber<double>(AskedOrStandard(kRumbleKey)) / kWhole);
 }
 
 

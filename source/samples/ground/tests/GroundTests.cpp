@@ -38,6 +38,7 @@
 #include <jettison/app/Game.h>
 #include <jettison/app/Obstruction.h>
 #include <jettison/app/PoseParts.h>
+#include <jettison/app/Rumble.h>
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/DrivenSounds.h>
 #include <jettison/audio/EventSounds.h>
@@ -1097,6 +1098,110 @@ TEST_CASE("Ground: two players drive a vehicle each, a gamepad each or one the k
 	frame();
 	CHECK(ahead(kTruck) == 1.0f);
 	CHECK(ahead(kRover) == 0.0f);
+	CHECK(console.ErrorsPrinted() == 0);
+}
+
+
+TEST_CASE("Ground: a blow, a drop and rough ground are felt by whoever drives, and level ground is not")
+{
+	TestShell shell;
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+	Console::Console console;
+	game.AddCommands(console, shell);
+	Ecs::Scheduler frame;
+	for (const char *name : {"camera.rig", "camera.sequence", "scene.update", "audio.update"})
+		frame.Register({name, Ecs::TickPhase::Presentation, {}, {}, [](entt::registry &, double) {}});
+	game.RegisterFrame(frame, shell);
+	App::RegisterShakeTypes();
+	Sim::DefinitionRegistry definitions{shell.assets};
+	definitions.Load<App::Shake>(App::kShakeDirectory, {App::kShakeVersion});
+	App::Rumble rumble{definitions};
+	for (const std::string &name : rumble.CueNames())
+		shell.cues.Listen(
+		    name,
+		    [&, name](const Cues::Cue &cue)
+		    {
+			    if (const auto pad = App::PadOf(game.Feels(cue), shell.input))
+				    rumble.Answer(name, cue, *pad);
+		    });
+	std::array<Input::PadState, 2> pads;
+
+	// The hardest each gamepad shakes in so many seconds.
+	const auto run = [&](double seconds)
+	{
+		std::array<float, 2> most{};
+		for (int step = 0; step < static_cast<int>(seconds / kStep); ++step)
+		{
+			shell.input.SetPad(0, pads[0]);
+			shell.input.SetPad(1, pads[1]);
+			Frame(game, shell);
+			frame.Run(Ecs::TickPhase::Presentation, shell.scene.Registry(), kStep);
+			shell.cues.Deliver();
+			const App::PadLevels levels = rumble.Update(kStep, 1.0f);
+			for (std::size_t pad = 0; pad < most.size(); ++pad)
+				most[pad] = std::max(most[pad], levels[pad].low);
+		}
+		return most;
+	};
+	const auto put = [&](entt::entity vehicle, const glm::dvec3 &at)
+	{
+		entt::registry &world = shell.world.Registry();
+		world.get<Sim::Transform>(vehicle).position = at;
+		world.get<Physics::Velocity>(vehicle) = {};
+	};
+	const entt::entity rover = Sample::FindRover(shell.world.Registry());
+	const double stands = shell.world.Registry().get<Sim::Transform>(rover).position.y;
+
+	// The second player's rover: along the level, to a stop, and then into a post.
+	console.Execute("board truck");
+	console.Execute("players 2");
+	run(1.0);
+	bool &joins = pads[0].buttons[Input::Gamepad::A.code];
+	joins = true;
+	run(kStep * 1.5);
+	joins = false;
+	pads[1].buttons[Input::Gamepad::A.code] = true;
+	run(kStep * 1.5);
+	pads[1].buttons[Input::Gamepad::A.code] = false;
+	run(1.0);
+	float &drives = pads[1].axes[Input::Gamepad::RightTrigger.code];
+	drives = 1.0f;
+	CHECK(run(2.0) == std::array{0.0f, 0.0f});
+	drives = 0.0f;
+	CHECK(run(3.0) == std::array{0.0f, 0.0f});
+	put(rover, {5.0, stands, -5.0});
+	run(1.0);
+	drives = 1.0f;
+	const std::array<float, 2> blow = run(4.0);
+	CHECK(blow[0] == 0.0f);
+	CHECK(blow[1] > 0.9f);
+
+	// Over the humps, and dropped from a metre: each less than a blow, and felt.
+	put(rover, {26.0, stands, -42.0});
+	run(0.5);
+	const float humps = run(3.0)[1];
+	CHECK(humps > 0.1f);
+	CHECK(humps < 0.7f);
+	drives = 0.0f;
+	put(rover, {0.0, stands + 1.0, -5.0});
+	const float drop = run(2.0)[1];
+	CHECK(drop > humps);
+
+	// The lander's landing is the first player's; and a player on the keyboard feels nothing.
+	console.Execute("lander up");
+	run(4.0);
+	console.Execute("lander down");
+	const std::array<float, 2> landing = run(8.0);
+	CHECK(landing[0] == 1.0f);
+	CHECK(landing[1] == 0.0f);
+	console.Execute("players 2");
+	shell.input.SetButton(Input::Keys::Space, true);
+	run(kStep * 1.5);
+	shell.input.SetButton(Input::Keys::Space, false);
+	put(Sample::FindVehicles(shell.world.Registry())[1], {0.0, 4.0, -5.0});
+	CHECK(run(2.0) == std::array{0.0f, 0.0f});
 	CHECK(console.ErrorsPrinted() == 0);
 }
 

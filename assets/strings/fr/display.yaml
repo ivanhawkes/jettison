@@ -22,6 +22,7 @@ display:
     captions: "Sons décrits"
     subtitle_size: "Taille des sous-titres"
     subtitle_backing: "Fond des sous-titres"
+    rumble: "Vibrations de la manette"
   value:
     on: "Activé"
     off: "Désactivé"

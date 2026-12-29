@@ -17,6 +17,7 @@
 #include <jettison/ai/Navigation.h>
 #include <jettison/app/AppArguments.h>
 #include <jettison/app/Game.h>
+#include <jettison/app/Rumble.h>
 #include <jettison/app/SmokeSequence.h>
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/DrivenSounds.h>
@@ -53,6 +54,7 @@
 #include "DisplayControl.h"
 #include "FramePacer.h"
 #include "GlfwInput.h"
+#include "PadMotors.h"
 #include "Recorder.h"
 #include "Saves.h"
 #include "Settings.h"
@@ -172,12 +174,19 @@ class Application final : private Shell
 	// settings, the event sounds the definitions name, and the music. Needs no window.
 	void InitAudio();
 
+	// The shakes the definitions name, listened for (docs/ui.md, "Rumble"). Needs no window.
+	void InitRumble();
+
 	// The ground near where the frame is seen from brought in, and what it has left let go.
 	void StreamTerrain();
 
 	// The clips' and the sequences' events of the frame sent as cues, and every cue sent since the last
 	// frame's delivered: the listener is put at the camera first, as their sounds start.
 	void DeliverCues(const entt::registry &registry);
+
+	// What the gamepads' motors are to do this frame, of so many seconds: nothing, and every shake
+	// over, while the window has not the focus or the world stands still.
+	PadLevels ShakePads(double seconds, bool focused);
 
 	// Has each cue a scene's emitters burst on listened for, from the first frame one names it.
 	void HearForEmitters(const entt::registry &registry);
@@ -693,6 +702,9 @@ class Application final : private Shell
 	std::optional<StepThread> m_stepThread;
 	bool m_stepping{false};
 	bool m_publishPending{false};
+
+	// The real seconds the frames have asked no time of the world for: a game that is paused.
+	double m_stoodSeconds{0.0};
 	std::exception_ptr m_stepError;
 
 	// The event sounds' definitions (Audio::EventSound), presentation's alone, read through the
@@ -747,6 +759,10 @@ class Application final : private Shell
 	Input::InputSystem m_input;
 	Input::ShellActions m_actions;
 	GlfwInput m_glfwInput;
+
+	// The shakes under way, and the motors they turn; none before InitRumble, and none after Shutdown.
+	std::optional<Rumble> m_rumble;
+	std::optional<PadMotors> m_padMotors;
 
 	// The keys down the game UI is not given (GivenToUi).
 	std::set<int> m_withheldKeys;

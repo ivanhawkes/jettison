@@ -14,6 +14,9 @@
 #include <utility>
 #include <vector>
 
+// Compiled into GLFW (source/external/glfw/JoystickPath.c).
+extern "C" const char *jettisonGlfwJoystickPath(int joystick);
+
 namespace Jettison::App
 {
 namespace
@@ -412,6 +415,13 @@ std::vector<Input::JoystickDevice> GlfwInput::ConnectedJoysticks() const
 		connected.push_back({slot, guid ? guid : ""});
 	}
 	return WithoutGamepad(std::move(connected), GamepadSlot());
+}
+
+
+std::string GlfwInput::PadPath(std::uint8_t pad) const
+{
+	const char *path = m_controllers ? jettisonGlfwJoystickPath(GLFW_JOYSTICK_1 + pad) : nullptr;
+	return path ? path : "";
 }
 
 

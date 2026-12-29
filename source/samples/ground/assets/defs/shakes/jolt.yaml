@@ -1,0 +1,8 @@
+# A vehicle thrown about: a tick on rough ground, a thump on landing, and a blow against a post.
+version: 1
+cue: vehicle.jolt
+low: 1.0
+high: 0.5
+seconds: 0.06
+fadeSeconds: 0.2
+swell: {by: pull, least: 0.05, full: 80}

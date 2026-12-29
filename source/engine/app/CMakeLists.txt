@@ -38,6 +38,7 @@ jettison_add_module(app
 		include/jettison/app/Obstruction.h
 		include/jettison/app/PoseParts.h
 		include/jettison/app/RenderApplication.h
+		include/jettison/app/Rumble.h
 		include/jettison/app/SmokeSequence.h
 	SOURCES
 		src/AppArguments.cpp
@@ -53,11 +54,14 @@ jettison_add_module(app
 		src/GlfwInput.h
 		src/Mounts.cpp
 		src/Obstruction.cpp
+		src/PadMotors.cpp
+		src/PadMotors.h
 		src/PoseParts.cpp
 		src/RenderApplication.cpp
 		src/RunLog.h
 		src/Recorder.cpp
 		src/Recorder.h
+		src/Rumble.cpp
 		src/Saves.cpp
 		src/Saves.h
 		src/Settings.cpp
@@ -77,8 +81,10 @@ jettison_add_module(app
 		tests/GameTests.cpp
 		tests/GlfwInputTests.cpp
 		tests/MountsTests.cpp
+		tests/PadMotorsTests.cpp
 		tests/ReasonsTests.cpp
 		tests/RecorderTests.cpp
+		tests/RumbleTests.cpp
 		tests/RunLogTests.cpp
 		tests/SavesTests.cpp
 		tests/SettingsTests.cpp

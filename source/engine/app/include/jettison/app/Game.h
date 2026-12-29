@@ -29,7 +29,8 @@ class Config;
 namespace Jettison::Cues
 {
 class CueQueue;
-}
+struct Cue;
+} // namespace Jettison::Cues
 namespace Jettison::Ecs
 {
 class Scheduler;
@@ -37,7 +38,8 @@ class Scheduler;
 namespace Jettison::Input
 {
 class InputSystem;
-}
+enum class PlayerDevice : std::uint8_t;
+} // namespace Jettison::Input
 namespace Jettison::Resource
 {
 class ResourceManager;
@@ -349,6 +351,12 @@ class Game
 	// its sound (audio/EventSounds.h) and whatever else answers it: one about what they follow, as the
 	// game names it (EventEntity). None, the default.
 	virtual bool Hears(const Sim::SimEvent &event) const;
+
+	// Whose gamepad shakes for a cue that a shake answers (docs/ui.md, "Rumble"): the device of the
+	// player it happened to, or none for what is nobody's to feel. A player on the keyboard feels
+	// nothing. The game's one player, by default, for every cue: a game of several, or one that sends
+	// cues for what happens to others, says.
+	virtual std::optional<Input::PlayerDevice> Feels(const Cues::Cue &cue) const;
 
 	// An entity as the log names it, where the game names it; none leaves it to the shell, which
 	// names it by its number.

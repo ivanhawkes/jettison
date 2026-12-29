@@ -27,7 +27,7 @@ list of choices wherever the desktop puts it. Not tried here.
 - **The text being composed**, shown underlined in the box, and the place of the caret told to the input method. On
   Wayland that is `text-input-v3`; on Windows, TSF or IMM.
 - **Keys held back** from the game while a word is being composed.
-- **The same library question** as [rumble](p3-ft-j149-rumble.md): SDL has this as well, and the two together may
+- **The same library question** as [rumble](../../02-in-progress/ui-and-localisation/p3-ft-j149-rumble.md): SDL has this as well, and the two together may
   settle it.
 
 **Done when** a Japanese name is composed, chosen and saved on Wayland, the choices beside the caret, and Return to

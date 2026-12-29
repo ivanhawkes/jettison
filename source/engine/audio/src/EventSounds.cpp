@@ -55,9 +55,8 @@ std::string ProblemOf(const EventSound &sound)
 		for (const std::string &tag : *pTags)
 			if (!Cues::IsName(tag))
 				return std::format("'{}' is not a tag", tag);
-	if (sound.swell && (sound.swell->by.empty() || !(sound.swell->full > 0.0f) ||
-	                    !(sound.swell->least >= 0.0f) || !(sound.swell->least <= 1.0f)))
-		return "swells by no value, from a share that is not from 0 to 1, or to one that is not over 0";
+	if (const std::string_view problem = Audio::ProblemOf(sound.swell); !problem.empty())
+		return std::string{problem};
 	if (sound.loop)
 	{
 		if (sound.all.empty() && sound.any.empty())
@@ -93,16 +92,6 @@ bool Matches(const EventSound &sound, const Cues::Cue &cue)
 }
 
 
-float VolumeOf(const EventSound &sound, const Cues::Cue &cue)
-{
-	const double *pBy = sound.swell ? cue.Get<double>(sound.swell->by) : nullptr;
-	if (pBy == nullptr)
-		return sound.volume;
-	const auto share = static_cast<float>(std::clamp(*pBy / double{sound.swell->full}, 0.0, 1.0));
-	return sound.volume * std::lerp(sound.swell->least, 1.0f, share);
-}
-
-
 Falloff FalloffOf(const EventSound &sound)
 {
 	return {sound.minDistance, sound.maxDistance, Falloff{}.rolloff};
@@ -129,6 +118,25 @@ bool Loops(const Cues::TagCondition &when, const entt::registry &scene, entt::en
 	       Cues::Holds(when, pTags, pWorld);
 }
 } // namespace
+
+
+float ShareOf(const std::optional<Swell> &swell, const Cues::Cue &cue)
+{
+	const double *pBy = swell ? cue.Get<double>(swell->by) : nullptr;
+	if (pBy == nullptr)
+		return 1.0f;
+	const auto share = static_cast<float>(std::clamp(*pBy / double{swell->full}, 0.0, 1.0));
+	return std::lerp(swell->least, 1.0f, share);
+}
+
+
+std::string_view ProblemOf(const std::optional<Swell> &swell)
+{
+	if (swell && (swell->by.empty() || !(swell->full > 0.0f) || !(swell->least >= 0.0f) ||
+	              !(swell->least <= 1.0f)))
+		return "swells by no value, from a share that is not from 0 to 1, or to one that is not over 0";
+	return {};
+}
 
 
 void RegisterTypes()
@@ -283,7 +291,7 @@ std::size_t EventSounds::Answer(std::string_view listened, const Cues::Cue &cue,
 				position = cue.place ? *cue.place : glm::dvec3{pPlace->matrix[3]};
 		}
 		const std::string &file = Take(answering);
-		const float volume = VolumeOf(sound, cue);
+		const float volume = sound.volume * ShareOf(sound.swell, cue);
 		const SourceHandle source =
 		    position ? hearing.audio.Play(file, sound.bus, *position, false, FalloffOf(sound), volume)
 		             : hearing.audio.PlayFlat(file, sound.bus, false, volume);

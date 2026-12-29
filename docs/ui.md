@@ -208,6 +208,50 @@ or a bound axis moves as far as [listening](#listening-for-an-input) would hear.
 lever resting at its end, a device plugged in or pulled out, a held input let go and the mouse's motion
 change nothing.
 
+### Rumble
+
+What a [cue](cues.md) feels like in the hands is data, an `App::Shake` in `defs/shakes`, as what it sounds like is an
+[event sound](audio.md#event-sounds):
+
+```yaml
+# defs/shakes/jolt.yaml
+version: 1
+cue: vehicle.jolt     # and every cue beneath it
+low: 1.0              # the heavy motor, a thump, from 0 to 1
+high: 0.5             # the light one, a buzz
+seconds: 0.06         # held so long, and then
+fadeSeconds: 0.2      # fading away over this; each 10 s at most
+swell: {by: pull, least: 0.05, full: 80}  # its strength by one of the cue's values, as a sound's volume
+```
+
+`App::Rumble` answers each cue and adds up what is under way on each gamepad, to a motor's most, and then takes the
+player's strength of it, the setting `pad.rumble` ([display settings](app-shell.md#display-settings)). A game sends
+the cue and says whose hands it is in (`App::Game::Feels`), an `Input::PlayerDevice`: one gamepad of
+[several](#several-players), or all the devices, a one-player game's and the default, which is the first gamepad while it is
+the [device in hand](#the-device-in-hand). A player on the keyboard feels nothing. Neither does anyone while the window has
+not the focus, nor once the world has stood still for a tenth of a second (`App::ShownSteps::seconds` giving 0, a game's
+pause): what was under way is over, and does not come back.
+
+`App::PadMotors` turns the motors, by the kernel's force feedback on the event device the gamepad is read through:
+
+- **Which device** is GLFW's own record of it for the gamepad's number, so two of one model are never confused. GLFW's
+  interface does not give it, so a few lines compiled into GLFW do (`source/external/glfw/JoystickPath.c`).
+- **The right to** is the one GLFW reads it by: logind gives whoever sits at the machine a gamepad's event device to read and
+  write (`70-uaccess.rules`). One that cannot be opened, or has no motors, is logged once, and the run goes on.
+- **They stop with the run**, however it ends: the kernel stops and drops a file's effects as it is closed, a killed
+  process's too. A run that hangs, or is a while writing its crash report, holds each for half a second at most, which is
+  as long as one is asked for at a time.
+- **No frame waits.** The devices are asked on a thread of their own, made when something first shakes, at most every 15 ms.
+  An upload to a pad another program makes, as Steam's are, waits for that program; the newest levels are what
+  it is given next.
+
+The `app` suite has all above the device with a stand-in for it. The device's own cases make a gamepad (`/dev/uinput`),
+and so are asked for by name. They need no window; the one with two of a model needs a display for GLFW, Xvfb's from a headless tree:
+
+```bash
+build/clang-debug/source/engine/app/jettison_app_tests -ns -tc='Pad device*' -tce='*two of one model*'
+```
+
 ### Bindings as settings
 
 Bindings are written as text, which is what the settings file and the console's `bind` hold:
@@ -953,7 +997,9 @@ The theme's `dev.` variables ([the dev tools' theme](#the-dev-tools-theme)) are 
   short, where a browser's halves the frame first.
 - A subtitle breaks at spaces alone in a language with neither spaces nor Chinese letters, as Thai, and only a WAV has marks.
 - One `UiSystem` at a time in a process, because RmlUi is one library-wide instance.
-- Two joysticks of one model cannot be told apart, since GLFW gives no device path. Two gamepads are, while connected.
+- Two joysticks of one model cannot be told apart from one run to the next. Two gamepads are, while connected.
+- A shake is of a moment: nothing hums for as long as a tag holds, as a looped sound does, though a cue sent again and again
+  adds up. Triggers that resist, a PS5 pad's fine haptics and its speaker are not reached.
 - The context stack is one for [all the players](#several-players): one cannot be in a menu as another plays by the
   contexts alone.
 
@@ -967,6 +1013,7 @@ to be is in [history](history.md).
 - Module `input` (`source/engine/input`): `input/Actions.h` (`InputSystem`, actions and
   contexts), `input/InputCode.h` (codes, `Binding`, the text form), `input/Joysticks.h`
   (`JoystickMap`). Tests: `InputTests.cpp`, `JoystickTests.cpp`.
+- Rumble, in `app`: `app/Rumble.h` (`Shake`, `Rumble`), `src/PadMotors.h`. Tests: `RumbleTests.cpp`, `PadMotorsTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
   `ui/DataModel.h`, `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),
   `ui/SubtitleText.h` (cutting a line, reading a film's); `src/KeyElement.cpp` (the `<key>` element),

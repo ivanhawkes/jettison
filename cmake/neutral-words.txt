@@ -1,6 +1,12 @@
 # The space setting's words allowed in the engine's modules, a file and a word a line, none of them
 # space's: pad is a player's gamepad (Input::Pad). cmake/CheckNeutralWords.cmake checks it.
+app/include/jettison/app/Rumble.h pad
+app/src/Application.cpp pad
+app/src/Application.h pad
 app/src/GlfwInput.cpp pad
 app/src/GlfwInput.h pad
+app/src/PadMotors.cpp pad
+app/src/PadMotors.h pad
+app/src/Rumble.cpp pad
 input/include/jettison/input/Actions.h pad
 input/src/Actions.cpp pad

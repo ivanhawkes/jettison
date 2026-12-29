@@ -38,6 +38,10 @@ What it plays:
   by name. The one left stops.
 - With the console's `players 2` two drive, a vehicle each: the first to press A on a gamepad, or Space, has the
   one the camera follows, and the second the next, each [read apart](ui.md#several-players). `players 1` gives it back to one.
+- A gamepad [shakes](ui.md#rumble) as the vehicle its player drives is thrown about, a tick over the humps, a thump off the end of the
+  ramp and a blow against a post (`defs/shakes/jolt.yaml`). The game sends `vehicle.jolt` where a vehicle's velocity
+  changes by more than 15 m/s², which its tyres and engine never do on level ground, with how hard. The first
+  player's shakes as the lander comes down too (`defs/shakes/landing.yaml`).
 - Its engine is a [driven sound](audio.md#driven-sounds), an idle that gives way to the drive as it
   gathers speed (`defs/driven-sounds/rover.yaml`, its loops made by `scripts/make-sample-sounds.py`): the engine's
   independent consumer of one.
@@ -286,6 +290,7 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | `OpenUi` | Once the game UI is made | Its settings screen's data model, the player's palette and [display settings](app-shell.md#display-settings) (`ui/settings.rml`, shown by the console's `document ui/settings.rml`) |
 | `PollInput` | The input phase | Sends the driven vehicle's controls when the keys change, or gets into the next, the walker's when its stroll does, and the lander's as its height asks |
 | `Hears` | Each event: whether the player hears it | The physics events that name the vehicle driven; no sound of the sample's answers them |
+| `Feels` | Each cue a shake answers | A vehicle's jolt is its driver's, and the lander's landing the first player's |
 | `Describe` | An entity named in the log | Names the vehicles, the ground and the lander |
 | `PickIn` | Where a click picks | In the ground's frame |
 | `DriveSmoke` | The render test's stages | Drives the rover ahead, then turning |
@@ -331,6 +336,8 @@ a session over the sample's content, as the shell does, and checks that:
 - W and S drive the rover, and A and D turn it, in the game's context; a gamepad's triggers and stick do by how
   far they are moved, and at rest ask for nothing;
 - two players drive a vehicle each, one gamepad pulled out stopping its own alone, and one may have the keyboard;
+- a blow against a post shakes the gamepad of the one who drives, and a drop and the humps less; level ground, the other player's
+  gamepad and a player on the keyboard feel nothing; and the lander's landing is the first player's;
 - the steer takes its time to full lock and back, through centre to the other side, goes on from a save's, and
   sends nothing more once it is there;
 - the game drives the rover from the keys, and a save loaded with W held stops it once the keys are

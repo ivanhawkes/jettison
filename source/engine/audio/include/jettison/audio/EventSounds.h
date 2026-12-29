@@ -31,14 +31,21 @@ namespace Jettison::Audio
 inline constexpr std::string_view kEventSoundDirectory = "defs/sounds";
 inline constexpr std::uint32_t kEventSoundVersion = 1;
 
-// How a sound's volume follows one of its cue's values, a number: a share of it, from least at a value
-// of 0 to all of it at full and past it. A cue without the value sounds in full.
+// How a sound's volume, or a shake's strength (app/Rumble.h), follows one of its cue's values, a
+// number: a share of it, from least at a value of 0 to all of it at full and past it. A cue without the
+// value has it in full.
 struct Swell
 {
 	std::string by;
 	float least{0.0f};
 	float full{1.0f};
 };
+
+// The share a swell gives for a cue, all of it for no swell.
+float ShareOf(const std::optional<Swell> &swell, const Cues::Cue &cue);
+
+// What is wrong with a swell, as a definition's refusal says it, or nothing.
+std::string_view ProblemOf(const std::optional<Swell> &swell);
 
 // What a cue sounds like, or a tag while it is held (docs/audio.md, "Event sounds"). A definition,
 // loaded by the registry. Registered with Reflect, every field Saved, by RegisterTypes.

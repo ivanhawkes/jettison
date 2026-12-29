@@ -27,6 +27,9 @@ class StepThread
 	// The work given to the thread; one at a time, so after the last Start's Wait.
 	void Start(std::function<void()> work);
 
+	// Whether that work is still under way, for one that would sooner go on than wait.
+	bool Busy();
+
 	// Returns once the work started last is done, rethrowing what it threw; at once with none.
 	void Wait();
 
