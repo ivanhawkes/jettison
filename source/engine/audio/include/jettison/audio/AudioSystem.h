@@ -613,8 +613,9 @@ class AudioSystem
 	// From the next Update, with no click, and off as it starts, when the mix is as it is without, to
 	// the bit. A flat sound, the wearer's own in their helmet, and what comes from no one side, the
 	// rooms' rings and the structure, are left as they are; so are the walls' first reflections and
-	// the echoes, each to its side by loudness alone. The first time on reads kEarsFile, and throws
-	// std::runtime_error where that is missing or not the ears of a head, nothing being changed.
+	// the echoes, each to its side by loudness alone. The first time on reads kEarsFile: where that is
+	// missing or damaged they stay off, and the log is given a warning, as a player's setting stops
+	// no game.
 	void SetHeadphones(bool on);
 
 	bool Headphones() const;

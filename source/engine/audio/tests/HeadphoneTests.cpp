@@ -1,4 +1,5 @@
 #include <jettison/audio/AudioSystem.h>
+#include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -17,7 +18,6 @@
 #include <numbers>
 #include <optional>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -348,18 +348,30 @@ TEST_CASE("Headphones: no step as the listener turns and walks, a sound goes by,
 }
 
 
-TEST_CASE("Headphones: with no ears to hear them by they are refused, and off as they were")
+TEST_CASE(
+    "Headphones: with their ears missing or damaged it goes on by speakers, and one warning says so")
 {
 	const Test::Scratch scratch{"headphone-tests"};
 	Vfs::FileSystem files;
 	files.AddMount({"scratch", scratch.Directory(), false});
 	AudioSystem audio{files, {.output = Audio::Output::None}};
-	audio.SetHeadphones(false);
-	CHECK_THROWS_AS(audio.SetHeadphones(true), std::runtime_error);
+	audio.PlayStream(Click(), Bus::Effects, kLeft, kNear);
+	const Test::LogCapture log{"audio", Core::Severity::Warning};
+	audio.SetHeadphones(true);
 	CHECK_FALSE(audio.Headphones());
+	CHECK(log.Messages().size() == 1);
+	CHECK(log.Contains(Audio::kEarsFile));
 	scratch.Put(std::string{Audio::kEarsFile}, "not a head");
-	CHECK_THROWS_AS(audio.SetHeadphones(true), std::runtime_error);
+	audio.SetHeadphones(true);
 	CHECK_FALSE(audio.Headphones());
+	CHECK(log.Messages().size() == 2);
+
+	std::vector<float> heard(Audio::kMixChannels * kFrame);
+	audio.Update();
+	audio.Mix(heard);
+	std::vector<float> speakers = HearClick(kLeft, false);
+	speakers.resize(heard.size());
+	CHECK(heard == speakers);
 }
 
 

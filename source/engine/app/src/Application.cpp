@@ -3390,6 +3390,11 @@ void Application::UseHeadphones(Console::Console &console, std::span<const std::
 		if (!on || arguments.size() > 1)
 			throw std::invalid_argument{"headphones [on|off]"};
 		m_pAudio->SetHeadphones(*on);
+		if (m_pAudio->Headphones() != *on)
+		{
+			console.Print("headphones: not switched on, as the log says why; still by speakers");
+			return;
+		}
 		m_settings->Values().Set(kHeadphonesSetting, *on ? "true" : "false");
 		SaveSettings();
 	}

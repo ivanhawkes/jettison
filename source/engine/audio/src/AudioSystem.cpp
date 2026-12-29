@@ -3395,10 +3395,20 @@ void AudioSystem::SetHeadphones(bool on)
 {
 	if (on && !m_pState->m_pEars)
 	{
-		const std::optional<std::vector<std::byte>> bytes = m_pState->m_vfs.pFiles->Read(kEarsFile);
-		if (!bytes)
-			throw std::runtime_error(std::format("there is no {}", kEarsFile));
-		m_pState->m_pEars = std::make_unique<const Acoustics::Ears>(*bytes);
+		try
+		{
+			const std::optional<std::vector<std::byte>> bytes = m_pState->m_vfs.pFiles->Read(kEarsFile);
+			if (!bytes)
+				throw std::runtime_error("there is no such file");
+			m_pState->m_pEars = std::make_unique<const Acoustics::Ears>(*bytes);
+		}
+		catch (const std::exception &error)
+		{
+			Core::Log(
+			    Core::Severity::Warning, kAudio, "No headphones, and speakers instead: {}: {}",
+			    kEarsFile, error.what());
+			return;
+		}
 	}
 	m_pState->m_headphones = on;
 }
