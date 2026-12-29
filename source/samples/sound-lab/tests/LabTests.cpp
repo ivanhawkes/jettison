@@ -1006,6 +1006,108 @@ TEST_CASE(
 }
 
 
+TEST_CASE("The lab: a pattern and a clock go to a port once each is asked for, in time with the music")
+{
+	Vfs::FileSystem files;
+	files.AddMount({"base", JETTISON_SOUND_LAB_COOKED});
+	Audio::AudioSystem audio{files, {.output = Audio::Output::None}};
+	const Audio::SourceHandle music = audio.PlayMusic("audio/lab/drift-mono.flac");
+	std::vector<Input::MidiMessage> sent;
+	LabSend send;
+	CHECK(send.Said().empty());
+	send.TurnDelay(std::chrono::milliseconds{-20});
+	send.OpenTo([&](const Input::MidiMessage &message) { sent.push_back(message); });
+	CHECK(send.Said() == "Sending to a test: pattern off, clock off, 20 ms early");
+
+	// With no device the music's time is what has been mixed.
+	std::vector<float> mixed(Audio::kMixChannels * Audio::kMixRate / 100);
+	int blocks = 0;
+	const auto play = [&](int count)
+	{
+		for (const int until = blocks + count; blocks < until; ++blocks)
+		{
+			audio.Update();
+			audio.Mix(mixed);
+			send.Update(
+			    &audio, music, nullptr,
+			    std::chrono::steady_clock::time_point{(blocks + 1) * std::chrono::milliseconds{10}});
+		}
+	};
+	const auto count = [&](std::uint8_t status)
+	{
+		return std::ranges::count_if(
+		    sent, [status](const Input::MidiMessage &message) { return message.bytes[0] == status; });
+	};
+	play(200);
+	CHECK(sent.empty());
+	send.SetPattern(true);
+	send.SetClock(true);
+	CHECK(send.Said() == "Sending to a test: pattern on, clock on, 20 ms early");
+	play(400);
+	CHECK(count(0x90) == 8);
+	CHECK(count(0xFB) == 1);
+	const double began = audio.PlayPositionAt(music, {});
+	for (const Input::MidiMessage &message : sent)
+		if (message.bytes[0] == 0x90)
+		{
+			const double at =
+			    std::chrono::duration<double>{message.at.time_since_epoch()}.count() + 0.02;
+			const double crotchets = (began + at) * 2.0;
+			CHECK(std::abs(crotchets - std::round(crotchets)) < 0.03);
+		}
+
+	// By another's clock instead, a third slower.
+	Time::MusicClock other;
+	other.Set(std::chrono::steady_clock::time_point{std::chrono::milliseconds{6100}}, 0.0, 80.0);
+	sent.clear();
+	for (const int until = blocks + 300; blocks < until; ++blocks)
+		send.Update(
+		    &audio, music, &other,
+		    std::chrono::steady_clock::time_point{(blocks + 1) * std::chrono::milliseconds{10}});
+	CHECK(send.Said().ends_with("By the clock that is followed"));
+	CHECK(count(0x90) == 4);
+	CHECK(count(0xFA) == 1);
+
+	// Another port, or the same again, is sent nothing until it is asked for.
+	send.OpenTo([&](const Input::MidiMessage &message) { sent.push_back(message); });
+	CHECK(send.Said() == "Sending to a test: pattern off, clock off, 20 ms early");
+	send.Open({});
+	CHECK(send.Said().empty());
+}
+
+
+TEST_CASE("The lab: nothing is sent to as it starts, and the keys turn on what a port is sent")
+{
+	Played lab;
+	const auto shown = [&] { return lab.game.BuildPanel(lab.shell).send; };
+	const auto press = [&](char key)
+	{
+		lab.shell.input.SetButton(Input::Keys::Character(key), true);
+		lab.Frames(1);
+		lab.shell.input.SetButton(Input::Keys::Character(key), false);
+		lab.Frames(1);
+	};
+	press('b');
+	press('c');
+	CHECK(shown().empty());
+	lab.game.Send().OpenTo([](const Input::MidiMessage &) {});
+	CHECK(shown() == "Sending to a test: pattern off, clock off, 0 ms late");
+	press('b');
+	press('.');
+	CHECK(shown() == "Sending to a test: pattern on, clock off, 5 ms late");
+	CHECK(lab.shell.audio->IsPlaying(lab.game.Midi().Music()));
+	press('c');
+	press('b');
+	press(',');
+	press(',');
+	CHECK(shown() == "Sending to a test: pattern off, clock on, 5 ms early");
+	lab.Say("send off");
+	lab.Frames(1);
+	CHECK(shown().empty());
+	CHECK_FALSE(lab.shell.audio->IsPlaying(lab.game.Midi().Music()));
+}
+
+
 TEST_CASE("The lab: an input is shown and listened to, unheard until it is asked for, and by its gain")
 {
 	Played lab;

@@ -418,6 +418,10 @@ loudspeaker or two and a **plinth**, whose screen says how large the room is, wh
 | P | Has it heard by [headphones](audio.md#headphones), or by speakers again. Not saved here; the console's `headphones on` is |
 | 1 to 8 | Goes to a room, the yard or the cabin |
 | M | Shows the notes and pedals played on every [MIDI](ui.md#midi) instrument plugged in, and the tempo and beat of [each clock that comes](ui.md#following-anothers-clock); again, with music and [each note's place in it](audio.md#the-time-of-a-note); again, off. `midi <off\|on\|along>` in the console |
+| N | Chooses the next [MIDI port to send to](ui.md#midi-output), or none after the last. Nothing is chosen as the lab starts, and nothing goes to a port until B or C. M no longer listens to it |
+| B | Plays a pattern on it, a note a crotchet in time with the lab's music, or stops |
+| C | Sends it a MIDI clock at 120 a minute, by that music, or stops. While a clock that comes is running, with M, that leads both instead |
+| , and . | Has it all go 5 ms earlier or later. In the console these are `send next\|open <port>\|off\|pattern <on\|off>\|clock <on\|off>\|delay <milliseconds>` |
 | I | Listens to the next [live input](audio.md#live-input), an instrument's or a microphone's, or to none after the last: how loud it comes, the delays JACK says it has, and the blocks dropped since. It wants `--jack` |
 | O | Hears it through the mix, or stops. **With headphones on**: by speakers a microphone howls, so each input starts unheard |
 | - and = | Turns the gain in the effects' place down and up, 3 dB at a time; the meter is of what came, before it |

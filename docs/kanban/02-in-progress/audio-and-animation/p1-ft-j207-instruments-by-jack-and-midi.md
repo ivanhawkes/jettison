@@ -25,7 +25,7 @@ MIDI's part, first, since Oddkind starts with a piano.
   the kernel's time for it; none lost between frames. By the kernel's sequencer, neither JACK nor a library ([why](../../../decisions.md#ui-input-and-localisation)). Its Linux code is on
   [J84's list](../../01-to-do/runtime-and-platform/p3-dl-j84-linux-only-code-for-the-windows-port.md).
 - **[One clock](../../../audio.md#the-time-of-a-note)** for a note and the music's place, `AudioSystem::PlayPositionAt`, for a time gone by or to come, with what it is exact to.
-- **Tempo**, `Time::MusicClock`: where the music is in crotchets and when it will be at a place, set by whoever leads, the engine or another. A follower sets it, and as yet no leader but the suite.
+- **Tempo**, `Time::MusicClock`: where the music is in crotchets and when it will be at a place, set by whoever leads, the engine or another.
 - **Input that is fed**: messages by `MidiInput::Feed`, and a mixer with no device whose clock is the seconds it has mixed.
 - **[Following another's clock](../../../ui.md#following-anothers-clock)**, `Input::MidiFollower`: one port's MIDI clock, with start, stop, continue and song position, into a `MusicClock`; on or stopped as the clock falls silent, by the game's choice.
 - **The sound lab** shows notes and pedals as they come, by M, and each clock that comes, with its tempo, whether it is locked, and its beat.
@@ -38,7 +38,14 @@ Then sound, by JACK.
 - **Input that is fed**, by `FeedLive`, and a JACK of the suite's own that covers the client with no server.
 - **The sound lab** listens to an input by I, hears it by O, has a gain in the effects' place, says JACK's delays, and measures them by a cable by K.
 
-**Met by test**, by the suites `input`, `audio`, `time` and `sample-sound-lab`, an instrument being a port the suite makes:
+Then MIDI sent, for backing parts and to keep other gear in time (the user's, 2026-12-30).
+
+- **[MIDI output](../../../ui.md#midi-output)**, `Input::MidiOutput`: parts by their places in the music, on any channel, and a clock with start, stop, continue and song position, by a `MusicClock` the engine leads or one that is followed; taken back and given again as that stops, jumps or changes tempo ([why so](../../../decisions.md#ui-input-and-localisation)).
+- **A delay for each port**, early or late. **One way a port**: one that is listened to is not sent to, nor the other way about, and the reason is said.
+- **No note left sounding** as a port or the game ends or it crashes, by `Platform::AtSuddenEnd`. `kill -9` leaves what was struck sounding.
+- **The sound lab** sends to a port chosen by N: a pattern by B, a clock by C, earlier and later by the comma and the full stop.
+
+**Met by test**, by the suites `input`, `audio`, `time`, `platform` and `sample-sound-lab`, an instrument being a port the suite makes:
 
 - 5000 messages far faster than a cable brings them, with nobody taking them, came whole and in order, stamped 0.6 µs after they were sent or less (median) and 64 at worst, in nine runs.
 - A port was waited for, and pulled out and put back three times.
@@ -46,6 +53,8 @@ Then sound, by JACK.
 - By PipeWire's own JACK, against a server of ours with a card that is not real, the lab's click came back after 1025 frames at blocks of 1024: the server's one block and the mixer's one frame. No block was dropped in the seven minutes, on a busy machine.
 - With no JACK to reach the lab starts as it does without, and says so in a warning only if JACK was asked for.
 - An input was opened and closed 200 times as another thread ran JACK's cycles, and none was heard from after it was closed.
+- 14,400 ticks given ahead in five minutes went at most 0.24 ms late, and following another's clock that jitters by 1 ms, 0.86 ([the figures](../../../ui.md#midi-output)).
+- Every note of a part went once and was let go, by 30 random runs of stops, jumps, tempos, delays and long frames, and at a port's closing, a crash, an abort, SIGINT, SIGTERM and SIGHUP.
 - On the user's machine the ports are listed by their names, and `MidiSport 4x4 MIDI 1` opened and was listened to for three seconds, with nothing played on it.
 
 ## What remains
@@ -88,23 +97,29 @@ Nothing has yet come in by a real card. The Scarlett first: its *direct monitor*
 
 **The Roland by USB**, whose one cable carries its sound too: if Linux has it as a card, its two channels are among the inputs that I goes through. That is untried.
 
-### MIDI output
+### The user's Triton and piano, sent to
 
-For backing parts and to keep other gear in time (the user's, 2026-12-30). A port is opened to send as one is to listen, and a message given with the time at which it is to go.
-The kernel sends it then, whatever the frame is doing ([how](../../../decisions.md#ui-input-and-localisation)).
+Nothing has yet been sent to a real instrument. The lab sends to none until N chooses it, and then nothing until B or C. Turn each instrument's volume down first.
 
-- **Backing parts**, which the Triton, a synthesiser, could play: notes, releases, controllers and programme changes on any channel, given ahead against the music's place (`MusicClock::TimeOf`), and taken back if the music stops, jumps or changes tempo.
-- **Keeping gear in time**: MIDI clock, 24 a crotchet, with start, stop, continue and song position, led by the music's clock. Its steadiness matters more than its delay, so each tick has its time from the
-  clock and never from a frame. The kernel's timer is asked for 6250 a second, its most: at the 1000 it has unasked a tick is out by up to 0.84 ms, and then by 0.16.
-- **What is heard from the engine and from an instrument** playing its MIDI are late by different amounts, so the offset between the two is a setting a player can turn.
-- **No note is left sounding**, since a real instrument would go on. As a port is closed or the game ends, what waits is taken back and each note that sounds is let go. A client that dies takes its queue with it and the
-  kernel lets nothing go for it, so a crash's handler has to write the releases itself, which a signal's handler may. `kill -9` can only be answered by another process that watches: to settle.
-- Nothing is sent to the user's own instruments before they say so. The suite sends to a port it makes itself.
+**The Triton following the clock.** A MIDI out of the MidiSport into the Triton's MIDI in, and the Triton's MIDI out unplugged, so that its own clock cannot come back. In its global MIDI settings its clock is set to external MIDI.
+
+1. `scripts/sound-lab.sh`, and press N until the line at the top left names that port of the MidiSport. The line says pattern off, clock off.
+2. Choose a pattern, a song or an arpeggio on the Triton, and press C. The lab's music begins. The Triton shows 120, or nearly, and starts by itself; an arpeggio wants keys held.
+3. Listen for a minute to the two together. If the Triton is behind, press the comma until it is not, and if it is ahead, the full stop. Tell us the number.
+4. Press C: the Triton stops. Press it again: the music begins again, and the Triton with it.
+5. Close the lab with the clock on: the Triton stops.
+
+**The piano playing the pattern.** The Roland by its USB.
+
+1. Press N until the line names the Roland, and press B. It plays a note each half second, up and down four chords, in time with the lab's music.
+2. Turn the delay as above, and tell us its number.
+3. Press B as a note sounds: it stops at once. Again, and close the lab as one sounds: that stops too.
+4. Again, and pull the USB out, and put it back: within a second or two it plays on, in time.
+5. With M on, the Roland is no longer among the ports that are listened to while N has it, and is again once N has gone on.
 
 ### Following another's clock: what goes by it
 
-The clock is followed. What is left is to have what the engine plays go by it as by its own: its music, the sounds it has set times for, and MIDI out to other gear, which is
-to refuse a port that is followed, so that nothing follows itself. The engine leads or follows by a setting (the user's, 2026-12-30).
+The clock is followed, and MIDI out goes by it. What is left is to have what the engine plays go by it as by its own: its music, and the sounds it has set times for. The engine leads or follows by a setting (the user's, 2026-12-30).
 
 **To settle:** a recording changes its speed by resampling, which the mixer has (`SetPitch`) and which moves its pitch, a semitone for 6 % and 17 cents for 1 %; or by stretching,
 which keeps the pitch, softens what is struck, and needs a stretcher we have not got.
@@ -128,7 +143,7 @@ Tell us what the machine is, how far the tempo shown is from its own, and whethe
 - on the user's machine, the Roland's notes, releases and pedal arrive with their times by USB, through being unplugged and put back, and the Triton's through the MidiSport, and the Scarlett's input arrives with no block dropped in ten minutes;
 - the Scarlett's input is heard through the mixer, with a plain gain in the effects' place, while the listener gets the samples without it;
 - the delay from input to output is measured by a cable from one to the other, and written here with the device, the rate and the buffer;
-- a note sent at a given time leaves within what is measured, the jitter of a MIDI clock is measured and written, and every note still sounding is ended when the port is closed, the game ends, or it crashes as far as can be;
+- a note sent at a given time leaves within what is measured, the jitter of a MIDI clock is measured and written, and every note still sounding is ended when the port is closed, the game ends, or it crashes as far as can be (met, to the suite's own port), and the user's instruments do as above;
 - a fed clock with real jitter is followed, and one whose tempo changes, with the error in milliseconds measured and written (met), and the user's own gear is;
 - with no JACK and no MIDI device the shell starts as it does now, with a warning only if one was asked for;
 - the suites cover all of it by what is fed, and the [sound lab](../../../../source/samples/sound-lab) shows notes and an input's level, as the consumer that is not a game's;

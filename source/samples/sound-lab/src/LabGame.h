@@ -19,6 +19,7 @@
 
 #include "LabLive.h"
 #include "LabMidi.h"
+#include "LabSend.h"
 #include "Plan.h"
 #include "Tuning.h"
 
@@ -86,6 +87,9 @@ struct PanelScreen
 	std::string midi{};
 	std::vector<MidiRow> notes;
 	std::vector<ClockRow> clocks;
+
+	// What is said of the port that is sent to, empty for none.
+	std::string send{};
 
 	// What is said of the input that is listened to by JACK, a line each, and its meter, from 0 to 1.
 	std::vector<std::string> live;
@@ -189,6 +193,12 @@ class LabGame final : public App::Game
 	}
 
 
+	LabSend &Send()
+	{
+		return m_send;
+	}
+
+
 	LabLive &Live()
 	{
 		return m_live;
@@ -228,6 +238,8 @@ class LabGame final : public App::Game
 	void Talk(App::Shell &shell) const;
 	void Wear(App::Shell &shell, bool helmet);
 	void PollLive(const Input::InputSystem &input, Audio::AudioSystem &audio);
+	void PollSend(const Input::InputSystem &input, Audio::AudioSystem *pAudio);
+	void SendTo(std::string_view port);
 
 	static void SwitchHeadphones(App::Shell &shell);
 
@@ -301,6 +313,11 @@ class LabGame final : public App::Game
 		Input::ActionId cable;
 		Input::ActionId louder;
 		Input::ActionId quieter;
+		Input::ActionId port;
+		Input::ActionId pattern;
+		Input::ActionId clock;
+		Input::ActionId earlier;
+		Input::ActionId later;
 		std::vector<Input::ActionId> places;
 	};
 	Actions m_actions;
@@ -337,6 +354,7 @@ class LabGame final : public App::Game
 	bool m_left{false};
 
 	LabMidi m_midi;
+	LabSend m_send;
 	LabLive m_live;
 
 	bool m_panel{false};

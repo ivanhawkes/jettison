@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -77,6 +78,9 @@ constexpr std::string_view kVoiceClip = "voice";
 
 // How far a key turns the live input's gain, in decibels.
 constexpr float kGainStep = 3.0f;
+
+// How far a key turns how late a MIDI port is sent to.
+constexpr std::chrono::milliseconds kDelayStep{5};
 constexpr std::string_view kOwnVoice = "audio/voice/hail.wav";
 
 // The frames after a swap in which its loudness is matched, the first of which still hear what was: the
@@ -151,6 +155,16 @@ glm::vec3 Turned(double facing)
 }
 
 
+// A port's name, whose words the console parts.
+std::string Joined(std::span<const std::string> words)
+{
+	std::string name;
+	for (const std::string &word : words)
+		name += name.empty() ? word : " " + word;
+	return name;
+}
+
+
 // The energy of all that is heard, with what it rings.
 double EnergyHeard(const Audio::AudioSystem &audio)
 {
@@ -216,6 +230,11 @@ void LabGame::Register(App::Shell &shell)
 	m_actions.cable = button("lab_cable", Character('k'));
 	m_actions.louder = button("lab_louder", Character('='));
 	m_actions.quieter = button("lab_quieter", Character('-'));
+	m_actions.port = button("lab_port", Character('n'));
+	m_actions.pattern = button("lab_pattern", Character('b'));
+	m_actions.clock = button("lab_clock", Character('c'));
+	m_actions.earlier = button("lab_earlier", Character(','));
+	m_actions.later = button("lab_later", Character('.'));
 	for (std::size_t place = 0; place < Places().size(); ++place)
 		m_actions.places.push_back(
 		    button(std::format("lab_place_{}", place + 1), Character(static_cast<char>('1' + place))));
@@ -248,6 +267,31 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 		        shell.Audio());
 	    });
 	console.RegisterCommand(
+	    "send",
+	    "Plays an instrument by MIDI: send next|open <port>|off|pattern <on|off>|clock <on|off>|delay "
+	    "<milliseconds>; open takes a port's whole name, and delay turns it by so much, later or "
+	    "earlier",
+	    [this](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    const auto is = [&](std::string_view verb, std::size_t count)
+		    { return arguments.size() == count + 1 && arguments[0] == verb; };
+		    if (is("next", 0))
+			    SendTo(m_send.NextPort());
+		    else if (arguments.size() > 1 && arguments[0] == "open")
+			    SendTo(Joined(arguments.subspan(1)));
+		    else if (is("off", 0))
+			    SendTo({});
+		    else if (is("pattern", 1) && Core::ParseSwitch(arguments[1]))
+			    m_send.SetPattern(*Core::ParseSwitch(arguments[1]));
+		    else if (is("clock", 1) && Core::ParseSwitch(arguments[1]))
+			    m_send.SetClock(*Core::ParseSwitch(arguments[1]));
+		    else if (is("delay", 1) && Core::ParseNumber<int>(arguments[1]))
+			    m_send.TurnDelay(std::chrono::milliseconds{*Core::ParseNumber<int>(arguments[1])});
+		    else
+			    throw std::invalid_argument{"takes next, off, open and a port, pattern or clock and on "
+			                                "or off, or delay and milliseconds"};
+	    });
+	console.RegisterCommand(
 	    "live",
 	    "Listens to an instrument by JACK: live next|open <port>|off|cable|hear <on|off>|gain "
 	    "<decibels>; open takes a port's whole name, hear is for headphones, and cable measures the "
@@ -262,12 +306,7 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    if (is("next", 0))
 			    m_live.Next(*audio);
 		    else if (arguments.size() > 1 && arguments[0] == "open")
-		    {
-			    std::string port = arguments[1];
-			    for (const std::string &word : arguments.subspan(2))
-				    port += " " + word;
-			    m_live.Open(*audio, port);
-		    }
+			    m_live.Open(*audio, Joined(arguments.subspan(1)));
 		    else if (is("off", 0))
 			    m_live.Open(*audio, {});
 		    else if (is("cable", 0))
@@ -666,6 +705,7 @@ void LabGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 		    : m_midi.IsListening() == Listening::On ? Listening::Along
 		                                            : Listening::Off,
 		    shell.Audio());
+	PollSend(input, shell.Audio());
 	if (Audio::AudioSystem *audio = shell.Audio())
 		PollLive(input, *audio);
 	if (input.WasPressedThisFrame(m_actions.panel))
@@ -733,6 +773,36 @@ void LabGame::PollLive(const Input::InputSystem &input, Audio::AudioSystem &audi
 		m_live.SetGain(m_live.Gain() + kGainStep);
 	if (input.WasPressedThisFrame(m_actions.quieter))
 		m_live.SetGain(m_live.Gain() - kGainStep);
+}
+
+
+void LabGame::SendTo(std::string_view port)
+{
+	// What was sent to is listened to again, once it is no longer.
+	m_send.Open({});
+	m_midi.Leave(port);
+	if (!port.empty())
+		m_send.Open(port);
+}
+
+
+void LabGame::PollSend(const Input::InputSystem &input, Audio::AudioSystem *pAudio)
+{
+	if (input.WasPressedThisFrame(m_actions.port))
+		SendTo(m_send.NextPort());
+	if (input.WasPressedThisFrame(m_actions.pattern))
+		m_send.SetPattern(!m_send.Pattern());
+	if (input.WasPressedThisFrame(m_actions.clock))
+		m_send.SetClock(!m_send.Clocks());
+	if (input.WasPressedThisFrame(m_actions.earlier))
+		m_send.TurnDelay(-kDelayStep);
+	if (input.WasPressedThisFrame(m_actions.later))
+		m_send.TurnDelay(kDelayStep);
+
+	// Gear that leads is gone by, and the lab's own music would be out of time with it.
+	const Time::MusicClock *pFollowed = m_midi.Followed();
+	m_midi.SetSending(m_send.Sends() && pFollowed == nullptr, pAudio);
+	m_send.Update(pAudio, m_midi.Music(), pFollowed);
 }
 
 

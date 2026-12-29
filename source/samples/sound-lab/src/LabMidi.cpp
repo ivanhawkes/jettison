@@ -58,20 +58,61 @@ void LabMidi::Listen(Listening listening, Audio::AudioSystem *pAudio)
 {
 	if (listening == m_listening)
 		return;
-	if (m_listening == Listening::Along && pAudio != nullptr)
-		pAudio->Stop(m_music);
-	m_music = {};
-	if (listening == Listening::Along && pAudio != nullptr)
-		m_music = pAudio->PlayMusic(kMusic);
 	m_listening = listening;
+	PlayMusic(pAudio);
 	if (listening != Listening::Off)
 		return OpenAll();
-	m_midi.emplace();
-	m_ports.clear();
-	m_clocks.clear();
+	Close();
 	m_rows.clear();
 	m_first.reset();
 	m_struck.reset();
+}
+
+
+void LabMidi::Close()
+{
+	m_midi.emplace();
+	m_ports.clear();
+	m_clocks.clear();
+}
+
+
+void LabMidi::Leave(std::string_view port)
+{
+	m_left = port;
+
+	// There is no leaving one port alone, so all are and the others are taken up again.
+	if (std::ranges::find(m_ports, port) != m_ports.end())
+		Close();
+	if (m_listening != Listening::Off)
+		OpenAll();
+}
+
+
+void LabMidi::SetSending(bool sending, Audio::AudioSystem *pAudio)
+{
+	m_sending = sending;
+	PlayMusic(pAudio);
+}
+
+
+void LabMidi::PlayMusic(Audio::AudioSystem *pAudio)
+{
+	const bool wanted = m_sending || m_listening == Listening::Along;
+	if (pAudio == nullptr || wanted == (m_music != Audio::SourceHandle{}))
+		return;
+	if (!wanted)
+		pAudio->Stop(m_music);
+	m_music = wanted ? pAudio->PlayMusic(kMusic) : Audio::SourceHandle{};
+}
+
+
+const Time::MusicClock *LabMidi::Followed() const
+{
+	for (const auto &[port, clock] : m_clocks)
+		if (clock.Runs())
+			return &clock.Music();
+	return nullptr;
 }
 
 
@@ -79,7 +120,7 @@ void LabMidi::OpenAll()
 {
 	m_looked = Clock::now();
 	for (const std::string &name : m_midi->Ports())
-		if (std::ranges::find(m_ports, name) == m_ports.end())
+		if (name != m_left && std::ranges::find(m_ports, name) == m_ports.end())
 		{
 			m_midi->Open(name);
 			m_ports.push_back(name);

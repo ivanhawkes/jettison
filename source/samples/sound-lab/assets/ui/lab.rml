@@ -38,8 +38,8 @@
 		input.range sliderbar:hover { background-color: #b4befe; }
 		input.range sliderarrowdec, input.range sliderarrowinc { width: 0; height: 0; }
 		.file { margin-top: 2dp; font-size: 13dp; }
-		#listen { position: absolute; left: 24dp; top: 54dp; font-size: 17dp; font-effect: glow(2dp #11111b); }
-		#midi { position: absolute; left: 24dp; top: 82dp; width: 960dp; font-size: 17dp; font-effect: glow(2dp #11111b); }
+		#listen { position: absolute; left: 24dp; top: 54dp; line-height: 24dp; font-size: 17dp; font-effect: glow(2dp #11111b); }
+		#midi { position: absolute; left: 24dp; top: 132dp; width: 960dp; font-size: 17dp; font-effect: glow(2dp #11111b); }
 		#midi .note { display: flex; margin-top: 3dp; }
 		#midi .note span { flex: 0 0 140dp; white-space: nowrap; }
 		#midi .note .what { flex: 0 0 190dp; }
@@ -56,7 +56,11 @@
      model (src/LabGame.h, PanelScreen). -->
 <body data-model="lab">
 	<div id="place">{{screen.place}}<span class="ab muted" data-if="screen.onB">B</span><span class="ab muted" data-if="!screen.onB">A</span><span class="ab muted" data-if="screen.helmet">helmet on</span><span class="ab muted" data-if="screen.vacuum">vacuum outside</span><span class="ab muted" data-if="screen.headphones">headphones</span></div>
-	<div id="listen" class="muted">M  hears instruments by MIDI, again with music, again off · I  the next live input · O  hear it, with headphones on · - and =  its gain · K  its delay by a cable</div>
+	<div id="listen">
+		<div class="muted">M  hears instruments by MIDI, again with music, again off · I  the next live input · O  hear it, with headphones on · - and =  its gain · K  its delay by a cable</div>
+		<div class="muted">N  the next MIDI port to send to · B  a pattern played on it · C  a clock for it to follow · , and .  5 ms earlier or later</div>
+		<div id="send">{{screen.send}}</div>
+	</div>
 	<div id="midi" data-if="screen.midi != ''">
 		<div>{{screen.midi}}</div>
 		<div class="clock" data-for="clock : screen.clocks"><div class="lamp" data-class-lit="clock.onBeat"></div><div>{{clock.said}}</div></div>

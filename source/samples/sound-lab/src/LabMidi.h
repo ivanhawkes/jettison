@@ -62,6 +62,23 @@ class LabMidi
 		return m_listening;
 	}
 
+	// Listens to every port but that one, which is sent to instead, or to every one for an empty name.
+	void Leave(std::string_view port);
+
+	// Has the music play while something is sent in time with it, whether it is listened along to or
+	// not.
+	void SetSending(bool sending, Audio::AudioSystem *pAudio);
+
+	// The music, while it plays.
+	Audio::SourceHandle Music() const
+	{
+		return m_music;
+	}
+
+
+	// The first clock that comes and runs, null for none.
+	const Time::MusicClock *Followed() const;
+
 	// Once a frame.
 	void Update(const Audio::AudioSystem *pAudio);
 
@@ -81,10 +98,14 @@ class LabMidi
   private:
 	using Clock = std::chrono::steady_clock;
 
+	void Close();
 	void OpenAll();
+	void PlayMusic(Audio::AudioSystem *pAudio);
 	std::string PortName(std::uint32_t port) const;
 
 	Listening m_listening{Listening::Off};
+	bool m_sending{false};
+	std::string m_left;
 	std::optional<Input::MidiInput> m_midi{std::in_place};
 
 	// By the number each has.

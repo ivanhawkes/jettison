@@ -331,6 +331,7 @@ void RegisterScreens()
 		    .Field<&PanelScreen::midi>("midi")
 		    .Field<&PanelScreen::notes>("notes")
 		    .Field<&PanelScreen::clocks>("clocks")
+		    .Field<&PanelScreen::send>("send")
 		    .Field<&PanelScreen::live>("live")
 		    .Field<&PanelScreen::meter>("meter")
 		    .Field<&PanelScreen::title>("title")
@@ -514,6 +515,7 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 	screen.midi = m_midi.Said(shell.Audio());
 	screen.notes = m_midi.Rows();
 	screen.clocks = m_midi.Clocks();
+	screen.send = m_send.Said();
 	if (const Audio::AudioSystem *audio = shell.Audio())
 		screen.live = m_live.Said(*audio);
 	screen.meter = m_live.Meter();
