@@ -14,13 +14,6 @@
 
 namespace Jettison::Audio
 {
-struct JackLatency
-{
-	std::uint32_t least{0};
-	std::uint32_t most{0};
-};
-
-
 // What is called of JACK's library, by its names there.
 struct JackLibrary
 {

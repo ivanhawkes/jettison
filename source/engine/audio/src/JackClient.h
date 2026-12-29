@@ -17,6 +17,12 @@ namespace Jettison::Audio
 struct JackHandle;
 struct JackPort;
 
+struct JackLatency
+{
+	std::uint32_t least{0};
+	std::uint32_t most{0};
+};
+
 // What is called of its library.
 struct JackLibrary;
 
