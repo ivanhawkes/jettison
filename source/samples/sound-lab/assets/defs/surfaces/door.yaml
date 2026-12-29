@@ -1,0 +1,5 @@
+# A panelled door in its frame, shut: what it lets by, and what it takes (docs/audio.md, "Through the wall").
+version: 1
+wallDecibels: 25
+wallMuffle: 0.8
+absorbs: {low: 0.25, middle: 0.1, high: 0.1}

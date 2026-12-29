@@ -279,6 +279,8 @@ struct SurfaceSound
 
 	// For a room that is lined with it (RoomDefinition).
 	Acoustics::Absorption absorbs;
+
+	bool operator==(const SurfaceSound &) const = default;
 };
 
 // Finds a sound's room from its place and the id of the room it was in before, 0 for none, which it
@@ -379,6 +381,34 @@ struct RankedSound
 	float decibels{0.0f};
 	float matters{0.0f};
 	std::optional<float> metres;
+};
+
+// By which way most of a sound is heard: with nothing between, by open doors, through a wall, or by the
+// structure about the listener.
+enum class SoundPath : std::uint8_t
+{
+	Straight,
+	Doors,
+	Wall,
+	Structure
+};
+
+// A placed sound that is heard now (AudioSystem::Heard).
+struct HeardSound
+{
+	SourceHandle source;
+	std::string_view path;
+	glm::dvec3 position{0.0};
+	SoundPath by{SoundPath::Straight};
+
+	// Where in the last door on its way it comes by, for one in another room with a door open.
+	std::optional<glm::dvec3> door;
+
+	// How long its way is; and how loud it is itself where the listener is, and what it rings, in
+	// decibels of full scale (0), each by the loudest there is of it.
+	float metres{0.0f};
+	float decibels{0.0f};
+	float ringDecibels{0.0f};
 };
 
 // The most sounds asked about in an Update, whatever the number playing (SetObstruction).
@@ -630,6 +660,13 @@ class AudioSystem
 	// The sounds the ranks hold for, by rank, what matters most first, and those with no place last: as
 	// the last Update had them. None without ranks.
 	std::vector<RankedSound> Ranked() const;
+
+	// The placed sounds that are heard, the loudest first: as the last Update had them.
+	std::vector<HeardSound> Heard() const;
+
+	// What a wall of a surface lets by from now on, in place of what AudioOptions::surfaces said: for a
+	// tool that tunes it as it is heard. The numbers are one its definition could have.
+	void SetSurface(std::string_view name, const SurfaceSound &surface);
 
 	// What says whether something stands before a sound; none, as the system starts, and nothing does.
 	// Each Update asks it kObstructionsAnUpdate times at most, about the sounds playing that have an

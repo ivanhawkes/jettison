@@ -526,9 +526,13 @@ class Application final : private Shell
 
 	Audio::AudioSystem *Audio() override;
 
+	Audio::Rooms *Rooms() override;
+
 	Cues::CueQueue &Cues() override;
 
 	void SetGameContext(std::string_view context) override;
+
+	void HoldMouse(bool held) override;
 
 	Sim::Controller Player() const override;
 
@@ -773,6 +777,9 @@ class Application final : private Shell
 	Input::InputSystem m_input;
 	Input::ShellActions m_actions;
 	GlfwInput m_glfwInput;
+
+	// Whether the game asks for the mouse (HoldMouse).
+	bool m_mouseAsked{false};
 
 	// The shakes under way, and the motors they turn; none before InitRumble, and none after Shutdown.
 	std::optional<Rumble> m_rumble;

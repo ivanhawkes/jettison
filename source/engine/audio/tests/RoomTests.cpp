@@ -3122,3 +3122,140 @@ TEST_CASE("Structures benchmark: 40 sounds of which some are fixed, and a helmet
 		    mix);
 	}
 }
+
+
+TEST_CASE(
+    "Tuning: a room changed as it rings is heard as it now is within a tenth of a second, with no step")
+{
+	const auto stand = [](System &system, const RoomSound &sound)
+	{
+		return [&system, sound](int)
+		{ system.audio.SetRooms(std::array{HeardRoom{"room", sound, 1.0f}}); };
+	};
+
+	// Six frames after it is changed, a click rings as in a room that never was another.
+	const auto ring = [&](const RoomSound &before)
+	{
+		System system;
+		system.Hear(30, stand(system, before));
+		system.Hear(6, stand(system, kHangar));
+		system.audio.PlayStream(Click(), Bus::Effects, glm::dvec3{0.0}, kNear);
+		const std::vector<float> heard = system.Hear(120, stand(system, kHangar));
+		return Energy(std::span{heard}.subspan(static_cast<std::size_t>(kRate) / 2));
+	};
+	CHECK(ring(kCabin) == doctest::Approx(ring(kHangar)).epsilon(0.25));
+
+	// A slider drawn along gives a new room each frame, and what is heard follows it with no step.
+	const auto roughest = [&](bool drawn)
+	{
+		System system;
+		system.audio.PlayStream(Tone(200.0), Bus::Effects, glm::dvec3{0.0}, kNear);
+		system.Hear(120, stand(system, kHangar));
+		return Roughest(system.Hear(
+		    60,
+		    [&](int frame)
+		    {
+			    RoomSound sound = kHangar;
+			    if (drawn)
+				    sound.seconds -= 0.05f * static_cast<float>(frame);
+			    stand(system, sound)(frame);
+		    }));
+	};
+	CHECK(roughest(true) < 2.0f * roughest(false));
+}
+
+
+TEST_CASE("Tuning: a definition is put in another's place, and refused as its file would be")
+{
+	Audio::Rooms rooms = RoomsOf(
+	    {{"hall", "walls: stone\nseconds: 2\n"}}, nullptr,
+	    {{"stone", "absorbs: {low: 0.02, middle: 0.04, high: 0.08}\n"},
+	     {"moss", "absorbs: {low: 0.2, middle: 0.3, high: 0.5}\n"}});
+	entt::registry scene;
+	Box(scene, "hall", {}, {10.0, 3.0, 5.0});
+	const auto heard = [&] { return rooms.At(scene, glm::dvec3{0.0}).front().sound; };
+	CHECK_FALSE(rooms.WorkedOut("hall"));
+	CHECK(heard().seconds == 2.0f);
+	CHECK(rooms.Definition("cellar") == nullptr);
+	REQUIRE(rooms.Definition("hall") != nullptr);
+	Audio::RoomDefinition hall = *rooms.Definition("hall");
+
+	// What it would be were nothing written, whatever is.
+	const std::optional<RoomSound> stone = rooms.WorkedOut("hall");
+	REQUIRE(stone);
+	CHECK(stone->seconds != 2.0f);
+	hall.seconds.reset();
+	rooms.Define("hall", hall);
+	CHECK(heard().seconds == stone->seconds);
+	hall.walls = "moss";
+	rooms.Define("hall", hall);
+	CHECK(heard().seconds < 0.5f * stone->seconds);
+
+	const Audio::RoomDefinition kept = hall;
+	hall.walls = "stoen";
+	CHECK_THROWS_WITH_AS(
+	    rooms.Define("hall", hall),
+	    "defs/rooms/hall: is lined with 'stoen', which defs/surfaces has not", std::invalid_argument);
+	hall = kept;
+	hall.seconds = -1.0f;
+	CHECK_THROWS_AS(rooms.Define("hall", hall), std::invalid_argument);
+	CHECK(*rooms.Definition("hall") == kept);
+}
+
+
+TEST_CASE(
+    "Tuning: what is heard says by which way it comes and how loud, and a wall is changed as it is "
+    "heard")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	TwoRooms place;
+	const glm::dvec3 voice{-3.0, 0.0, 1.0};
+	const glm::dvec3 stood{2.0, 0.0, 0.0};
+	Listener heard{
+	    rooms,
+	    place.scene,
+	    {},
+	    {{"glass", {.wallDecibels = 30.0f, .wallMuffle = 0.0f, .absorbs = {}}}}};
+	heard.HearByDoors();
+	heard.system.audio.SetObstruction(
+	    [&](const glm::dvec3 &, const glm::dvec3 &sound,
+	        entt::entity) -> std::optional<std::string_view>
+	    { return sound == voice ? std::optional{std::string_view{"glass"}} : std::nullopt; });
+	const Audio::SourceHandle source =
+	    heard.system.audio.PlayStream(Tone(300.0), Bus::Voice, voice, kNear);
+	heard.system.audio.PlayStream(Tone(300.0), Bus::Voice, stood + glm::dvec3{0.0, 0.0, -2.0}, kNear);
+	const auto of = [&](const glm::dvec3 &at)
+	{
+		const std::vector<Audio::HeardSound> all = heard.system.audio.Heard();
+		CHECK(all.size() == 2);
+		CHECK(std::ranges::is_sorted(all, std::ranges::greater{}, &Audio::HeardSound::decibels));
+		const auto found = std::ranges::find(all, at, &Audio::HeardSound::position);
+		REQUIRE(found != all.end());
+		return *found;
+	};
+
+	// The one in the room, two metres off, is 6 dB down for that; the other comes by the door.
+	heard.Hear(60, stood);
+	const Audio::HeardSound near = of(stood + glm::dvec3{0.0, 0.0, -2.0});
+	CHECK(near.by == Audio::SoundPath::Straight);
+	CHECK(near.metres == doctest::Approx(2.0));
+	CHECK(near.decibels == doctest::Approx(-6.0).epsilon(0.05));
+	CHECK(near.ringDecibels > -60.0f);
+	CHECK_FALSE(near.door);
+	const Audio::HeardSound through = of(voice);
+	CHECK(through.source == source);
+	CHECK(through.by == Audio::SoundPath::Doors);
+	CHECK(through.metres > glm::distance(voice, stood));
+	REQUIRE(through.door);
+	CHECK(glm::distance(*through.door, TwoRooms::kDoor) < 1.5);
+
+	// With the door shut it comes through the wall, by as much more as that is made to let by.
+	Open(place.scene, place.door, 0.0f);
+	heard.Hear(60, stood);
+	const Audio::HeardSound wall = of(voice);
+	CHECK(wall.by == Audio::SoundPath::Wall);
+	CHECK(wall.decibels < through.decibels - 10.0f);
+	heard.system.audio.SetSurface("glass", {.wallDecibels = 18.0f, .wallMuffle = 0.0f, .absorbs = {}});
+	heard.Hear(60, stood);
+	CHECK(of(voice).decibels - wall.decibels == doctest::Approx(12.0).epsilon(0.03));
+}

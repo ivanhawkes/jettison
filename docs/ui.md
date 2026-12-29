@@ -844,6 +844,10 @@ marked by `base.rcss`'s `button.chosen`, above the [display settings](app-shell.
 
 ## Using it
 
+### Looking about by the mouse
+
+A game seen in the first person asks for the mouse each frame, `shell.HoldMouse(true)`: the cursor is hidden and held in the window, its motion and its buttons are the game's by its actions (`Input::Device::MouseAxis`, `MouseButton`), no document has it, and a click picks nothing. `HoldMouse(false)` gives it back, for a panel. The console, the dev tools and the saves screen have it while one is open, whatever is asked.
+
 ### Defining actions and a game's context
 
 The ground sample's drive keys (`source/samples/ground/src/RoverInput.cpp`) define two axis

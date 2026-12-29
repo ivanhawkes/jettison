@@ -1248,6 +1248,33 @@ TEST_CASE("Ui: the mouse over a shown document's element is the UI's, and elsewh
 }
 
 
+TEST_CASE("Ui: a slider that has the focus leaves the keys to the game")
+{
+	Scratch scratch;
+	scratch.Put(
+	    "base/ui/slider.rml",
+	    "<rml><head><style>body { width: 100%; height: 100%; }"
+	    " input { display: block; width: 200px; height: 20px; tab-index: auto; }</style></head>"
+	    "<body><input id=\"slider\" type=\"range\" min=\"0\" max=\"10\"/>"
+	    "<input id=\"name\" type=\"text\"/></body></rml>");
+	Ui::UiSystem ui{scratch.Files(), 640, 480};
+	ui.LoadFont("fonts/DroidSans.ttf");
+	const Ui::DocumentHandle document = ui.LoadDocument("ui/slider.rml");
+	ui.Show(document);
+	ui.Update(0.0);
+	Rml::Context &context = ui.Context();
+	const auto next = [&]() -> std::string
+	{
+		context.ProcessKeyDown(Rml::Input::KI_TAB, 0);
+		return context.GetFocusElement()->GetId();
+	};
+	CHECK(next() == "slider");
+	CHECK_FALSE(ui.WantsKeyboard());
+	CHECK(next() == "name");
+	CHECK(ui.WantsKeyboard());
+}
+
+
 TEST_CASE("Ui: a text field pastes from the clipboard the UI is given, and copies to it")
 {
 	Scratch scratch;

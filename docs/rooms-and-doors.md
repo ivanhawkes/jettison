@@ -81,6 +81,8 @@ In the running game's console:
 | Hear it through a helmet, and take it off | `helmet closed`, a file in `defs/helmets`, and `helmet off` |
 | Turn the ring up, to hear what you are doing | `volume rooms 2`, and `volume rooms 1` to go back |
 
+**To hear what the numbers do**, walk the [sound lab](sample-game.md#the-sound-lab): rooms of each kind, with a panel that changes the one you stand in.
+
 **Each room is tuned by its own file**, `defs/rooms/<name>.yaml`, which can be changed as you listen: `amount` is how loud it rings, `seconds` how long, `bright` and `low` how dull and how deep ([what each takes](audio.md#rooms)). All but `amount` can be left out.
 
 ### When to write a room's numbers

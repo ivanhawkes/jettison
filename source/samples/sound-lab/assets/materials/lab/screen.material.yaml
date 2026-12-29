@@ -1,0 +1,13 @@
+# A plinth's screen: a display's dark glass (materials/props/display.material.yaml), dimmer, for rooms lit by lamps.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.01, 0.01, 0.012, 1]
+  - name: metallicRoughness
+    value: [0, 0.35, 0, 0]
+  - name: emissive
+    value: [1, 1, 1, 400]
+textures:
+  - slot: emissive
+    screen: face

@@ -61,35 +61,42 @@ bool RoomNode::Hear(std::span<const Wanted> rooms)
 		for (std::size_t level = 0; level < levels.size(); ++level)
 			ring.targets[level].store(levels[level], std::memory_order_relaxed);
 	};
-	bool any = false;
 	for (Ring &ring : m_rings)
-	{
 		if (!ring.held.load(std::memory_order_acquire))
 			ring.room.clear();
-		if (ring.room.empty())
-			continue;
-		const auto heard = std::ranges::find_if(
-		    rooms,
-		    [&ring](const Wanted &room) { return room.name == ring.room && room.id == ring.id; });
-		aim(ring, heard != rooms.end() ? heard->levels : Levels{});
-		any = true;
-	}
 	for (const Wanted &room : rooms)
 	{
-		if (room.levels == Levels{} || RingOf(room.name, room.id))
+		const std::optional<std::size_t> had = RingOf(room.name, room.id);
+		if (room.levels == Levels{} || (had && m_rings[*had].sound == room.sound))
 			continue;
+
+		// One whose sound is changed is heard as it was until there is a ring for it as it is.
 		const auto free =
 		    std::ranges::find_if(m_rings, [](const Ring &ring) { return ring.room.empty(); });
 		if (free == m_rings.end())
 			break;
+		if (had)
+			m_rings[*had].left = true;
 		free->room = room.name;
 		free->id = room.id;
+		free->sound = room.sound;
+		free->left = false;
 		free->reverb.Tune(room.sound);
 
 		// Heard at once, since it is silent until something rings in it.
 		free->levels = room.levels;
 		aim(*free, room.levels);
 		free->held.store(true, std::memory_order_release);
+	}
+	bool any = false;
+	for (Ring &ring : m_rings)
+	{
+		if (ring.room.empty())
+			continue;
+		const auto heard = std::ranges::find_if(
+		    rooms, [&ring](const Wanted &room)
+		    { return !ring.left && room.name == ring.room && room.id == ring.id; });
+		aim(ring, heard != rooms.end() ? heard->levels : Levels{});
 		any = true;
 	}
 	ma_node_set_state(&m_base, any ? ma_node_state_started : ma_node_state_stopped);
@@ -100,7 +107,8 @@ bool RoomNode::Hear(std::span<const Wanted> rooms)
 std::optional<std::size_t> RoomNode::RingOf(std::string_view name, std::uint64_t id) const
 {
 	const auto ring = std::ranges::find_if(
-	    m_rings, [&](const Ring &candidate) { return candidate.room == name && candidate.id == id; });
+	    m_rings, [&](const Ring &candidate)
+	    { return !candidate.left && candidate.room == name && candidate.id == id; });
 	if (ring == m_rings.end())
 		return std::nullopt;
 	return static_cast<std::size_t>(ring - m_rings.begin());

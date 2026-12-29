@@ -393,7 +393,7 @@ listener's room, 57 with all in the next, and 280 with them all over the level, 
 
 **Three rooms are heard at once** at most (`kRoomsHeard`), the loudest where the listener is, each with a reverb of its own; one is kept until another is 3 dB louder. Two that share the listener cross by equal power,
 so neither dips. A reverb is a room's until it is no longer heard, and is only then set up for another: none is altered as it rings, which would
-click. That takes 50 ms whatever the listener does, so a teleport or a camera's cut carries no more than that of the old room with it, and a fourth room
+click. A room whose numbers change as it is heard, as one that is [tuned](#tuning-by-ear) does, goes over to another reverb set up for what they are now, the two crossing; drawn along by a slider, it goes on to the next as soon as one is free. That takes 50 ms whatever the listener does, so a teleport or a camera's cut carries no more than that of the old room with it, and a fourth room
 begins that much late. A room cut to from another place in it goes on ringing.
 
 **What rings.** Each positioned sound rings in one room (`Rooms::WayFrom`): the one it is loudest by where the listener is. One that goes from a room to another is eased out of the first and then into the next, so
@@ -943,6 +943,23 @@ through no body of their own:
 scene.emplace_or_replace<Scene::CameraPoseComponent>(
     camera, pose.position, pose.orientation, 0.0f, proxy);
 ```
+
+### Tuning by ear
+
+For a tool that changes the sound of a level as it is heard, as the [sound lab](sample-game.md#the-sound-lab)'s panel does:
+
+```cpp
+Audio::RoomDefinition room = *shell.Rooms()->Definition("hall");
+room.floor = "carpet";
+room.seconds.reset();                          // worked out again, from what it is of
+shell.Rooms()->Define("hall", room);           // heard within a tenth of a second, with no step
+shell.Rooms()->WorkedOut("hall");              // what its numbers would be were none written
+shell.Audio()->SetSurface("plaster", surface); // what a wall of it lets by
+for (const Audio::HeardSound &sound : shell.Audio()->Heard())
+	...                                        // each placed sound: by which way, how far, how loud, and its ring
+```
+
+`Define` refuses, by a throw, what a file could not hold. Nothing here is written to a file, and a surface's `absorbs` is the definition's alone: a room is made of another surface instead.
 
 ### In the shell
 

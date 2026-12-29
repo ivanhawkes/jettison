@@ -1111,6 +1111,9 @@ struct Way
 	float muffle{0.0f};
 	float level{1.0f};
 	std::optional<glm::dvec3> door;
+
+	// How much of it is by doors, and the rest through the wall.
+	float byDoors{0.0f};
 };
 
 struct Source
@@ -1911,6 +1914,7 @@ class AudioState
 		way.level = alone > 0.0 ? static_cast<float>(std::hypot(byDoor, byWall) / alone) : 0.0f;
 		if (found->open > 0.0)
 			way.door = found->door;
+		way.byDoors = static_cast<float>(share);
 	}
 
 
@@ -1932,14 +1936,19 @@ class AudioState
 	// structure about them, where that is louder.
 	float FallOf(const Source &source) const
 	{
-		float fall = FallAt(source, DistanceOf(source));
 		if (WithinHelmet(source))
-			return fall;
-		if (source.way)
-			fall *= source.way->level;
+			return FallAt(source, DistanceOf(source));
+		return std::max(FallThroughAir(source), ByStructure(source)) * ShellGain();
+	}
+
+
+	// But for the helmet's quiet, which is the structure's too.
+	float FallThroughAir(const Source &source) const
+	{
+		const float level = source.way ? source.way->level : 1.0f;
 		const float muffled = source.way ? source.way->muffle : 0.0f;
-		return std::max(fall * MuffledGain(std::max(muffled, ShellMuffle())), ByStructure(source)) *
-		       ShellGain();
+		return FallAt(source, DistanceOf(source)) * level *
+		       MuffledGain(std::max(muffled, ShellMuffle()));
 	}
 
 
@@ -2053,18 +2062,9 @@ class AudioState
 	}
 
 
-	struct Loudness
-	{
-		float gain{0.0f};
-		bool unheard{false};
-	};
-
-
-	// How loud a sound is where the listener is at its loudest from here to its end, or in its lap, at
-	// the volumes it, its bus and master are set to, so one that is quiet now and swells later is as
-	// loud as it will be; and whether nothing of that can be heard. Its ring, which can be louder than
-	// it is itself, counts for that as itself.
-	Loudness LoudnessOf(const Source &source, bool withRing = true) const
+	// How loud a sound is close to at its loudest from here to its end, or in its lap, at the volumes
+	// it, its bus and master are set to.
+	float CloseTo(const Source &source) const
 	{
 		float gain = source.volume * VolumeOf(Bus::Master);
 		if (source.bus != Bus::Master)
@@ -2076,6 +2076,23 @@ class AudioState
 			const std::size_t from = source.loops || block == 0 ? 0 : block - 1;
 			gain *= from < source.pLoudest->size() ? (*source.pLoudest)[from] : 0.0f;
 		}
+		return gain;
+	}
+
+
+	struct Loudness
+	{
+		float gain{0.0f};
+		bool unheard{false};
+	};
+
+
+	// How loud a sound is where the listener is, by CloseTo, so one that is quiet now and swells later
+	// is as loud as it will be; and whether nothing of that can be heard. Its ring, which can be louder
+	// than it is itself, counts for that as itself.
+	Loudness LoudnessOf(const Source &source, bool withRing = true) const
+	{
+		const float gain = CloseTo(source);
 		const float loudness = source.positioned && gain > 0.0f ? gain * FallOf(source) : gain;
 		if (loudness >= kFaintestMixed)
 			return {loudness, false};
@@ -2765,9 +2782,11 @@ class AudioState
 			return;
 		for (const HeardRoom &room : rooms)
 		{
-			m_heard.push_back({room.id, room.Gain(), m_pRooms->RingOf(room.name, room.id)});
-			m_roomsChanged = m_roomsChanged || std::ranges::find(m_heardBefore, room.id, &Heard::id) ==
-			                                       m_heardBefore.end();
+			const Heard &heard = m_heard.emplace_back(
+			    room.id, room.Gain(), room.sound.amount, m_pRooms->RingOf(room.name, room.id));
+			const auto before = std::ranges::find(m_heardBefore, room.id, &Heard::id);
+			m_roomsChanged =
+			    m_roomsChanged || before == m_heardBefore.end() || before->ring != heard.ring;
 		}
 	}
 
@@ -2884,11 +2903,13 @@ class AudioState
 	SoundWays m_soundWays;
 	std::map<std::string, SurfaceSound, std::less<>> m_surfaces;
 
-	// The rooms last set, in their order: which each is, how loud it is heard, and its ring.
+	// The rooms last set, in their order: which each is, how loud it is heard, how loud it rings of
+	// itself, and its ring.
 	struct Heard
 	{
 		std::uint64_t id{0};
 		float gain{0.0f};
+		float amount{0.0f};
 		std::optional<std::size_t> ring;
 	};
 	std::vector<Heard> m_heard;
@@ -3461,6 +3482,53 @@ std::vector<RankedSound> AudioSystem::Ranked() const
 	    ranked, {}, [&](const RankedSound &sound)
 	    { return std::pair{sound.rank.value_or(none), -(sound.decibels + sound.matters)}; });
 	return ranked;
+}
+
+
+std::vector<HeardSound> AudioSystem::Heard() const
+{
+	const auto decibels = [](float gain)
+	{ return static_cast<float>(kDecibelsADecade) * std::log10(std::max(gain, kFaintestMixed)); };
+	std::vector<HeardSound> heard;
+	for (std::uint32_t index = 1; index < m_pState->m_sources.size(); ++index)
+	{
+		const Detail::Source &source = m_pState->m_sources[index];
+		if (!source.pSound || !source.positioned || source.resting)
+			continue;
+		const Detail::AudioState::Ringing ringing = m_pState->RingingOf(source);
+		const auto room =
+		    std::ranges::find(m_pState->m_heard, ringing.room, &Detail::AudioState::Heard::id);
+		const float amount = room != m_pState->m_heard.end() ? room->amount : 0.0f;
+		const float gain = m_pState->LoudnessOf(source, false).gain;
+		const float rings = m_pState->CloseTo(source) * ringing.level * ringing.heard * amount;
+		if (std::max(gain, rings) < kFaintestMixed)
+			continue;
+		SoundPath by = SoundPath::Straight;
+		if (m_pState->ByStructure(source) > 0.0f &&
+		    m_pState->ByStructure(source) >= m_pState->FallThroughAir(source))
+			by = SoundPath::Structure;
+		else if (source.way)
+			by = source.way->byDoors >= 0.5f ? SoundPath::Doors : SoundPath::Wall;
+		heard.push_back(
+		    {.source = SourceHandle{index, source.generation},
+		     .path = source.path,
+		     .position = source.position,
+		     .by = by,
+		     .door = source.way ? source.way->door : std::nullopt,
+		     .metres = m_pState->DistanceOf(source),
+		     .decibels = decibels(gain),
+		     .ringDecibels = decibels(rings)});
+	}
+	std::ranges::stable_sort(
+	    heard, std::greater{},
+	    [](const HeardSound &sound) { return std::max(sound.decibels, sound.ringDecibels); });
+	return heard;
+}
+
+
+void AudioSystem::SetSurface(std::string_view name, const SurfaceSound &surface)
+{
+	m_pState->m_surfaces.insert_or_assign(std::string{name}, surface);
 }
 
 

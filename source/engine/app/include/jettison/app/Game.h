@@ -17,7 +17,8 @@
 namespace Jettison::Audio
 {
 class AudioSystem;
-}
+class Rooms;
+} // namespace Jettison::Audio
 namespace Jettison::Console
 {
 class Console;
@@ -201,6 +202,13 @@ class Shell
 		return nullptr;
 	}
 
+	// The rooms heard, by their definitions (docs/audio.md, "Rooms"), for a tool that tunes them as
+	// they are heard. Null where Audio is.
+	virtual Audio::Rooms *Rooms()
+	{
+		return nullptr;
+	}
+
 	// What is said and heard in words (docs/ui.md, "Subtitles"), brought up to this frame before
 	// Game::UpdateUi, for a game that draws them itself: on a cabin's screen, say, or by the way a line
 	// is said from. A content's ui/subtitles.rml shows them with no code. Null in a shell with no UI,
@@ -219,6 +227,13 @@ class Shell
 	// An input context of the game's, which the shell keeps over its own and under the console's; an
 	// empty name for none.
 	virtual void SetGameContext(std::string_view context) = 0;
+
+	// Whether the mouse is the game's alone, to look about by, until it lets go: hidden, held in the
+	// window, and over no document. The console, the dev tools and the saves have it back while one is
+	// open. Nothing in a shell with no window, as a test's.
+	virtual void HoldMouse(bool /*held*/)
+	{
+	}
 
 	// The player the shell's controls are for.
 	virtual Sim::Controller Player() const = 0;

@@ -1,0 +1,5 @@
+# The sound lab's content, mounted as "base" over the engine's assets.
+version: 1
+name: Sound lab
+release: 1.0.0
+engine: 0.1.0

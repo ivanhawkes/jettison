@@ -337,6 +337,18 @@ void GlfwInput::Detach()
 }
 
 
+void GlfwInput::Hold(GLFWwindow *window, bool held)
+{
+	if (held == m_held)
+		return;
+	m_held = held;
+	glfwSetInputMode(window, GLFW_CURSOR, held ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+	if (glfwRawMouseMotionSupported() == GLFW_TRUE)
+		glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, held ? GLFW_TRUE : GLFW_FALSE);
+	m_cursor.reset();
+}
+
+
 void GlfwInput::OnScroll(GLFWwindow *window, double x, double y)
 {
 	if (g_previousScroll)

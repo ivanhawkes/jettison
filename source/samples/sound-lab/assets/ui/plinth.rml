@@ -1,0 +1,37 @@
+<rml>
+<head>
+	<link type="text/rcss" href="base.rcss"/>
+	<style>
+		body { background-color: #11111b; padding: 20px 32px; font-size: 29px; box-sizing: border-box; }
+		h1 { font-size: 46px; }
+		#size { margin-bottom: 10px; }
+		table { width: 100%; margin-top: 10px; }
+		td { padding: 3px 0; }
+		thead td { color: #a6adc8; border-bottom-width: 1px; }
+		.line { margin-top: 3px; }
+		.line .name { display: inline-block; width: 150px; white-space: nowrap; }
+		.line .door { display: inline-block; width: 300px; white-space: nowrap; }
+		#sides { display: flex; }
+		#sides > div { flex: 1; }
+	</style>
+</head>
+<!-- A plinth's screen: what its room is, how it rings, and what is heard in it now ("plinth", src/LabGame.h,
+     PlinthScreen). Sized in the screen's own pixels, 1000 by 700. -->
+<body data-model="plinth">
+	<h1>{{screen.title}}</h1>
+	<div id="size" class="muted">{{screen.size}}</div>
+	<div id="sides">
+		<div><div class="line" data-for="side : screen.linings"><span class="name muted">{{side.name}}</span>{{side.surface}}</div></div>
+		<div><div class="line" data-for="door : screen.doors"><span class="door muted">{{door.name}}</span>{{door.surface}}</div></div>
+	</div>
+	<table data-if="screen.rings.size > 0">
+		<thead><tr><td>Rings for</td><td>lows</td><td>middle</td><td>highs</td><td>loudness</td></tr></thead>
+		<tbody><tr data-for="ring : screen.rings"><td>{{ring.name}}</td><td>{{ring.low}}</td><td>{{ring.middle}}</td><td>{{ring.high}}</td><td>{{ring.amount}}</td></tr></tbody>
+	</table>
+	<div class="line muted">{{screen.note}}</div>
+	<table data-if="screen.sounds.size > 0">
+		<thead><tr><td style="width: 38%;">Heard now</td><td style="width: 36%;">comes</td><td>itself</td><td>its ring</td></tr></thead>
+		<tbody><tr data-for="sound : screen.sounds"><td>{{sound.name}}</td><td>{{sound.way}}</td><td>{{sound.itself}}</td><td>{{sound.rings}}</td></tr></tbody>
+	</table>
+</body>
+</rml>

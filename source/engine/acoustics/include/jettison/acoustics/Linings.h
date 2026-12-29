@@ -14,6 +14,8 @@ struct Absorption
 	float low{0.15f};
 	float middle{0.15f};
 	float high{0.2f};
+
+	bool operator==(const Absorption &) const = default;
 };
 
 // So many square metres of a room's inside, and what they are of. An opening takes all there is.

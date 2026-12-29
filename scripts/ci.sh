@@ -308,10 +308,10 @@ stage "configure: clang-cpu (no presentation, no Vulkan)"
 configure clang-cpu
 build_and_test clang-cpu "$cpu_only" :
 
-# What the smoke tests and the reference frames run is render_test and the ground sample, whose
+# What the smoke tests and the reference frames run is render_test and the two samples, whose
 # targets depend on the engine's assets and the test content, the frames' views among them.
 drawn=$everything
-case "$debug_targets" in *" render_test "* | *" ground "*) drawn=1 ;; esac
+case "$debug_targets" in *" render_test "* | *" ground "* | *" sound-lab "*) drawn=1 ;; esac
 
 if [ "$smoke" -eq 1 ] && [ "$drawn" -eq 0 ]; then
 	skip "smoke test and reference frames" "nothing they cover changed"

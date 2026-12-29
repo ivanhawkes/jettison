@@ -161,6 +161,15 @@ class GlfwInput
 		return std::exchange(m_events, {});
 	}
 
+	// Hides the cursor and holds it in the window, whose motion is then all that is fed of it, as the
+	// hand made it where the system can say; or lets it go. The first feed after either has no motion.
+	void Hold(GLFWwindow *window, bool held);
+
+	bool Held() const
+	{
+		return m_held;
+	}
+
 	// Where the cursor was at the last feed, in window pixels from the top left; none before the
 	// first.
 	std::optional<glm::dvec2> Cursor() const
@@ -188,6 +197,8 @@ class GlfwInput
 
 	// Where the cursor was at the last feed; none before the first, so it starts with no motion.
 	std::optional<glm::dvec2> m_cursor;
+
+	bool m_held{false};
 
 	// Where GLFW's events last put the cursor, as each button and wheel event is queued.
 	glm::dvec2 m_pointer{0.0};

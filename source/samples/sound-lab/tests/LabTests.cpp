@@ -1,0 +1,600 @@
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <jettison/animation/RigLoader.h>
+#include <jettison/app/Game.h>
+#include <jettison/audio/AudioSystem.h>
+#include <jettison/audio/Rooms.h>
+#include <jettison/audio/SoundSources.h>
+#include <jettison/audio/SurfaceSounds.h>
+#include <jettison/console/Console.h>
+#include <jettison/core/File.h>
+#include <jettison/cues/CueQueue.h>
+#include <jettison/ecs/Scheduler.h>
+#include <jettison/host/Session.h>
+#include <jettison/input/Actions.h>
+#include <jettison/jobs/IoWorker.h>
+#include <jettison/physics/Character.h>
+#include <jettison/resource/ResourceManager.h>
+#include <jettison/scene/Components.h>
+#include <jettison/scene/Scene.h>
+#include <jettison/scene/SceneSystems.h>
+#include <jettison/scene/SimProxies.h>
+#include <jettison/sim/DefinitionRegistry.h>
+#include <jettison/sim/SimWorld.h>
+#include <jettison/sim/Snapshot.h>
+#include <jettison/test/Scratch.h>
+#include <jettison/vfs/FileSystem.h>
+
+#include "LabGame.h"
+#include "LabWorld.h"
+#include "Plan.h"
+#include "Tuning.h"
+
+// The sound lab without a window or a loudspeaker (docs/sample-game.md, "The sound lab").
+using namespace Jettison;
+using namespace Jettison::SoundLab;
+
+namespace
+{
+constexpr double kStep = 1.0 / 60.0;
+
+
+std::unique_ptr<Host::Session> Started()
+{
+	return std::make_unique<Host::Session>(
+	    Host::Options{{{"base", JETTISON_SOUND_LAB_COOKED, false}}, kStep, 1},
+	    std::make_unique<LabWorld>());
+}
+
+
+std::size_t WalkerIn(Sim::SimWorld &world)
+{
+	return PlaceAt(world.Registry().get<Sim::Transform>(FindWalker(world.Registry())).position);
+}
+
+
+// The files a save writes to, copied from their homes, and what each holds.
+struct Files
+{
+	Files()
+	{
+		std::filesystem::copy(
+		    std::filesystem::path{JETTISON_SOUND_LAB_CONTENT} / "defs", scratch.Path("own"),
+		    std::filesystem::copy_options::recursive);
+		std::filesystem::copy(JETTISON_SOUND_LAB_SURFACES, scratch.Path("shared"));
+	}
+
+
+	Origins Homes() const
+	{
+		return {
+		    .rooms = scratch.Path("own/rooms"),
+		    .surfaces = {scratch.Path("own/surfaces"), scratch.Path("shared")}};
+	}
+
+
+	std::map<std::string, std::string> Texts() const
+	{
+		std::map<std::string, std::string> texts;
+		for (const auto &file : std::filesystem::recursive_directory_iterator{scratch.Directory()})
+			if (file.is_regular_file())
+				texts.emplace(
+				    std::filesystem::relative(file.path(), scratch.Directory()).string(),
+				    Core::ReadTextFile(file.path()));
+		return texts;
+	}
+
+	Test::Scratch scratch{"sound-lab-tests"};
+};
+
+
+// The shell as the lab reads it: its world, its scene, and an audio system with no device, heard from
+// the scene's camera. What the lab does not read throws.
+class LabShell final : public App::Shell
+{
+  public:
+	LabShell()
+	{
+		assets.AddMount({"base", JETTISON_SOUND_LAB_COOKED});
+		Animation::RegisterRigLoader(resources);
+		Audio::RegisterSurfaceSounds();
+		Audio::RegisterRooms();
+		definitions.Load<Audio::SurfaceSound>(
+		    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
+		definitions.Load<Audio::RoomDefinition>(
+		    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+		audio = std::make_unique<Audio::AudioSystem>(
+		    assets,
+		    Audio::AudioOptions{
+		        .output = Audio::Output::None, .surfaces = Audio::SurfaceSoundsOf(definitions)});
+		rooms = std::make_unique<Audio::Rooms>(definitions);
+		audio->SetRoomWays([this](const glm::dvec3 &sound, std::uint64_t before)
+		                   { return rooms->WayFrom(sound, before); });
+		audio->SetSoundWays([this](const glm::dvec3 &sound) { return rooms->WayOf(sound); });
+		scene.Load(JETTISON_SOUND_LAB_COOKED "/scene/main.yaml");
+	}
+
+
+	Sim::SimWorld &World() override
+	{
+		return session->World();
+	}
+
+
+	void Show(Sim::SimWorld * /*world*/, App::ShownSteps /*steps*/) override
+	{
+		throw std::logic_error{"not read"};
+	}
+
+
+	void Resync() override
+	{
+		previous = snapshot;
+		snapshot = Sim::Capture(World());
+	}
+
+
+	Scene::Scene &Scene() override
+	{
+		return scene;
+	}
+
+
+	const Sim::Snapshot &Snapshot() const override
+	{
+		return snapshot;
+	}
+
+
+	const Sim::Snapshot &Previous() const override
+	{
+		return previous;
+	}
+
+
+	double Alpha() const override
+	{
+		return 1.0;
+	}
+
+
+	entt::entity ActiveCamera() const override
+	{
+		return scene.Registry().view<const Scene::CameraComponent>().front();
+	}
+
+
+	void SetFade(const glm::vec3 & /*colour*/, float /*amount*/) override
+	{
+	}
+
+
+	bool SceneReady() const override
+	{
+		return true;
+	}
+
+
+	Vfs::FileSystem &Assets() override
+	{
+		return assets;
+	}
+
+
+	Resource::ResourceManager &Resources() override
+	{
+		return resources;
+	}
+
+
+	Input::InputSystem &Input() override
+	{
+		return input;
+	}
+
+
+	Audio::AudioSystem *Audio() override
+	{
+		return audio.get();
+	}
+
+
+	Audio::Rooms *Rooms() override
+	{
+		return rooms.get();
+	}
+
+
+	Cues::CueQueue &Cues() override
+	{
+		return cues;
+	}
+
+
+	void SetGameContext(std::string_view context) override
+	{
+		input.PushContext(context);
+	}
+
+
+	Sim::Controller Player() const override
+	{
+		return App::kLocalPlayer;
+	}
+
+
+	void PlaySequence(std::string_view /*name*/, double /*from*/) override
+	{
+	}
+
+
+	void SetPalette(std::string_view /*name*/) override
+	{
+	}
+
+
+	std::string_view Palette() const override
+	{
+		return "mocha";
+	}
+
+
+	Core::Config &UserSettings() override
+	{
+		throw std::logic_error{"not read"};
+	}
+
+
+	void SaveSettings() override
+	{
+		throw std::logic_error{"not read"};
+	}
+
+	std::unique_ptr<Host::Session> session{Started()};
+	Vfs::FileSystem assets;
+	Sim::DefinitionRegistry definitions{assets};
+	Jobs::IoWorker worker;
+	Resource::ResourceManager resources{assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Scene::Scene scene{&resources};
+	Input::InputSystem input;
+	Cues::CueQueue cues;
+	Sim::Snapshot snapshot;
+	Sim::Snapshot previous;
+	std::unique_ptr<Audio::AudioSystem> audio;
+	std::unique_ptr<Audio::Rooms> rooms;
+	Audio::SoundSources sources;
+};
+
+
+// The lab as it is played, a frame at a time, with its console.
+struct Played
+{
+	Played()
+	{
+		game.Register(shell);
+		game.AddCommands(console, shell);
+		const auto named = [&](std::string name, std::vector<std::string> after, auto run)
+		{
+			frame.Register(
+			    {.name = std::move(name),
+			     .phase = Ecs::TickPhase::Presentation,
+			     .access = Ecs::Access::Of<>(),
+			     .after = std::move(after),
+			     .run = run});
+		};
+		named(
+		    "scene.update", {},
+		    [](entt::registry &scene, double) { Scene::SceneUpdateSystem{}.Update(scene, 0.0f); });
+		named("camera.rig", {"scene.update"}, [](entt::registry &, double) {});
+		named("camera.sequence", {"camera.rig"}, [](entt::registry &, double) {});
+		game.RegisterFrame(frame, shell);
+		frame.Validate();
+		shell.Resync();
+		game.SceneLoaded(shell);
+		shell.cues.Listen("foot", [this](const Cues::Cue &cue) { steps.push_back(StepOf(cue)); });
+		Frames(2);
+	}
+
+
+	static std::string StepOf(const Cues::Cue &cue)
+	{
+		const auto *surface = cue.Get<std::string_view>("surface");
+		return std::string{surface != nullptr ? *surface : std::string_view{}};
+	}
+
+
+	void Frames(int count)
+	{
+		for (int done = 0; done < count; ++done)
+		{
+			shell.input.Poll();
+			game.PollInput(shell.input, shell);
+			shell.World().Step();
+			shell.Resync();
+			entt::registry &scene = shell.scene.Registry();
+			Scene::SyncSimProxies(scene, shell.previous, shell.snapshot, 1.0, kStep);
+			frame.Run(Ecs::TickPhase::Presentation, scene, kStep);
+			shell.cues.Deliver();
+			const auto &eye = scene.get<Scene::CameraPoseComponent>(shell.ActiveCamera());
+			shell.audio->SetListener(eye.position, eye.orientation);
+			shell.audio->SetRooms(shell.rooms->At(scene, eye.position));
+			shell.sources.Update(scene, *shell.audio);
+			shell.audio->Update();
+			mixed.resize(Audio::kMixChannels * Audio::kMixRate / 60);
+			shell.audio->Mix(mixed);
+		}
+	}
+
+
+	void Say(const std::string &line)
+	{
+		CAPTURE(line);
+		console.Execute(line);
+		CHECK(console.LastError() == "");
+	}
+
+
+	// How the room the player is in rings, as the mixer is told it.
+	Audio::RoomSound Rings()
+	{
+		return shell.rooms->At(shell.scene.Registry(), Eye()).front().sound;
+	}
+
+
+	glm::dvec3 Eye()
+	{
+		return shell.scene.Registry().get<Scene::CameraPoseComponent>(shell.ActiveCamera()).position;
+	}
+
+	Files files;
+	LabShell shell;
+	LabGame game{files.Homes()};
+	Console::Console console;
+	Ecs::Scheduler frame;
+	std::vector<std::string> steps;
+	std::vector<float> mixed;
+};
+} // namespace
+
+
+TEST_CASE("The plan: each door is between two places, and no way is walled up")
+{
+	CHECK(PlaceNamed("nowhere") == Places().size());
+	for (const DoorPlan &door : Doors())
+	{
+		CAPTURE(door.name);
+		glm::dvec3 through{0.0};
+		through[door.alongX ? 0 : 2] = 0.6;
+		const glm::dvec3 middle = door.sill + glm::dvec3{0.0, 1.0, 0.0};
+		const std::size_t before = PlaceAt(middle - through);
+		const std::size_t after = PlaceAt(middle + through);
+		CHECK(before != after);
+		CHECK(Beyond(door, before) == after);
+		CHECK(Beyond(door, after) == before);
+		for (const Slab &slab : Slabs())
+			CHECK_FALSE(glm::all(glm::lessThan(glm::abs(middle - slab.middle), glm::dvec3{slab.half})));
+	}
+}
+
+
+TEST_CASE("The lab: each room is come to by its key and by its door, which when shut lets no one by")
+{
+	const std::unique_ptr<Host::Session> session = Started();
+	Sim::SimWorld &world = session->World();
+	const entt::entity walker = FindWalker(world.Registry());
+	const auto run = [&](int steps)
+	{
+		for (int step = 0; step < steps; ++step)
+			world.Step();
+	};
+	for (std::size_t place = 0; place < Places().size(); ++place)
+	{
+		CAPTURE(Places()[place].title);
+		world.Commands().Push(PutWalker{Places()[place].stands});
+		run(30);
+		CHECK(WalkerIn(world) == place);
+		const auto &feet = world.Registry().get<Sim::Transform>(walker).position;
+		CHECK(feet.y == doctest::Approx(kWalkerMiddle).epsilon(0.05));
+	}
+	for (std::size_t index = 0; index < Doors().size(); ++index)
+	{
+		const DoorPlan &door = Doors()[index];
+		CAPTURE(door.name);
+		glm::dvec3 through{0.0};
+		through[door.alongX ? 0 : 2] = 1.0;
+		for (const double open : {0.0, 1.0})
+		{
+			world.Commands().Push(MoveDoor{static_cast<std::uint32_t>(index), open});
+			world.Commands().Push(PutWalker{door.sill - through});
+			run(90);
+			const std::size_t before = WalkerIn(world);
+			world.Commands().Push(
+			    Physics::SetCharacterControls{{}, walker, {glm::vec3{through} * 1.6f}});
+			run(90);
+			world.Commands().Push(Physics::SetCharacterControls{{}, walker, {}});
+			CHECK(WalkerIn(world) == (open > 0.0 ? Beyond(door, before).value() : before));
+		}
+	}
+}
+
+
+TEST_CASE("The lab: W walks to the hall, whose floor is stepped on as it is tuned")
+{
+	Played lab;
+	lab.Say("lab go hall");
+	lab.Frames(30);
+	lab.steps.clear();
+	lab.shell.input.SetButton(Input::Keys::Character('w'), true);
+	lab.Frames(120);
+	CHECK(lab.Eye().z < Places()[PlaceNamed("hall")].stands.z - 2.0);
+	REQUIRE(lab.steps.size() >= 3);
+	CHECK(lab.steps.back() == "concrete");
+	lab.Say("lab line floor wood");
+	lab.Frames(60);
+	CHECK(lab.steps.back() == "wood");
+}
+
+
+TEST_CASE("The lab: E shuts the door looked at, and what is heard through it is shut out")
+{
+	Played lab;
+	lab.Say("lab to 5 0.2");
+	lab.Say("lab look 3.14159 0");
+	lab.Frames(30);
+	const auto music = [&]
+	{
+		const std::vector<Audio::HeardSound> heard = lab.shell.audio->Heard();
+		const auto found =
+		    std::ranges::find(heard, "audio/lab/drift-mono.flac", &Audio::HeardSound::path);
+		REQUIRE(found != heard.end());
+		return *found;
+	};
+	CHECK(music().by == Audio::SoundPath::Doors);
+	lab.shell.input.SetButton(Input::Keys::Character('e'), true);
+	lab.Frames(1);
+	lab.shell.input.SetButton(Input::Keys::Character('e'), false);
+	lab.Frames(90);
+	const auto &leaf =
+	    lab.shell.World().Registry().get<Leaf>(FindLeaf(lab.shell.World().Registry(), 1));
+	CHECK(leaf.open == 0.0);
+	CHECK(music().by == Audio::SoundPath::Wall);
+}
+
+
+TEST_CASE("The lab: what the panel sets reaches the mixer, and A is as it was as one goes back to it")
+{
+	Played lab;
+	lab.Say("lab go washroom");
+	lab.Frames(30);
+	const Audio::RoomSound before = lab.Rings();
+	lab.Say("lab swap");
+	lab.Say("lab line walls carpet");
+	lab.Say("lab line floor carpet");
+	lab.Say("lab set amount 0.2");
+	lab.Frames(2);
+	CHECK(lab.Rings().seconds < 0.5f * before.seconds);
+	CHECK(lab.Rings().amount == 0.2f);
+	lab.Say("lab set seconds 3.3");
+	lab.Frames(2);
+	CHECK(lab.Rings().seconds == 3.3f);
+	lab.Say("lab free seconds");
+	lab.Frames(2);
+	CHECK(lab.Rings().seconds < 0.5f * before.seconds);
+	CHECK(lab.game.Tuned().OnB());
+	lab.Say("lab swap");
+	lab.Frames(2);
+	CHECK(lab.Rings() == before);
+}
+
+
+TEST_CASE("The lab: A and B are as loud as each other where one stands, and alike the volume is as set")
+{
+	Played lab;
+	lab.Say("lab go hall");
+	lab.Frames(60);
+	const auto loudness = [&]
+	{
+		double energy = 0.0;
+		for (const Audio::HeardSound &sound : lab.shell.audio->Heard())
+			energy += std::pow(10.0, double{sound.decibels} / 10.0) +
+			          std::pow(10.0, double{sound.ringDecibels} / 10.0);
+		return 10.0 * std::log10(energy);
+	};
+	const double a = loudness();
+	lab.Say("lab swap");
+	lab.Frames(30);
+	CHECK(lab.shell.audio->BusVolume(Audio::Bus::Master) == 1.0f);
+	lab.Say("lab set amount 1.5");
+	lab.Frames(30);
+	CHECK(loudness() > a + 2.0);
+	lab.Say("lab swap");
+	lab.Frames(30);
+	const double back = loudness();
+	lab.Say("lab swap");
+	lab.Frames(30);
+	CHECK(loudness() == doctest::Approx(back).epsilon(0.05));
+	CHECK(lab.shell.audio->BusVolume(Audio::Bus::Master) != 1.0f);
+}
+
+
+TEST_CASE("The lab: a save loads as it was saved, and its walls are then of what is tuned now")
+{
+	Played lab;
+	Sim::SimWorld &world = lab.shell.World();
+	lab.Say("lab line walls metal");
+	lab.Frames(5);
+	const std::vector<std::byte> metal = world.Save();
+	const std::uint64_t hash = world.StateHash();
+	world.Load(metal);
+	lab.game.Loaded(lab.shell);
+	CHECK(world.StateHash() == hash);
+
+	const LineRoom glass{"corridor", "glass", "tiles", "glass"};
+	lab.Say("lab line walls glass");
+	lab.Frames(5);
+	CHECK(IsLined(world.Registry(), glass));
+	world.Load(metal);
+	lab.game.Loaded(lab.shell);
+	CHECK_FALSE(IsLined(world.Registry(), glass));
+	lab.Frames(2);
+	CHECK(IsLined(world.Registry(), glass));
+}
+
+
+TEST_CASE("Saving: nothing is written until it is asked, and then what was set and nothing else")
+{
+	Played lab;
+	const std::map<std::string, std::string> before = lab.files.Texts();
+	lab.Say("lab go lounge");
+	lab.Frames(30);
+	lab.Say("lab line floor tiles");
+	lab.Say("lab set seconds 0.84321");
+	lab.Say("lab set wall-decibels 31");
+	lab.Say("lab set door-muffle 0.5");
+	lab.Frames(5);
+	CHECK(lab.files.Texts() == before);
+	CHECK(lab.game.Tuned().Changes().size() == 4);
+	lab.Say("lab save");
+	CHECK(lab.game.Tuned().Changes().empty());
+
+	std::map<std::string, std::string> expected = before;
+	const auto change = [&](const std::string &file, std::string_view old, std::string_view now)
+	{
+		std::string &text = expected.at(file);
+		REQUIRE(text.find(old) != std::string::npos);
+		text.replace(text.find(old), old.size(), now);
+	};
+	change("own/rooms/lounge.yaml", "floor: carpet", "floor: tiles");
+	expected.at("own/rooms/lounge.yaml") += "seconds: 0.843\n";
+	change("shared/wood.yaml", "wallDecibels: 25", "wallDecibels: 31");
+	change("own/surfaces/door.yaml", "wallMuffle: 0.8", "wallMuffle: 0.5");
+	CHECK(lab.files.Texts() == expected);
+
+	// Thrown away, it is as last saved; and what is written is read back as it was set.
+	lab.Say("lab set seconds 5");
+	lab.Say("lab away");
+	lab.Frames(2);
+	CHECK(lab.Rings().seconds == 0.843f);
+}
+
+
+TEST_CASE("Saving: a key is changed, added or taken out, and all else in the file stays")
+{
+	const std::string text = "# A hall.\nwalls: stone # bare\nseconds: 2\n";
+	CHECK(WithKey(text, "walls", "wood") == "# A hall.\nwalls: wood # bare\nseconds: 2\n");
+	CHECK(WithKey(text, "seconds", {}) == "# A hall.\nwalls: stone # bare\n");
+	CHECK(WithKey(text, "low", "1.2") == text + "low: 1.2\n");
+	CHECK(WithKey("seconds: 2", "low", "1.2") == "seconds: 2\nlow: 1.2\n");
+	CHECK(WithKey(text, "bright", {}) == text);
+}

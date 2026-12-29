@@ -2159,7 +2159,8 @@ void Application::FeedGameUi()
 	{
 		const bool mouse =
 		    event.kind == WindowEvent::Kind::MouseButton || event.kind == WindowEvent::Kind::Wheel;
-		const bool given = GivenToUi(event, m_input.Listening(), m_withheldKeys);
+		const bool given =
+		    GivenToUi(event, m_input.Listening(), m_withheldKeys) && !(mouse && m_glfwInput.Held());
 		const bool overUi =
 		    m_pUi && given && !(mouse ? imguiMouse : imguiKeyboard) && FeedRml(*m_pUi, event, scale);
 		m_sceneMouse.Take(event, imguiMouse || overUi);
@@ -2172,7 +2173,7 @@ void Application::FeedGameUi()
 	Rml::Context &context = m_pUi->Context();
 	glm::dvec2 cursor{0.0};
 	glfwGetCursorPos(window, &cursor.x, &cursor.y);
-	if (imguiMouse)
+	if (imguiMouse || m_glfwInput.Held())
 		context.ProcessMouseLeave();
 	else
 	{
@@ -2772,10 +2773,15 @@ void Application::ReportBenchmark() const
 
 void Application::PollInput()
 {
+	m_glfwInput.Hold(
+	    m_pRenderer->GetGLFWWindow(),
+	    m_mouseAsked && !m_devTools.showConsole && !m_showUI && !m_showSaves);
+
 	// The game UI first, which settles what of the mouse is the scene's: a click on a screen's button
 	// is not a pick, though it closes the screen, and the wheel over it does not zoom the camera.
 	FeedGameUi();
-	const bool uiMouse = (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse) ||
+	const bool uiMouse = m_glfwInput.Held() ||
+	                     (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse) ||
 	                     (m_pUi && m_pUi->WantsMouse());
 
 	// The console's keys work though a text field behind it keeps its focus.
@@ -2806,8 +2812,9 @@ void Application::PollInput()
 		ShowSaves(!m_showSaves);
 	m_pGame->PollInput(m_input, *this);
 
-	// Where the scene was clicked, or where the cursor is for a key the pick is bound to.
-	if (m_input.WasPressedThisFrame(m_actions.pick))
+	// Where the scene was clicked, or where the cursor is for a key the pick is bound to; nowhere, as
+	// there is no cursor, while the game holds the mouse.
+	if (m_input.WasPressedThisFrame(m_actions.pick) && !m_glfwInput.Held())
 	{
 		if (m_sceneMouse.pressedAt)
 			m_clicked = m_sceneMouse.pressedAt;
@@ -4302,6 +4309,18 @@ Cues::CueQueue &Application::Cues()
 Audio::AudioSystem *Application::Audio()
 {
 	return m_pAudio.get();
+}
+
+
+Audio::Rooms *Application::Rooms()
+{
+	return m_rooms ? &*m_rooms : nullptr;
+}
+
+
+void Application::HoldMouse(bool held)
+{
+	m_mouseAsked = held;
 }
 
 

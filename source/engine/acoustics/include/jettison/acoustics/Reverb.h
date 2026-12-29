@@ -27,6 +27,8 @@ struct RoomSound
 	// How far apart its walls are, in metres, on the whole: when the first echo comes, by which a
 	// cabin and a hangar are told apart before either has rung.
 	float across{5.0f};
+
+	bool operator==(const RoomSound &) const = default;
 };
 
 // The ring of one room: a feedback delay network. Its lines, as long as the room is wide, feed one

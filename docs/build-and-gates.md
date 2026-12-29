@@ -496,6 +496,7 @@ cases of one name, and `render` those no part has. CTest also has:
 | Test | What it is |
 |---|---|
 | `sample-ground` | The ground sample's suite (`source/samples/ground`) |
+| `sample-sound-lab` | The [sound lab's](sample-game.md#the-sound-lab) suite (`source/samples/sound-lab`) |
 | `blender_ground` | The [ground add-on](terrain.md#ground-made-in-blender) in Blender with no window; it skips where there is no Blender |
 | `neutral_words`, `devtools_alone` | [Separation checks](#separation-checks) |
 | `dependency_probe` | [The probe](#the-dependency-probe) |
@@ -724,8 +725,8 @@ It makes seven runs:
    sun and a lamp), whose meshlets the [meshlet check](rendering.md#drawing-meshlets) compares in
    the view and each cascade; where the meshlet path is on, a run whose check compared no instance
    fails.
-4. `ground --smoke-test`, the [ground sample](sample-game.md#the-ground-sample), from its own
-   content.
+4. `ground --smoke-test`, the [ground sample](sample-game.md#the-ground-sample), and `sound-lab --smoke-test`,
+   the [sound lab](sample-game.md#the-sound-lab), each from its own content.
 5. `render_test --smoke-test` over `scene/traced.yaml` twice, the second time in a budget of 3 MiB and with
    [the sun's](rendering.md#sun-shadows-by-rays) and [its lamp's](rendering.md#local-shadows-by-rays) shadows, its ambient occlusion and its
    [reflections](rendering.md#reflections-by-rays) traced, which lavapipe does only when asked: posed
@@ -1346,6 +1347,8 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/import-planet-textures.sh <source-dir> <name>` | Encodes a planet's TGA maps as KTX 2 (UASTC, zstd, mipmapped) under `source/test/content/textures/planets/<name>/` |
 | `scripts/make-grid.py`, `make-sample-textures.py` | Rebuild the debug floor grid and the panel textures as PNG; the header of each gives the `ktx create` line that encodes them |
 | `scripts/make-ground-materials.py` | Makes the ground materials' textures, encoded, and the slabs they are seen on, in Blender, headless: some ten minutes for all, or those named ([terrain](terrain.md#materials)) |
+| `scripts/make-lab-tiles.py` | Rebuilds the sound lab's tiles, a PNG |
+| `scripts/sound-lab.sh` | Builds the [sound lab](sample-game.md#the-sound-lab) in Release and opens it in a window, with sound |
 | `scripts/make-ground-heights.py` | Rebuilds the ground sample's heights, a 16-bit PNG a cluster ([the hills](sample-game.md#the-hills)) |
 | `scripts/make-ground-paint.py` | Rebuilds the ground sample's paint, a grey PNG a cluster for each material ([the hills](sample-game.md#the-hills)) |
 | `scripts/make-ground-maps.py` | Rebuilds the colour and the normal map laid over the ground sample's hills, 4096 texels a side: about a minute ([the hills](sample-game.md#the-hills)) |

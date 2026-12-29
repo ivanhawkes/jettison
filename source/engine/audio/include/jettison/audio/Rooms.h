@@ -59,6 +59,8 @@ struct RoomDefinition
 	std::string walls;
 	std::string floor;
 	std::string ceiling;
+
+	bool operator==(const RoomDefinition &) const = default;
 };
 inline constexpr std::string_view kRoomDirectory = "defs/rooms";
 inline constexpr std::uint32_t kRoomVersion = 1;
@@ -141,6 +143,18 @@ class Rooms
 	// sound there is, is logged once and is none.
 	std::optional<HeardStructure> Structure() const;
 
+	// The definition of that name as it stands, or null; good until the next Define.
+	const RoomDefinition *Definition(std::string_view name) const;
+
+	// Puts a definition in the place of the one of that name, or beside the rest, from the next At: for
+	// a tool that tunes a room as it is heard. Throws std::invalid_argument, changing nothing, for one
+	// the constructor would refuse.
+	void Define(std::string_view name, const RoomDefinition &definition);
+
+	// What all of a room's numbers but its amount would be were none of them written, for the first of
+	// that name as the last At had them; none where there is none.
+	std::optional<RoomSound> WorkedOut(std::string_view name) const;
+
   private:
 	using Sound = std::map<std::string, RoomDefinition, std::less<>>::const_iterator;
 
@@ -192,7 +206,7 @@ class Rooms
 	};
 
 	// What was worked out for a room, and what it was of then.
-	struct WorkedOut
+	struct Kept
 	{
 		Sound sound;
 		double volume{0.0};
@@ -279,6 +293,9 @@ class Rooms
 		double length{0.0};
 	};
 
+	// What is wrong with a definition, as its refusal says it, or nothing.
+	std::string ProblemWith(const RoomDefinition &definition) const;
+
 	static Cuboid CuboidOf(const glm::dmat4 &world);
 	static bool Meet(const Cuboid &a, const Cuboid &b);
 	void LookForModels(const entt::registry &scene);
@@ -318,7 +335,7 @@ class Rooms
 	std::size_t m_nextModel{0};
 
 	// By a room's id, for those whose definition leaves a number out.
-	std::map<std::uint64_t, WorkedOut> m_workedOut;
+	std::map<std::uint64_t, Kept> m_workedOut;
 
 	// As the last call to At had them, for WayFrom: the boxes, the smallest first, the rooms they are,
 	// the doors between, and what is heard, now and the call before.

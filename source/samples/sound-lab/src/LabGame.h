@@ -1,0 +1,276 @@
+#pragma once
+
+#include <entt/entt.hpp>
+#include <glm/glm.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <jettison/app/Game.h>
+#include <jettison/input/Actions.h>
+#include <jettison/scene/Components.h>
+
+#include "Plan.h"
+#include "Tuning.h"
+
+namespace Jettison::Ui
+{
+class DataModel;
+}
+
+namespace Jettison::SoundLab
+{
+// What the documents show (ui/lab.rml, ui/hud.rml, ui/plinth.rml), registered with Reflect.
+struct LiningRow
+{
+	std::string key{};
+	std::string name{};
+	std::string surface{};
+
+	bool operator==(const LiningRow &) const = default;
+};
+
+// A number on a slider, by its place along that, from 0 to kSliderSteps; whether it can be left to be
+// worked out, and whether it is by hand.
+struct NumberRow
+{
+	std::string key{};
+	std::string name{};
+	std::string text{};
+	int position{0};
+	bool free{false};
+	bool byHand{false};
+
+	bool operator==(const NumberRow &) const = default;
+};
+inline constexpr int kSliderSteps = 200;
+
+struct PanelScreen
+{
+	std::string title{};
+	bool onB{false};
+	std::string match{};
+	std::vector<LiningRow> linings;
+	std::vector<NumberRow> numbers;
+	std::vector<NumberRow> doors;
+	std::vector<std::string> changes;
+	std::string said{};
+
+	// What the player reads as they walk: where they are, and what the key would do.
+	std::string place{};
+	std::string prompt{};
+	bool panel{false};
+
+	bool operator==(const PanelScreen &) const = default;
+};
+
+struct RingRow
+{
+	std::string name{};
+	std::string low{};
+	std::string middle{};
+	std::string high{};
+	std::string amount{};
+
+	bool operator==(const RingRow &) const = default;
+};
+
+struct SoundRow
+{
+	std::string name{};
+	std::string way{};
+	std::string itself{};
+	std::string rings{};
+
+	bool operator==(const SoundRow &) const = default;
+};
+
+struct PlinthScreen
+{
+	std::string title{};
+	std::string size{};
+	std::vector<LiningRow> linings;
+	std::vector<RingRow> rings;
+	std::vector<LiningRow> doors;
+	std::vector<SoundRow> sounds;
+	std::string note{};
+
+	bool operator==(const PlinthScreen &) const = default;
+};
+
+// Registers those with Reflect, before a world starts. Safe to call again.
+void RegisterScreens();
+
+// What a loudspeaker can play: a file round and round, or a cue every so many seconds.
+struct Programme
+{
+	std::string name{};
+	std::string sound{};
+	std::string cue{};
+	double period{0.0};
+	float volume{1.0f};
+};
+
+// The sound lab in the shell: one who walks in the first person through the rooms of Plan.h, opens
+// their doors and starts their loudspeakers, reads the plinths, and tunes the room they are in on a
+// panel.
+class LabGame final : public App::Game
+{
+  public:
+	explicit LabGame(Origins origins);
+
+	void Register(App::Shell &shell) override;
+	std::string_view UserDirectoryName() const override;
+	void AddCommands(Console::Console &console, App::Shell &shell) override;
+	void RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell) override;
+	void SceneLoaded(App::Shell &shell) override;
+	void Loaded(App::Shell &shell) override;
+	void WriteSave(Sim::SaveGame &save, App::Shell &shell) override;
+	void ReadSave(const Sim::SaveGame &save, App::Shell &shell) override;
+	void OpenUi(Ui::UiSystem &ui, App::Shell &shell) override;
+	void UpdateUi(App::Shell &shell) override;
+	void PollInput(const Input::InputSystem &input, App::Shell &shell) override;
+	bool Back(App::Shell &shell) override;
+	std::optional<App::PickSpace> PickIn(const App::Shell &shell) const override;
+	std::optional<std::string> Describe(entt::entity entity) const override;
+	void DriveSmoke(App::SmokeActions &actions, App::Shell &shell) override;
+
+	const Tuning &Tuned() const
+	{
+		return *m_tuning;
+	}
+
+  private:
+	// A loudspeaker as it stands in the scene, what it plays and whether it does, and for one that
+	// plays a cue how long since it did.
+	struct Standing
+	{
+		entt::entity sound{entt::null};
+		entt::entity light{entt::null};
+		std::size_t programme{0};
+		bool on{false};
+		double since{0.0};
+	};
+
+	// What the player looks at that a key does something to: a door or a loudspeaker, by its place.
+	struct Aim
+	{
+		bool door{false};
+		std::size_t index{0};
+	};
+
+	void Command(std::span<const std::string> arguments, Console::Console &console, App::Shell &shell);
+	void Bind(App::Shell &shell);
+	void GoTo(App::Shell &shell, std::size_t place);
+	void PlaceCamera(entt::registry &scene, App::Shell &shell);
+	void Walk(entt::registry &scene, App::Shell &shell, double seconds);
+	void OpenDoors(entt::registry &scene, const App::Shell &shell) const;
+	void PlaySpeakers(entt::registry &scene, App::Shell &shell, double seconds);
+	void Use(App::Shell &shell);
+	std::optional<Aim> Aimed() const;
+	void Clap(App::Shell &shell) const;
+
+	// Has what is heard, stood on and seen be the setting in use, where it is not.
+	void Apply(App::Shell &shell);
+	void Swap(App::Shell &shell);
+
+	// Brings the setting come to, some frames after it was, to be as loud here as the one gone from.
+	void MatchLoudness(App::Shell &shell);
+
+	void SetLining(App::Shell &shell, std::string_view key, std::string_view surface);
+	void StepLining(App::Shell &shell, std::string_view key, int by);
+	void SetNumber(App::Shell &shell, std::string_view key, float value);
+	void SlideNumber(App::Shell &shell, std::string_view key, int position);
+	void ByHand(App::Shell &shell, std::string_view key);
+	void Save();
+
+	// The room the player is in, or null for out of doors, and what is tuned of it.
+	std::string_view Room() const;
+	const std::string &WallsHere() const;
+
+	// One of the setting's numbers that is always by hand, as the panel has it here, or null for one
+	// there is not.
+	float *FixedNumber(Setting &setting, std::string_view key) const;
+
+	// What the room's numbers would be were none by hand.
+	Audio::RoomSound WorkedOut(App::Shell &shell, std::string_view room);
+	PanelScreen BuildPanel(App::Shell &shell);
+	PlinthScreen BuildPlinth(App::Shell &shell, std::size_t place);
+	std::string OpenText(const App::Shell &shell, std::size_t door) const;
+
+	Origins m_origins;
+	std::optional<Tuning> m_tuning;
+	std::vector<std::string> m_surfaces;
+	std::vector<Programme> m_programmes;
+
+	struct Actions
+	{
+		Input::ActionId move;
+		Input::ActionId look;
+		Input::ActionId drag;
+		Input::ActionId run;
+		Input::ActionId use;
+		Input::ActionId next;
+		Input::ActionId clap;
+		Input::ActionId panel;
+		Input::ActionId swap;
+		std::vector<Input::ActionId> places;
+	};
+	Actions m_actions;
+
+	entt::entity m_walker{entt::null};
+	entt::entity m_walkerProxy{entt::null};
+	entt::entity m_feet{entt::null};
+	std::vector<entt::entity> m_leaves;
+	std::vector<entt::entity> m_leafProxies;
+	std::vector<entt::entity> m_doorways;
+	std::vector<entt::entity> m_slabs;
+	std::vector<entt::entity> m_plinths;
+	std::vector<Standing> m_speakers;
+
+	// Where the player looks from and which way, in radians; the place that is in; the velocity last
+	// sent; and what the render test walks by.
+	glm::dvec3 m_eye{0.0};
+	double m_yaw{0.0};
+	double m_pitch{0.0};
+	std::size_t m_place{0};
+	glm::vec3 m_sent{0.0f};
+	std::optional<glm::vec3> m_smokeWalk;
+
+	// How far they have gone since the last step, over the ground, and which foot is next.
+	std::optional<glm::dvec3> m_was;
+	double m_gone{0.0};
+	bool m_left{false};
+
+	bool m_panel{false};
+	std::string m_said;
+
+	// How loud all was as the settings were swapped, for as many frames more; what the master volume is
+	// turned by for the one in use; and what that was set to.
+	double m_matchTo{0.0};
+	int m_matching{0};
+	float m_turned{1.0f};
+	float m_master{0.0f};
+
+	// By room, for the plinths and the panel, until something is tuned.
+	std::map<std::string, Audio::RoomSound, std::less<>> m_workedOut;
+
+	Ui::UiSystem *m_pUi{nullptr};
+	Ui::DataModel *m_pModel{nullptr};
+	PanelScreen m_shown;
+	struct Plinth
+	{
+		Scene::ScreenHandle screen;
+		Ui::DataModel *pModel{nullptr};
+		PlinthScreen shown;
+	};
+	std::vector<Plinth> m_screens;
+	double m_sinceShown{0.0};
+};
+} // namespace Jettison::SoundLab

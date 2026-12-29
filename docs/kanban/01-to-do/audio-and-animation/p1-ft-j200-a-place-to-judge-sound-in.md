@@ -24,12 +24,23 @@ Rooms to walk through and tune while listening.
 
 The user cannot settle the environmental audio from rendered files (2026-12-29): a room, a door and a wall are judged by walking about, and a number by hearing it change. The cards that wait on ears wait for this.
 
+## The design
+
+Settled from the code, 2026-12-29:
+
+- **A sample of its own**, `source/samples/sound-lab`, and not a scene of the ground sample's: that one's keys drive a vehicle, and its hills would load each time a number is tried. It takes the ground sample's surfaces, steps and engine and the two rooms' furniture and lamps by staging them, so each has one home.
+- **Walked by a physics character**, the capsule that walks the hills, seen from its eyes by a camera the game places after the rigs. The mouse looks: the shell had no way to hold it, so `Shell::HoldMouse` is new.
+- **A door is a body that slides**, sent by a command as E is pressed, and how far open it is goes from the snapshot to the door that is heard. It is a slab in the wall with a surface of its own, so what a shut door lets by is a number like a wall's.
+- **One table lays all of it** (`src/Plan.cpp`): the bodies, what is drawn, the rooms' boxes and the doors, so none can be out of step with the rest.
+- **The panel changes what is loaded, not the files**: `Audio::Rooms::Define`, `AudioSystem::SetSurface`, and a room's bodies given the shapes of another surface, which are all made at the start.
+
+## What is built
+
+The corridor, hall, lounge, washroom, clothes store, tunnel and yard, their doors, loudspeakers, plinths and the panel, with A and B, the save and a key to each room: [the sound lab](../../../sample-game.md#the-sound-lab). In the engine, [tuning by ear](../../../audio.md#tuning-by-ear) and [the mouse held](../../../ui.md#looking-about-by-the-mouse).
+
 ## What remains
 
-- **A scene of rooms** in an explicit sample target, walked in the first person: small and large, hard and soft, a corridor, a stair or tunnel, one open to the outside, one within a structure with a vacuum about it. Doors that open and shut between them.
-- **Things that sound,** each switched on and off where it stands: steps on each floor by walking, a voice, an engine, music on a loudspeaker, a clap. CC0 or the engine's own.
-- **A plinth in each room** with a screen that says what the room is: its size, what each surface is of, its ring in three bands, its doors and how far each is open, what is heard there now and by which way. Live, by a screen in the world.
-- **A panel** that changes the room one stands in: the materials of its walls, floor and ceiling, the ring by hand or by its surfaces, the first reflections, the door's and the wall's loss, the structure's and the helmet's numbers. It is heard at once. One key goes between two settings, A and B; a level is saved back to the files it came from, or thrown away.
-- **A start by one command,** with sound on, and a teleport to each room by a key.
+- **A place within a structure with a vacuum about it**, with something bolted to it, and a helmet to put on; and the structure's and the helmet's numbers on the panel, which the engine cannot change as it runs.
+- **The user's own walk through it.**
 
 **Done when** the user has walked it, tuned a room, kept the numbers, and said of J185, J186, J187, J189 and J191 what holds and what does not.

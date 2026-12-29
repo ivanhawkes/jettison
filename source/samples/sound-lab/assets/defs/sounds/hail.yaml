@@ -1,0 +1,6 @@
+# What a loudspeaker of the lab's says where there is no other voice to say it.
+version: 1
+cue: lab.hail
+sounds: [audio/voice/hail.wav]
+minDistance: 1.5
+maxDistance: 200

@@ -1,0 +1,11 @@
+# A high panel of the lab's (scene/main.yaml), 1.2 m square, for its hall and its tunnel. Its lens glows by the nits
+# that is (docs/rendering.md, "Light units").
+version: 3
+entities:
+  - id: light
+    transform: {rotation: [-1.5707963, 0, 0]}
+    light: {shape: panel, length: 1.2, width: 1.2, color: [1, 0.92, 0.82], lumens: 14000, range: 16, castsShadows: true}
+  - id: lens
+    parent: light
+    transform: {translation: [0, 0, 0.02], scale: [0.6, 0.6, 0.01]}
+    mesh: {shape: box, color: [1, 0.92, 0.82], material: materials/effects/fitting.material.yaml, emissiveScale: [1, 0.92, 0.82, 3095]}

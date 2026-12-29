@@ -1,0 +1,5 @@
+# The lab's corridor, off which the rooms are.
+version: 1
+walls: plaster
+floor: tiles
+amount: 0.4

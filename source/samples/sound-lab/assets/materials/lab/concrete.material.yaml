@@ -1,0 +1,13 @@
+# What the room is of, as it is seen: bare concrete.
+version: 1
+program: mesh_triplanar
+parameters:
+  - name: metallicRoughness
+    value: [0, 1, 0, 0]
+  - name: triplanar
+    value: [0.25, 6, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/ground/concrete/concrete-color.ktx2
+  - slot: orm
+    path: textures/ground/concrete/concrete-orm.ktx2

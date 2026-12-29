@@ -225,6 +225,8 @@ add_subdirectory("tools/blender")
 if(JETTISON_PRESENTATION)
 	# A game of no space, a rover on the ground, which the smoke test runs as well.
 	add_subdirectory("samples/ground")
+	# Rooms to judge the sound in.
+	add_subdirectory("samples/sound-lab")
 	# The render smoke harness, its test content and the dependency probe.
 	add_subdirectory("test")
 endif()

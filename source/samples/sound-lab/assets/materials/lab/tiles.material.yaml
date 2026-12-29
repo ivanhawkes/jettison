@@ -1,0 +1,11 @@
+# What the room is of, as it is seen: glazed tiles, 10 cm of them (scripts/make-lab-tiles.py).
+version: 1
+program: mesh_triplanar
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.25, 0, 0]
+  - name: triplanar
+    value: [1.25, 6, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/lab/tiles-color.png

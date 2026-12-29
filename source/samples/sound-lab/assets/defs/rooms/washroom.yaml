@@ -1,0 +1,5 @@
+# Small and hard.
+version: 1
+walls: tiles
+ceiling: plaster
+amount: 0.45

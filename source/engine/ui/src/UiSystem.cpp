@@ -583,7 +583,12 @@ bool UiSystem::WantsKeyboard() const
 	if (pFocus == nullptr)
 		return false;
 	const Rml::String &tag = pFocus->GetTagName();
-	return tag == "input" || tag == "textarea" || tag == "select";
+	if (tag != "input")
+		return tag == "textarea" || tag == "select";
+
+	// A slider, a box to tick or a button takes no text, and has the focus once it is clicked.
+	const auto type = pFocus->GetAttribute<Rml::String>("type", "text");
+	return type == "text" || type == "password";
 }
 
 

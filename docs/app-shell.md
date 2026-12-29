@@ -87,6 +87,7 @@ A program with no window starts the same `Host::Game` through `Host::Session` it
 | --- | --- | --- | --- |
 | `render_test` | `source/test/main.cpp` | None | The test content, `source/test/content`, as the build cooks it |
 | `ground` | `source/samples/ground` | `Sample::GroundGame` | `source/samples/ground/assets` |
+| `sound-lab` | `source/samples/sound-lab` | `SoundLab::LabGame` | `source/samples/sound-lab/assets` |
 | `jettison_pack` | `source/tools/pack` | Not a shell program | Packs a directory into a [pack](glossary.md#pack) |
 | `jettison_cook` | `source/tools/cook` | Not a shell program | `jettison_cook <source> <output>` cooks a source tree into a game's asset tree once, failing on any source it refuses; with `--watch` it cooks again as the tree changes until stopped ([the cook](dense-geometry-and-ray-tracing.md#the-cook)) |
 | `consumer` | `source/test/consumer` | A `Host::Game`, with no shell | Its own `content` |

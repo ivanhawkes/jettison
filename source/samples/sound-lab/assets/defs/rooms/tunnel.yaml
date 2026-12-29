@@ -1,0 +1,5 @@
+# Long, hard and open at its far end.
+version: 1
+walls: concrete
+floor: tarmac
+amount: 0.5

@@ -4,7 +4,7 @@
 # (resizes, a reload, flight, a pick and a save: app/src/SmokeSequence.cpp) and shuts down with
 # validation layers enabled, on a virtual X display and a software driver: the test content's three
 # scenes in the render test, the shell with no game, then the ground sample, which drives the flight
-# and the pick, in its own executable (source/samples/ground), then the ray-tracing bench, whose figures
+# and the pick, and the sound lab, each in its own executable (source/samples), then the ray-tracing bench, whose figures
 # cross their levels of detail under the ray check, and the transmission bench, which makes the opaque
 # copy late. The sequence's stages and the frames --run names count only frames with nothing loading, so a
 # busy machine takes longer and does the same.
@@ -123,6 +123,7 @@ done
 [ -n "$build_dir" ] || build_dir="build/$preset"
 executable="$build_dir/source/test/render_test"
 ground="$build_dir/source/samples/ground/ground"
+lab="$build_dir/source/samples/sound-lab/sound-lab"
 # The test content's scenes, from the tree the build cooks.
 scenes="$PWD/$build_dir/source/test/content/scene"
 # The scenes the render test walks, the default first (run_app says why each).
@@ -139,7 +140,7 @@ if [ "$build" -eq 1 ]; then
 	# The render test alone, with the shaders and assets it stages: nothing else in this tree is run
 	# here, and the Debug tree builds and tests the rest. In the sanitised tree the rest was a third
 	# of the build, 18 s of 68 after a change to a header most of the engine includes.
-	cmake --build --preset "$preset" --target render_test ground >/dev/null
+	cmake --build --preset "$preset" --target render_test ground sound-lab >/dev/null
 	if [ "$packed" -eq 1 ]; then
 		cmake --build --preset "$preset" --target jettison_assets_pack jettison_test_content_pack >/dev/null
 	fi
@@ -154,7 +155,7 @@ if [ "$packed" -eq 1 ]; then
 	done
 fi
 
-for program in "$executable" "$ground"; do
+for program in "$executable" "$ground" "$lab"; do
 	if [ ! -x "$program" ]; then
 		echo "smoke-test: no executable at $program (GLFW's X11 backend needs the $preset preset)" >&2
 		exit 1
@@ -249,17 +250,20 @@ run_app() {
 	done
 	# The ground sample, from its staged content, packed or not: its scene, the rover its piloting
 	# stages drive and the camera behind it.
-	echo "smoke-test: the ground sample"
-	ground_command=()
-	for word in "$@"; do
-		[ "$word" = "$executable" ] && word="$ground"
-		ground_command+=("$word")
+	# Then the sound lab, from its own: its walker, and the documents on its plinths' screens.
+	for sample in "$ground" "$lab"; do
+		echo "smoke-test: the sample $(basename "$sample")"
+		sample_command=()
+		for word in "$@"; do
+			[ "$word" = "$executable" ] && word="$sample"
+			sample_command+=("$word")
+		done
+		if ! "${sample_command[@]}" 2>&1 | tee -a "$app_log"; then
+			sample_status=${PIPESTATUS[0]}
+			[ "$sample_status" -ne 0 ] || sample_status=1
+			status=$sample_status
+		fi
 	done
-	if ! "${ground_command[@]}" 2>&1 | tee -a "$app_log"; then
-		ground_status=${PIPESTATUS[0]}
-		[ "$ground_status" -ne 0 ] || ground_status=1
-		status=$ground_status
-	fi
 	# The ray-tracing bench, its camera sent out and back in so its figures cross their levels of detail
 	# with the ray check on; then again in a budget that has draws and structures give way, and with the
 	# sun's and its lamp's shadows, the ambient occlusion and the reflections traced, which a software
@@ -437,19 +441,21 @@ if [ "$packed" -eq 1 ] && [ -n "${app_log:-}" ]; then
 	fi
 fi
 
-# The ground sample's piloting stages each waited for its rover to show it was driven and then
-# turned, as its game says; a rover that never did is a run the watchdog stopped.
+# The samples' piloting stages each waited for the rover to show it was driven and then turned, and the
+# lab's walker that they walked and came to another room, as each game says; one that never did is a run
+# the watchdog stopped.
 if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ]; then
-	for said in "[ground] The rover drove" "[ground] The rover turned"; do
+	for said in "[ground] The rover drove" "[ground] The rover turned" \
+		"[lab] The walker walked" "[lab] The walker came to the hall"; do
 		if [ "$(grep -cF "$said" "$app_log" || true)" -ne 1 ]; then
-			echo "smoke-test: FAIL (the ground sample did not say '$said' once)" >&2
+			echo "smoke-test: FAIL (the samples did not say '$said' once)" >&2
 			status=1
 		fi
 	done
 fi
 
 if [ "$status" -eq 0 ]; then
-	echo "smoke-test: PASS (the test content's three scenes and the ground sample, the ray-tracing bench; window resizes, minimize/restore, a scene reload, a save and a rover driven, pages evicted in a small geometry budget, the opaque copy made late, validation enabled)"
+	echo "smoke-test: PASS (the test content's three scenes, the ground sample and the sound lab, the ray-tracing bench; window resizes, minimize/restore, a scene reload, a save and a rover driven, pages evicted in a small geometry budget, the opaque copy made late, validation enabled)"
 else
 	echo "smoke-test: FAIL (exit $status)" >&2
 fi

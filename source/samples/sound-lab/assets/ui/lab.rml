@@ -1,0 +1,80 @@
+<rml>
+<head>
+	<link type="text/rcss" href="base.rcss"/>
+	<style>
+		#place { position: absolute; left: 24dp; top: 20dp; font-size: 22dp; }
+		#place .ab { margin-left: 12dp; }
+		#prompt { position: absolute; left: 0; right: 0; bottom: 120dp; text-align: center; font-size: 20dp; }
+		#keys { position: absolute; left: 0; right: 0; bottom: 20dp; text-align: center; font-size: 17dp; }
+		#dot { position: absolute; left: 50%; top: 50%; width: 4dp; height: 4dp; background-color: #cdd6f4aa; }
+		#panel {
+			position: absolute; right: 24dp; top: 24dp; width: 620dp; font-size: 17dp; padding: 16dp 20dp;
+			border-width: 1dp; border-radius: 6dp; max-height: 90%; overflow-y: auto; box-sizing: border-box;
+		}
+		scrollbarvertical { width: 10dp; }
+		scrollbarvertical slidertrack { background-color: #181825; }
+		scrollbarvertical sliderbar { width: 10dp; min-height: 30dp; background-color: #585b70; }
+		h2 { font-size: 18dp; margin-top: 12dp; }
+		.row { display: flex; align-items: center; margin-top: 5dp; height: 26dp; }
+		.row .name { flex: 0 0 225dp; }
+		.row .value { flex: 0 0 90dp; white-space: nowrap; text-align: right; margin-right: 8dp; }
+		.row .surface { flex: 0 0 110dp; text-align: center; }
+		.row button.hand { flex: 0 0 76dp; text-align: center; padding: 3dp 0; }
+		/* The panel's own key is the one that would go from one to the next. */
+		button { margin-left: 0; margin-right: 8dp; tab-index: none; }
+		input.range { flex: 0 0 160dp; width: 160dp; tab-index: none; height: 18dp; margin-right: 8dp; }
+		input.range slidertrack { height: 4dp; margin-top: 7dp; background-color: #45475a; border-radius: 2dp; }
+		input.range sliderbar { width: 12dp; height: 18dp; background-color: #89b4fa; border-radius: 3dp; }
+		input.range sliderbar:hover { background-color: #b4befe; }
+		input.range sliderarrowdec, input.range sliderarrowinc { width: 0; height: 0; }
+		.file { margin-top: 2dp; font-size: 13dp; }
+	</style>
+</head>
+<!-- What the player reads as they walk through the sound lab, and the panel its rooms are tuned on: the "lab" data
+     model (src/LabGame.h, PanelScreen). -->
+<body data-model="lab">
+	<div id="place">{{screen.place}}<span class="ab muted" data-if="screen.onB">B</span><span class="ab muted" data-if="!screen.onB">A</span></div>
+	<div id="dot" data-if="!screen.panel"></div>
+	<div id="prompt">{{screen.prompt}}</div>
+	<div id="keys" class="muted">WASD walk · Shift run · R clap · Tab panel · X swap A and B · 1 to 7 go to a room</div>
+	<div id="panel" class="panel" data-if="screen.panel">
+		<h1>{{screen.title}}</h1>
+		<div class="row">
+			<button id="a" data-class-chosen="!screen.onB" data-event-click="swap()">A</button>
+			<button id="b" data-class-chosen="screen.onB" data-event-click="swap()">B</button>
+			<span class="muted">{{screen.match}}</span>
+		</div>
+		<h2 data-if="screen.linings.size > 0">What it is of</h2>
+		<div class="row" data-for="lining : screen.linings">
+			<span class="name">{{lining.name}}</span>
+			<button data-attr-id="lining.key + '-back'" data-event-click="line(lining.key, -1)">&lt;</button>
+			<span class="surface">{{lining.surface}}</span>
+			<button data-attr-id="lining.key + '-on'" data-event-click="line(lining.key, 1)">&gt;</button>
+		</div>
+		<h2>How it sounds</h2>
+		<div class="row" data-for="number : screen.numbers">
+			<span class="name">{{number.name}}</span>
+			<input type="range" class="range" min="0" max="200" step="1" data-attr-id="number.key"
+			       data-attr-value="number.position" data-event-change="slide(number.key, ev.value)"/>
+			<span class="value">{{number.text}}</span>
+			<button class="hand" data-if="number.free" data-class-chosen="number.byHand"
+			        data-event-click="hand(number.key)">by hand</button>
+		</div>
+		<h2 data-if="screen.doors.size > 0">Doors</h2>
+		<div class="row" data-for="door : screen.doors">
+			<span class="name">{{door.name}}</span>
+			<input type="range" class="range" min="0" max="200" step="1"
+			       data-attr-value="door.position" data-event-change="door(door.key, ev.value)"/>
+			<span class="value">{{door.text}}</span>
+		</div>
+		<h2>Saving</h2>
+		<div class="file muted" data-if="screen.changes.size == 0">Nothing is changed.</div>
+		<div class="file" data-for="change : screen.changes">{{change}}</div>
+		<div class="row">
+			<button id="save" data-class-disabled="screen.changes.size == 0" data-event-click="save()">Write these to the files</button>
+			<button id="away" data-event-click="away()">Throw away</button>
+		</div>
+		<div class="file muted">{{screen.said}}</div>
+	</div>
+</body>
+</rml>

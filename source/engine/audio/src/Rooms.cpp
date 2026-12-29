@@ -234,15 +234,47 @@ Rooms::Rooms(const Sim::DefinitionRegistry &definitions, const Resource::Resourc
 	for (const std::string &name : definitions.Names<RoomDefinition>())
 	{
 		const RoomDefinition &sound = *definitions.Find<RoomDefinition>(name);
-		std::string problem = ProblemOf(Written(sound, {}));
-		for (const std::string &surface : {sound.walls, sound.floor, sound.ceiling})
-			if (problem.empty() && !surface.empty() && !m_surfaces.contains(surface))
-				problem = std::format(
-				    "is lined with '{}', which {} has not", surface, kSurfaceSoundDirectory);
-		if (!problem.empty())
+		if (const std::string problem = ProblemWith(sound); !problem.empty())
 			throw std::runtime_error(std::format("{}/{}: {}", kRoomDirectory, name, problem));
 		m_sounds.emplace(name, sound);
 	}
+}
+
+
+std::string Rooms::ProblemWith(const RoomDefinition &definition) const
+{
+	std::string problem = ProblemOf(Written(definition, {}));
+	for (const std::string &surface : {definition.walls, definition.floor, definition.ceiling})
+		if (problem.empty() && !surface.empty() && !m_surfaces.contains(surface))
+			problem =
+			    std::format("is lined with '{}', which {} has not", surface, kSurfaceSoundDirectory);
+	return problem;
+}
+
+
+const RoomDefinition *Rooms::Definition(std::string_view name) const
+{
+	const auto found = m_sounds.find(name);
+	return found != m_sounds.end() ? &found->second : nullptr;
+}
+
+
+void Rooms::Define(std::string_view name, const RoomDefinition &definition)
+{
+	if (const std::string problem = ProblemWith(definition); !problem.empty())
+		throw std::invalid_argument(std::format("{}/{}: {}", kRoomDirectory, name, problem));
+	m_sounds.insert_or_assign(std::string{name}, definition);
+	m_workedOut.clear();
+}
+
+
+std::optional<RoomSound> Rooms::WorkedOut(std::string_view name) const
+{
+	const auto room =
+	    std::ranges::find_if(m_rooms, [&](const Room &known) { return known.sound->first == name; });
+	if (room == m_rooms.end())
+		return std::nullopt;
+	return LinedSound(static_cast<std::size_t>(room - m_rooms.begin()));
 }
 
 
@@ -427,7 +459,7 @@ void Rooms::FindSounds()
 			room.rings = Written(written, {});
 			continue;
 		}
-		WorkedOut &workedOut = m_workedOut.try_emplace(room.id, room.sound).first->second;
+		Kept &workedOut = m_workedOut.try_emplace(room.id, room.sound).first->second;
 		if (workedOut.sound != room.sound || std::max(workedOut.volume, room.volume) >
 		                                         std::min(workedOut.volume, room.volume) * kSameSize)
 			workedOut = {room.sound, room.volume, Written(written, LinedSound(index))};

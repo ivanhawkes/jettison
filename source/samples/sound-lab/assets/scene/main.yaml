@@ -1,0 +1,78 @@
+# The sound lab (docs/sample-game.md, "The sound lab"): its light, and what stands in its rooms. The rooms, their doors,
+# plinths and loudspeakers are the game's, laid as the scene loads by src/Plan.cpp.
+version: 3
+entities:
+  - id: camera
+    camera: {position: [1, 1.65, 0], rotation: [0, -1.5708, 0], fov: 68, near: 0.05, active: true}
+  - id: sun
+    transform: {translation: [-6.0e10, 9.0e10, 5.0e10]}
+    sun: {color: [1, 0.95, 0.88], lux: 4000}
+    exposure: {value: 6, least: 4.2, most: 9.7}
+    air: {celsius: 20, humidity: 0.5}
+  - id: sky
+    sky:
+      seed: 175
+      stars: 0
+      starLux: 0
+      band: {normal: [0, 1, 0], width: 0.3, color: [450, 450, 400]}
+      nebula: {color: [200, 360, 650], scale: 0.001}
+  - id: corridor-lamp-1
+    transform: {translation: [3, 2.585, 0]}
+    group: groups/corridor-lamp.yaml
+  - id: corridor-lamp-2
+    transform: {translation: [9, 2.585, 0]}
+    group: groups/corridor-lamp.yaml
+  - id: corridor-lamp-3
+    transform: {translation: [15, 2.585, 0]}
+    group: groups/corridor-lamp.yaml
+  - id: corridor-lamp-4
+    transform: {translation: [21, 2.585, 0]}
+    group: groups/corridor-lamp.yaml
+  - id: hall-lamp-1
+    transform: {translation: [6, 6.95, -4.5]}
+    group: groups/hall-panel.yaml
+  - id: hall-lamp-2
+    transform: {translation: [6, 6.95, -10.5]}
+    group: groups/hall-panel.yaml
+  - id: hall-lamp-3
+    transform: {translation: [14, 6.95, -4.5]}
+    group: groups/hall-panel.yaml
+  - id: hall-lamp-4
+    transform: {translation: [14, 6.95, -10.5]}
+    group: groups/hall-panel.yaml
+  - id: lounge-lamp-1
+    transform: {translation: [3.8, 2.785, 4]}
+    group: groups/lounge-lamp.yaml
+  - id: lounge-lamp-2
+    transform: {translation: [6.4, 2.785, 4]}
+    group: groups/lounge-lamp.yaml
+  - id: washroom-lamp
+    transform: {translation: [11.5, 2.385, 2.75]}
+    group: groups/lounge-lamp.yaml
+  - id: store-lamp
+    transform: {translation: [16.25, 2.385, 2.8]}
+    group: groups/lounge-lamp.yaml
+  - id: tunnel-lamp-1
+    transform: {translation: [29, 4.45, 0]}
+    group: groups/hall-panel.yaml
+  - id: tunnel-lamp-2
+    transform: {translation: [38, 4.45, 0]}
+    group: groups/hall-panel.yaml
+  - id: tunnel-lamp-3
+    transform: {translation: [47, 4.45, 0]}
+    group: groups/hall-panel.yaml
+  - id: sofa
+    transform: {translation: [5.1, 0, 5.95], rotation: [0, 3.1416, 0]}
+    group: groups/sofa.yaml
+  - id: low-table
+    transform: {translation: [5.1, 0, 4.6], rotation: [0, 3.1416, 0]}
+    group: groups/low-table.yaml
+  - id: armchair
+    transform: {translation: [3.1, 0, 3.6], rotation: [0, 1.9, 0]}
+    group: groups/armchair.yaml
+  - id: sideboard
+    transform: {translation: [7.98, 0, 4.6], rotation: [0, -1.5708, 0]}
+    group: groups/sideboard.yaml
+  - id: planter
+    transform: {translation: [2.5, 0, 2.0]}
+    group: groups/planter.yaml

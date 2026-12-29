@@ -22,7 +22,8 @@ namespace Jettison::Audio
 {
 // The rooms heard: miniaudio's node, through its base, the first member. It has kRoomsHeard rings, each
 // with an input of its own, for what the sounds in its room send, and all of them go out together. A
-// ring is one room's until it is silent, and only then another's, so none is ever altered as it rings.
+// ring is one room's until it is silent, and only then another's, so none is ever altered as it rings:
+// a room whose sound is changed has another ring from then on, and the one it had fades.
 class RoomNode
 {
   public:
@@ -55,7 +56,7 @@ class RoomNode
 	// mix nothing.
 	bool Hear(std::span<const Wanted> rooms);
 
-	// The ring, and so the input, that is a room's; none while it waits.
+	// The ring, and so the input, that is a room's now; none while it waits.
 	std::optional<std::size_t> RingOf(std::string_view name, std::uint64_t id) const;
 
   private:
@@ -79,9 +80,12 @@ class RoomNode
 		// What of it is heard now.
 		Levels levels{};
 
-		// The main thread's: the room it is for, an empty name for none.
+		// The main thread's: the room it is for, an empty name for none; how it was set up; and whether
+		// the room has another since.
 		std::string room;
 		std::uint64_t id{0};
+		Acoustics::RoomSound sound;
+		bool left{false};
 	};
 
 	static const ma_node_vtable kTable;
