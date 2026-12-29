@@ -41,6 +41,10 @@ using StructureSounds = std::map<std::string, StructureSound, std::less<>>;
 // Registers both with Reflect, and what they are made of. Safe to call again.
 void RegisterStructures();
 
+// What that one has that no structure or helmet can, for a message, or empty for nothing.
+std::string ProblemOf(const StructureSound &structure);
+std::string ProblemOf(const HelmetSound &helmet);
+
 // Every one loaded in the registry. Throws std::runtime_error naming the definition for one with a
 // number no structure, helmet or pitch can have, or more pitches than Acoustics::kMostModes.
 StructureSounds StructureSoundsOf(const Sim::DefinitionRegistry &definitions);

@@ -52,7 +52,8 @@ bool ModesNode::Hear(const std::optional<Wanted> &wanted)
 	const bool hears = wanted && wanted->gain > 0.0f;
 	if (m_held.load(std::memory_order_acquire))
 	{
-		const bool same = hears && wanted->id == m_id;
+		const bool same = hears && wanted->id == m_id && wanted->below == m_below &&
+		                  std::ranges::equal(wanted->modes, m_tuned);
 		m_target.store(same ? wanted->gain : 0.0f, std::memory_order_relaxed);
 		return same;
 	}
@@ -62,6 +63,8 @@ bool ModesNode::Hear(const std::optional<Wanted> &wanted)
 		return false;
 	}
 	m_id = wanted->id;
+	m_below = wanted->below;
+	m_tuned.assign(wanted->modes.begin(), wanted->modes.end());
 	m_modes.Tune(wanted->below, wanted->modes);
 	m_line.fill(0.0f);
 	m_until = 0;

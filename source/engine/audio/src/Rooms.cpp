@@ -268,6 +268,14 @@ void Rooms::Define(std::string_view name, const RoomDefinition &definition)
 }
 
 
+void Rooms::DefineStructure(std::string_view name, const StructureSound &structure)
+{
+	if (const std::string problem = ProblemOf(structure); !problem.empty())
+		throw std::invalid_argument(std::format("{}/{}: {}", kStructureDirectory, name, problem));
+	m_structures.insert_or_assign(std::string{name}, structure);
+}
+
+
 std::optional<RoomSound> Rooms::WorkedOut(std::string_view name) const
 {
 	const auto room =

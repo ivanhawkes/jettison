@@ -151,6 +151,9 @@ class Rooms
 	// the constructor would refuse.
 	void Define(std::string_view name, const RoomDefinition &definition);
 
+	// Define for a structure.
+	void DefineStructure(std::string_view name, const StructureSound &structure);
+
 	// What all of a room's numbers but its amount would be were none of them written, for the first of
 	// that name as the last At had them; none where there is none.
 	std::optional<RoomSound> WorkedOut(std::string_view name) const;

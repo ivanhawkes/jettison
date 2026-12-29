@@ -17,6 +17,7 @@
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundSources.h>
+#include <jettison/audio/Structures.h>
 #include <jettison/audio/SurfaceSounds.h>
 #include <jettison/console/Console.h>
 #include <jettison/core/Log.h>
@@ -73,6 +74,7 @@ constexpr Audio::Falloff kSpeakerFalloff{.minDistance = 1.5f, .maxDistance = 200
 // Where whoever runs the lab puts sounds of their own (scripts/sound-lab.sh), each then a programme.
 constexpr std::string_view kClips = "audio/clips";
 constexpr std::string_view kVoiceClip = "voice";
+constexpr std::string_view kOwnVoice = "audio/voice/hail.wav";
 
 // The frames after a swap in which its loudness is matched, the first of which still hear what was: the
 // wall between is asked about by turns.
@@ -158,6 +160,7 @@ LabGame::LabGame(Origins origins) : m_origins{std::move(origins)}
 {
 	Audio::RegisterSurfaceSounds();
 	Audio::RegisterRooms();
+	Audio::RegisterStructures();
 	RegisterScreens();
 }
 
@@ -195,6 +198,9 @@ void LabGame::Register(App::Shell &shell)
 	m_actions.clap = button("lab_clap", Character('r'));
 	m_actions.panel = button("lab_panel", Input::Keys::Tab);
 	m_actions.swap = button("lab_swap", Character('x'));
+	m_actions.talk = button("lab_talk", Character('t'));
+	m_actions.helmet = button("lab_helmet", Character('h'));
+	m_actions.vacuum = button("lab_vacuum", Character('v'));
 	for (std::size_t place = 0; place < Places().size(); ++place)
 		m_actions.places.push_back(
 		    button(std::format("lab_place_{}", place + 1), Character(static_cast<char>('1' + place))));
@@ -208,7 +214,7 @@ void LabGame::AddCommands(Console::Console &console, App::Shell &shell)
 	    "What the lab's keys and panel do: lab go <room>|to <x> <z>|look <yaw> <pitch>|door <n> <0 to "
 	    "1>|"
 	    "speaker <n> <programme>|speaker <n> off|panel <on|off>|line <walls|floor|ceiling> <surface>|"
-	    "set <number> <value>|free <number>|swap|away|save|say",
+	    "set <number> <value>|free <number>|swap|away|save|say|talk|helmet <on|off>|vacuum <on|off>",
 	    [this, &shell](Console::Console &on, std::span<const std::string> arguments)
 	    { Command(arguments, on, shell); });
 }
@@ -241,7 +247,11 @@ void LabGame::Command(
 		GoTo(shell, place);
 	}
 	else if (is("to", 2))
-		shell.World().Commands().Push(PutWalker{{number(1), 0.0, number(2)}});
+	{
+		glm::dvec3 feet{number(1), kWalkerMiddle, number(2)};
+		feet.y = Places()[PlaceAt(feet)].least.y;
+		shell.World().Commands().Push(PutWalker{feet});
+	}
 	else if (is("look", 2))
 	{
 		m_yaw = number(1);
@@ -259,6 +269,12 @@ void LabGame::Command(
 	}
 	else if (is("panel", 1) && Core::ParseSwitch(arguments[1]))
 		m_panel = *Core::ParseSwitch(arguments[1]);
+	else if (is("helmet", 1) && Core::ParseSwitch(arguments[1]))
+		Wear(shell, *Core::ParseSwitch(arguments[1]));
+	else if (is("vacuum", 1) && Core::ParseSwitch(arguments[1]))
+		Empty(shell, *Core::ParseSwitch(arguments[1]));
+	else if (is("talk", 0))
+		Talk(shell);
 	else if (is("line", 2))
 		SetLining(shell, arguments[1], arguments[2]);
 	else if (is("set", 2))
@@ -326,6 +342,10 @@ void LabGame::SceneLoaded(App::Shell &shell)
 		    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
 		definitions.Load<Audio::RoomDefinition>(
 		    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+		definitions.Load<Audio::StructureSound>(
+		    Audio::kStructureDirectory, Serialise::FormatVersion{Audio::kStructureVersion});
+		definitions.Load<Audio::HelmetSound>(
+		    Audio::kHelmetDirectory, Serialise::FormatVersion{Audio::kHelmetVersion});
 		m_tuning.emplace(LoadedSetting(definitions), m_origins);
 
 		// Those a room can be seen to be of: a door's, or another's in a mod, is a surface with no
@@ -356,6 +376,13 @@ void LabGame::SceneLoaded(App::Shell &shell)
 
 	entt::registry &scene = shell.Scene().Registry();
 	const Setting &setting = m_tuning->Now();
+
+	// A scene is loaded with its air.
+	m_outside = scene.view<const Scene::AirComponent>().front();
+	m_air = scene.get<const Scene::AirComponent>(m_outside);
+	m_vacuum = false;
+	const entt::entity frame = Put(scene, {});
+	scene.emplace<Scene::StructureComponent>(frame, std::string{kFrame});
 	m_slabs.clear();
 	for (const Slab &slab : Slabs())
 		m_slabs.push_back(Draw(
@@ -374,6 +401,8 @@ void LabGame::SceneLoaded(App::Shell &shell)
 			    Put(scene, {(place.least + place.greatest) / 2.0, {}, glm::vec3{half}});
 			auto &rings = scene.emplace<Scene::RoomComponent>(room);
 			rings.sound = place.room;
+			if (place.room == kCabin)
+				scene.emplace<Scene::ParentComponent>(room, frame);
 			if (!place.mouth.empty())
 			{
 				rings.edge = kMouthEdge;
@@ -403,6 +432,8 @@ void LabGame::SceneLoaded(App::Shell &shell)
 	{
 		const Speaker &speaker = Speakers()[index];
 		const entt::entity stands = Put(scene, {speaker.foot, Turned(speaker.facing)});
+		if (speaker.bolted)
+			scene.emplace<Scene::ParentComponent>(stands, frame);
 		const glm::dvec3 middle{0.0, kSpeakerHeight, 0.0};
 		Draw(
 		    scene, stands, Scene::Shape::Cylinder, kMetal,
@@ -443,6 +474,8 @@ void LabGame::SceneLoaded(App::Shell &shell)
 		    Put(scene, {door.sill + glm::dvec3{0.0, door.height / 2.0, 0.0}, {}, half}));
 		scene.emplace<Scene::DoorComponent>(m_doorways.back(), static_cast<float>(door.open));
 		scene.emplace<Scene::DoorsComponent>(m_doorways.back());
+		if (Beyond(door, PlaceNamed(kCabin)))
+			scene.emplace<Scene::ParentComponent>(m_doorways.back(), frame);
 		m_leafProxies.push_back(proxy());
 		const glm::vec3 leaf = LeafOf(door);
 		Draw(
@@ -458,6 +491,8 @@ void LabGame::SceneLoaded(App::Shell &shell)
 	m_walkerProxy = proxy();
 	m_feet = Put(scene, {{0.0, -kWalkerMiddle, 0.0}});
 	scene.emplace<Scene::ParentComponent>(m_feet, m_walkerProxy);
+	m_mouth = Put(scene, {{0.0, kWalkerEyes - kWalkerMiddle, 0.0}});
+	scene.emplace<Scene::ParentComponent>(m_mouth, m_walkerProxy);
 	Bind(shell);
 	shell.SetGameContext(kContext);
 }
@@ -576,6 +611,12 @@ void LabGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 		Clap(shell);
 	if (input.WasPressedThisFrame(m_actions.swap))
 		Swap(shell);
+	if (input.WasPressedThisFrame(m_actions.talk))
+		Talk(shell);
+	if (input.WasPressedThisFrame(m_actions.helmet))
+		Wear(shell, !m_helmet);
+	if (input.WasPressedThisFrame(m_actions.vacuum))
+		Empty(shell, !m_vacuum);
 }
 
 
@@ -590,6 +631,40 @@ void LabGame::Clap(App::Shell &shell) const
 	const glm::dvec3 ahead =
 	    Scene::OrientationFromAngles(m_pitch, 0.0, m_yaw) * glm::dvec3{0.0, -0.3, -0.4};
 	shell.Cues().Send({.name = "clap", .place = m_eye + ahead});
+}
+
+
+void LabGame::Talk(App::Shell &shell) const
+{
+	entt::registry &scene = shell.Scene().Registry();
+	if (scene.remove<Audio::SoundComponent>(m_mouth) > 0)
+		return;
+	const std::string &clip = m_programmes.front().sound;
+	scene.emplace<Audio::SoundComponent>(
+	    m_mouth, Audio::SoundComponent{
+	                 .sound = clip.empty() ? std::string{kOwnVoice} : clip,
+	                 .falloff = kSpeakerFalloff,
+	                 .loop = false,
+	                 .inHelmet = true});
+}
+
+
+void LabGame::Wear(App::Shell &shell, bool helmet)
+{
+	m_helmet = helmet;
+	if (Audio::AudioSystem *audio = shell.Audio())
+		audio->SetHelmet(helmet ? kHelmet : std::string_view{});
+}
+
+
+void LabGame::Empty(App::Shell &shell, bool vacuum)
+{
+	m_vacuum = vacuum;
+	entt::registry &scene = shell.Scene().Registry();
+	if (vacuum)
+		scene.remove<Scene::AirComponent>(m_outside);
+	else
+		scene.emplace_or_replace<Scene::AirComponent>(m_outside, m_air);
 }
 
 
@@ -698,8 +773,10 @@ void LabGame::PlaySpeakers(entt::registry &scene, App::Shell &shell, double seco
 {
 	// As many times over the lamp's glow, in nits.
 	constexpr float kLit = 300.0f;
-	for (Standing &speaker : m_speakers)
+	for (std::size_t index = 0; index < m_speakers.size(); ++index)
 	{
+		Standing &speaker = m_speakers[index];
+		const bool bolted = Speakers()[index].bolted;
 		const Programme &programme = m_programmes[speaker.programme];
 		scene.get<Scene::MeshComponent>(speaker.light).emissiveScale.a = speaker.on ? kLit : 0.0f;
 		auto *playing = scene.try_get<Audio::SoundComponent>(speaker.sound);
@@ -710,9 +787,11 @@ void LabGame::PlaySpeakers(entt::registry &scene, App::Shell &shell, double seco
 		}
 		else if (playing == nullptr || playing->sound != programme.sound)
 			scene.emplace_or_replace<Audio::SoundComponent>(
-			    speaker.sound,
-			    Audio::SoundComponent{
-			        .sound = programme.sound, .volume = programme.volume, .falloff = kSpeakerFalloff});
+			    speaker.sound, Audio::SoundComponent{
+			                       .sound = programme.sound,
+			                       .volume = programme.volume,
+			                       .falloff = kSpeakerFalloff,
+			                       .structure = bolted ? 1.0f : 0.0f});
 		speaker.since += seconds;
 		if (speaker.on && !programme.cue.empty() && speaker.since >= programme.period)
 		{
@@ -750,8 +829,11 @@ void LabGame::Apply(App::Shell &shell)
 				scene.get<Scene::MeshComponent>(m_slabs[slab]).material =
 				    MaterialOf(SurfaceOf(room, Slabs()[slab].side));
 	}
+	if (rooms != nullptr)
+		rooms->DefineStructure(kFrame, setting.HeardFrame());
 	if (audio != nullptr)
 	{
+		audio->DefineHelmet(kHelmet, setting.HeardHelmet());
 		for (const auto &[name, surface] : setting.surfaces)
 			audio->SetSurface(name, surface);
 		audio->SetReflected(static_cast<std::size_t>(setting.reflected));

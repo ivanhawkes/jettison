@@ -72,6 +72,15 @@ constexpr std::array kKnobs{
     Knob{"wall-muffle", "Its walls muffle", "", 0.0f, 1.0f},
     Knob{"door-decibels", "A shut door takes", " dB", 0.0f, 80.0f},
     Knob{"door-muffle", "A shut door muffles", "", 0.0f, 1.0f},
+    Knob{"frame-amount", "Loudness by its frame", " x", 0.0f, 3.0f},
+    Knob{"frame-below", "The frame is dull over", " Hz", 40.0f, 4000.0f, true},
+    Knob{"frame-height", "The frame's pitches", " x", 0.5f, 2.0f, true},
+    Knob{"frame-seconds", "And how long they ring", " x", 0.25f, 4.0f, true},
+    Knob{"helmet-decibels", "The helmet takes", " dB", 0.0f, 40.0f},
+    Knob{"helmet-muffle", "The helmet muffles", "", 0.0f, 1.0f},
+    Knob{"helmet-amount", "Your voice in it", " x", 0.0f, 3.0f},
+    Knob{"helmet-height", "The helmet's pitches", " x", 0.5f, 2.0f, true},
+    Knob{"helmet-seconds", "And how long they ring", " x", 0.25f, 4.0f, true},
 };
 
 
@@ -208,7 +217,9 @@ void RegisterScreens()
 		    .Field<&PanelScreen::said>("said")
 		    .Field<&PanelScreen::place>("place")
 		    .Field<&PanelScreen::prompt>("prompt")
-		    .Field<&PanelScreen::panel>("panel");
+		    .Field<&PanelScreen::panel>("panel")
+		    .Field<&PanelScreen::helmet>("helmet")
+		    .Field<&PanelScreen::vacuum>("vacuum");
 		RegisterType<RingRow>("SoundLab.RingRow")
 		    .Field<&RingRow::name>("name")
 		    .Field<&RingRow::low>("low")
@@ -274,6 +285,8 @@ void LabGame::OpenUi(Ui::UiSystem &ui, App::Shell &shell)
 	   });
 	on("hand", 1, [this, &shell](const Rml::VariantList &arguments)
 	   { ByHand(shell, arguments[0].Get<Rml::String>()); });
+	on("wear", 0, [this, &shell](const Rml::VariantList &) { Wear(shell, !m_helmet); });
+	on("empty", 0, [this, &shell](const Rml::VariantList &) { Empty(shell, !m_vacuum); });
 	on("swap", 0, [this, &shell](const Rml::VariantList &) { Swap(shell); });
 	on("away", 0,
 	   [this, &shell](const Rml::VariantList &)
@@ -351,6 +364,8 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 	const Place &place = Places()[m_place];
 	screen.place = place.title;
 	screen.panel = m_panel;
+	screen.helmet = m_helmet;
+	screen.vacuum = m_vacuum;
 	if (const std::optional<Aim> aim = Aimed())
 	{
 		if (aim->door)
@@ -371,10 +386,14 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 		screen.match =
 		    std::format("{:+.1f} dB, to be as loud as the other", 20.0f * std::log10(m_turned));
 	for (const Change &change : m_tuning->Changes())
+	{
+		// Pitches are several lines, which the sliders have said.
+		const std::string value = change.value.value_or("worked out");
 		screen.changes.push_back(
 		    std::format(
 		        "{}: {} {}", change.file.filename().string(), change.key,
-		        change.value.value_or("worked out")));
+		        value.starts_with('\n') ? "moved" : value));
+	}
 
 	Setting setting = m_tuning->Now();
 	const std::string_view here = Room();
@@ -390,6 +409,8 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 		}
 	for (const Knob &knob : kKnobs)
 	{
+		if (knob.key.starts_with("helmet") && !m_helmet)
+			continue;
 		NumberRow row{.key = std::string{knob.key}, .name = std::string{knob.name}};
 		float value = 0.0f;
 		std::optional<float> *pFree = pRoom != nullptr ? FreeNumber(*pRoom, knob.key) : nullptr;
@@ -434,7 +455,8 @@ PlinthScreen LabGame::BuildPlinth(App::Shell &shell, std::size_t index)
 	if (place.room.empty())
 	{
 		screen.size = std::format("{:.0f} by {:.0f} m, open to the sky", size.x, size.z);
-		screen.note = "Nothing rings out here. What comes back is off the buildings: clap.";
+		screen.note = m_vacuum ? "A vacuum: nothing is heard out here but what you wear."
+		                       : "Nothing rings out here. What comes back is off the buildings: clap.";
 	}
 	else
 	{
@@ -455,6 +477,10 @@ PlinthScreen LabGame::BuildPlinth(App::Shell &shell, std::size_t index)
 			screen.rings.front().amount = "";
 		}
 	}
+	if (place.room == kCabin)
+		screen.note = std::format(
+		    "A frame of its own, an engine bolted outside; {} about it.",
+		    m_vacuum ? "a vacuum" : "air");
 	const Audio::AudioSystem *audio = shell.Audio();
 	if (index != m_place || audio == nullptr)
 		return screen;
@@ -498,7 +524,23 @@ float *LabGame::FixedNumber(Setting &setting, std::string_view key) const
 {
 	if (key == "reflected")
 		return &setting.reflected;
+	if (key == "helmet-decibels")
+		return &setting.helmet.shellDecibels;
+	if (key == "helmet-muffle")
+		return &setting.helmet.shellMuffle;
+	if (key == "helmet-amount")
+		return &setting.helmet.amount;
+	if (key == "helmet-height")
+		return &setting.helmetPitches.height;
+	if (key == "helmet-seconds")
+		return &setting.helmetPitches.seconds;
 	const std::string_view here = Room();
+	if (key.starts_with("frame"))
+		return here != kCabin          ? nullptr
+		       : key == "frame-amount" ? &setting.frame.amount
+		       : key == "frame-below"  ? &setting.frame.below
+		       : key == "frame-height" ? &setting.framePitches.height
+		                               : &setting.framePitches.seconds;
 	if (key == "amount")
 		return here.empty() ? nullptr : &setting.rooms.find(here)->second.amount;
 	if (!key.starts_with("door") && here.empty())
@@ -553,7 +595,7 @@ void LabGame::SetNumber(App::Shell &shell, std::string_view key, float value)
 	else if (float *pValue = FixedNumber(setting, key))
 		*pValue = set;
 	else
-		throw std::invalid_argument{std::format("'{}' is a room's", key)};
+		throw std::invalid_argument{std::format("'{}' is not of this place", key)};
 	Apply(shell);
 }
 

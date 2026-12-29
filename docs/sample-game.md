@@ -403,7 +403,7 @@ A place to judge the [environmental audio](audio.md#rooms) in by ear:
 scripts/sound-lab.sh        # builds it in Release and opens it in a window, with sound
 ```
 
-A corridor has a hall, a lounge, a washroom and a clothes store off it, each by a door, and at its end a tunnel that opens on a yard with buildings about it: large and small, hard and soft, long, and out of doors. In each are a
+A corridor has a hall, a lounge, a washroom and a clothes store off it, each by a door, and at its end a tunnel that opens on a yard with buildings about it: large and small, hard and soft, long, and out of doors. In the yard stands a cabin with a steel [frame](audio.md#structures) of its own, an engine bolted to its outside. In each are a
 loudspeaker or two and a **plinth**, whose screen says how large the room is, what it is of, how long it rings at 125 Hz, 1 kHz and 5 kHz as [worked out](audio.md#what-a-room-is-of) and as set, how far each door is open, and what is heard there now: by which way it comes, how far, and how loud it is and its ring, in decibels of full scale.
 
 | Key | What it does |
@@ -412,23 +412,28 @@ loudspeaker or two and a **plinth**, whose screen says how large the room is, wh
 | E | Opens or shuts the door looked at; starts or stops the loudspeaker |
 | F | Has the loudspeaker play the next thing: a voice, an engine, music, a clap, and any clip of your own |
 | R | Claps |
-| 1 to 7 | Goes to a room |
+| T | Says something from your own mouth, or stops |
+| H | Puts on a [helmet](audio.md#a-helmet), or takes it off |
+| V | Lets the air out of doors out, so that there is a [vacuum](audio.md#a-vacuum-outside) about the cabin, or back in |
+| 1 to 8 | Goes to a room, the yard or the cabin |
 | Tab | The panel, and the mouse with it; hold the right button to look about meanwhile |
 | X | Goes between A and B |
 
-**The panel** changes the room one stands in: what its walls, floor and ceiling are of, seen and stepped on as they are heard; its ring's numbers, each worked out until it is moved and again when *by hand* is let go; how loud the ring is; how many sounds have [first reflections](audio.md#first-reflections); what its walls and a shut door let by; and how far each door is open. What its walls let by is their surface's, and so every room's of that surface.
+**The panel** changes the room one stands in: what its walls, floor and ceiling are of, seen and stepped on as they are heard; its ring's numbers, each worked out until it is moved and again when *by hand* is let go; how loud the ring is; how many sounds have [first reflections](audio.md#first-reflections); what its walls and a shut door let by; and how far each door is open. What its walls let by is their surface's, and so every room's of that surface. In the cabin it has its frame's numbers too, and with the helmet on, the helmet's: the pitches each rings at are moved all together, higher or lower and to ring longer or shorter.
+
+**In a vacuum** the cabin is where to stand: the engine outside comes by the frame alone, and out in the yard there is nothing but, in the helmet, your own voice. What a loudspeaker says or claps by a cue does not go into the frame; its engine, its music and your own clips do.
 
 **A and B** are two whole settings of all the rooms, both as loaded to begin with; what is changed is the one in use. Each time one goes between them the one come to is brought to be as loud as the other where one stands, by the master volume, since the louder of two always seems the better; the panel says by how much.
 
-**Nothing is written until the button is pressed.** Above it is what it would write, file by file: the keys changed, in the files of the source tree (`source/samples/sound-lab/assets/defs/rooms`, and the surfaces' in the ground sample's `defs/surfaces`, their home), with all else in them, comments included, as it was. How many sounds have reflections is not saved: it is the machine's ([`rooms reflections`](audio.md#in-the-shell)).
+**Nothing is written until the button is pressed.** Above it is what it would write, file by file: the keys changed, in the files of the source tree (`source/samples/sound-lab/assets/defs/rooms`, the frame's and the helmet's beside them in `defs/structures` and `defs/helmets`, and the surfaces' in the ground sample's `defs/surfaces`, their home), with all else in them, comments included, as it was. How many sounds have reflections is not saved: it is the machine's ([`rooms reflections`](audio.md#in-the-shell)).
 
 **Clips of your own**, WAV, FLAC or MP3 and best mono, go in `audio/clips` in the lab's [data directory](app-shell.md#the-users-directories), `~/.local/share/jettison-sound-lab`; the script puts those of `build/show/cc0-clips` there. One whose name starts with `voice` is what is played as a voice.
 
-The console's `lab` does all of it by words, for a run with no hands on it: `lab go hall`, `lab line walls carpet`, `lab set seconds 3`, `lab swap`, `lab say`.
+The console's `lab` does all of it by words, for a run with no hands on it: `lab go hall`, `lab line walls carpet`, `lab set seconds 3`, `lab swap`, `lab vacuum on`, `lab helmet on`, `lab say`.
 
 **How it is made.** `src/Plan.cpp` is a table of the rooms, doors, plinths and loudspeakers, which the bodies, what is drawn and what is heard are all laid by; a door's opening is left out of both shells it goes through. `src/LabWorld.cpp` is the world, with a [character](physics.md) that walks and doors that slide; a slab has a shape for each surface, so that a room is lined anew by giving its bodies others. `src/LabGame.cpp` is the presentation, `src/LabScreens.cpp` its documents and `src/Tuning.cpp` A, B and the files. One cannot walk through a wall or a door, and can through the furniture.
 
-Its suite, `sample-sound-lab`, walks through every door, open and shut, and holds that what the panel sets reaches the mixer, that A comes back as it was, that the two are as loud, and that a save writes what was set and nothing else. The smoke test runs it too.
+Its suite, `sample-sound-lab`, walks through every door, open and shut, and holds that what the panel sets reaches the mixer, that A comes back as it was, that the two are as loud, that in a vacuum the cabin hears by its frame alone, that every model the scene names loads, and that a save writes what was set and nothing else. The smoke test runs it too.
 
 ## The test content
 

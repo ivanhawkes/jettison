@@ -199,6 +199,8 @@ struct StructureSound
 
 	// The pitches it rings at of itself.
 	std::vector<Acoustics::Mode> modes;
+
+	bool operator==(const StructureSound &) const = default;
 };
 
 // The structure about the listener (Rooms::Structure): the entity it is, how much of the listener is
@@ -222,6 +224,8 @@ struct HelmetSound
 	// pitches. It is too small for echoes, so those are all it has.
 	float amount{0.5f};
 	std::vector<Acoustics::Mode> modes;
+
+	bool operator==(const HelmetSound &) const = default;
 };
 
 // The helmets there are to wear, by name.
@@ -624,6 +628,11 @@ class AudioSystem
 
 	// Empty for none.
 	std::string_view Helmet() const;
+
+	// Puts a helmet in the place of the one of that name, or beside the rest, heard at once if it is
+	// worn: for a tool that tunes it as it is heard. Throws std::invalid_argument, changing nothing,
+	// for one HelmetSoundsOf would refuse.
+	void DefineHelmet(std::string_view name, const HelmetSound &helmet);
 
 	// Whether a sound is the wearer's own, their voice or their breath, flat or not: while a helmet is
 	// worn it is heard within it, through no shell and in no room or echo, whatever air there is, and

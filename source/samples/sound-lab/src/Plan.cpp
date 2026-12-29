@@ -199,6 +199,15 @@ const std::vector<Place> &Places()
 	     kEast,
 	     {65.0, 0.0, -1.6},
 	     kWest},
+	    {kCabin,
+	     "Cabin",
+	     {70.0, 0.15, 6.0},
+	     {75.0, 2.55, 10.0},
+	     "",
+	     {70.9, 0.15, 8.0},
+	     kEast,
+	     {73.6, 0.15, 7.2},
+	     kWest},
 	};
 	return places;
 }
@@ -211,7 +220,8 @@ std::size_t PlaceAt(const glm::dvec3 &point)
 	    places,
 	    [&](const Place &place)
 	    {
-		    return glm::all(glm::greaterThanEqual(point, place.least - kShell)) &&
+		    return !place.room.empty() &&
+		           glm::all(glm::greaterThanEqual(point, place.least - kShell)) &&
 		           glm::all(glm::lessThanEqual(point, place.greatest + kShell));
 	    });
 	return within != places.end() ? static_cast<std::size_t>(within - places.begin()) : PlaceNamed("");
@@ -232,6 +242,7 @@ const std::vector<DoorPlan> &Doors()
 	    {"washroom-door", {11.5, 0.0, 1.35}, false, 0.9, 2.1, 0.0},
 	    {"store-door", {16.2, 0.0, 1.35}, false, 0.9, 2.1, 0.0},
 	    {"tunnel-door", {24.15, 0.0, 0.0}, true, 1.2, 2.1, 0.0},
+	    {"cabin-door", {69.925, 0.15, 8.0}, true, 1.0, 2.1, 1.0},
 	};
 	return doors;
 }
@@ -279,6 +290,7 @@ const std::vector<Speaker> &Speakers()
 	    {{4.0, 0.0, -8.0}, kEast, 2, false},   {{3.0, 0.0, 5.6}, kNorth, 2, true},
 	    {{10.5, 0.0, 3.5}, kNorth, 3, false},  {{15.5, 0.0, 3.6}, kNorth, 0, false},
 	    {{44.0, 0.0, 1.8}, kNorth, 2, false},  {{84.0, 0.0, -8.0}, kWest, 3, false},
+	    {{74.3, 0.15, 9.3}, kNorth, 0, false}, {{75.6, 0.0, 8.0}, kEast, 1, true, true},
 	};
 	return speakers;
 }

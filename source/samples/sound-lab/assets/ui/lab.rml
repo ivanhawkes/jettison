@@ -2,6 +2,7 @@
 <head>
 	<link type="text/rcss" href="base.rcss"/>
 	<style>
+		#place, #prompt, #keys { font-effect: glow(2dp #11111b); }
 		#place { position: absolute; left: 24dp; top: 20dp; font-size: 22dp; }
 		#place .ab { margin-left: 12dp; }
 		#prompt { position: absolute; left: 0; right: 0; bottom: 120dp; text-align: center; font-size: 20dp; }
@@ -33,16 +34,20 @@
 <!-- What the player reads as they walk through the sound lab, and the panel its rooms are tuned on: the "lab" data
      model (src/LabGame.h, PanelScreen). -->
 <body data-model="lab">
-	<div id="place">{{screen.place}}<span class="ab muted" data-if="screen.onB">B</span><span class="ab muted" data-if="!screen.onB">A</span></div>
+	<div id="place">{{screen.place}}<span class="ab muted" data-if="screen.onB">B</span><span class="ab muted" data-if="!screen.onB">A</span><span class="ab muted" data-if="screen.helmet">helmet on</span><span class="ab muted" data-if="screen.vacuum">vacuum outside</span></div>
 	<div id="dot" data-if="!screen.panel"></div>
 	<div id="prompt">{{screen.prompt}}</div>
-	<div id="keys" class="muted">WASD walk · Shift run · R clap · Tab panel · X swap A and B · 1 to 7 go to a room</div>
+	<div id="keys" class="muted">WASD walk · Shift run · R clap · T talk · H helmet · V vacuum outside · Tab panel · X swap A and B · 1 to 8 go to a room</div>
 	<div id="panel" class="panel" data-if="screen.panel">
 		<h1>{{screen.title}}</h1>
 		<div class="row">
 			<button id="a" data-class-chosen="!screen.onB" data-event-click="swap()">A</button>
 			<button id="b" data-class-chosen="screen.onB" data-event-click="swap()">B</button>
 			<span class="muted">{{screen.match}}</span>
+		</div>
+		<div class="row">
+			<button id="helmet" data-class-chosen="screen.helmet" data-event-click="wear()">Helmet on</button>
+			<button id="vacuum" data-class-chosen="screen.vacuum" data-event-click="empty()">Vacuum outside</button>
 		</div>
 		<h2 data-if="screen.linings.size > 0">What it is of</h2>
 		<div class="row" data-for="lining : screen.linings">

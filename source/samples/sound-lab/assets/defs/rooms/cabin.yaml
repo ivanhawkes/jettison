@@ -1,0 +1,5 @@
+# A small room of steel with a frame of its own (defs/structures/cabin.yaml), for what is heard in a vacuum.
+version: 1
+walls: metal
+floor: carpet
+amount: 0.4

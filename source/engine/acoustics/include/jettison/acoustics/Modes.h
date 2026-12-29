@@ -16,6 +16,8 @@ struct Mode
 
 	// How loud a held note of that pitch is made, in decibels over the note itself.
 	float decibels{0.0f};
+
+	bool operator==(const Mode &) const = default;
 };
 
 // The most pitches one thing has.

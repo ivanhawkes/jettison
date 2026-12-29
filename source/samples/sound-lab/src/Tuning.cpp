@@ -1,10 +1,12 @@
 #include "Tuning.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <stdexcept>
 #include <utility>
 
+#include <jettison/audio/Structures.h>
 #include <jettison/audio/SurfaceSounds.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Text.h>
@@ -24,7 +26,61 @@ std::optional<std::string> TextOf(const std::string &surface)
 {
 	return surface.empty() ? std::nullopt : std::optional{surface};
 }
+
+
+std::optional<std::string> TextOf(const std::vector<Acoustics::Mode> &modes)
+{
+	std::string text;
+	for (const Acoustics::Mode &mode : modes)
+		text += std::format(
+		    "\n  - {{hertz: {}, seconds: {}, decibels: {}}}", Written(mode.hertz),
+		    Written(mode.seconds), Written(mode.decibels));
+	return text.empty() ? std::nullopt : std::optional{text};
+}
+
+
+// What a definition's pitches keep to (docs/audio.md, "Structures").
+constexpr float kLeastHertz = 20.0f;
+constexpr float kMostHertz = 20'000.0f;
+constexpr float kLeastSeconds = 0.002f;
+constexpr float kMostSeconds = 10.0f;
+
+
+std::vector<Acoustics::Mode> Moved(std::vector<Acoustics::Mode> modes, const Pitches &pitches)
+{
+	if (pitches == Pitches{})
+		return modes;
+	for (Acoustics::Mode &mode : modes)
+	{
+		mode.hertz = std::clamp(AsWritten(mode.hertz * pitches.height), kLeastHertz, kMostHertz);
+		mode.seconds =
+		    std::clamp(AsWritten(mode.seconds * pitches.seconds), kLeastSeconds, kMostSeconds);
+	}
+	return modes;
+}
+
+
+std::filesystem::path FileOf(const std::filesystem::path &directory, std::string_view name)
+{
+	return directory / std::format("{}.yaml", name);
+}
 } // namespace
+
+
+Audio::StructureSound Setting::HeardFrame() const
+{
+	Audio::StructureSound heard = frame;
+	heard.modes = Moved(frame.modes, framePitches);
+	return heard;
+}
+
+
+Audio::HelmetSound Setting::HeardHelmet() const
+{
+	Audio::HelmetSound heard = helmet;
+	heard.modes = Moved(helmet.modes, helmetPitches);
+	return heard;
+}
 
 
 Setting LoadedSetting(const Sim::DefinitionRegistry &definitions)
@@ -33,6 +89,8 @@ Setting LoadedSetting(const Sim::DefinitionRegistry &definitions)
 	for (const std::string &name : definitions.Names<Audio::RoomDefinition>())
 		setting.rooms.emplace(name, *definitions.Find<Audio::RoomDefinition>(name));
 	setting.surfaces = Audio::SurfaceSoundsOf(definitions);
+	setting.frame = Audio::StructureSoundsOf(definitions).at(std::string{kFrame});
+	setting.helmet = Audio::HelmetSoundsOf(definitions).at(std::string{kHelmet});
 	return setting;
 }
 
@@ -41,22 +99,35 @@ std::string WithKey(
     std::string_view text, std::string_view key, const std::optional<std::string> &value)
 {
 	const std::string start = std::format("{}:", key);
+	const bool block = value && value->starts_with('\n');
 	std::string out;
 	bool found = false;
+
+	// Whether the lines come to are still the key's, a list's or a map's under it.
+	bool under = false;
 	while (!text.empty())
 	{
 		const std::size_t end = std::min(text.find('\n'), text.size() - 1) + 1;
 		const std::string_view line = text.substr(0, end);
 		text.remove_prefix(end);
+		under = under && (line.starts_with(' ') || line.starts_with('-'));
+		if (under)
+			continue;
 		if (!line.starts_with(start))
 		{
 			out += line;
 			continue;
 		}
 		found = true;
+		under = true;
 		if (!value)
 			continue;
 		const std::size_t comment = line.find(" #");
+		if (block)
+		{
+			out += std::format("{}{}\n", start, *value);
+			continue;
+		}
 		out += std::format("{} {}", start, *value);
 		out += comment != std::string_view::npos ? line.substr(line.find_last_not_of(' ', comment) + 1)
 		                                         : std::string_view{"\n"};
@@ -65,7 +136,7 @@ std::string WithKey(
 	{
 		if (!out.empty() && out.back() != '\n')
 			out += '\n';
-		out += std::format("{} {}\n", start, *value);
+		out += std::format("{}{}{}\n", start, block ? "" : " ", *value);
 	}
 	return out;
 }
@@ -73,7 +144,9 @@ std::string WithKey(
 
 std::string Written(float value)
 {
-	return std::format("{:.3g}", value);
+	// Past three figures the other would have an exponent.
+	constexpr float kWhole = 999.5f;
+	return std::abs(value) < kWhole ? std::format("{:.3g}", value) : std::format("{:.0f}", value);
 }
 
 
@@ -92,16 +165,16 @@ Tuning::Tuning(Setting loaded, Origins origins)
 std::vector<Change> Tuning::Changes() const
 {
 	std::vector<Change> changes;
-	const auto file = [](const std::filesystem::path &directory, const std::string &name)
-	{ return directory / std::format("{}.yaml", name); };
+	std::filesystem::path file;
+	const auto compare = [&](std::string_view key, const auto &before, const auto &now)
+	{
+		if (before != now)
+			changes.push_back({file, key, TextOf(now)});
+	};
 	for (const auto &[name, room] : Now().rooms)
 	{
 		const Audio::RoomDefinition &was = m_loaded.rooms.at(name);
-		const auto compare = [&](std::string_view key, const auto &before, const auto &now)
-		{
-			if (before != now)
-				changes.push_back({file(m_origins.rooms, name), key, TextOf(now)});
-		};
+		file = FileOf(m_origins.rooms, name);
 		compare("walls", was.walls, room.walls);
 		compare("floor", was.floor, room.floor);
 		compare("ceiling", was.ceiling, room.ceiling);
@@ -111,6 +184,20 @@ std::vector<Change> Tuning::Changes() const
 		compare("across", was.across, room.across);
 		compare("amount", std::optional{was.amount}, std::optional{room.amount});
 	}
+	file = FileOf(m_origins.structures, kFrame);
+	const Audio::StructureSound frame = Now().HeardFrame();
+	compare("amount", std::optional{m_loaded.frame.amount}, std::optional{frame.amount});
+	compare("below", std::optional{m_loaded.frame.below}, std::optional{frame.below});
+	compare("modes", m_loaded.frame.modes, frame.modes);
+	file = FileOf(m_origins.helmets, kHelmet);
+	const Audio::HelmetSound helmet = Now().HeardHelmet();
+	compare(
+	    "shellDecibels", std::optional{m_loaded.helmet.shellDecibels},
+	    std::optional{helmet.shellDecibels});
+	compare(
+	    "shellMuffle", std::optional{m_loaded.helmet.shellMuffle}, std::optional{helmet.shellMuffle});
+	compare("amount", std::optional{m_loaded.helmet.amount}, std::optional{helmet.amount});
+	compare("modes", m_loaded.helmet.modes, helmet.modes);
 	for (const auto &[name, surface] : Now().surfaces)
 	{
 		const Audio::SurfaceSound &was = m_loaded.surfaces.at(name);
@@ -118,13 +205,12 @@ std::vector<Change> Tuning::Changes() const
 			continue;
 		const auto home = std::ranges::find_if(
 		    m_origins.surfaces, [&](const std::filesystem::path &directory)
-		    { return std::filesystem::exists(file(directory, name)); });
+		    { return std::filesystem::exists(FileOf(directory, name)); });
 		if (home == m_origins.surfaces.end())
 			throw std::runtime_error(std::format("no file of the surface {}", name));
-		if (was.wallDecibels != surface.wallDecibels)
-			changes.push_back({file(*home, name), "wallDecibels", Written(surface.wallDecibels)});
-		if (was.wallMuffle != surface.wallMuffle)
-			changes.push_back({file(*home, name), "wallMuffle", Written(surface.wallMuffle)});
+		file = FileOf(*home, name);
+		compare("wallDecibels", std::optional{was.wallDecibels}, std::optional{surface.wallDecibels});
+		compare("wallMuffle", std::optional{was.wallMuffle}, std::optional{surface.wallMuffle});
 	}
 	return changes;
 }
@@ -146,7 +232,14 @@ std::vector<std::filesystem::path> Tuning::Save()
 		Core::WriteFileDurably(path, text);
 		files.push_back(path);
 	}
-	m_loaded = Now();
+
+	// The pitches written are the ones loaded from now on.
+	Setting &saved = Now();
+	saved.frame = saved.HeardFrame();
+	saved.helmet = saved.HeardHelmet();
+	saved.framePitches = {};
+	saved.helmetPitches = {};
+	m_loaded = saved;
 	return files;
 }
 } // namespace Jettison::SoundLab

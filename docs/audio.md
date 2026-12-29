@@ -955,11 +955,13 @@ room.seconds.reset();                          // worked out again, from what it
 shell.Rooms()->Define("hall", room);           // heard within a tenth of a second, with no step
 shell.Rooms()->WorkedOut("hall");              // what its numbers would be were none written
 shell.Audio()->SetSurface("plaster", surface); // what a wall of it lets by
+shell.Rooms()->DefineStructure("cabin", frame); // a structure's numbers, and a helmet's, worn or not
+shell.Audio()->DefineHelmet("closed", helmet);
 for (const Audio::HeardSound &sound : shell.Audio()->Heard())
 	...                                        // each placed sound: by which way, how far, how loud, and its ring
 ```
 
-`Define` refuses, by a throw, what a file could not hold. Nothing here is written to a file, and a surface's `absorbs` is the definition's alone: a room is made of another surface instead.
+`Define`, `DefineStructure` and `DefineHelmet` refuse, by a throw, what a file could not hold. A structure or a helmet whose pitches change fades out and comes back with the new ones, 50 ms, so it is quiet while a slider for them is drawn along. Nothing here is written to a file, and a surface's `absorbs` is the definition's alone: a room is made of another surface instead.
 
 ### In the shell
 

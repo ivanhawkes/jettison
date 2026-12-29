@@ -55,6 +55,23 @@ std::string ProblemOf(float amount, std::span<const Acoustics::Mode> modes)
 }
 
 
+template <typename Sound>
+std::map<std::string, Sound, std::less<>> Checked(
+    const Sim::DefinitionRegistry &definitions, std::string_view directory)
+{
+	std::map<std::string, Sound, std::less<>> sounds;
+	for (const std::string &name : definitions.Names<Sound>())
+	{
+		const Sound &sound = *definitions.Find<Sound>(name);
+		if (const std::string problem = ProblemOf(sound); !problem.empty())
+			throw std::runtime_error(std::format("{}/{}: {}", directory, name, problem));
+		sounds.emplace(name, sound);
+	}
+	return sounds;
+}
+} // namespace
+
+
 std::string ProblemOf(const StructureSound &structure)
 {
 	if (!Within(structure.below, kLeastHertz, kMostHertz))
@@ -74,23 +91,6 @@ std::string ProblemOf(const HelmetSound &helmet)
 		return std::format("has a shell that muffles by {}, not 0 to 1", helmet.shellMuffle);
 	return ProblemOf(helmet.amount, helmet.modes);
 }
-
-
-template <typename Sound>
-std::map<std::string, Sound, std::less<>> Checked(
-    const Sim::DefinitionRegistry &definitions, std::string_view directory)
-{
-	std::map<std::string, Sound, std::less<>> sounds;
-	for (const std::string &name : definitions.Names<Sound>())
-	{
-		const Sound &sound = *definitions.Find<Sound>(name);
-		if (const std::string problem = ProblemOf(sound); !problem.empty())
-			throw std::runtime_error(std::format("{}/{}: {}", directory, name, problem));
-		sounds.emplace(name, sound);
-	}
-	return sounds;
-}
-} // namespace
 
 
 void RegisterStructures()

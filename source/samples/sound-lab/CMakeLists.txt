@@ -74,6 +74,8 @@ target_link_libraries(sound-lab PRIVATE jettison_sample_sound_lab jettison_warni
 target_compile_definitions(sound-lab PRIVATE
 	JETTISON_SOUND_LAB_ROOMS="${CMAKE_CURRENT_SOURCE_DIR}/assets/defs/rooms"
 	JETTISON_SOUND_LAB_SURFACES="${CMAKE_CURRENT_SOURCE_DIR}/assets/defs/surfaces"
+	JETTISON_SOUND_LAB_STRUCTURES="${CMAKE_CURRENT_SOURCE_DIR}/assets/defs/structures"
+	JETTISON_SOUND_LAB_HELMETS="${CMAKE_CURRENT_SOURCE_DIR}/assets/defs/helmets"
 	JETTISON_SOUND_LAB_SHARED_SURFACES="${ground}/defs/surfaces")
 
 if(JETTISON_BUILD_TESTS)

@@ -52,6 +52,12 @@ entities:
   - id: store-lamp
     transform: {translation: [16.25, 2.385, 2.8]}
     group: groups/lounge-lamp.yaml
+  - id: cabin-lamp-1
+    transform: {translation: [71.4, 2.535, 8]}
+    group: groups/lounge-lamp.yaml
+  - id: cabin-lamp-2
+    transform: {translation: [73.7, 2.535, 8]}
+    group: groups/lounge-lamp.yaml
   - id: tunnel-lamp-1
     transform: {translation: [29, 4.45, 0]}
     group: groups/hall-panel.yaml

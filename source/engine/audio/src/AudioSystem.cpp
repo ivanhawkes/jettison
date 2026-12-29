@@ -3402,6 +3402,16 @@ std::string_view AudioSystem::Helmet() const
 }
 
 
+void AudioSystem::DefineHelmet(std::string_view name, const HelmetSound &helmet)
+{
+	if (const std::string problem = ProblemOf(helmet); !problem.empty())
+		throw std::invalid_argument(std::format("{}/{}: {}", kHelmetDirectory, name, problem));
+	const std::string worn{Helmet()};
+	m_pState->m_helmets.insert_or_assign(std::string{name}, helmet);
+	SetHelmet(worn);
+}
+
+
 void AudioSystem::SetInHelmet(SourceHandle source, bool within)
 {
 	Detail::Source *pSource = m_pState->Find(source);
@@ -3500,7 +3510,8 @@ std::vector<HeardSound> AudioSystem::Heard() const
 		    std::ranges::find(m_pState->m_heard, ringing.room, &Detail::AudioState::Heard::id);
 		const float amount = room != m_pState->m_heard.end() ? room->amount : 0.0f;
 		const float gain = m_pState->LoudnessOf(source, false).gain;
-		const float rings = m_pState->CloseTo(source) * ringing.level * ringing.heard * amount;
+		const float rings =
+		    m_pState->CloseTo(source) * ringing.level * ringing.heard * amount * m_pState->ShellGain();
 		if (std::max(gain, rings) < kFaintestMixed)
 			continue;
 		SoundPath by = SoundPath::Straight;

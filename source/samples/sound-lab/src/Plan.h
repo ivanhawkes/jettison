@@ -50,6 +50,10 @@ struct Place
 
 const std::vector<Place> &Places();
 
+// The place that is a structure's, by itself in the yard: with the air let out of the yard, there is a
+// vacuum about it.
+inline constexpr std::string_view kCabin = "cabin";
+
 // The place a point is in: out of doors where it is in none.
 std::size_t PlaceAt(const glm::dvec3 &point);
 std::size_t PlaceNamed(std::string_view room);
@@ -99,6 +103,9 @@ struct Speaker
 	double facing;
 	std::size_t programme;
 	bool on;
+
+	// Whether it is fixed to the cabin's frame.
+	bool bolted{false};
 };
 
 const std::vector<Speaker> &Speakers();

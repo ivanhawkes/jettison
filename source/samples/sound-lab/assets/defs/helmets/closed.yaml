@@ -1,0 +1,14 @@
+# The helmet there is to put on (docs/audio.md, "A helmet"). By guess, until it is heard.
+version: 1
+shellDecibels: 6
+shellMuffle: 0.85
+amount: 0.6
+modes:
+  - {hertz: 535, seconds: 0.045, decibels: 0}
+  - {hertz: 612, seconds: 0.04, decibels: -1}
+  - {hertz: 688, seconds: 0.04, decibels: -2}
+  - {hertz: 815, seconds: 0.035, decibels: -2}
+  - {hertz: 1070, seconds: 0.03, decibels: -4}
+  - {hertz: 1290, seconds: 0.025, decibels: -6}
+  - {hertz: 1730, seconds: 0.02, decibels: -8}
+  - {hertz: 2420, seconds: 0.015, decibels: -10}

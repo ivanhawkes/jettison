@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include <jettison/acoustics/Modes.h>
 #include <jettison/audio/AudioSystem.h>
@@ -21,7 +22,8 @@ namespace Jettison::Audio
 // its base, the first member. Every sound that is fixed to the one, or is within the other, writes
 // itself into the node's line as it is mixed, before the node is read; and what the thing's own pitches
 // make of them all goes out the same to both sides. Nothing plays into the node. It is one thing's
-// until that has faded out, and only then another's, so that none is altered as it rings.
+// until that has faded out, and only then another's, or the same one's with other pitches, so that none
+// is altered as it rings.
 class ModesNode
 {
   public:
@@ -88,7 +90,9 @@ class ModesNode
 	std::uint64_t m_next{0};
 	std::optional<ShellFilter> m_shell;
 
-	// The main thread's.
+	// The main thread's: whose it is, and what it was tuned to.
 	std::uint64_t m_id{0};
+	float m_below{0.0f};
+	std::vector<Acoustics::Mode> m_tuned;
 };
 } // namespace Jettison::Audio

@@ -1,0 +1,12 @@
+# The cabin's frame of welded steel, which the engine outside is bolted to (docs/audio.md, "Structures"). By guess, until
+# it is heard.
+version: 1
+amount: 0.5
+below: 320
+modes:
+  - {hertz: 47, seconds: 0.7, decibels: 3}
+  - {hertz: 78, seconds: 0.5, decibels: 2}
+  - {hertz: 124, seconds: 0.4, decibels: 0}
+  - {hertz: 205, seconds: 0.3, decibels: -3}
+  - {hertz: 340, seconds: 0.2, decibels: -8}
+  - {hertz: 560, seconds: 0.12, decibels: -14}

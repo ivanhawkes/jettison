@@ -3259,3 +3259,79 @@ TEST_CASE(
 	heard.Hear(60, stood);
 	CHECK(of(voice).decibels - wall.decibels == doctest::Approx(12.0).epsilon(0.03));
 }
+
+
+TEST_CASE("Tuning: a structure changed as it is heard is heard as it now is, with no step")
+{
+	const Audio::StructureSound louder{
+	    .amount = 1.5f,
+	    .below = 400.0f,
+	    .modes = {{.hertz = 90.0f, .seconds = 0.4f, .decibels = 8.0f}}};
+
+	// The first second, and the half after that, of one changed at the second's middle, or as it began.
+	const auto heard = [&](bool before, bool changes)
+	{
+		Audio::Rooms rooms = VesselRooms();
+		if (before)
+			rooms.DefineStructure("frame", louder);
+		Aboard aboard{rooms};
+		const Vessel vessel{aboard.scene};
+		const Audio::SourceHandle pump =
+		    aboard.audio.PlayStream(Tone(90.0), Bus::Effects, {1.0, 0.0, 0.0}, kNear);
+		aboard.audio.SetFixed(pump, vessel.structure, 1.0f);
+		const auto first = aboard.Hear(
+		    60,
+		    [&](int frame)
+		    {
+			    if (changes && frame == 30)
+				    rooms.DefineStructure("frame", louder);
+			    aboard.Stand({});
+		    });
+		return std::pair{first, aboard.Hear(30)};
+	};
+	const auto quiet = heard(false, false);
+	const auto loud = heard(true, false);
+	const auto tuned = heard(false, true);
+	CHECK(Energy(quiet.second) < 0.7 * Energy(loud.second));
+	CHECK(Energy(tuned.second) == doctest::Approx(Energy(loud.second)).epsilon(0.02));
+	CHECK(Roughest(tuned.first) < Eased(loud.second));
+
+	Audio::Rooms rooms = VesselRooms();
+	Audio::StructureSound wrong = louder;
+	wrong.amount = -1.0f;
+	CHECK_THROWS_AS(rooms.DefineStructure("frame", wrong), std::invalid_argument);
+}
+
+
+TEST_CASE("Tuning: a helmet changed as it is worn is heard as it now is, and said to be as loud")
+{
+	Audio::Rooms rooms = VesselRooms();
+	const auto shell = [](float decibels)
+	{ return Audio::HelmetSound{.shellDecibels = decibels, .shellMuffle = 0.0f, .modes = {}}; };
+
+	// Half a second, half a second on, of one worn as it is first and as it is then.
+	const auto heard = [&](float first, float then, float &ring)
+	{
+		Aboard aboard{rooms};
+		const Vessel vessel{aboard.scene};
+		aboard.Stand({});
+		aboard.audio.PlayStream(Tone(50.0), Bus::Effects, {1.0, 0.0, 0.0}, kNear);
+		aboard.audio.DefineHelmet("closed", shell(first));
+		CHECK(aboard.audio.Helmet().empty());
+		aboard.audio.SetHelmet("closed");
+		aboard.Hear(30);
+		aboard.audio.DefineHelmet("closed", shell(then));
+		CHECK(aboard.audio.Helmet() == "closed");
+		const double decibels = Decibels(Energy(aboard.Steady()));
+		ring = aboard.audio.Heard().front().ringDecibels;
+		return decibels;
+	};
+	float openRing = 0.0f;
+	float shutRing = 0.0f;
+	const double open = heard(0.0f, 0.0f, openRing);
+	CHECK(open - heard(30.0f, 10.0f, shutRing) == doctest::Approx(10.0).epsilon(0.02));
+	CHECK(openRing - shutRing == doctest::Approx(10.0f).epsilon(0.01));
+
+	Aboard aboard{rooms};
+	CHECK_THROWS_AS(aboard.audio.DefineHelmet("closed", shell(-1.0f)), std::invalid_argument);
+}

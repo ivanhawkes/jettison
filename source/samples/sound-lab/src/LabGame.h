@@ -66,6 +66,8 @@ struct PanelScreen
 	std::string place{};
 	std::string prompt{};
 	bool panel{false};
+	bool helmet{false};
+	bool vacuum{false};
 
 	bool operator==(const PanelScreen &) const = default;
 };
@@ -176,6 +178,13 @@ class LabGame final : public App::Game
 	std::optional<Aim> Aimed() const;
 	void Clap(App::Shell &shell) const;
 
+	// Says the voice there is from the player's own mouth, or stops it.
+	void Talk(App::Shell &shell) const;
+	void Wear(App::Shell &shell, bool helmet);
+
+	// Lets the air out of the yard, or back.
+	void Empty(App::Shell &shell, bool vacuum);
+
 	// Has what is heard, stood on and seen be the setting in use, where it is not.
 	void Apply(App::Shell &shell);
 	void Swap(App::Shell &shell);
@@ -220,6 +229,9 @@ class LabGame final : public App::Game
 		Input::ActionId clap;
 		Input::ActionId panel;
 		Input::ActionId swap;
+		Input::ActionId talk;
+		Input::ActionId helmet;
+		Input::ActionId vacuum;
 		std::vector<Input::ActionId> places;
 	};
 	Actions m_actions;
@@ -227,6 +239,13 @@ class LabGame final : public App::Game
 	entt::entity m_walker{entt::null};
 	entt::entity m_walkerProxy{entt::null};
 	entt::entity m_feet{entt::null};
+	entt::entity m_mouth{entt::null};
+
+	// What the scene has its air by, and that air, kept while there is a vacuum.
+	entt::entity m_outside{entt::null};
+	Scene::AirComponent m_air;
+	bool m_vacuum{false};
+	bool m_helmet{false};
 	std::vector<entt::entity> m_leaves;
 	std::vector<entt::entity> m_leafProxies;
 	std::vector<entt::entity> m_doorways;

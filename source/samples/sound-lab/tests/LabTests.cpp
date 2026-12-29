@@ -17,6 +17,7 @@
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundSources.h>
+#include <jettison/audio/Structures.h>
 #include <jettison/audio/SurfaceSounds.h>
 #include <jettison/console/Console.h>
 #include <jettison/core/File.h>
@@ -81,7 +82,9 @@ struct Files
 	{
 		return {
 		    .rooms = scratch.Path("own/rooms"),
-		    .surfaces = {scratch.Path("own/surfaces"), scratch.Path("shared")}};
+		    .surfaces = {scratch.Path("own/surfaces"), scratch.Path("shared")},
+		    .structures = scratch.Path("own/structures"),
+		    .helmets = scratch.Path("own/helmets")};
 	}
 
 
@@ -111,14 +114,20 @@ class LabShell final : public App::Shell
 		Animation::RegisterRigLoader(resources);
 		Audio::RegisterSurfaceSounds();
 		Audio::RegisterRooms();
+		Audio::RegisterStructures();
 		definitions.Load<Audio::SurfaceSound>(
 		    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
 		definitions.Load<Audio::RoomDefinition>(
 		    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+		definitions.Load<Audio::StructureSound>(
+		    Audio::kStructureDirectory, Serialise::FormatVersion{Audio::kStructureVersion});
+		definitions.Load<Audio::HelmetSound>(
+		    Audio::kHelmetDirectory, Serialise::FormatVersion{Audio::kHelmetVersion});
 		audio = std::make_unique<Audio::AudioSystem>(
-		    assets,
-		    Audio::AudioOptions{
-		        .output = Audio::Output::None, .surfaces = Audio::SurfaceSoundsOf(definitions)});
+		    assets, Audio::AudioOptions{
+		                .output = Audio::Output::None,
+		                .surfaces = Audio::SurfaceSoundsOf(definitions),
+		                .helmets = Audio::HelmetSoundsOf(definitions)});
 		rooms = std::make_unique<Audio::Rooms>(definitions);
 		audio->SetRoomWays([this](const glm::dvec3 &sound, std::uint64_t before)
 		                   { return rooms->WayFrom(sound, before); });
@@ -330,6 +339,7 @@ struct Played
 			const auto &eye = scene.get<Scene::CameraPoseComponent>(shell.ActiveCamera());
 			shell.audio->SetListener(eye.position, eye.orientation);
 			shell.audio->SetRooms(shell.rooms->At(scene, eye.position));
+			shell.audio->SetStructure(shell.rooms->Structure());
 			shell.sources.Update(scene, *shell.audio);
 			shell.audio->Update();
 			mixed.resize(Audio::kMixChannels * Audio::kMixRate / 60);
@@ -433,7 +443,7 @@ TEST_CASE("The lab: each room is come to by its key and by its door, which when 
 		run(30);
 		CHECK(WalkerIn(world) == place);
 		const auto &feet = world.Registry().get<Sim::Transform>(walker).position;
-		CHECK(feet.y == doctest::Approx(kWalkerMiddle).epsilon(0.05));
+		CHECK(feet.y - Places()[place].stands.y == doctest::Approx(kWalkerMiddle).epsilon(0.05));
 	}
 	for (std::size_t index = 0; index < Doors().size(); ++index)
 	{
@@ -617,6 +627,78 @@ TEST_CASE("Saving: nothing is written until it is asked, and then what was set a
 }
 
 
+TEST_CASE("The lab: in a vacuum the cabin hears the engine by its frame alone, and one outside nothing")
+{
+	Played lab;
+	const auto engine = [&]() -> std::optional<Audio::HeardSound>
+	{
+		for (const Audio::HeardSound &sound : lab.shell.audio->Heard())
+			if (glm::distance(sound.position, glm::dvec3{75.6, kSpeakerHeight, 8.0}) < 0.1)
+				return sound;
+		return std::nullopt;
+	};
+	lab.Say("lab go cabin");
+	lab.Frames(30);
+	REQUIRE(engine());
+	lab.Say("lab vacuum on");
+	lab.Frames(30);
+	REQUIRE(engine());
+	CHECK(engine()->by == Audio::SoundPath::Structure);
+	const float carried = engine()->decibels;
+	lab.Say("lab set frame-amount 1");
+	lab.Frames(10);
+	CHECK(engine()->decibels - carried == doctest::Approx(6.0f).epsilon(0.05));
+
+	// The helmet's shell is in the way of that too.
+	lab.Say("lab helmet on");
+	lab.Say("lab set helmet-decibels 20");
+	lab.Frames(10);
+	CHECK(engine()->decibels - carried == doctest::Approx(-14.0f).epsilon(0.05));
+
+	lab.Say("lab go yard");
+	lab.Frames(60);
+	CHECK(lab.shell.audio->Heard().empty());
+	CHECK(std::ranges::all_of(lab.mixed, [](float sample) { return sample == 0.0f; }));
+	lab.Say("lab talk");
+	lab.Frames(20);
+	CHECK(std::ranges::any_of(lab.mixed, [](float sample) { return sample != 0.0f; }));
+	lab.Say("lab talk");
+	lab.Say("lab vacuum off");
+	lab.Frames(30);
+	CHECK(engine());
+}
+
+
+TEST_CASE("Saving: the frame's and the helmet's numbers go to their own files, their pitches moved")
+{
+	Played lab;
+	const std::map<std::string, std::string> before = lab.files.Texts();
+	lab.Say("lab go cabin");
+	lab.Frames(30);
+	lab.Say("lab set frame-below 1200");
+	lab.Say("lab set frame-height 2");
+	lab.Say("lab set helmet-muffle 0.5");
+	lab.Say("lab save");
+	CHECK(lab.game.Tuned().Changes().empty());
+	std::map<std::string, std::string> after = lab.files.Texts();
+	const std::string &frame = after.at("own/structures/cabin.yaml");
+	CHECK(frame.find("below: 1200\n") != std::string::npos);
+	CHECK(frame.find("modes:\n  - {hertz: 94, seconds: 0.7, decibels: 3}\n") != std::string::npos);
+	CHECK(frame.find("hertz: 47,") == std::string::npos);
+	CHECK(
+	    std::ranges::count(frame, '\n') ==
+	    std::ranges::count(before.at("own/structures/cabin.yaml"), '\n'));
+	CHECK(after.at("own/helmets/closed.yaml").find("shellMuffle: 0.5\n") != std::string::npos);
+	for (const std::string file : {"own/structures/cabin.yaml", "own/helmets/closed.yaml"})
+		after.at(file) = before.at(file);
+	CHECK(after == before);
+
+	// Twice as high again, from what was written.
+	lab.Say("lab set frame-height 2");
+	CHECK(lab.game.Tuned().Now().HeardFrame().modes.front().hertz == 188.0f);
+}
+
+
 TEST_CASE("Saving: a key is changed, added or taken out, and all else in the file stays")
 {
 	const std::string text = "# A hall.\nwalls: stone # bare\nseconds: 2\n";
@@ -625,4 +707,10 @@ TEST_CASE("Saving: a key is changed, added or taken out, and all else in the fil
 	CHECK(WithKey(text, "low", "1.2") == text + "low: 1.2\n");
 	CHECK(WithKey("seconds: 2", "low", "1.2") == "seconds: 2\nlow: 1.2\n");
 	CHECK(WithKey(text, "bright", {}) == text);
+	const std::string list = "modes:\n  - {hertz: 47}\n  - {hertz: 78}\n# Its end.\namount: 1\n";
+	CHECK(
+	    WithKey(list, "modes", "\n  - {hertz: 50}") ==
+	    "modes:\n  - {hertz: 50}\n# Its end.\namount: 1\n");
+	CHECK(WithKey(list, "modes", {}) == "# Its end.\namount: 1\n");
+	CHECK(Written(1070.0f) == "1070");
 }
