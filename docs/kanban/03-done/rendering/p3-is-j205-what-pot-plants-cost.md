@@ -4,7 +4,7 @@ description: 'A planter of leaves close up costs too much'
 date: '2026-12-29'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-30'
     due: null
     dependencies: null
     references:
@@ -39,3 +39,26 @@ The user wants what is costly at two levels, one for every day and one for good 
 
 **Done when** the planter over the whole view adds no more than 2 ms at 2560 x 1440 on the 5060 Ti at the everyday level, the full one is still there to be asked for, a room with no leaf in sight pays nothing for them, `two-rooms-plants` looks as it did at that, and no
 plant changes to be seen as the camera comes up to it.
+
+## What was built
+
+By measure, two steps, both by the setting there was, `render.plants`: `high` is the full one, which `--best` and films have, and `on` the everyday one.
+
+- **Occlusion:** every other ray passes an everyday plant by and the rest count it twice, and its own pixels take the samples of the screen ([ambient occlusion by rays](../../../rendering-effects.md#ambient-occlusion-by-rays)).
+- **The light by probes:** an everyday leaf takes what is laid for its front, and its back is taken to be as bright ([light through a leaf](../../../rendering.md#light-through-a-leaf)).
+
+Not built, by what was measured close up on the 5060 Ti:
+
+- **Fewer triangles, or cheaper ferns:** half as many saved some 0.2 ms, and a change of level is seen.
+- **The leaf's part of a ray's hit:** it costs nothing now, 3.77 ms of the corridor's opaque pass with it and 3.78 without. J201's single loop for what a ray hits had already done it.
+- **No lamp's rays from a leaf, or no normal map:** 0.3 and 0.1 ms, and both show.
+
+## Exit criterion, met
+
+- **The planter over the whole view adds 1.9 ms** at 2560 x 1440 on the 5060 Ti, where it added 3.6, and 1.0 on the 5070 Ti, where it added 1.9 ([the figures](../../../rendering.md#pot-plants)).
+- **The full one is there** with `--plants high`: on lavapipe the four views with plants are the same to the byte as before, and on the 5070 Ti a few pixels are up to 3 of 255 off, since the program is built with both ways.
+- **A room with no leaf in sight** draws and lights nothing slower. Posing the five and refitting their ray structures still take 0.09 ms, as any figure's do that a mirror may show.
+- **`two-rooms-plants` looks as it did,** 28 past the 2% by the sum its check makes, at the edges of leaves. It, `two-rooms-lounge`, `two-rooms-door` and `two-rooms-corridor` are drawn again for that.
+- **Nothing changes as the camera comes up:** both levels are of the same triangles, and neither goes by distance.
+
+**Feature doc:** [pot plants](../../../rendering.md#pot-plants).

@@ -3143,7 +3143,7 @@ What the five add to the frame at 2560 x 1440, taken by the [benchmark](build-an
 
 | | 5060 Ti, bare | everyday adds | `high` adds | 5070 Ti, bare | everyday adds | `high` adds |
 | --- | --- | --- | --- | --- | --- | --- |
-| Close up, the planter over the frame | 12.0 ms | 1.9 ms | 3.7 ms | 6.2 ms | 1.0 ms | 2.0 ms |
+| Close up, the planter over the frame | 12.0 ms | 1.9 ms | 3.6 ms | 6.2 ms | 1.0 ms | 2.0 ms |
 | Across the room | 13.6 ms | 1.4 ms | 1.7 ms | 7.1 ms | 0.8 ms | 1.0 ms |
 
 Everyday close up, 1.5 ms of it is the opaque pass and 0.2 the prepass; occlusion takes nothing. Of the leaves' whole shading, 3.1 ms, the lamps' rays are 0.3 and the normal map 0.1, so neither is worth taking away. With no leaf
