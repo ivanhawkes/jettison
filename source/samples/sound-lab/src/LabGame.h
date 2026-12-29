@@ -84,6 +84,7 @@ struct PanelScreen
 	// What is listened to by MIDI, empty for nothing, and what has come.
 	std::string midi{};
 	std::vector<MidiRow> notes;
+	std::vector<ClockRow> clocks;
 	bool panel{false};
 	bool helmet{false};
 	bool vacuum{false};

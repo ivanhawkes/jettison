@@ -25,9 +25,10 @@ MIDI's part, first, since Oddkind starts with a piano.
   the kernel's time for it; none lost between frames. By the kernel's sequencer, neither JACK nor a library ([why](../../../decisions.md#ui-input-and-localisation)). Its Linux code is on
   [J84's list](../../01-to-do/runtime-and-platform/p3-dl-j84-linux-only-code-for-the-windows-port.md).
 - **[One clock](../../../audio.md#the-time-of-a-note)** for a note and the music's place, `AudioSystem::PlayPositionAt`, for a time gone by or to come, with what it is exact to.
-- **Tempo**, `Time::MusicClock`: where the music is in crotchets and when it will be at a place, set by whoever leads, the engine or another. Nothing sets it yet but the suite.
+- **Tempo**, `Time::MusicClock`: where the music is in crotchets and when it will be at a place, set by whoever leads, the engine or another. A follower sets it, and as yet no leader but the suite.
 - **Input that is fed**: messages by `MidiInput::Feed`, and a mixer with no device whose clock is the seconds it has mixed.
-- **The sound lab** shows notes and pedals as they come, by M.
+- **[Following another's clock](../../../ui.md#following-anothers-clock)**, `Input::MidiFollower`: one port's MIDI clock, with start, stop, continue and song position, into a `MusicClock`; on or stopped as the clock falls silent, by the game's choice.
+- **The sound lab** shows notes and pedals as they come, by M, and each clock that comes, with its tempo, whether it is locked, and its beat.
 
 **Met by test**, by the suites `input`, `audio`, `time` and `sample-sound-lab`, an instrument being a port the suite makes:
 
@@ -84,16 +85,27 @@ The kernel sends it then, whatever the frame is doing ([how](../../../decisions.
   kernel lets nothing go for it, so a crash's handler has to write the releases itself, which a signal's handler may. `kill -9` can only be answered by another process that watches: to settle.
 - Nothing is sent to the user's own instruments before they say so. The suite sends to a port it makes itself.
 
-### Following another's clock
+### Following another's clock: what goes by it
 
-The engine leads or follows, by a setting (the user's, 2026-12-30). Not begun: the clock it would set is there, and telling jitter from a change of tempo is work of its own.
+The clock is followed. What is left is to have what the engine plays go by it as by its own: its music, the sounds it has set times for, and MIDI out to other gear, which is
+to refuse a port that is followed, so that nothing follows itself. The engine leads or follows by a setting (the user's, 2026-12-30).
 
-- **MIDI clock** with start, stop, continue and song position, from a port, becomes one steady tempo and place in a `MusicClock`. Single ticks jitter, so the tempo is of many; a true change of tempo is followed with no jump that is heard.
-- **Ticks that stop**, or a cable pulled out, leave the music at its last tempo or stop it, as the game chooses, with a warning.
-- **Never both ways on one port**, so that nothing follows itself.
-- **What the engine plays goes by the followed clock** as by its own: its music, the sounds it has set times for, and MIDI out to other gear.
-- **To settle:** a recording changes its speed by resampling, which the mixer has (`SetPitch`) and which moves its pitch, a semitone for 6 % and 17 cents for 1 %; or by stretching,
-  which keeps the pitch, softens what is struck, and needs a stretcher we have not got.
+**To settle:** a recording changes its speed by resampling, which the mixer has (`SetPitch`) and which moves its pitch, a semitone for 6 % and 17 cents for 1 %; or by stretching,
+which keeps the pitch, softens what is struck, and needs a stretcher we have not got.
+
+### The user's drum machine
+
+No real gear's clock has been followed yet. Its MIDI out goes into any input of the MidiSport, and it is set to send MIDI clock (*clock out*, *sync out* or *master* in its MIDI settings). Then:
+
+1. `scripts/sound-lab.sh`, and press M. A line with a small lamp comes for the port as soon as it ticks, which for some gear is only once it plays: its tempo, *not locked*, and *locked* within half a crotchet.
+   The tempo should be the one set on the machine, and hold still to the tenth, or nearly.
+2. Press start on it. The beat counts from 1, and the lamp lights on each beat, with the machine's own.
+3. Turn its tempo slowly, then make it jump, by tap or by another pattern. The number follows, *not locked* for a moment at a jump, and the lamp is still on the beat after it.
+4. Stop: *waiting for its start*. Continue, if it has that: the beat goes on from where it was, and with start from 1.
+5. Pull its MIDI cable as it plays: within half a second *not locked*, a warning in the terminal, and the beat goes on. Put it back: *locked*, and still on the beat.
+6. Leave it for five minutes: the lamp is still with it.
+
+Tell us what the machine is, how far the tempo shown is from its own, and whether the lamp was ever off the beat.
 
 **Done when**
 
@@ -101,7 +113,7 @@ The engine leads or follows, by a setting (the user's, 2026-12-30). Not begun: t
 - the Scarlett's input is heard through the mixer, with a plain gain in the effects' place, while the listener gets the samples without it;
 - the delay from input to output is measured by a cable from one to the other, and written here with the device, the rate and the buffer;
 - a note sent at a given time leaves within what is measured, the jitter of a MIDI clock is measured and written, and every note still sounding is ended when the port is closed, the game ends, or it crashes as far as can be;
-- a fed clock with real jitter is followed, and one whose tempo changes, with the error in milliseconds measured and written;
+- a fed clock with real jitter is followed, and one whose tempo changes, with the error in milliseconds measured and written (met), and the user's own gear is;
 - with no JACK and no MIDI device the shell starts as it does now, with a warning only if one was asked for;
 - the suites cover all of it by what is fed, and the [sound lab](../../../../source/samples/sound-lab) shows notes and an input's level, as the consumer that is not a game's;
 - [audio](../../../audio.md) and [scope](../../../scope.md#audio) say so.

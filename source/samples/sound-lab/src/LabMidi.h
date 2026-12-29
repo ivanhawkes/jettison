@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,6 +12,7 @@
 
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/input/Midi.h>
+#include <jettison/input/MidiFollower.h>
 
 namespace Jettison::SoundLab
 {
@@ -27,6 +29,16 @@ struct MidiRow
 	std::string from{};
 
 	bool operator==(const MidiRow &) const = default;
+};
+
+// A MIDI clock that comes, as it is followed: its tempo, whether that is locked, and the beat; and
+// whether the beat has only just been, for a lamp.
+struct ClockRow
+{
+	std::string said{};
+	bool onBeat{false};
+
+	bool operator==(const ClockRow &) const = default;
 };
 
 enum class Listening : std::uint8_t
@@ -58,6 +70,8 @@ class LabMidi
 
 	std::vector<MidiRow> Rows() const;
 
+	std::vector<ClockRow> Clocks() const;
+
 	// For a performance that is fed.
 	Input::MidiInput &Port()
 	{
@@ -68,12 +82,14 @@ class LabMidi
 	using Clock = std::chrono::steady_clock;
 
 	void OpenAll();
+	std::string PortName(std::uint32_t port) const;
 
 	Listening m_listening{Listening::Off};
 	std::optional<Input::MidiInput> m_midi{std::in_place};
 
 	// By the number each has.
 	std::vector<std::string> m_ports;
+	std::map<std::uint32_t, Input::MidiFollower> m_clocks;
 	std::optional<Clock::time_point> m_looked;
 	Audio::SourceHandle m_music;
 	std::optional<Clock::time_point> m_first;

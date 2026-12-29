@@ -969,3 +969,38 @@ TEST_CASE("The lab: notes that are fed are shown with their times and their plac
 	lab.Frames(1);
 	CHECK(shown().notes.size() == 14);
 }
+
+
+TEST_CASE(
+    "The lab: a MIDI clock that is fed is shown with its tempo, whether it is locked, and the beat")
+{
+	Played lab;
+	const auto shown = [&] { return lab.game.BuildPanel(lab.shell).clocks; };
+	Input::MidiInput &port = lab.game.Midi().Port();
+
+	// Ticks to come, so that however long the frames take none is late.
+	const std::chrono::steady_clock::time_point first =
+	    std::chrono::steady_clock::now() + std::chrono::minutes{10};
+	int ticks = 0;
+	const auto tick = [&](int count)
+	{
+		for (const int until = ticks + count; ticks < until; ++ticks)
+			port.Feed(
+			    {.at = first + ticks * std::chrono::milliseconds{20}, .port = 0, .bytes = {0xF8}});
+		lab.Frames(1);
+	};
+	CHECK(shown().empty());
+	tick(2);
+	REQUIRE(shown().size() == 1);
+	CHECK(shown()[0].said == "fed: 125.0 a minute, not locked, waiting for its start");
+	tick(48);
+	CHECK(shown()[0].said == "fed: 125.0 a minute, locked, waiting for its start");
+	CHECK_FALSE(shown()[0].onBeat);
+
+	// Standing where it was told to, it has a place at any time.
+	port.Feed({.at = {}, .port = 0, .bytes = {0xF2, 20, 0}});
+	port.Feed({.at = {}, .port = 0, .bytes = {0xFB}});
+	lab.Frames(1);
+	CHECK(shown()[0].said == "fed: 125.0 a minute, locked, beat 6");
+	CHECK(shown()[0].onBeat);
+}

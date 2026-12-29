@@ -324,9 +324,13 @@ void RegisterScreens()
 		    .Field<&MidiRow::music>("music")
 		    .Field<&MidiRow::shown>("shown")
 		    .Field<&MidiRow::from>("from");
+		RegisterType<ClockRow>("SoundLab.ClockRow")
+		    .Field<&ClockRow::said>("said")
+		    .Field<&ClockRow::onBeat>("onBeat");
 		RegisterType<PanelScreen>("SoundLab.PanelScreen")
 		    .Field<&PanelScreen::midi>("midi")
 		    .Field<&PanelScreen::notes>("notes")
+		    .Field<&PanelScreen::clocks>("clocks")
 		    .Field<&PanelScreen::title>("title")
 		    .Field<&PanelScreen::onB>("onB")
 		    .Field<&PanelScreen::match>("match")
@@ -507,6 +511,7 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 	screen.headphones = shell.Audio() != nullptr && shell.Audio()->Headphones();
 	screen.midi = m_midi.Said(shell.Audio());
 	screen.notes = m_midi.Rows();
+	screen.clocks = m_midi.Clocks();
 	if (const std::optional<Aim> aim = Aimed())
 	{
 		if (aim->door)

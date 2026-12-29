@@ -44,6 +44,9 @@
 		#midi .note span { flex: 0 0 140dp; white-space: nowrap; }
 		#midi .note .what { flex: 0 0 190dp; }
 		#midi .note .from { flex: 0 0 200dp; }
+		#midi .clock { display: flex; align-items: center; margin-top: 3dp; }
+		#midi .lamp { flex: 0 0 14dp; height: 14dp; margin-right: 10dp; background-color: #45475a; }
+		#midi .lamp.lit { background-color: #a6e3a1; }
 	</style>
 </head>
 <!-- What the player reads as they walk through the sound lab, and the panel its rooms are tuned on: the "lab" data
@@ -53,6 +56,7 @@
 	<div id="listen" class="muted">M  hears instruments by MIDI, again with music, again off</div>
 	<div id="midi" data-if="screen.midi != ''">
 		<div>{{screen.midi}}</div>
+		<div class="clock" data-for="clock : screen.clocks"><div class="lamp" data-class-lit="clock.onBeat"></div><div>{{clock.said}}</div></div>
 		<div class="note muted"><span>Seconds</span><span class="what">What</span><span>After last, ms</span><span>In the music, s</span><span>Shown after, ms</span><span class="from">From</span></div>
 		<div class="note" data-for="note : screen.notes"><span>{{note.time}}</span><span class="what">{{note.what}}</span><span>{{note.since}}</span><span>{{note.music}}</span><span>{{note.shown}}</span><span class="from">{{note.from}}</span></div>
 	</div>

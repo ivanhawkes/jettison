@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 
 namespace Jettison::SoundLab
@@ -12,6 +13,9 @@ constexpr std::size_t kMostRows = 14;
 
 // How often it looks for a port that has been plugged in.
 constexpr std::chrono::seconds kLook{1};
+
+// How much of a crotchet the lamp is lit for.
+constexpr double kLit = 0.25;
 
 constexpr std::string_view kMusic = "audio/lab/drift-mono.flac";
 
@@ -64,6 +68,7 @@ void LabMidi::Listen(Listening listening, Audio::AudioSystem *pAudio)
 		return OpenAll();
 	m_midi.emplace();
 	m_ports.clear();
+	m_clocks.clear();
 	m_rows.clear();
 	m_first.reset();
 	m_struck.reset();
@@ -89,6 +94,7 @@ void LabMidi::Update(const Audio::AudioSystem *pAudio)
 		OpenAll();
 	for (const Input::MidiMessage &message : m_midi->Take())
 	{
+		m_clocks.try_emplace(message.port, message.port).first->second.Hear(message);
 		MidiRow row;
 		if (const std::optional<Input::MidiNote> note = Input::NoteOf(message))
 		{
@@ -111,11 +117,19 @@ void LabMidi::Update(const Audio::AudioSystem *pAudio)
 		row.shown = Milliseconds(now - message.at);
 		if (pAudio != nullptr && pAudio->IsPlaying(m_music))
 			row.music = std::format("{:.4f}", pAudio->PlayPositionAt(m_music, message.at));
-		row.from = message.port < m_ports.size() ? m_ports[message.port] : "fed";
+		row.from = PortName(message.port);
 		m_rows.push_front(std::move(row));
 		if (m_rows.size() > kMostRows)
 			m_rows.pop_back();
 	}
+	for (auto &[port, clock] : m_clocks)
+		clock.Update(now);
+}
+
+
+std::string LabMidi::PortName(std::uint32_t port) const
+{
+	return port < m_ports.size() ? m_ports[port] : "fed";
 }
 
 
@@ -141,5 +155,30 @@ std::string LabMidi::Said(const Audio::AudioSystem *pAudio) const
 std::vector<MidiRow> LabMidi::Rows() const
 {
 	return {m_rows.begin(), m_rows.end()};
+}
+
+
+std::vector<ClockRow> LabMidi::Clocks() const
+{
+	std::vector<ClockRow> rows;
+	for (const auto &[port, clock] : m_clocks)
+	{
+		if (clock.Tempo() == 0.0)
+			continue;
+		ClockRow row{std::format(
+		    "{}: {:.1f} a minute, {}", PortName(port), clock.Tempo(),
+		    clock.Locked() ? "locked" : "not locked")};
+		const std::optional<double> place = clock.Music().PlaceAt(Clock::now());
+		if (place && clock.Runs())
+		{
+			const double beat = std::floor(*place);
+			row.said += std::format(", beat {:.0f}", beat + 1.0);
+			row.onBeat = *place - beat < kLit;
+		}
+		else
+			row.said += ", waiting for its start";
+		rows.push_back(std::move(row));
+	}
+	return rows;
 }
 } // namespace Jettison::SoundLab
