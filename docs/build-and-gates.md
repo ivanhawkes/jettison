@@ -298,7 +298,7 @@ flowchart TD
     tidy -.-> dtests["clang-debug: CTest (suites, probe, separation checks)"]
     dtests --> release["clang-release: build; fingerprint and smoke suites (--skip-release)"]
     release --> cpu["clang-cpu: configure, build; smoke suites"]
-    cpu --> smoke["Smoke test, clang-headless, packed (--skip-smoke)"]
+    cpu --> smoke["Smoke test, clang-headless, packed; the reference views tried on a card (--skip-smoke)"]
     smoke --> frames["Reference frames, lavapipe (--skip-smoke)"]
     frames --> asan["clang-asan: smoke test and sanitised suites (--asan, --weekly)"]
     asan --> tsan["clang-tsan: every suite (--tsan, --weekly)"]
@@ -326,7 +326,8 @@ flowchart TD
   `smoke`. The simulation's state hashes are [pinned](glossary.md#pin) in the fingerprint suites, so running them
   in Release, the build a server runs, holds it to the Debug build's results.
 - **Smoke test**: from the packed assets, offscreen on the GPU or on lavapipe ([headless render
-  test](#headless-render-test)). The reference frames always use lavapipe.
+  test](#headless-render-test)). The reference frames always use lavapipe, and after a change of a shader or a driver
+  their views are [tried on the cards](#tried-on-the-cards) too.
 - **Sanitised runs** (`--asan`, `--tsan`, both in `--weekly`; [sanitisers](#sanitisers)): with `--asan`, the smoke test under ASan and UBSan on lavapipe, then these suites
   (those the change reaches), built in `clang-asan`. `scripts/lib/asan.sh` lists them once, and the stage's title, its build
   targets and the CTest pattern are made from that list, a suite's [parts](#unit-tests) with it:
@@ -797,6 +798,7 @@ chooses. The gate runs it there on each card `scripts/lib/gpus.sh` finds free: t
 drives a display, always, and the 5070 Ti when at least 40% of its memory is free. The 5070 Ti runs
 the user's local AI, and is left alone while it does. The card with the display comes last, and only if the other passed, since what hangs a card takes the
 desktop with it for some seconds; where it is the only one free, the gate leaves out [every kind of hit](#every-kind-of-hit) and says so.
+A run of the smoke test there of more than five minutes is stopped as hung (`run_limit`), since a frame that never ends is waited for without end.
 
 Where there is no `/dev/dri` the gate falls back to lavapipe under Xvfb. Claude Code's sandbox is
 such a place: its bubblewrap call mounts a fresh `/dev`, so no setting gives it a GPU's device
@@ -940,6 +942,30 @@ The captures, their logs and their difference images are kept in `build/<preset>
 
 Run one capture at a time on a display: the script stops the Xvfb it started when it ends, under any
 other capture still drawing.
+
+### Tried on the cards
+
+What a driver's compiler makes of a program cannot be read, only tried, and lavapipe says nothing of it: on
+2026-12-29 a gate passed on a tree that hung both cards in `two-rooms`. So the views, which have every scene of the
+test content and the settings they are drawn with, are also drawn on the cards themselves:
+
+```bash
+./scripts/capture.sh --no-build --references --gpu 5070              # every view
+./scripts/capture.sh --no-build --references --gpu 5070 cutouts      # one
+```
+
+A view fails by its exit, by what the validation layer says, or by taking more than two minutes (`VIEW_SECONDS`), and its
+name and settings are printed. No picture is compared, since a card rounds otherwise than lavapipe. They are drawn one at a
+time and stop at the first that fails, so that the one named is the one that lost the card. The logs are in
+`build/<preset>/frames-gpu`.
+
+It takes some 22 minutes a card (148 views on an RTX 5070 Ti, 2026-12-30, other work running), most of it reading textures in a
+Debug build, so the gate does it only where there is cause, on lythir:
+
+| Cause | Cards |
+|---|---|
+| The last pass was by other drivers, or there is none; `--weekly` | Every one free, the monitor's last |
+| A shader changed, or the shell's `glslc` (`devenv.lock`) | The first: the driver is one for both |
 
 ## Fuzzing
 

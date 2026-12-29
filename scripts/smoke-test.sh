@@ -150,6 +150,8 @@ refraction_frame=30
 every_hit_limit=180
 # How many of them were made.
 every_hit_runs=0
+# How long any other run on a card may take, in seconds, before it is stopped as hung: many times what the slowest does.
+run_limit=300
 
 if [ "$build" -eq 1 ]; then
 	cmake --preset "$preset" ${werror[@]+"${werror[@]}"} >/dev/null
@@ -364,7 +366,7 @@ fi
 
 if [ "$offscreen" -eq 1 ]; then
 	echo "smoke-test: offscreen${gpu:+, on the GPU named '$gpu'}"
-	run_app env -u DISPLAY -u WAYLAND_DISPLAY "$executable" --smoke-test --offscreen "${budget_args[@]}" \
+	run_app timeout --kill-after=10 "$run_limit" env -u DISPLAY -u WAYLAND_DISPLAY "$executable" --smoke-test --offscreen "${budget_args[@]}" \
 		${gpu_args[@]+"${gpu_args[@]}"}
 elif [ "$xvfb_mode" = off ] || { [ "$xvfb_mode" = auto ] && [ -n "${DISPLAY:-}" ]; }; then
 	echo "smoke-test: running on DISPLAY=${DISPLAY:-unset} (native session)"

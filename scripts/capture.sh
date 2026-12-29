@@ -19,6 +19,11 @@
 # --update writes the references instead, and is how a change that is meant to change a frame
 # records it. Names after --references take those views alone.
 #
+# With --gpu the views are drawn on that card with no display, to try its driver on every scene and
+# setting they have: what fails a view is its run, the validation layer or VIEW_SECONDS gone by, and
+# nothing is compared, since a card rounds otherwise than lavapipe. One at a time, so that the view that
+# loses the card is the one named, and none after it: a card that hung could take each one's whole time.
+#
 # Options:
 #  --preset NAME   CMake preset to build and run (default: clang-headless)
 #  --ground        Run the ground sample (source/samples/ground) in place of render_test, for a
@@ -27,6 +32,7 @@
 #  --window WxH    The frame's size (default: 960x540)
 #  --frames N      Frames drawn with nothing loading before the one captured (default: 30)
 #  --icd PATH      Pin an ICD manifest instead of finding lavapipe
+#  --gpu NAME      With --references: part of the name of the card to try the views on
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=lib/headless.sh
@@ -37,6 +43,9 @@ build=1
 window="960x540"
 frames=30
 icd=""
+gpu=""
+# The longest one view may take on a card before it is stopped as hung: many times what the slowest does.
+VIEW_SECONDS=120
 references=0
 update=0
 program="test/render_test"
@@ -48,14 +57,19 @@ while [ "$#" -gt 0 ]; do
 	--window) window="$2"; shift 2 ;;
 	--frames) frames="$2"; shift 2 ;;
 	--icd) icd="$2"; shift 2 ;;
+	--gpu) gpu="$2"; shift 2 ;;
 	--references) references=1; shift ;;
 	--update) update=1; shift ;;
-	-h | --help) sed -n '2,29p' "$0"; exit 0 ;;
+	-h | --help) sed -n '2,35p' "$0"; exit 0 ;;
 	*) break ;;
 	esac
 done
 if [ "$references" -eq 0 ] && [ "$#" -lt 1 ]; then
-	sed -n '2,29p' "$0" >&2
+	sed -n '2,35p' "$0" >&2
+	exit 2
+fi
+if [ -n "$gpu" ] && { [ "$references" -eq 0 ] || [ "$update" -eq 1 ]; }; then
+	echo "capture: --gpu tries the --references on a card, and writes none" >&2
 	exit 2
 fi
 
@@ -76,9 +90,11 @@ fi
 for path in "${programs[@]}"; do
 	[ -x "$path" ] || { echo "capture: no executable at $path" >&2; exit 1; }
 done
-headless_use_lavapipe "$icd" || exit 1
-# The screen holds the window whole, though nothing reads the screen: the frame is the swapchain's.
-headless_start_xvfb "1920x1080x24" || exit 1
+if [ -z "$gpu" ]; then
+	headless_use_lavapipe "$icd" || exit 1
+	# The screen holds the window whole, though nothing reads the screen: the frame is the swapchain's.
+	headless_start_xvfb "1920x1080x24" || exit 1
+fi
 
 # <program> <out.png> <log> [its arguments...]: one frame, its output in the log. The run's user
 # directory is its own and empty, so no one's settings or saves are in the frame.
@@ -90,10 +106,14 @@ capture() {
 	# llvmpipe's vector width pinned to what it picks here, so a runner with wider vectors compiles
 	# the same shaders. Nothing fades in (docs/rendering.md, "Fading in what loads late"), unless a
 	# view's own --run sets a fade after this one.
-	env DISPLAY="$HEADLESS_DISPLAY" LP_NATIVE_VECTOR_WIDTH=256 "$program" --window "$window" --no-sound --user-dir "$user" \
+	local device=(env DISPLAY="${HEADLESS_DISPLAY:-}" LP_NATIVE_VECTOR_WIDTH=256 "$program")
+	[ -z "$gpu" ] || device=(timeout --kill-after=10 "$VIEW_SECONDS" env -u DISPLAY -u WAYLAND_DISPLAY "$program"
+		--offscreen --gpu "$gpu")
+	"${device[@]}" --window "$window" --no-sound --user-dir "$user" \
 		--frame-step 0.0166666666666667 --after-frames "$frames" --screenshot "$out" --run "fade_in 0" "$@" \
 		>"$log" 2>&1 || status=$?
 	rm -rf "$user"
+	[ -z "$gpu" ] || [ "$status" -eq 0 ] || touch "$(dirname "$out")/failed"
 	return "$status"
 }
 
@@ -113,7 +133,7 @@ if [ "$references" -eq 0 ]; then
 fi
 
 frames_dir="source/test/frames"
-out_dir="$build_dir/frames"
+out_dir="$build_dir/frames${gpu:+-gpu}"
 mkdir -p "$out_dir"
 names=()
 declare -A view_args
@@ -136,7 +156,8 @@ view_kib=$((3 * 1024 * 1024))
 lock="${XDG_CACHE_HOME:-$HOME/.cache}/jettison/references.lock"
 mkdir -p "$(dirname "$lock")"
 exec 8>>"$lock"
-if ! flock -n 8; then
+# One view at a time on a card is no such load, and does not wait with the card held.
+if [ -z "$gpu" ] && ! flock -n 8; then
 	echo "capture: waiting for $lock, held by another run of the reference views" >&2
 	flock 8
 fi
@@ -144,11 +165,16 @@ jobs="${CTEST_PARALLEL_LEVEL:-$(nproc)}"
 room=$(($(awk '/^MemAvailable:/ {print $2}' /proc/meminfo) / view_kib))
 [ "$room" -ge 1 ] || room=1
 [ "$jobs" -le "$room" ] || jobs="$room"
+[ -z "$gpu" ] || jobs=1
 echo "capture: ${#names[@]} views, $jobs at once"
+rm -f "$out_dir/failed"
+# On lavapipe one job more than the views: the Xvfb.
+others=1
+[ -z "$gpu" ] || others=0
 pids=()
 for name in "${names[@]}"; do
-	# One job more than the views: the Xvfb.
-	while [ "$(jobs -rp | wc -l)" -gt "$jobs" ]; do sleep 0.1; done
+	while [ "$(jobs -rp | wc -l)" -ge $((jobs + others)) ]; do sleep 0.1; done
+	[ -z "$gpu" ] || [ ! -e "$out_dir/failed" ] || break
 	# The arguments are words, with $CONTENT standing for the cooked test content, $PWD for the
 	# repository and | for a space within one (a console line given to --run).
 	view="${view_args[$name]//\$CONTENT/$PWD/$build_dir/source/test/content}"
@@ -163,11 +189,14 @@ for name in "${names[@]}"; do
 	pids+=($!)
 done
 status=0
-for index in "${!names[@]}"; do
+for index in "${!pids[@]}"; do
 	name="${names[$index]}"
-	if ! wait "${pids[$index]}"; then
+	failed=0
+	wait "${pids[$index]}" || failed=$?
+	if [ "$failed" -ne 0 ]; then
 		tail -n 20 "$out_dir/$name.log" >&2
-		echo "capture: $name: the program failed (log: $out_dir/$name.log)" >&2
+		[ "$failed" -ne 124 ] || echo "capture: $name: stopped after $VIEW_SECONDS s, as hung" >&2
+		echo "capture: $name: the program failed (exit $failed, log: $out_dir/$name.log): ${view_args[$name]}" >&2
 		status=1
 		continue
 	fi
@@ -176,6 +205,10 @@ for index in "${!names[@]}"; do
 		echo "$issues" | head -n 10 >&2
 		echo "capture: $name: the validation layer reported the above" >&2
 		status=1
+		continue
+	fi
+	if [ -n "$gpu" ]; then
+		echo "capture: $name: drawn"
 		continue
 	fi
 	if [ "$update" -eq 1 ]; then

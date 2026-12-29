@@ -6,6 +6,8 @@ import shutil
 import stat
 import subprocess
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 GATE = os.path.join(HERE, "lib", "gate.sh")
 
@@ -112,6 +114,59 @@ def test_the_card_with_the_monitor_is_tried_last(tmp_path):
     found = subprocess.run(["bash", "-c", f"source {os.path.join(HERE, 'lib', 'gpus.sh')}; usable_gpus"],
                            capture_output=True, text=True, env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
     assert found.stdout.splitlines() == ["RTX 5070 Ti", "RTX 5060 Ti"]
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/dri"), reason="without a GPU the gate draws by lavapipe alone")
+def test_the_views_are_tried_on_every_card_by_a_new_driver_and_on_the_first_for_a_new_program(tmp_path):
+    # ci.sh as it is, in a repository of its own, what it builds and draws with standing in.
+    root = tmp_path / "ci"
+    scripts = root / "scripts"
+    (scripts / "lib").mkdir(parents=True)
+    for name in ("ci.sh", "affected.py"):
+        shutil.copy(os.path.join(HERE, name), scripts)
+    for name in ("asan.sh", "gate.sh", "gpus.sh", "headless.sh"):
+        shutil.copy(os.path.join(HERE, "lib", name), scripts / "lib")
+    (scripts / "kanban.py").write_text("")
+    (root / "source" / "tools" / "unreal").mkdir(parents=True)
+    for tests in (scripts / "test_nothing.py", root / "source" / "tools" / "unreal" / "test_jettison_unreal.py"):
+        tests.write_text("def test_nothing():\n    pass\n")
+    drawn = tmp_path / "drawn"
+    stands_in = {
+        scripts / "format-check.sh": "", scripts / "smoke-test.sh": "", root / "bin" / "ctest": "",
+        root / "bin" / "lychee": "", root / "bin" / "cmake": "echo cmake 0",
+        root / "bin" / "uname": "echo lythir",
+        scripts / "capture.sh": f'[[ "$*" != *--gpu* ]] || echo "${{*: -1}}" >>{drawn}',
+        root / "bin" / "nvidia-smi": "echo 'RTX 5060 Ti, 16, 16, Enabled'; echo 'RTX 5070 Ti, 16, 16, Disabled'",
+    }
+    (root / "bin").mkdir()
+    for path, does in stands_in.items():
+        path.write_text(f"#!/usr/bin/env bash\n{does}\n")
+        path.chmod(0o755)
+    (root / "assets" / "shaders").mkdir(parents=True)
+    shader = root / "assets" / "shaders" / "a.comp"
+    shader.write_text("1\n")
+    (root / "a.md").write_text("words\n")
+    (root / ".gitignore").write_text("build/\n__pycache__/\n")
+    git(root, "init", "-q")
+    git(root, "add", ".")
+    manifest = tmp_path / "lvp_icd.json"
+
+    def cards(*changes):
+        for path, text in changes:
+            path.write_text(text)
+        drawn.write_text("")
+        result = subprocess.run(
+            [str(scripts / "ci.sh"), "--full"], cwd=root, capture_output=True, text=True,
+            env={**os.environ, "JETTISON_HEAVY_HELD": "1", "JETTISON_LAVAPIPE_ICD": str(manifest),
+                 "PATH": f"{root / 'bin'}:{os.environ['PATH']}"})
+        assert result.returncode == 0, result.stdout + result.stderr
+        return drawn.read_text().splitlines()
+
+    both = ["RTX 5070 Ti", "RTX 5060 Ti"]
+    assert cards((manifest, '{"library_path": "/mesa-1/lvp.so"}\n')) == both
+    assert cards((root / "b.txt", "a file\n")) == []
+    assert cards((shader, "2\n")) == both[:1]
+    assert cards((manifest, '{"library_path": "/mesa-2/lvp.so"}\n')) == both
 
 
 def test_an_early_check_that_fails_replaces_the_log_of_a_pass(tmp_path):

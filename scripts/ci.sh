@@ -195,16 +195,23 @@ affected() {
 }
 stage "scope (scripts/affected.py)"
 everything=1
-if [ "$full" -eq 1 ]; then
-	reach="everything: --full"
-elif ! base="$(gate_base "$(options)")"; then
+# The cards the reference views are tried on, beside the smoke test, at some 22 minutes a card: all of
+# them by a driver no gate has passed with, and weekly; the first, whose driver is the others', for a
+# program that changed, or the compiler that makes them (devenv.lock).
+tried=none
+if ! base="$(gate_base "$(options)")"; then
 	reach="everything: $base"
+	tried=all
 else
 	found="$(affected --print scope changed)"
 	reach="${found%%$'\n'*}"
-	if [ "$reach" = some ]; then
+	read -ra changed <<<"${found#*$'\n'}"
+	case " ${changed[*]}" in *" assets/shaders/"* | *" devenv.lock"*) tried=first ;; esac
+	[ "$weekly" -eq 0 ] || tried=all
+	if [ "$full" -eq 1 ]; then
+		reach="everything: --full"
+	elif [ "$reach" = some ]; then
 		everything=0
-		read -ra changed <<<"${found#*$'\n'}"
 		reach="what changed since the gate passed on tree ${base::12} reaches (${#changed[@]} files)"
 	fi
 fi
@@ -321,8 +328,8 @@ elif [ "$smoke" -eq 1 ]; then
 	# Offscreen on a GPU where there is one, since no NVIDIA card can present under Xvfb; on lavapipe
 	# under Xvfb, through the swapchain, as CI and the pre-merge hook run it (--llvmpipe), or where
 	# there are no device nodes.
-	# On lythir, on each card free to draw (scripts/lib/gpus.sh): the 5060 Ti always, and the 5070 Ti
-	# too unless the local AI holds it; elsewhere on the one the renderer chooses.
+	# On lythir, on each card free to draw (scripts/lib/gpus.sh): the 5070 Ti unless the local AI holds
+	# it, then the 5060 Ti; elsewhere on the one the renderer chooses.
 	if [ ${#software[@]} -eq 0 ]; then
 		gpus=()
 		mapfile -t gpus < <(usable_gpus)
@@ -332,13 +339,19 @@ elif [ "$smoke" -eq 1 ]; then
 		every_hit=()
 		if [ ${#gpus[@]} -eq 1 ] && [ -n "${gpus[0]}" ]; then
 			every_hit=(--no-every-hit)
-			skip "every kind of hit by every lamp" "only the monitor's card is free"
+			skip "every kind of hit by every lamp, and the reference views tried" "only the monitor's card is free"
+			tried=none
 		fi
 		for gpu in "${gpus[@]}"; do
 			stage "smoke test: $headless_preset (offscreen, ${gpu:-GPU}, packed)"
 			./scripts/smoke-test.sh --preset "$headless_preset" "$build_smoke" --offscreen --packed \
 				${gpu:+--gpu "$gpu"} ${every_hit[@]+"${every_hit[@]}"} ${werror[@]+--werror}
 			build_smoke=--no-build
+			if [ -n "$gpu" ] && [ "$tried" != none ]; then
+				stage "reference views tried: $headless_preset (offscreen, $gpu, not compared)"
+				./scripts/capture.sh --preset "$headless_preset" --no-build --references --gpu "$gpu"
+				[ "$tried" = all ] || tried=none
+			fi
 		done
 	else
 		stage "smoke test: $headless_preset (X11 GLFW build, virtual display, packed)"
