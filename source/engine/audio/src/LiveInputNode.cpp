@@ -82,7 +82,7 @@ void LiveInputNode::TakeJack(const JackClient::Block &block, std::size_t from, s
 	                   std::chrono::duration<double>{static_cast<double>(from) / kMixRate});
 	for (std::size_t channel = 0; channel < m_ports.size(); ++channel)
 	{
-		const std::span<const float> samples = JackClient::Read(*m_ports[channel], block.left.size());
+		const std::span<const float> samples = m_pJack->Read(*m_ports[channel], block.left.size());
 
 		// m_in is silence by JACK.
 		m_heard[channel] = samples.empty() ? std::span<const float>{Channel(m_in, channel, frames)}

@@ -17,6 +17,9 @@ namespace Jettison::Audio
 struct JackHandle;
 struct JackPort;
 
+// What is called of its library.
+struct JackLibrary;
+
 // A client of the machine's JACK, a jackd's or PipeWire's: two ports out, and those in that are asked
 // for, all in one callback, so that what comes in is heard in the block it came in. JACK's library is
 // found as the first is made, and nothing links to it.
@@ -99,7 +102,7 @@ class JackClient
 	void Close(Port &port);
 
 	// A Process's: the block of an input's, as long as that to be filled, or empty for one with none.
-	static std::span<const float> Read(const Port &port, std::size_t frames);
+	std::span<const float> Read(const Port &port, std::size_t frames) const;
 
 	// Once a frame: joins again the ports whose card has come back, and asks for the delays anew.
 	void Update();
@@ -125,6 +128,8 @@ class JackClient
 	void JoinOutputs();
 	void Join(Port &port, bool out);
 
+	// Kept, so that JACK's thread has no loading of it to come by, which may throw.
+	const JackLibrary &m_jack;
 	JackHandle *m_pClient{nullptr};
 	std::unique_ptr<Port> m_left;
 	std::unique_ptr<Port> m_right;

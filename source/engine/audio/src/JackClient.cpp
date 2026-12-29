@@ -14,6 +14,35 @@
 
 namespace Jettison::Audio
 {
+struct JackLatency
+{
+	std::uint32_t least{0};
+	std::uint32_t most{0};
+};
+
+
+// What is called of JACK's library, by its names there.
+struct JackLibrary
+{
+	JackHandle *(*open)(const char *, int, int *, ...);
+	int (*close)(JackHandle *);
+	int (*activate)(JackHandle *);
+	std::uint32_t (*rate)(JackHandle *);
+	int (*onProcess)(JackHandle *, int (*)(std::uint32_t, void *), void *);
+	void (*onShutdown)(JackHandle *, void (*)(void *), void *);
+	JackPort *(*addPort)(JackHandle *, const char *, const char *, unsigned long, unsigned long);
+	int (*removePort)(JackHandle *, JackPort *);
+	void *(*buffer)(JackPort *, std::uint32_t);
+	const char *(*nameOf)(const JackPort *);
+	JackPort *(*portNamed)(JackHandle *, const char *);
+	const char **(*ports)(JackHandle *, const char *, const char *, unsigned long);
+	void (*free)(void *);
+	int (*connect)(JackHandle *, const char *, const char *);
+	void (*latency)(JackPort *, int, JackLatency *);
+	int (*cycle)(const JackHandle *, std::uint32_t *, std::uint64_t *, std::uint64_t *, float *);
+	std::uint64_t (*time)();
+};
+
 namespace
 {
 constexpr Core::Category kAudio{"audio"};
@@ -30,46 +59,17 @@ constexpr int kCaptureLatency = 0;
 constexpr int kPlaybackLatency = 1;
 constexpr const char *kSound = "32 bit float mono audio";
 
-struct Latency
-{
-	std::uint32_t least{0};
-	std::uint32_t most{0};
-};
-
 // How often a card that has gone is looked for, and the delays are asked for, which change with the
 // server's block.
 constexpr std::chrono::milliseconds kLookEvery{250};
 
 
-// What is called of JACK's library, by its names there.
-struct Library
-{
-	JackHandle *(*open)(const char *, int, int *, ...);
-	int (*close)(JackHandle *);
-	int (*activate)(JackHandle *);
-	std::uint32_t (*rate)(JackHandle *);
-	int (*onProcess)(JackHandle *, int (*)(std::uint32_t, void *), void *);
-	void (*onShutdown)(JackHandle *, void (*)(void *), void *);
-	JackPort *(*addPort)(JackHandle *, const char *, const char *, unsigned long, unsigned long);
-	int (*removePort)(JackHandle *, JackPort *);
-	void *(*buffer)(JackPort *, std::uint32_t);
-	const char *(*nameOf)(const JackPort *);
-	JackPort *(*portNamed)(JackHandle *, const char *);
-	const char **(*ports)(JackHandle *, const char *, const char *, unsigned long);
-	void (*free)(void *);
-	int (*connect)(JackHandle *, const char *, const char *);
-	void (*latency)(JackPort *, int, Latency *);
-	int (*cycle)(const JackHandle *, std::uint32_t *, std::uint64_t *, std::uint64_t *, float *);
-	std::uint64_t (*time)();
-};
-
-
-Library Load()
+JackLibrary Load()
 {
 	void *pLibrary = dlopen(kLibrary, RTLD_NOW | RTLD_LOCAL);
 	if (pLibrary == nullptr)
 		throw std::runtime_error(std::format("there is no {} to load", kLibrary));
-	Library jack{};
+	JackLibrary jack{};
 	const auto find = [&]<typename Function>(const char *pName, Function &function)
 	{
 		function = reinterpret_cast<Function>(dlsym(pLibrary, pName));
@@ -98,42 +98,41 @@ Library Load()
 
 
 // Loaded once and kept: one that failed is tried again by the next client.
-const Library &Jack()
+const JackLibrary &Jack()
 {
-	static const Library jack = Load();
+	static const JackLibrary jack = Load();
 	return jack;
 }
 
 
-std::span<float> SamplesOf(JackPort *pPort, std::uint32_t frames)
+std::span<float> SamplesOf(const JackLibrary &jack, JackPort *pPort, std::uint32_t frames)
 {
-	auto *pSamples = static_cast<float *>(Jack().buffer(pPort, frames));
+	auto *pSamples = static_cast<float *>(jack.buffer(pPort, frames));
 	return pSamples != nullptr ? std::span{pSamples, frames} : std::span<float>{};
 }
 } // namespace
 
 
-JackClient::JackClient()
+JackClient::JackClient() : m_jack{Jack()}
 {
-	const Library &jack = Jack();
 	int status = 0;
-	m_pClient = jack.open(kClientName, kNoStartServer, &status);
+	m_pClient = m_jack.open(kClientName, kNoStartServer, &status);
 	if (m_pClient == nullptr)
 		throw std::runtime_error(std::format("no server answers, status {:#x}", status));
 	try
 	{
-		if (const std::uint32_t rate = jack.rate(m_pClient); rate != kMixRate)
+		if (const std::uint32_t rate = m_jack.rate(m_pClient); rate != kMixRate)
 			throw std::runtime_error(
 			    std::format("it runs at {} Hz, and the mixer at {}", rate, kMixRate));
 		m_left = Register("out_left", kPortIsOutput, {});
 		m_right = Register("out_right", kPortIsOutput, {});
-		jack.onShutdown(m_pClient, OnShutdown, this);
-		if (jack.onProcess(m_pClient, OnProcess, this) != 0 || jack.activate(m_pClient) != 0)
+		m_jack.onShutdown(m_pClient, OnShutdown, this);
+		if (m_jack.onProcess(m_pClient, OnProcess, this) != 0 || m_jack.activate(m_pClient) != 0)
 			throw std::runtime_error("the server would not have it run");
 	}
 	catch (...)
 	{
-		jack.close(m_pClient);
+		m_jack.close(m_pClient);
 		throw;
 	}
 }
@@ -142,7 +141,7 @@ JackClient::JackClient()
 JackClient::~JackClient()
 {
 	// Its thread is out of OnProcess for good once this returns.
-	Jack().close(m_pClient);
+	m_jack.close(m_pClient);
 }
 
 
@@ -170,7 +169,7 @@ void JackClient::Update()
 		    "JACK's server has gone, and nothing is played until the next start");
 		return;
 	}
-	const std::uint32_t rate = Jack().rate(m_pClient);
+	const std::uint32_t rate = m_jack.rate(m_pClient);
 	if (rate != kMixRate && !m_offRate)
 		Core::Log(
 		    Core::Severity::Error, kAudio,
@@ -194,7 +193,7 @@ std::unique_ptr<JackClient::Port> JackClient::Open(const std::string &input)
 	auto port = std::make_unique<Port>(input);
 	const std::string name = std::format("in_{}", ++m_opened);
 	if (!m_gone.load())
-		port->m_pOwn = Jack().addPort(m_pClient, name.c_str(), kSound, kPortIsInput, 0);
+		port->m_pOwn = m_jack.addPort(m_pClient, name.c_str(), kSound, kPortIsInput, 0);
 	if (port->m_pOwn == nullptr)
 	{
 		Core::Log(
@@ -216,16 +215,16 @@ void JackClient::Close(Port &port)
 	std::erase(m_inputs, &port);
 	if (port.m_pOwn == nullptr || m_gone.load())
 		return;
-	if (const int result = Jack().removePort(m_pClient, port.m_pOwn); result != 0)
+	if (const int result = m_jack.removePort(m_pClient, port.m_pOwn); result != 0)
 		Core::Log(
 		    Core::Severity::Warning, kAudio, "JACK would not let go of '{}' ({})", port.m_other,
 		    result);
 }
 
 
-std::span<const float> JackClient::Read(const Port &port, std::size_t frames)
+std::span<const float> JackClient::Read(const Port &port, std::size_t frames) const
 {
-	return port.m_pOwn != nullptr ? SamplesOf(port.m_pOwn, static_cast<std::uint32_t>(frames))
+	return port.m_pOwn != nullptr ? SamplesOf(m_jack, port.m_pOwn, static_cast<std::uint32_t>(frames))
 	                              : std::span<float>{};
 }
 
@@ -250,11 +249,11 @@ void JackClient::JoinOutputs()
 std::vector<std::string> JackClient::CardPorts(unsigned long flags) const
 {
 	std::vector<std::string> names;
-	const char **ppNames = Jack().ports(m_pClient, nullptr, kSound, flags | kPortIsPhysical);
+	const char **ppNames = m_jack.ports(m_pClient, nullptr, kSound, flags | kPortIsPhysical);
 	for (const char **ppName = ppNames; ppName != nullptr && *ppName != nullptr; ++ppName)
 		names.emplace_back(*ppName);
 	if (ppNames != nullptr)
-		Jack().free(static_cast<void *>(ppNames));
+		m_jack.free(static_cast<void *>(ppNames));
 	return names;
 }
 
@@ -263,7 +262,7 @@ std::unique_ptr<JackClient::Port> JackClient::Register(
     const char *pName, unsigned long flags, std::string other) const
 {
 	auto port = std::make_unique<Port>(std::move(other));
-	port->m_pOwn = Jack().addPort(m_pClient, pName, kSound, flags, 0);
+	port->m_pOwn = m_jack.addPort(m_pClient, pName, kSound, flags, 0);
 	if (port->m_pOwn == nullptr)
 		throw std::runtime_error(std::format("it would give no port '{}'", pName));
 	return port;
@@ -272,8 +271,7 @@ std::unique_ptr<JackClient::Port> JackClient::Register(
 
 void JackClient::Join(Port &port, bool out)
 {
-	const Library &jack = Jack();
-	JackPort *pOther = jack.portNamed(m_pClient, port.m_other.c_str());
+	JackPort *pOther = m_jack.portNamed(m_pClient, port.m_other.c_str());
 	const bool was = std::exchange(port.m_joined, pOther != nullptr);
 	if (pOther == nullptr)
 	{
@@ -286,16 +284,16 @@ void JackClient::Join(Port &port, bool out)
 	// has them parted.
 	if (!was)
 	{
-		const char *pOwn = jack.nameOf(port.m_pOwn);
-		const int result = jack.connect(
+		const char *pOwn = m_jack.nameOf(port.m_pOwn);
+		const int result = m_jack.connect(
 		    m_pClient, out ? pOwn : port.m_other.c_str(), out ? port.m_other.c_str() : pOwn);
 		if (result != 0 && result != EEXIST)
 			Core::Log(
 			    Core::Severity::Warning, kAudio, "JACK would not join '{}' and '{}' ({})", pOwn,
 			    port.m_other, result);
 	}
-	Latency latency;
-	jack.latency(pOther, out ? kPlaybackLatency : kCaptureLatency, &latency);
+	JackLatency latency;
+	m_jack.latency(pOther, out ? kPlaybackLatency : kCaptureLatency, &latency);
 	const std::chrono::duration<double> delay{(latency.least + latency.most) / 2.0 / kMixRate};
 	port.m_delay.store(
 	    std::chrono::duration_cast<Clock::duration>(delay).count(), std::memory_order_relaxed);
@@ -305,8 +303,11 @@ void JackClient::Join(Port &port, bool out)
 int JackClient::OnProcess(std::uint32_t frames, void *pSelf) noexcept
 {
 	JackClient &self = *static_cast<JackClient *>(pSelf);
-	const Library &jack = Jack();
-	Block block{SamplesOf(self.m_left->m_pOwn, frames), SamplesOf(self.m_right->m_pOwn, frames), {}};
+	const JackLibrary &jack = self.m_jack;
+	Block block{
+	    SamplesOf(jack, self.m_left->m_pOwn, frames),
+	    SamplesOf(jack, self.m_right->m_pOwn, frames),
+	    {}};
 
 	block.at = Clock::now();
 	std::uint32_t frame = 0;
