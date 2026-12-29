@@ -8,6 +8,7 @@
 
 #include "draw.glsl"
 #include "frame.glsl"
+#include "hazed.glsl"
 #include "motion.glsl"
 #include "particles.glsl"
 #include "particle_sheet.glsl"
@@ -33,6 +34,9 @@ layout(location = 3) flat in vec4 fragColor;
 layout(location = 4) flat in float fragWidth;
 layout(location = 5) flat in uvec2 fragFrames;
 layout(location = 6) flat in float fragShare;
+// The veil before it (hazed.glsl), taken once for the whole of it: the light it adds, and what it lets through.
+layout(location = 7) flat in vec3 fragVeilLight;
+layout(location = 8) flat in vec3 fragVeilThrough;
 
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outThrough;
@@ -160,6 +164,8 @@ void main()
 	}
 	vec4 mean = alone ? vec4(light, through) : QuadMean(vec4(light, through), quarter);
 	light = Exposed(mean.rgb * fragColor.rgb);
+	if (kHazed)
+		light = Hazed(Veil(fragVeilLight, fragVeilThrough), light, vec3(mean.a));
 	// Over what it mostly hides its mark stands alone: a polished surface's own is below 0, and would drown it, and temporal
 	// anti-aliasing would hold that surface's thin lines before the flame.
 	float kept = mean.a < kMostlyHidden ? 0.0 : 1.0;

@@ -57,12 +57,15 @@ inline constexpr std::uint32_t kAlphaTestVariantConstant = 2;
 inline constexpr std::uint32_t kMirrorsConstant = 3;
 
 // The specialisation constant a stage that lights reads what there is besides plain lights from
-// (PipelineCache::FitLights): constant_id 5, a uint (light_list.glsl's kFitsLights), with a bit for
-// lights with a shape or a picture, one for probes, and one for decals.
+// (PipelineCache::FitLights): constant_id 5, a uint (fits.glsl's kFitsLights), with a bit for
+// lights with a shape or a picture, one for probes, one for decals, one for the scene's haze and one
+// for a body's air over what stands in it.
 inline constexpr std::uint32_t kFitsLightsConstant = 5;
 inline constexpr std::uint32_t kFitsShapes = 1u << 0u;
 inline constexpr std::uint32_t kFitsProbes = 1u << 1u;
 inline constexpr std::uint32_t kFitsDecals = 1u << 2u;
+inline constexpr std::uint32_t kFitsHaze = 1u << 3u;
+inline constexpr std::uint32_t kFitsAir = 1u << 4u;
 
 // The specialisation constant a fragment stage reads what it may take of its vertices from:
 // constant_id 4, a uint (vertex_reads.glsl's kVertexReads).
@@ -306,7 +309,7 @@ class PipelineCache
 	// Has every program that lights know of those kinds (kFitsLightsConstant), from the first call on:
 	// called each frame for a scene that has any. Those there are already are built again on the
 	// workers and replaced as ReloadChanged's are, and until then light a light with a shape as a plain
-	// one, and nothing by probes, and lay no decal. Between frames only.
+	// one, and nothing by probes, lay no decal and show no haze. Between frames only.
 	void FitLights(std::uint32_t kinds);
 
 	// Has every pipeline of each program whose SPIR-V changed on the disk built again, on the workers,

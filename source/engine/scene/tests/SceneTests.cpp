@@ -944,6 +944,28 @@ TEST_CASE("Scene: a scene has one sky, with a band and a nebula it can draw")
 }
 
 
+TEST_CASE("Scene: a haze is saved and loaded, one a scene, of a density and a height it can have")
+{
+	Scene scene;
+	scene.LoadText(
+	    "version: 3\nentities:\n  - id: mist\n    haze:\n      color: [90, 100, 120]\n"
+	    "      density: 0.02\n      height: 6\n");
+	const std::string saved = scene.SaveText();
+	scene.LoadText(saved);
+	CHECK(scene.SaveText() == saved);
+	const auto hazes = scene.Registry().view<const HazeComponent>();
+	REQUIRE(hazes.size() == 1);
+	CHECK(
+	    hazes.get<const HazeComponent>(hazes.front()) ==
+	    HazeComponent{.color = {90.0f, 100.0f, 120.0f}, .density = 0.02f, .height = 6.0f});
+
+	CheckRefused(scene, "  - id: a\n    haze: {}\n  - id: b\n    haze: {}\n", "only one haze");
+	CheckRefused(scene, "  - id: a\n    haze: {density: -1}\n", "cannot be negative");
+	CheckRefused(scene, "  - id: a\n    haze: {height: .inf}\n", "must be finite");
+	CheckRefused(scene, "  - id: a\n    haze: {color: [1, -1, 1]}\n", "cannot be negative");
+}
+
+
 TEST_CASE("Scene: an exposure is saved and loaded, one a scene, and adapts between values it starts in")
 {
 	Scene scene;

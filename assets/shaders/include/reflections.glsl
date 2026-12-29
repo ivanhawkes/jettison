@@ -12,6 +12,7 @@
 // glossy.glsl, whose names this shares, comes with lighting.glsl.
 #include "ground.glsl"
 #include "decal_marks.glsl"
+#include "hazed.glsl"
 
 // What the program sets of its surface before it is lit (Mirror): the roughness it traces to, 0 for none;
 // the share of the light the material's own occlusion map lets in, which a ray does not see the cavities
@@ -477,9 +478,15 @@ void MirrorScene(
 		// A mirror turns a view by twice what it turns itself, and a lobe opens about as wide as its alpha.
 		float spread = frame.environment.y + 2.0 * turn + roughness * roughness;
 		mirrored = HitRadiance(origin, way, hit, away * frame.environment.y + spread * hit.distance);
+		if (kHazed)
+			mirrored = Veiled(VeilAlong(origin, way, hit.distance, kNoBody), mirrored);
 	}
 	else
+	{
 		mirrored = PrefilteredRadiance(direction, roughness);
+		if (kHazed)
+			mirrored = Veiled(VeilOfSky(origin, direction), mirrored);
+	}
 	if (share >= 0.5)
 		mirroredBehind = MirroredBehind(reach, away, frame.environment.y, turn);
 	radiance = mix(radiance * access, mirrored * mirrorCavity, share);

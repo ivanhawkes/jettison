@@ -1,0 +1,41 @@
+# Towers in a planet's air (docs/rendering.md, "Haze", J134a): a world of 200 km with air 20 km thick, and four towers 3 km
+# high from 6 km away to 40, each hazed as the ground at its foot is.
+version: 3
+entities:
+  - id: sun
+    transform: {translation: [-9.0e10, 7.0e10, 5.0e10]}
+    sun: {color: [1, 0.95, 0.88], lux: 3400}
+  - id: sky
+    sky: {starLux: 0, stars: 0, seed: 11}
+  - id: world
+    transform: {translation: [0, -2.0e5, 0], rotation: [0.9, 0.4, 0], scale: [2.0e5, 2.0e5, 2.0e5]}
+    mesh: {shape: sphere, color: [0.3, 0.27, 0.22], material: materials/planets/habitable-earthlike-a.material.yaml}
+    body: {body: World}
+    atmosphere:
+      height: 20000
+      rayleigh: [1.2e-05, 2.7e-05, 6.6e-05]
+      rayleighHeight: 4000
+      mie: 2.5e-05
+      mieExtinction: 2.75e-05
+      mieHeight: 1500
+      mieAnisotropy: 0.6
+  - id: middle
+    transform: {translation: [0, 900, -6000]}
+  - id: camera
+    camera:
+      fov: 50
+      near: 0.5
+      active: true
+      orbit: {target: middle, distance: 6000, yaw: 0, pitch: 0.12, minDistance: 1}
+  - id: tower-0
+    transform: {translation: [-1800, 1302, -6000], scale: [200, 1600, 200]}
+    mesh: {shape: box, color: [0.5, 0.48, 0.45]}
+  - id: tower-1
+    transform: {translation: [500, 1039, -12000], scale: [260, 1600, 260]}
+    mesh: {shape: box, color: [0.5, 0.48, 0.45]}
+  - id: tower-2
+    transform: {translation: [7000, 68, -22000], scale: [320, 1600, 320]}
+    mesh: {shape: box, color: [0.5, 0.48, 0.45]}
+  - id: tower-3
+    transform: {translation: [-9000, -2413, -38000], scale: [380, 1600, 380]}
+    mesh: {shape: box, color: [0.5, 0.48, 0.45]}

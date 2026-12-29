@@ -17,8 +17,7 @@ Haze over distance, fog that shows the light passing through it, and fog an arti
 
 ## What it is
 
-There is none today but a planet's own [air](../../../rendering.md#atmospheres-and-rings), which hazes neither a mesh
-nor a transparent draw within it. In three steps, each of use alone. Everything seen through the fog reads the same
+There is a scene's [haze](../../../rendering.md#haze) and a planet's air, which no lamp lights. In three steps, each of use alone. Everything seen through the fog reads the same
 fog by one function: surfaces, glass, particles and rays' hits, or it shows a seam ([the
 rules](../../../rendering.md#what-a-new-effect-keeps-to)).
 

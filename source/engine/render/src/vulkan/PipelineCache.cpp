@@ -291,7 +291,7 @@ void PipelineCache::FitLights(std::uint32_t kinds)
 	if ((kinds & ~m_fitsLights) != 0)
 	{
 		m_fitsLights |= kinds;
-		Reload reload{kLitPrograms, {"a new kind of light, or a decal"}, {}};
+		Reload reload{kLitPrograms, {"a new kind of light, a decal or haze"}, {}};
 		for (auto &[key, slot] : m_pipelines)
 		{
 			std::shared_ptr<PipelineBuild> pBuild = Start(key, true);

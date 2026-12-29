@@ -21,6 +21,7 @@
 
 #include "draw.glsl"
 #include "frame.glsl"
+#include "hazed.glsl"
 #include "particles.glsl"
 #ifdef LIGHT_ALONE
 #include "motion.glsl"
@@ -72,6 +73,9 @@ layout(location = 7) flat out vec2 fragShare;
 layout(location = 8) flat out vec3 fragEven;
 layout(location = 9) flat out mat3 fragLean;
 #endif
+// The veil before it (hazed.glsl), taken once for the whole of it: the light it adds, and what it lets through.
+layout(location = 12) flat out vec3 fragVeilLight;
+layout(location = 13) flat out vec3 fragVeilThrough;
 
 const vec2 kCorners[6] = vec2[6](
     vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0),
@@ -109,6 +113,8 @@ void NoParticle()
 	fragExtent = vec2(1.0, 0.0);
 	fragColor = vec4(0.0);
 	fragRenderPosition = vec3(0.0);
+	fragVeilLight = vec3(0.0);
+	fragVeilThrough = vec3(1.0);
 #ifdef PICTURE
 	fragWithin = vec2(0.0);
 	fragAcross = vec3(0.0);
@@ -208,6 +214,14 @@ void main()
 	fragColor = vec4(color.rgb * (color.a * spread), opacity * spread);
 	fragExtent = vec2(radius, streak);
 	fragRenderPosition = transpose(mat3(frame.view)) * viewPosition;
+	fragVeilLight = vec3(0.0);
+	fragVeilThrough = vec3(1.0);
+	if (kHazed)
+	{
+		Veil veil = VeilTo(centre);
+		fragVeilLight = veil.light;
+		fragVeilThrough = veil.through;
+	}
 #ifdef PICTURE
 	fragColor *= near;
 	fragWithin = vec2(0.5 - 0.5 * corner.y, head ? 0.0 : 1.0);

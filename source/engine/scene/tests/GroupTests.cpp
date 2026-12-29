@@ -283,6 +283,7 @@ TEST_CASE("Groups: what a group may not have is refused, naming the group, the p
 	Fixture fixture;
 	fixture.Refuses("  - {id: r, sun: {}}\n", "Group 'groups/bad.yaml' placed as 'x': 'r' has a sun");
 	fixture.Refuses("  - {id: r, sky: {}}\n", "a sky");
+	fixture.Refuses("  - {id: r, haze: {}}\n", "a haze");
 	fixture.Refuses("  - {id: r, grade: {lut: grades/a.cube}}\n", "a colour grade");
 	fixture.Refuses("  - {id: r, exposure: {value: 9}}\n", "an exposure");
 	fixture.Refuses("  - {id: r, camera: {active: true}}\n", "the active camera");

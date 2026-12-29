@@ -7,6 +7,7 @@
 
 #include "draw.glsl"
 #include "frame.glsl"
+#include "hazed.glsl"
 #include "particles.glsl"
 #define HITS_ALONE
 #include "material_block.glsl"
@@ -41,6 +42,9 @@ layout(location = 4) flat out float fragWidth;
 // The frames it shows, and how much of the second.
 layout(location = 5) flat out uvec2 fragFrames;
 layout(location = 6) flat out float fragShare;
+// The veil before it (hazed.glsl), taken once for the whole of it: the light it adds, and what it lets through.
+layout(location = 7) flat out vec3 fragVeilLight;
+layout(location = 8) flat out vec3 fragVeilThrough;
 
 const vec2 kCorners[6] = vec2[6](
     vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 0.0), vec2(1.0, 1.0),
@@ -59,6 +63,8 @@ void main()
 	fragWidth = 0.0;
 	fragFrames = uvec2(0u);
 	fragShare = 0.0;
+	fragVeilLight = vec3(0.0);
+	fragVeilThrough = vec3(1.0);
 
 	Emitter emitter = emitters[draw.materialOffset];
 	uint slot = emitter.layering.x != 0.0 ? order[gl_InstanceIndex].y : uint(gl_InstanceIndex);
@@ -81,6 +87,12 @@ void main()
 	mat3 axes = mat3(emitter.frameToRender) * VolumeAxes(emitter.axis.xyz);
 	vec3 sides = width * vec3(1.0, MaterialParameterOf(material, kParticleVolume).z, 1.0);
 	vec3 centre = (emitter.frameToRender * vec4(particle.positionAge.xyz, 1.0)).xyz;
+	if (kHazed)
+	{
+		Veil veil = VeilTo(centre);
+		fragVeilLight = veil.light;
+		fragVeilThrough = veil.through;
+	}
 	float nearPlane = frame.clusterDepth.x * kPastNear;
 	vec2 least = vec2(1.0);
 	vec2 most = vec2(-1.0);

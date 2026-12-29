@@ -19,6 +19,7 @@
 
 #include "draw.glsl"
 #include "frame.glsl"
+#include "hazed.glsl"
 #ifdef LIGHT_ALONE
 #include "view.glsl"
 #else
@@ -40,6 +41,9 @@ layout(location = 0) in vec2 fragLocal;
 layout(location = 1) flat in vec2 fragExtent;
 layout(location = 2) flat in vec4 fragColor;
 layout(location = 3) in vec3 fragRenderPosition;
+// The veil before it (hazed.glsl), taken once for the whole of it: the light it adds, and what it lets through.
+layout(location = 12) flat in vec3 fragVeilLight;
+layout(location = 13) flat in vec3 fragVeilThrough;
 
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outThrough;
@@ -63,15 +67,25 @@ void main()
 #endif
 	float cover = fragColor.a * falloff;
 	vec3 light = Exposed(fragColor.rgb) * falloff;
+	if (kHazed)
+		light *= fragVeilThrough;
 	float laid = emitter.layering.z != 0.0 ? PassingLight(light) : LaidOver(light);
 #ifndef LIGHT_ALONE
 	if (emitter.albedo.a != 0.0)
 	{
 		vec3 scattered = emitter.albedo.rgb * ShadeVolume(fragRenderPosition) * cover;
+		if (kHazed)
+			scattered *= fragVeilThrough;
 		light += scattered;
 		laid += LaidOver(scattered);
 	}
 #endif
+	if (kHazed)
+	{
+		vec3 haze = Exposed(fragVeilLight) * cover;
+		light += haze;
+		laid += LaidOver(haze);
+	}
 	outColor = vec4(light, laid);
 	outThrough = vec4(vec3(1.0 - cover), 1.0);
 }

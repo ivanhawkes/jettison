@@ -36,6 +36,21 @@ struct GpuSky
 };
 static_assert(sizeof(GpuSky) == 80);
 
+// haze.glsl's Haze: the scene's haze, which PackHaze (render/Haze.h) fills.
+struct GpuHaze
+{
+	// rgb: its light in nits, a: its density a metre at its base, 0 for no haze.
+	alignas(16) glm::vec4 light{0.0f};
+
+	// xyz: how many of the heights it thins over a metre each way climbs, w: the camera's over its
+	// base.
+	alignas(16) glm::vec4 rise{0.0f};
+
+	// x: 1 in a frame with something in a body's air.
+	alignas(16) glm::vec4 air{0.0f};
+};
+static_assert(sizeof(GpuHaze) == 48);
+
 struct FrameUBO
 {
 	alignas(16) glm::mat4 view{1.0f};
@@ -119,8 +134,9 @@ struct FrameUBO
 	// xyz: what takes a place in the view's render space to the window's view's, which what all views
 	// share is in; 0 for that view.
 	alignas(16) glm::vec4 toShared{0.0f};
+	alignas(16) GpuHaze haze{};
 };
-static_assert(sizeof(FrameUBO) == 1904);
+static_assert(sizeof(FrameUBO) == 1952);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorLux) == 144);
@@ -147,6 +163,7 @@ static_assert(offsetof(FrameUBO, canopy) == 1808);
 static_assert(offsetof(FrameUBO, canopyBeside) == 1840);
 static_assert(offsetof(FrameUBO, meshletAhead) == 1856);
 static_assert(offsetof(FrameUBO, probes) == 1872);
+static_assert(offsetof(FrameUBO, haze) == 1904);
 
 // exposure.glsl's kMeterBins, and the pixels across and down that one of is metered.
 inline constexpr std::uint32_t kMeterBins = 256;
@@ -211,7 +228,8 @@ struct GpuAtmosphere
 	// x: Mie scattering, y: its extinction, z: its scale height, w: its anisotropy.
 	glm::vec4 mie{0.0f};
 
-	// x: the top's radius, y: 1 when there is an atmosphere.
+	// x: the top's radius, y: 1 when there is an atmosphere, z: in the frame's list, the draw's part of
+	// the object ID of the body's own surface, where its program lays its air over it, else 0.
 	glm::vec4 shell{0.0f};
 };
 static_assert(sizeof(GpuAtmosphere) == 64);

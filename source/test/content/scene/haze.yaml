@@ -1,0 +1,95 @@
+# The haze's bench (docs/rendering.md, "Haze", J134a): crates on the left, panes in the middle, of clear glass and of amber
+# by turns, and smoke on the right, each eight in a row running from 6 m before the camera to 52, into haze, on a floor
+# that is a mirror. The haze is thickest on the floor and thins by e every 5 m up.
+version: 3
+entities:
+  - id: sun
+    transform: {translation: [-6.0e10, 9.0e10, 8.0e10]}
+    sun: {color: [1, 0.95, 0.88], lux: 3400}
+  - id: sky
+    sky: {starLux: 0, stars: 0, seed: 11}
+  - id: haze
+    haze: {color: [170, 185, 210], density: 0.045, height: 5}
+  - id: floor
+    transform: {translation: [0, -0.5, -40], scale: [60, 0.5, 60]}
+    mesh: {shape: box, color: [0.35, 0.36, 0.38], material: materials/debug/mirror.material.yaml}
+  - id: middle
+    transform: {translation: [0, 0.7, 0]}
+  - id: camera
+    camera:
+      fov: 50
+      near: 0.1
+      active: true
+      orbit: {target: middle, distance: 9, yaw: 0, pitch: 0.13, minDistance: 1}
+  - id: crate-0
+    transform: {translation: [-3.68, 0.5, 3.0], rotation: [0, 0.5, 0], scale: [0.5, 0.5, 0.5]}
+    mesh: {shape: box, color: [0.75, 0.22, 0.1]}
+  - id: pane-0
+    transform: {translation: [-1.19, 0.6, 3.0], scale: [0.45, 0.6, 0.03]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/debug/lobe-transmission-tinted.material.yaml}
+  - id: smoke-0
+    transform: {translation: [3.68, 0, 3.0], rotation: [1.5707963, 0, 0]}
+    particles: {rate: 40, lifetime: 3, lifetimeJitter: 0.3, speed: 0.6, speedJitter: 0.3, spread: 0.12, radius: 0.1, size: [0.3, 0.8], color: [0, 0, 0, 0], colorEnd: [0, 0, 0, 0], opacity: 0.5, albedo: [0.2, 0.2, 0.22], capacity: 160, seed: 3, warm: true}
+  - id: crate-1
+    transform: {translation: [-3.47, 0.5, 0.8], rotation: [0, 0.5, 0], scale: [0.5, 0.5, 0.5]}
+    mesh: {shape: box, color: [0.75, 0.22, 0.1]}
+  - id: pane-1
+    transform: {translation: [-0.51, 0.6, 0.8], scale: [0.45, 0.6, 0.03]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/debug/haze-pane.material.yaml}
+  - id: smoke-1
+    transform: {translation: [3.77, 0, 0.8], rotation: [1.5707963, 0, 0]}
+    particles: {rate: 40, lifetime: 3, lifetimeJitter: 0.3, speed: 0.6, speedJitter: 0.3, spread: 0.12, radius: 0.1, size: [0.3, 0.8], color: [0, 0, 0, 0], colorEnd: [0, 0, 0, 0], opacity: 0.5, albedo: [0.2, 0.2, 0.22], capacity: 160, seed: 4, warm: true}
+  - id: crate-2
+    transform: {translation: [-3.18, 0.5, -2.1], rotation: [0, 0.5, 0], scale: [0.5, 0.5, 0.5]}
+    mesh: {shape: box, color: [0.75, 0.22, 0.1]}
+  - id: pane-2
+    transform: {translation: [0.42, 0.6, -2.1], scale: [0.45, 0.6, 0.03]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/debug/lobe-transmission-tinted.material.yaml}
+  - id: smoke-2
+    transform: {translation: [3.88, 0, -2.1], rotation: [1.5707963, 0, 0]}
+    particles: {rate: 40, lifetime: 3, lifetimeJitter: 0.3, speed: 0.6, speedJitter: 0.3, spread: 0.12, radius: 0.1, size: [0.3, 0.8], color: [0, 0, 0, 0], colorEnd: [0, 0, 0, 0], opacity: 0.5, albedo: [0.2, 0.2, 0.22], capacity: 160, seed: 5, warm: true}
+  - id: crate-3
+    transform: {translation: [-2.79, 0.5, -6.1], rotation: [0, 0.5, 0], scale: [0.5, 0.5, 0.5]}
+    mesh: {shape: box, color: [0.75, 0.22, 0.1]}
+  - id: pane-3
+    transform: {translation: [1.69, 0.6, -6.1], scale: [0.45, 0.6, 0.03]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/debug/haze-pane.material.yaml}
+  - id: smoke-3
+    transform: {translation: [4.04, 0, -6.1], rotation: [1.5707963, 0, 0]}
+    particles: {rate: 40, lifetime: 3, lifetimeJitter: 0.3, speed: 0.6, speedJitter: 0.3, spread: 0.12, radius: 0.1, size: [0.3, 0.8], color: [0, 0, 0, 0], colorEnd: [0, 0, 0, 0], opacity: 0.5, albedo: [0.2, 0.2, 0.22], capacity: 160, seed: 6, warm: true}
+  - id: crate-4
+    transform: {translation: [-2.26, 0.5, -11.5], rotation: [0, 0.5, 0], scale: [0.5, 0.5, 0.5]}
+    mesh: {shape: box, color: [0.75, 0.22, 0.1]}
+  - id: pane-4
+    transform: {translation: [3.42, 0.6, -11.5], scale: [0.45, 0.6, 0.03]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/debug/lobe-transmission-tinted.material.yaml}
+  - id: smoke-4
+    transform: {translation: [4.26, 0, -11.5], rotation: [1.5707963, 0, 0]}
+    particles: {rate: 40, lifetime: 3, lifetimeJitter: 0.3, speed: 0.6, speedJitter: 0.3, spread: 0.12, radius: 0.1, size: [0.3, 0.8], color: [0, 0, 0, 0], colorEnd: [0, 0, 0, 0], opacity: 0.5, albedo: [0.2, 0.2, 0.22], capacity: 160, seed: 7, warm: true}
+  - id: crate-5
+    transform: {translation: [-1.54, 0.5, -18.9], rotation: [0, 0.5, 0], scale: [0.5, 0.5, 0.5]}
+    mesh: {shape: box, color: [0.75, 0.22, 0.1]}
+  - id: pane-5
+    transform: {translation: [5.76, 0.6, -18.9], scale: [0.45, 0.6, 0.03]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/debug/haze-pane.material.yaml}
+  - id: smoke-5
+    transform: {translation: [4.55, 0, -18.9], rotation: [1.5707963, 0, 0]}
+    particles: {rate: 40, lifetime: 3, lifetimeJitter: 0.3, speed: 0.6, speedJitter: 0.3, spread: 0.12, radius: 0.1, size: [0.3, 0.8], color: [0, 0, 0, 0], colorEnd: [0, 0, 0, 0], opacity: 0.5, albedo: [0.2, 0.2, 0.22], capacity: 160, seed: 8, warm: true}
+  - id: crate-6
+    transform: {translation: [-0.55, 0.5, -29.0], rotation: [0, 0.5, 0], scale: [0.5, 0.5, 0.5]}
+    mesh: {shape: box, color: [0.75, 0.22, 0.1]}
+  - id: pane-6
+    transform: {translation: [8.95, 0.6, -29.0], scale: [0.45, 0.6, 0.03]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/debug/lobe-transmission-tinted.material.yaml}
+  - id: smoke-6
+    transform: {translation: [4.95, 0, -29.0], rotation: [1.5707963, 0, 0]}
+    particles: {rate: 40, lifetime: 3, lifetimeJitter: 0.3, speed: 0.6, speedJitter: 0.3, spread: 0.12, radius: 0.1, size: [0.3, 0.8], color: [0, 0, 0, 0], colorEnd: [0, 0, 0, 0], opacity: 0.5, albedo: [0.2, 0.2, 0.22], capacity: 160, seed: 9, warm: true}
+  - id: crate-7
+    transform: {translation: [0.78, 0.5, -42.6], rotation: [0, 0.5, 0], scale: [0.5, 0.5, 0.5]}
+    mesh: {shape: box, color: [0.75, 0.22, 0.1]}
+  - id: pane-7
+    transform: {translation: [13.28, 0.6, -42.6], scale: [0.45, 0.6, 0.03]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/debug/haze-pane.material.yaml}
+  - id: smoke-7
+    transform: {translation: [5.50, 0, -42.6], rotation: [1.5707963, 0, 0]}
+    particles: {rate: 40, lifetime: 3, lifetimeJitter: 0.3, speed: 0.6, speedJitter: 0.3, spread: 0.12, radius: 0.1, size: [0.3, 0.8], color: [0, 0, 0, 0], colorEnd: [0, 0, 0, 0], opacity: 0.5, albedo: [0.2, 0.2, 0.22], capacity: 160, seed: 10, warm: true}

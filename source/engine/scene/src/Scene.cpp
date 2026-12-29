@@ -244,6 +244,7 @@ struct EntityRecord
 	std::optional<CameraRecord> camera;
 	std::optional<SunComponent> sun;
 	std::optional<SkyRecord> sky;
+	std::optional<HazeComponent> haze;
 	std::optional<ColourGradeComponent> grade;
 	std::optional<ExposureComponent> exposure;
 	std::optional<BodyComponent> body;
@@ -372,6 +373,10 @@ void RegisterTypes()
 		    .Field<&SkyRecord::band>("band", kSaved)
 		    .Field<&SkyRecord::nebula>("nebula", kSaved);
 		RegisterType<BodyComponent>("Scene.Body").Field<&BodyComponent::name>("body", kSaved);
+		RegisterType<HazeComponent>("Scene.Haze")
+		    .Field<&HazeComponent::color>("color", kSaved)
+		    .Field<&HazeComponent::density>("density", kSaved)
+		    .Field<&HazeComponent::height>("height", kSaved);
 		RegisterType<AtmosphereComponent>("Scene.Atmosphere")
 		    .Field<&AtmosphereComponent::height>("height", kSaved)
 		    .Field<&AtmosphereComponent::rayleigh>("rayleigh", kSaved)
@@ -513,6 +518,7 @@ void RegisterTypes()
 		    .Field<&EntityRecord::camera>("camera", kSaved)
 		    .Field<&EntityRecord::sun>("sun", kSaved)
 		    .Field<&EntityRecord::sky>("sky", kSaved)
+		    .Field<&EntityRecord::haze>("haze", kSaved)
 		    .Field<&EntityRecord::grade>("grade", kSaved)
 		    .Field<&EntityRecord::exposure>("exposure", kSaved)
 		    .Field<&EntityRecord::body>("body", kSaved)
@@ -774,6 +780,15 @@ void CheckSky(const SkyRecord &sky, const std::string &id)
 }
 
 
+void CheckHaze(const HazeComponent &haze, const std::string &id)
+{
+	const auto refused = [](float value) { return !(value >= 0.0f) || !std::isfinite(value); };
+	if (refused(haze.color.x) || refused(haze.color.y) || refused(haze.color.z) ||
+	    refused(haze.density) || refused(haze.height))
+		Refuse("A haze's colour, density and height cannot be negative, and must be finite: " + id);
+}
+
+
 void CheckAtmosphere(const AtmosphereComponent &atmosphere, const std::string &id)
 {
 	const glm::vec3 &rayleigh = atmosphere.rayleigh;
@@ -975,6 +990,7 @@ void Validate(const SceneDocument &document)
 	std::size_t airs = 0;
 	std::size_t soundRanks = 0;
 	std::size_t skies = 0;
+	std::size_t hazes = 0;
 	std::size_t grades = 0;
 	std::size_t exposures = 0;
 	for (const EntityRecord &entity : document.entities)
@@ -1043,6 +1059,12 @@ void Validate(const SceneDocument &document)
 			CheckSky(*entity.sky, id);
 			if (++skies > 1)
 				Refuse("A scene can have only one sky");
+		}
+		if (entity.haze)
+		{
+			CheckHaze(*entity.haze, id);
+			if (++hazes > 1)
+				Refuse("A scene can have only one haze");
 		}
 		if (entity.exposure)
 		{
@@ -1391,6 +1413,7 @@ void CheckHasNoneOfTheScenes(const EntityRecord &entity)
 {
 	const char *what = entity.sun                               ? "a sun"
 	                   : entity.sky                             ? "a sky"
+	                   : entity.haze                            ? "a haze"
 	                   : entity.grade                           ? "a colour grade"
 	                   : entity.exposure                        ? "an exposure"
 	                   : entity.air                             ? "the air"
@@ -1696,11 +1719,12 @@ bool IsPlain(const EntityRecord &record)
 	return record.parent && mesh && !mesh->model.value_or("").empty() && !mesh->shape && !mesh->color &&
 	       !mesh->innerRadius && !mesh->material && !mesh->emissiveScale && !mesh->glowsWith &&
 	       scale.x * scale.y * scale.z > 0.0f && !record.layer && !record.camera && !record.sun &&
-	       !record.sky && !record.grade && !record.exposure && !record.body && !record.atmosphere &&
-	       !record.rings && !record.light && !record.room && !record.probes && !record.door &&
-	       !record.decal && !record.air && !record.soundRanks && !record.structure && !record.outline &&
-	       !record.mask && !record.particles && !record.forceField && !record.transformAnimation &&
-	       !record.animation && !record.clip && !record.control && !record.group && !record.changes;
+	       !record.sky && !record.haze && !record.grade && !record.exposure && !record.body &&
+	       !record.atmosphere && !record.rings && !record.light && !record.room && !record.probes &&
+	       !record.door && !record.decal && !record.air && !record.soundRanks && !record.structure &&
+	       !record.outline && !record.mask && !record.particles && !record.forceField &&
+	       !record.transformAnimation && !record.animation && !record.clip && !record.control &&
+	       !record.group && !record.changes;
 }
 
 
@@ -1765,11 +1789,11 @@ void StripAuthored(entt::registry &registry, entt::entity entity)
 	    SceneEntityId, TransformComponent, LayerComponent, CameraComponent, OrbitCameraComponent,
 	    LightComponent, RoomComponent, ProbeVolumeComponent, DoorComponent, DecalComponent,
 	    AirComponent, SoundRanksComponent, StructureComponent, OutlineComponent, MaskComponent,
-	    SunComponent, SkyComponent, ColourGradeComponent, BodyComponent, AtmosphereComponent,
-	    RingsComponent, RigComponent, MeshComponent, ParticleEmitterComponent, ForceFieldComponent,
-	    RotationAnimationComponent, AnimationPlayerComponent, Animation::AnimationControlComponent,
-	    ClipPlayerComponent, ParentComponent, Animation::SkeletonComponent,
-	    Animation::ControlRigComponent>(entity);
+	    SunComponent, SkyComponent, HazeComponent, ColourGradeComponent, BodyComponent,
+	    AtmosphereComponent, RingsComponent, RigComponent, MeshComponent, ParticleEmitterComponent,
+	    ForceFieldComponent, RotationAnimationComponent, AnimationPlayerComponent,
+	    Animation::AnimationControlComponent, ClipPlayerComponent, ParentComponent,
+	    Animation::SkeletonComponent, Animation::ControlRigComponent>(entity);
 }
 
 
@@ -2061,6 +2085,8 @@ bool Scene::Make(File &file, std::size_t &steps)
 				m_registry.emplace<SunComponent>(entity, *record.sun);
 			if (record.sky)
 				m_registry.emplace<SkyComponent>(entity, ToComponent(*record.sky));
+			if (record.haze)
+				m_registry.emplace<HazeComponent>(entity, *record.haze);
 			if (record.grade)
 				m_registry.emplace<ColourGradeComponent>(entity, *record.grade);
 			if (record.exposure)
@@ -2489,6 +2515,8 @@ Scene::File Scene::Records() const
 			record.sun = *sun;
 		if (const auto *sky = m_registry.try_get<SkyComponent>(entity))
 			record.sky = ToRecord(*sky);
+		if (const auto *haze = m_registry.try_get<HazeComponent>(entity))
+			record.haze = *haze;
 		if (const auto *grade = m_registry.try_get<ColourGradeComponent>(entity))
 			record.grade = *grade;
 		if (const auto *exposure = m_registry.try_get<ExposureComponent>(entity))

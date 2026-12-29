@@ -966,6 +966,17 @@ class Renderer : private GradeTables
 
 	void RecordClusterDecals(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
+	// RendererHaze.cpp: the scene's haze and whether anything stands in a body's air, once the bodies
+	// are written and the sun is known; and the pass that lays both over the opaque surfaces.
+	void PlanHaze(
+	    FrameUBO &constants, const entt::registry &registry, const CameraView &camera,
+	    const std::vector<SceneDrawCommand> &draws);
+
+	void RecordHaze(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
+
+	// Whether a draw's program lays its body's air over it (ProgramDefinition::ownAir).
+	bool LaysOwnAir(std::size_t draw) const;
+
 	void RecordClusterReadback(ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 	void RecordMeshletReadback(ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
@@ -1309,6 +1320,7 @@ class Renderer : private GradeTables
 	PipelineRef m_glossyBlurAcrossPipeline;
 	PipelineRef m_glossyBlurPipeline;
 	PipelineRef m_glossyBlurBetweenPipeline;
+	PipelineRef m_hazePipeline;
 	PipelineRef m_temporalDepthsPipeline;
 	PipelineRef m_exposurePipeline;
 	PipelineRef m_meterPipeline;
@@ -1641,6 +1653,7 @@ class Renderer : private GradeTables
 	uint32_t m_glossyHistoryPass{kNoPass};
 	uint32_t m_glossyBlurAcrossPass{kNoPass};
 	uint32_t m_glossyBlurPass{kNoPass};
+	uint32_t m_hazePass{kNoPass};
 	uint32_t m_depthOfFieldPass{0};
 	uint32_t m_viewsPass{0};
 	uint32_t m_viewOutputPass{0};
@@ -1690,6 +1703,10 @@ class Renderer : private GradeTables
 	std::vector<ViewState *> m_drawnViews;
 	std::vector<std::pair<std::uint64_t, std::unique_ptr<ViewState>>> m_retiredViews;
 	bool m_viewsRefused{false};
+
+	// Whether any view has had something in a body's air, from when the pipelines have the code for it
+	// (kFitsAir).
+	bool m_seesAir{false};
 
 	// The most cameras that draw onto screens at once; and how early a picture may be, in seconds, so
 	// that a rate that divides the frame's is not kept a frame longer by its rounding.

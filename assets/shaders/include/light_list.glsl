@@ -6,6 +6,7 @@
 #define JETTISON_LIGHT_LIST_GLSL
 
 #include "clusters.glsl"
+#include "fits.glsl"
 #include "light_shapes.glsl"
 #include "texture_table.glsl"
 
@@ -34,14 +35,6 @@ uint ClusterLight(uvec2 entry, uint index)
 {
 	return entry.y == kClusterAllLights ? index : lightIndices[entry.x + index];
 }
-
-// What the pipeline knows of besides plain lights, nothing until a scene has any (PipelineCache::FitLights): lights with a
-// shape or a picture, probes, and decals. The code for them takes registers from every pixel, and would have one a plain lamp
-// lights cost a third more.
-const uint kFitsShapes = 1u << 0u;
-const uint kFitsProbes = 1u << 1u;
-const uint kFitsDecals = 1u << 2u;
-layout(constant_id = 5) const uint kFitsLights = kFitsShapes | kFitsProbes | kFitsDecals;
 
 // A light's shape, kShapeNone for all while none is known of.
 uint ShapeOf(Light light)

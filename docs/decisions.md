@@ -655,6 +655,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 ## Rendering
 
+- **Haze is a closed form asked for by whatever is seen through it, and one pass over the opaque surfaces** (2026-12-29, J134a). Its density falls off by
+  height exponentially, which a straight way integrates exactly. What covers part of what is behind it adds that part of its haze, so no draw's order
+  changes. It is in nits of its own, not lit by the sun, until fog is lit ([J134b](kanban/01-to-do/rendering/p4-ft-j134b-light-shafts-in-fog.md)). Rejected:
+  haze in each surface's own shader, which the glossy reflections laid over them after would shine through; a grid, which the closed form has no need of.
+  [Rendering](rendering.md#haze)
+- **A body's air is over what stands in it by the same function, with half the samples** (2026-12-29, J134a; 4 is a best guess from measurements, open to change).
+  The `planet` program goes on laying its own over itself, with its descriptor saying so, since its clouds and rings are in the same sum. A frame
+  is looked at for anything in the air by the draws alone, so from orbit nothing is paid.
 - **A second view is a camera that draws onto a screen, cheap unless told otherwise** (2026-12-29, J146). A material, a mirror and a panel
   already show screens, so a view needs no target of its own kind, and a view of a view shows the last picture for nothing. It goes by a rate
   on the presentation's clock and not by a count of frames, which would draw more the faster the machine; one of them a frame, since two in the

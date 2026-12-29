@@ -74,6 +74,7 @@ enum PostSet : std::uint32_t
 	kPostGlossyHistory,
 	kPostGlossyBlurAcross,
 	kPostGlossyBlur,
+	kPostHaze,
 	kPostDepthOfField,
 	kPostOutput,
 	kPostSetCount
@@ -365,6 +366,11 @@ struct ViewState
 	// The same of the glossy reflections, which a frame that draws nothing with one has not either.
 	bool frameGlossy{false};
 	bool lastGlossy{false};
+
+	// Whether the frame shows any haze (docs/rendering.md, "Haze"), the scene's or a body's air over
+	// what stands in it; and whether it has the second.
+	bool frameHaze{false};
+	bool frameAir{false};
 
 	// This frame's view, each draw's level of detail and the planets that hide what is behind them;
 	// the batches the view and each cascade draw, whose instances are runs of the frame's instance

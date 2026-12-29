@@ -31,6 +31,7 @@ jettison_add_module(render
 		include/jettison/render/FrameData.h
 		include/jettison/render/FrameStats.h
 		include/jettison/render/GeometryBudget.h
+		include/jettison/render/Haze.h
 		include/jettison/render/IRenderer.h
 		include/jettison/render/Mesh.h
 		include/jettison/render/MeshletCull.h
@@ -66,6 +67,7 @@ jettison_add_module(render
 		src/GeometryBudget.cpp
 		src/GradeBlend.cpp
 		src/GradeBlend.h
+		src/Haze.cpp
 		src/MeshletCull.cpp
 		src/MeshletResidency.cpp
 		src/Overlay.cpp
@@ -130,6 +132,7 @@ jettison_add_module(render
 		src/vulkan/RayScene.h
 		src/vulkan/Renderer.cpp
 		src/vulkan/RendererDecals.cpp
+		src/vulkan/RendererHaze.cpp
 		src/vulkan/RendererRecording.cpp
 		src/vulkan/Renderer.h
 		src/vulkan/SceneDraws.cpp
@@ -175,6 +178,7 @@ jettison_add_module(render
 		tests/GlossyReflectionTests.cpp
 		tests/GpuProfilerTests.cpp
 		tests/GradeBlendTests.cpp
+		tests/HazeTests.cpp
 		tests/InjectedResultTests.cpp
 		tests/LightShapeTests.cpp
 		tests/DrawBatchTests.cpp
@@ -213,6 +217,7 @@ jettison_add_module(render
 	# The cases that draw whole frames, those of an effect with a history many of them.
 	TEST_PARTS
 		frames "Display state:*,Lights:*,Reflections:*,Screens:*,Views:*"
+		haze "Haze:*"
 		glossy "Glossy reflections:*"
 		glossy_lights "Glossy reflections of a light:*"
 		glossy_over_time "Glossy reflections over time:*"

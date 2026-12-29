@@ -254,6 +254,15 @@ so a trunk stops a vehicle and its branches do not. They are drawn from one enti
 build/clang-release/source/samples/ground/ground --run 'wood on' --run 'sequence wood'
 ```
 
+### The mist
+
+`mist on` has a morning's [mist](rendering.md#haze) lie on the ground, thinning by e every 6 m up from the level ground, and `mist off` takes it away. It is off until it is asked for,
+the scene's alone and in no save.
+
+```bash
+build/clang-release/source/samples/ground/ground --run 'mist on' --run 'sequence road'
+```
+
 ### Walkers
 
 The walker of the stroll goes by the clock alone. The console's `ramblers on` sends twenty more from the start by a
@@ -284,7 +293,7 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
 | `Register` | As the shell is made: the game's input actions, and what it listens for | The rover's keys and pad, and the lamp that answers the lander's landing |
-| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate`, `trailer` and `wood`, and `board`, `players` and `drive`, the vehicles |
+| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate`, `trailer`, `wood` and `mist`, and `board`, `players` and `drive`, the vehicles |
 | `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the vehicles' wheels are, the lander's landing and its lamp, and the engine of the one driven, before the shell's sound |
 | `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the vehicles', the walker's, the lander's, the cones', the gate's and any trailer's proxies and draws the proving ground and any wood, takes the drive context |
 | `Loaded` | A save loaded into the world | [Mends](persistence.md#a-save-and-a-changed-level) the walker's steps, named content, to what the sample has now; finds the vehicles, the walker and the lander again and takes their saved controls as the last sent |

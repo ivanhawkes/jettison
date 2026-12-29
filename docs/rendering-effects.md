@@ -118,8 +118,7 @@ fade sheet (`models/props/fade-sheet.glb`), its colour set's alpha falling from 
 and the generated face with its wrinkles at half its alpha. `blend-wrinkles` is the same in the
 wrinkles debug view, whose weights a blended surface covers its alpha with as it does its light.
 
-A planet's air is not drawn over a transparent draw, as it is not over an opaque mesh
-([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)).
+A scene's haze and a planet's air are over a transparent draw as they are over an opaque one ([haze](rendering.md#haze)).
 
 ### Refraction
 

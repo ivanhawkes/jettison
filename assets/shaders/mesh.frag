@@ -13,6 +13,7 @@
 #include "eye.glsl"
 #include "fade_in.glsl"
 #include "frame.glsl"
+#include "hazed.glsl"
 #include "material.glsl"
 #include "normal_map.glsl"
 #ifdef RAY_QUERY
@@ -213,6 +214,17 @@ vec4 SampleTriplanar(uint slot, vec3 position, vec3 weights)
 #endif
 
 #ifndef TRIPLANAR
+// The veil before a surface drawn over the opaque ones, which the pass over those is behind.
+Veil veil = Veil(vec3(0.0), vec3(1.0));
+bool Veils()
+{
+#ifdef GLOSSY
+	return false;
+#else
+	return kHazed && (kVariants & (kLobeTransmission | kVariantAlphaBlend)) != 0u;
+#endif
+}
+
 vec4 LobeTexture(uint slot)
 {
 	return MaterialTexture(slot, MaterialTexCoord(slot));
@@ -220,14 +232,18 @@ vec4 LobeTexture(uint slot)
 
 // The opaque copy where a render-space point falls on the screen, at the level the glTF Sample Viewer
 // reads for a roughness: the copy's width in levels times the roughness the IOR leaves the light let
-// through (TransmissionRoughness). In nits, as the light it is added to is: the copy is of what is exposed.
+// through (TransmissionRoughness). In nits, as the light it is added to is: the copy is of what is exposed. What lies
+// before the surface is taken off it, to be laid over all the surface shows.
 vec3 OpaqueBehind(vec3 renderPosition, float roughness, float ior)
 {
 	vec4 clip = frame.projection * frame.view * vec4(renderPosition, 1.0);
 	vec2 coordinate = clamp(clip.xy / clip.w * 0.5 + 0.5, vec2(0.0), vec2(1.0));
 	float level =
 	    log2(float(textureSize(opaqueCopy, 0).x)) * TransmissionRoughness(roughness, ior);
-	return textureLod(opaqueCopy, coordinate, level).rgb / exposure.scale;
+	vec3 behind = textureLod(opaqueCopy, coordinate, level).rgb / exposure.scale;
+	if (Veils())
+		behind = max(behind - veil.light, vec3(0.0)) / max(veil.through, vec3(kLeastVeilThrough));
+	return behind;
 }
 
 // The principled lobes this variant is built with, from the material's parameters and maps, over
@@ -472,6 +488,8 @@ void main()
 		if (shows == 0.0)
 			discard;
 	}
+	if (Veils())
+		veil = VeilTo(renderPosition);
 #endif
 #ifdef GROUND
 	GroundSurface ground = GroundSeen(
@@ -714,11 +732,18 @@ void main()
 	if ((kVariants & kVariantAlphaBlend) != 0u)
 	{
 		float coverage = clamp(albedo.a, 0.0, 1.0);
-		outColor = vec4(colour * coverage, LaidOver(colour * coverage));
+		vec3 light = colour * coverage;
+		if (Veils())
+			light = Hazed(veil, light, vec3(1.0 - coverage));
+		outColor = vec4(light, LaidOver(light));
 		outThrough = vec4(vec3(1.0 - coverage), 1.0);
 		return;
 	}
 #endif
+#endif
+#ifndef TRIPLANAR
+	if (Veils())
+		colour = Hazed(veil, colour, vec3(0.0));
 #endif
 #ifdef GLOSSY
 	outGlossyPixel = glossyPixel;

@@ -73,6 +73,12 @@ constexpr std::string_view kSaveDetail = "ground";
 // How many drive with the console's players 2.
 constexpr std::size_t kPlayers = 2;
 
+// The mist's light in nits, near the sky's by the horizon; the share it stops a metre on the level
+// ground; and the metres it thins by e over.
+constexpr glm::vec3 kMistLight{420.0f, 450.0f, 490.0f};
+constexpr float kMistDensity = 0.02f;
+constexpr float kMistHeight = 6.0f;
+
 // How often ground that has been edited is looked for, in seconds.
 constexpr double kWatchSeconds = 0.5;
 
@@ -137,6 +143,19 @@ entt::entity Draw(
 	mesh.color = colour;
 	scene.emplace<Scene::MeshComponent>(part, std::move(mesh));
 	return part;
+}
+
+
+// The morning's mist (docs/sample-game.md, "The mist"), thickest on the level ground.
+entt::entity DrawMist(entt::registry &scene)
+{
+	const entt::entity mist = scene.create();
+	scene.emplace<Scene::BuiltComponent>(mist);
+	scene.emplace<Scene::TransformComponent>(mist);
+	scene.emplace<Scene::HazeComponent>(
+	    mist,
+	    Scene::HazeComponent{.color = kMistLight, .density = kMistDensity, .height = kMistHeight});
+	return mist;
 }
 
 
@@ -406,6 +425,16 @@ void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    if (arguments.size() != 1 || (arguments[0] != "on" && arguments[0] != "off"))
 			    throw std::invalid_argument{"takes on or off"};
 		    shell.World().Commands().Push(GrowWood{arguments[0] == "on"});
+	    });
+	console.RegisterCommand(
+	    "mist", "Has a morning's mist lie on the ground, or takes it away: mist on|off",
+	    [this, &shell](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() != 1 || (arguments[0] != "on" && arguments[0] != "off"))
+			    throw std::invalid_argument{"takes on or off"};
+		    if (m_mist != entt::null)
+			    shell.Scene().Destroy(m_mist);
+		    m_mist = arguments[0] == "on" ? DrawMist(shell.Scene().Registry()) : entt::null;
 	    });
 	console.RegisterCommand(
 	    "ramblers",
@@ -730,6 +759,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 	KeepTrailer(shell);
 	m_woodDrawn = entt::null;
 	KeepWood(shell);
+	m_mist = entt::null;
 	m_ramblers.clear();
 	KeepRamblers(shell);
 	m_vehicles.clear();

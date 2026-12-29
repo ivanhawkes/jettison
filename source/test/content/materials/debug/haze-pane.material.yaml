@@ -1,0 +1,10 @@
+# The haze bench's blended pane (scene/haze.yaml): amber, covering half of what is behind it.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.9, 0.5, 0.12, 0.5]
+  - name: metallicRoughness
+    value: [0, 0.3, 0, 0]
+  - name: alphaBlend
+    value: [1, 0, 0, 0]

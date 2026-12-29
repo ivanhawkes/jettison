@@ -26,6 +26,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/glossy_change.frag
 	shaders/glossy_history.frag
 	shaders/glossy_rays.frag
+	shaders/haze.frag
 	shaders/imgui.frag
 	shaders/particle.vert
 	shaders/particle.frag
@@ -255,7 +256,7 @@ foreach(program IN ITEMS output output_mean frame_mean sky sky_capture atmospher
 		prefilter_irradiance ssao ssao_rays ssao_blur bloom_down bloom_up outline_seed outline_flood outlines
 		depth_of_field overlay_filter rays_view screen_picture outlines_motion temporal shadow_rays shadow_change
 		shadow_history shadow_blur shadow_rays_lamp shadow_history_lamp shadow_blur_lamp glossy_change
-		glossy_history glossy_blur glossy_blur_between glossy_rays)
+		glossy_history glossy_blur glossy_blur_between glossy_rays haze)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/fullscreen.vert OUTPUT shaders/${program}.vert)
 endforeach()

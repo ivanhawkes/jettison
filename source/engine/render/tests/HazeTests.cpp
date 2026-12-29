@@ -1,0 +1,406 @@
+// haze.glsl compiled as C++ (render/Haze.h) against sums over many small steps in double precision, and
+// against what the renderer draws of a haze over each kind of thing that is seen through it.
+
+#include <doctest/doctest.h>
+
+#include <glm/gtc/color_space.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <cmath>
+#include <string>
+#include <vector>
+
+#include <jettison/render/Atmosphere.h>
+#include <jettison/render/Haze.h>
+
+#include "Stage.h"
+
+using namespace Jettison;
+using namespace Jettison::Render;
+
+namespace
+{
+constexpr double kEarthRadius = 6.371e6;
+
+
+// The share let through a haze by many steps, from a place given over its base and up its own way.
+double ThroughBySteps(const Scene::HazeComponent &haze, double height, double rise, double distance)
+{
+	constexpr int kSteps = 200'000;
+	double thickness = 0.0;
+	for (int step = 0; step < kSteps; ++step)
+	{
+		const double at = height + rise * distance * (step + 0.5) / kSteps;
+		thickness += haze.height > 0.0f ? std::exp(-at / haze.height) : 1.0;
+	}
+	return std::exp(-haze.density * thickness * distance / kSteps);
+}
+
+
+glm::dmat4 At(const glm::dvec3 &place)
+{
+	return glm::translate(glm::dmat4{1.0}, place);
+}
+
+
+// The stage in linear light, with nothing on it but what a case puts there.
+class HazeStage : public Stage
+{
+  public:
+	explicit HazeStage(const PathSettings &paths = {.rayShadows = false}) : Stage{Options(paths), 1}
+	{
+		if (!pRenderer)
+			return;
+		pRenderer->SetFadeInSeconds(0.0f);
+		pRenderer->SetDebugView(DebugView::Linear);
+		scene.Registry().destroy(box);
+	}
+
+	static RendererOptions Options(const PathSettings &paths)
+	{
+		RendererOptions options = StageOptions();
+		options.ambientOcclusion = false;
+		options.paths = paths;
+		return options;
+	}
+
+	std::string Material(const std::string &name, const std::string &text)
+	{
+		std::string path = "materials/" + name + ".material.yaml";
+		Put("base/" + path, "version: 1\nprogram: " + text);
+		return path;
+	}
+
+	std::string Glow(const std::string &name, int nits)
+	{
+		return Material(
+		    name,
+		    "unlit\nparameters:\n  - {name: color, value: [1, 1, 1, " + std::to_string(nits) + "]}\n");
+	}
+
+	entt::entity Box(const glm::dvec3 &centre, const glm::dvec3 &half, std::string material)
+	{
+		entt::registry &registry = scene.Registry();
+		const entt::entity entity = registry.create();
+		auto &mesh = registry.emplace<Scene::MeshComponent>(entity);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material = std::move(material);
+		registry.emplace<Scene::WorldTransformComponent>(entity).matrix = glm::scale(At(centre), half);
+		return entity;
+	}
+
+	entt::entity Haze(const Scene::HazeComponent &haze, const glm::dmat4 &world)
+	{
+		const entt::entity entity = scene.Registry().create();
+		scene.Registry().emplace<Scene::HazeComponent>(entity, haze);
+		scene.Registry().emplace<Scene::WorldTransformComponent>(entity).matrix = world;
+		return entity;
+	}
+
+	// As the frame has it, in steps of its 8 bits.
+	static glm::vec3 LightAt(const TextureData &frame, std::uint32_t x, std::uint32_t y)
+	{
+		return {Channel(frame, x, y, 0), Channel(frame, x, y, 1), Channel(frame, x, y, 2)};
+	}
+
+	static std::uint32_t Column(double across, double away)
+	{
+		return static_cast<std::uint32_t>(320.0 + across * kFocal / away);
+	}
+
+	// The way through a pixel's middle, as long as it takes to go a metre ahead.
+	static glm::dvec3 WayOf(std::uint32_t x, std::uint32_t y)
+	{
+		return {(x + 0.5 - 320.0) / kFocal, (180.0 - y - 0.5) / kFocal, -1.0};
+	}
+};
+
+
+// Within two steps of a light given in the display's whites, thousands of nits.
+void CheckNear(const glm::vec3 &shown, const glm::vec3 &expected)
+{
+	for (int channel = 0; channel < 3; ++channel)
+	{
+		CAPTURE(channel);
+		CHECK(std::abs(shown[channel] - 255.0f * glm::convertLinearToSRGB(expected)[channel]) <= 2.0f);
+	}
+}
+} // namespace
+
+
+TEST_CASE("Haze: what a way lets through is what many small steps of it do")
+{
+	const glm::dvec3 camera{3.0e6, 40.0, -2.0e6};
+	for (const float height : {0.0f, 2.0f, 60.0f, 9000.0f})
+		for (const double over : {-20.0, 0.0, 3.0, 400.0})
+			for (const double degrees : {-90.0, -4.0, -0.01, 0.0, 0.002, 1.0, 35.0, 90.0})
+				for (const double distance : {0.5, 30.0, 2500.0})
+				{
+					CAPTURE(height);
+					CAPTURE(over);
+					CAPTURE(degrees);
+					CAPTURE(distance);
+					const Scene::HazeComponent haze{
+					    .color = {100.0f, 200.0f, 300.0f}, .density = 0.004f, .height = height};
+					const GpuHaze packed =
+					    PackHaze(haze, At(camera - glm::dvec3{0.0, over, 0.0}), camera);
+					const double angle = glm::radians(degrees);
+					const glm::vec3 way{std::cos(angle), std::sin(angle), 0.0f};
+					const HazeSample seen = HazeAlong(packed, glm::vec3{0.0f}, way, float(distance));
+					const double through = ThroughBySteps(haze, over, std::sin(angle), distance);
+					CHECK(std::abs(seen.through.g - through) < 1e-4);
+					CHECK(
+					    seen.light.b ==
+					    doctest::Approx(300.0 * (1.0 - through)).epsilon(0.001).scale(1.0));
+
+					// From elsewhere, and in two parts, it is the same.
+					const glm::vec3 half = way * float(distance * 0.5);
+					const HazeSample near = HazeAlong(packed, {}, way, float(distance * 0.5));
+					const HazeSample far = HazeAlong(packed, half, way, float(distance * 0.5));
+					CHECK(std::abs(near.through.g * far.through.g - through) < 1e-4);
+				}
+}
+
+
+TEST_CASE(
+    "Haze: its height is its entity's, and the sky is seen over a low one and not through one level")
+{
+	const Scene::HazeComponent mist{.density = 0.05f, .height = 4.0f};
+	const glm::dmat4 tilted = glm::rotate(At({0.0, -2.0, 0.0}), glm::radians(90.0), {0.0, 0.0, 1.0});
+	constexpr float kSky = 1.0e9f;
+
+	// Its Y is the world's -X.
+	const GpuHaze packed = PackHaze(mist, tilted, {0.0, 0.0, 0.0});
+	CHECK(
+	    HazeAlong(packed, {}, {-1.0f, 0.0f, 0.0f}, kSky).through.r == doctest::Approx(std::exp(-0.2f)));
+	CHECK(HazeAlong(packed, {}, {1.0f, 0.0f, 0.0f}, kSky).through.r == 0.0f);
+	CHECK(HazeAlong(packed, {}, {0.0f, 1.0f, 0.0f}, kSky).through.r == 0.0f);
+
+	// From 10 km over it the ground is veiled, and from far below it nothing is seen.
+	const GpuHaze above = PackHaze(mist, At({0.0, 0.0, 0.0}), {0.0, 10'000.0, 0.0});
+	CHECK(
+	    HazeAlong(above, {}, {0.0f, -1.0f, 0.0f}, 10'000.0f).through.r ==
+	    doctest::Approx(std::exp(-0.2f)));
+	CHECK(HazeAlong(above, {}, {0.0f, 1.0f, 0.0f}, kSky).through.r == 1.0f);
+	const GpuHaze below = PackHaze(mist, At({0.0, 0.0, 0.0}), {0.0, -10'000.0, 0.0});
+	CHECK(HazeAlong(below, {}, {0.0f, 1.0f, 0.0f}, 10.0f).through.r == 0.0f);
+}
+
+
+TEST_CASE("Haze: a thing is seen through a body's air where the way to it comes under the air's top")
+{
+	const Scene::AtmosphereComponent air;
+	const auto seen = [&](double height, const Math::DSphere &thing)
+	{
+		return SeenThroughAir(
+		    PackAtmosphere(air, {0.0f, float(-kEarthRadius - height), 0.0f}, float(kEarthRadius)),
+		    thing);
+	};
+	CHECK(seen(2.0, {{0.0, 0.0, -50.0}, 1.0}));
+
+	// From orbit: what flies beside is not, what stands on the ground is, and so is what has sunk past
+	// the limb.
+	CHECK_FALSE(seen(400'000.0, {{0.0, 0.0, -5000.0}, 100.0}));
+	CHECK_FALSE(seen(400'000.0, {{0.0, 1.0e8, 0.0}, 100.0}));
+	CHECK(seen(400'000.0, {{0.0, -400'000.0, 0.0}, 100.0}));
+	CHECK(seen(400'000.0, {{0.0, -1.0e6, -3.0e6}, 100.0}));
+	CHECK(seen(400'000.0, {{0.0, -3.2e7, -1.0e8}, 100.0}));
+}
+
+
+TEST_CASE("Haze: all that is drawn is seen through it by the closed form, whatever way it is drawn")
+{
+	HazeStage stage;
+	if (!stage.pRenderer)
+		return;
+	const glm::dvec3 eye{0.0, 0.0, Stage::kCameraDistance};
+	const std::string wall = stage.Glow("wall", 300);
+	const std::string pane = stage.Material(
+	    "pane", "mesh\nparameters:\n  - {name: baseColor, value: [0, 0, 0, 0.5]}\n"
+	            "  - {name: alphaBlend, value: [1, 0, 0, 0]}\n"
+	            "  - {name: emissive, value: [1, 1, 1, 400]}\n");
+	const std::string clear = stage.Material(
+	    "clear", "mesh\nparameters:\n  - {name: baseColor, value: [1, 1, 1, 1]}\n"
+	             "  - {name: metallicRoughness, value: [0, 0, 0, 0]}\n"
+	             "  - {name: ior, value: [1, 0, 0, 0]}\n"
+	             "  - {name: transmission, value: [1, 0, 0, 0]}\n");
+	const glm::dvec3 half{0.4, 0.4, 0.01};
+	stage.Box({0.0, 0.0, -12.0}, {14.0, 3.0, 0.01}, wall);
+	stage.Box({-3.0, 0.0, -2.0}, half, stage.Glow("board", 700));
+	stage.Box({-1.0, 0.0, -2.0}, half, pane);
+	const entt::entity seenThrough = stage.Box({1.0, 0.0, -2.0}, half, clear);
+	entt::registry &registry = stage.scene.Registry();
+	const entt::entity puff = registry.create();
+	registry.emplace<Scene::WorldTransformComponent>(puff).matrix = At({3.0, 0.0, -2.0});
+	auto &emitter = registry.emplace<Scene::ParticleEmitterComponent>(puff);
+	emitter.rate = 0.0f;
+	emitter.burst = 1;
+	emitter.lifetime = 1.0e5f;
+	emitter.speed = 0.0f;
+	emitter.size = glm::vec2{0.8f};
+	emitter.color = {1.0f, 1.0f, 1.0f, 200.0f};
+	emitter.colorEnd = emitter.color;
+	emitter.opacity = 0.6f;
+	emitter.capacity = 1;
+
+	// Thinning up a way of its own, so that no two pixels here have the same of it.
+	const glm::dmat4 leaning = glm::rotate(At({1.0, -2.0, 0.0}), 0.5, {0.3, 0.0, 1.0});
+	const Scene::HazeComponent mist{
+	    .color = {500.0f, 250.0f, 100.0f}, .density = 0.06f, .height = 9.0f};
+	const GpuHaze packed = PackHaze(mist, leaning, eye);
+
+	stage.Frames(Stage::kLoaded);
+	stage.Restart();
+	const TextureData clearDay = stage.Shot();
+	const entt::entity haze = stage.Haze(mist, leaning);
+	stage.Frames(Stage::kLoaded);
+	stage.Restart();
+	const TextureData hazy = stage.Shot();
+
+	// What is seen of a light on a plane so far ahead of the camera, by the closed form.
+	const auto veiled = [&](std::uint32_t x, std::uint32_t y, double ahead)
+	{
+		const glm::dvec3 way = HazeStage::WayOf(x, y);
+		return HazeAlong(packed, {}, glm::vec3{glm::normalize(way)}, float(glm::length(way) * ahead));
+	};
+	constexpr std::uint32_t kRow = 180;
+	const auto over = [&](std::uint32_t x, double ahead, double light, double share)
+	{
+		const HazeSample wallSeen = veiled(x, kRow, 19.99);
+		const glm::vec3 behind = wallSeen.light + wallSeen.through * 300.0f;
+		const HazeSample near = veiled(x, kRow, ahead);
+		return (near.through * float(light) + near.light * float(1.0 - share) + behind * float(share)) /
+		       1000.0f;
+	};
+	const auto column = [](double across) { return HazeStage::Column(across, 10.0); };
+	{
+		CAPTURE("the wall");
+		CheckNear(HazeStage::LightAt(hazy, column(0.0), kRow), over(column(0.0), 19.99, 300.0, 0.0));
+	}
+	{
+		CAPTURE("the board");
+		CheckNear(HazeStage::LightAt(hazy, column(-3.0), kRow), over(column(-3.0), 9.99, 700.0, 0.0));
+	}
+	{
+		CAPTURE("the pane");
+		CheckNear(HazeStage::LightAt(hazy, column(-1.0), kRow), over(column(-1.0), 9.99, 200.0, 0.5));
+	}
+	{
+		CAPTURE("what refracts, and lets all through");
+		CheckNear(HazeStage::LightAt(hazy, column(1.0), kRow), over(column(1.0), 9.99, 0.0, 1.0));
+	}
+	{
+		CAPTURE("the particle");
+		CheckNear(HazeStage::LightAt(hazy, column(3.0), kRow), over(column(3.0), 10.0, 200.0, 0.4));
+	}
+	for (const std::uint32_t row : {10u, 80u, 350u})
+	{
+		CAPTURE(row);
+		CheckNear(HazeStage::LightAt(hazy, 320, row), veiled(320, row, 1.0e8).light / 1000.0f);
+	}
+
+	// With its code in and nothing of it, the frame is the one there was.
+	registry.get<Scene::HazeComponent>(haze).density = 0.0f;
+	stage.Frames(Stage::kLoaded);
+	stage.Restart();
+	CHECK(Difference(stage.Shot(), clearDay) == 0);
+	registry.get<Scene::HazeComponent>(haze).density = 0.06f;
+	registry.emplace<Scene::HiddenComponent>(haze);
+	registry.emplace<Scene::HiddenComponent>(seenThrough);
+	stage.Frames(Stage::kLoaded);
+	CheckNear(HazeStage::LightAt(stage.Shot(), column(0.0), kRow), glm::vec3{0.3f});
+}
+
+
+TEST_CASE("Haze: a mirror shows a thing through all the haze there is on the way by it")
+{
+	HazeStage stage{{.rayShadows = true, .rayOcclusion = false, .rayReflections = true}};
+	if (!stage.pRenderer)
+		return;
+	if (!stage.pRenderer->Paths().rayReflections.enabled)
+	{
+		MESSAGE("Not run: " << stage.pRenderer->Paths().rayReflections.why);
+		return;
+	}
+
+	// A mirror whose face is at z = 0, and a board behind the camera whose face is at z = 20.
+	stage.Box(
+	    {0.0, 0.0, -1.0}, {9.0, 9.0, 1.0},
+	    stage.Material(
+	        "mirror", "mesh\nparameters:\n  - {name: baseColor, value: [1, 1, 1, 1]}\n"
+	                  "  - {name: metallicRoughness, value: [1, 0, 0, 0]}\n"));
+	const entt::entity board = stage.Box({0.0, 0.0, 21.0}, {4.0, 4.0, 1.0}, stage.Glow("board", 800));
+	stage.Haze({.color = {600.0f, 300.0f, 150.0f}, .density = 0.04f}, glm::dmat4{1.0});
+	stage.Frames(Stage::kLoaded);
+	const double through = std::exp(-0.04 * (Stage::kCameraDistance + 20.0));
+	const glm::vec3 hazed = glm::vec3{0.6f, 0.3f, 0.15f} * float(1.0 - through);
+	CheckNear(HazeStage::LightAt(stage.Shot(), 320, 180), hazed + float(0.8 * through));
+
+	// And with nothing there, the haze has no end.
+	stage.scene.Registry().destroy(board);
+	stage.Frames(Stage::kSettled);
+	CheckNear(HazeStage::LightAt(stage.Shot(), 320, 180), {0.6f, 0.3f, 0.15f});
+}
+
+
+TEST_CASE("Haze: what stands in a body's air is seen through as much of it as the ground there is")
+{
+	HazeStage stage;
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	const entt::entity body = registry.create();
+	auto &globe = registry.emplace<Scene::MeshComponent>(body);
+	globe.shape = Scene::Shape::Sphere;
+	globe.material = stage.Glow("ground", 0);
+	registry.emplace<Scene::BodyComponent>(body).name = "body";
+	Scene::AtmosphereComponent air;
+	air.mie = 2.0e-5f;
+	air.mieExtinction = 2.2e-5f;
+	registry.emplace<Scene::AtmosphereComponent>(body, air);
+	registry.emplace<Scene::WorldTransformComponent>(body).matrix =
+	    glm::scale(At({0.0, -kEarthRadius - 100.0, Stage::kCameraDistance}), glm::dvec3{kEarthRadius});
+	const glm::dvec3 toSun = glm::normalize(glm::dvec3{3.0, 4.0, -2.0});
+	const entt::entity sun = registry.create();
+	registry.emplace<Scene::SunComponent>(
+	    sun, Scene::SunComponent{.color = {1.0f, 0.9f, 0.8f}, .lux = 60'000.0f});
+	registry.emplace<Scene::WorldTransformComponent>(sun).matrix = At(toSun * 1.5e11);
+
+	// Boards that give no light, each further than the last and beside it: what is seen of them is the
+	// air.
+	const std::string black = globe.material;
+	const std::vector<double> distances{300.0, 2000.0, 9000.0};
+	for (std::size_t board = 0; board < distances.size(); ++board)
+	{
+		const double away = distances[board];
+		stage.Box(
+		    {(double(board) - 1.0) * 0.3 * away, 0.0, Stage::kCameraDistance - away - 1.0},
+		    {0.1 * away, 0.05 * away, 1.0}, black);
+	}
+	stage.Frames(2 * Stage::kLoaded);
+	const TextureData frame = stage.Shot();
+	const GpuAtmosphere packed =
+	    PackAtmosphere(air, {0.0f, float(-kEarthRadius - 100.0), 0.0f}, float(kEarthRadius));
+	for (std::size_t board = 0; board < distances.size(); ++board)
+	{
+		CAPTURE(board);
+		const std::uint32_t x = HazeStage::Column((double(board) - 1.0) * 0.3, 1.0);
+		const glm::dvec3 way = HazeStage::WayOf(x, 180);
+		const AtmosphereSample ground = TraceAtmosphere(
+		    packed, glm::vec3{glm::normalize(way)}, float(glm::length(way) * distances[board]),
+		    glm::vec3{toSun});
+		const glm::vec3 expected = ground.inscattered * glm::vec3{1.0f, 0.9f, 0.8f} * 60.0f;
+		if (board > 0)
+			CHECK(expected.b > 0.04f);
+		CheckNear(HazeStage::LightAt(frame, x, 180), expected);
+	}
+
+	// The ground's own, by the plain program that has none of a body's air: where the way meets the
+	// sphere.
+	const std::uint32_t row = 250;
+	const glm::vec3 way{glm::normalize(HazeStage::WayOf(320, row))};
+	const AtmosphereSample below = TraceAtmosphere(packed, way, 1.0e6f, glm::vec3{toSun});
+	const glm::vec3 expected = below.inscattered * glm::vec3{1.0f, 0.9f, 0.8f} * 60.0f;
+	CHECK(expected.b > 0.01f);
+	CheckNear(HazeStage::LightAt(frame, 320, row), expected);
+}

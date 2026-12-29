@@ -654,7 +654,7 @@ void Renderer::CreateLayouts()
 	    {9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr},
 	    {10, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kDrawStages, nullptr},
 	    {11, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, m_drawStages, nullptr},
-	    {12, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {12, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kDrawStages, nullptr},
 	    {13, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
 	    {14, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute | VK_SHADER_STAGE_FRAGMENT_BIT,
 	     nullptr},
@@ -1291,6 +1291,15 @@ void Renderer::CreatePassList()
 	     {m_depthCopyResource, Usage::TransferWrite},
 	     {m_stencilCopyResource, Usage::TransferWrite}});
 
+	// The haze over what is drawn so far (docs/rendering.md, "Haze"), before what is over it, which
+	// each asks for its own.
+	m_hazePass = m_passes.AddPass(
+	    "haze", PassKind::Graphics,
+	    {{m_depthCopyResource, Usage::SampledFragment},
+	     {m_objectIdsResource, Usage::SampledFragment},
+	     {m_exposureResource, Usage::StorageReadFragment},
+	     {m_sceneColourResource, Usage::ColorAttachment}});
+
 	// A frame with a refractive draw (ProgramBlend::Refractive) takes the transparent draws out of the
 	// opaque pass: its colour is copied with a chain of mips for the refractive draws to read, and the
 	// transparent draws are a rendering of their own over the targets it left. A frame without one
@@ -1491,7 +1500,7 @@ void Renderer::CreatePassList()
 				return m_passes.Compile(without);
 			};
 			return Plans{
-			    plan({m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
+			    plan({m_hazePass, m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
 			    plan({m_opaqueCopyPass, m_transparentPass}), plan({m_softTransparentPass})};
 		};
 		return std::array{plans(m_landingParticlePass), plans(m_particlePass)};
@@ -1504,7 +1513,7 @@ void Renderer::CreatePassList()
 	const auto viewPlan = [&](std::initializer_list<std::uint32_t> without)
 	{ return m_passes.Compile(std::vector<std::uint32_t>{without}, m_sharedPasses); };
 	m_viewPlans = {
-	    viewPlan({m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
+	    viewPlan({m_hazePass, m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
 	    viewPlan({m_opaqueCopyPass, m_transparentPass}), viewPlan({m_softTransparentPass})};
 	if (!rays)
 	{
@@ -2214,6 +2223,8 @@ void Renderer::WritePostSets()
 				    {static_cast<PostSet>(kPostBloomUp + level), 0,
 				     m_pView->targets.bloom[level + 1].view, true});
 		}
+		reads.push_back({kPostHaze, 0, m_pView->targets.depthCopySampleView, false});
+		reads.push_back({kPostHaze, 1, m_pView->targets.objectIds.view, false});
 		reads.push_back({kPostTemporal, 0, m_pView->targets.sceneColourView, false});
 		reads.push_back({kPostTemporal, 1, m_pView->targets.depthSampleView, false});
 		reads.push_back({kPostTemporal, 2, m_pView->targets.motion.view, false});
@@ -2589,6 +2600,9 @@ void Renderer::CreatePipelines()
 		m_glossyBlurBetweenPipeline = m_pPipelines->Ask({"glossy_blur_between", blur, m_postLayout});
 	}
 	post.colorFormat = kHdrFormat;
+	RenderState haze = post;
+	haze.blend = BlendMode::Transmissive;
+	m_hazePipeline = m_pPipelines->Ask({"haze", haze, m_postLayout});
 	m_temporalPipeline = m_pPipelines->Ask({"temporal", post, m_postLayout});
 	m_bloomDownPipeline = m_pPipelines->Ask({"bloom_down", post, m_postLayout});
 
@@ -3042,6 +3056,7 @@ void Renderer::WriteFrame(
 		    static_cast<float>(std::cos(sun.angularRadius)), static_cast<float>(sun.angularRadius),
 		    static_cast<float>(sun.lux / solidAngle), 0.0f);
 	}
+	PlanHaze(constants, sceneRegistry, camera, draws);
 	ChooseRays(draws, camera);
 	constants.sunDisc.w = m_pView->frameSoftShadows ? 1.0f : 0.0f;
 	constants.clusterDepth.z = m_pView->frameSoftLamps ? 1.0f : 0.0f;
@@ -4519,15 +4534,16 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 		m_pView->frameSoft = m_pView->frameSoft || emitter.layering.y > 0.0f || emitter.picture.z != 0u;
 	}
 
-	// Glossy reflections are laid over the opaque surfaces before what is drawn over those, which then
-	// has a pass of its own too. A view that shows something else of a surface than its light has none.
+	// Glossy reflections, and haze, are laid over the opaque surfaces before what is drawn over those,
+	// which then has a pass of its own too. A view that shows something else of a surface than its
+	// light has none.
 	m_pView->lastGlossy = m_pView->frameGlossy;
 	m_pView->frameGlossy = m_paths.glossyReflections.enabled && m_pView->frameRayReflections &&
 	                       m_pView->frameHistory &&
 	                       (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear ||
 	                        m_debugView == DebugView::Motion) &&
 	                       DrawsGlossy();
-	m_pView->frameSoft = m_pView->frameSoft || m_pView->frameGlossy;
+	m_pView->frameSoft = m_pView->frameSoft || m_pView->frameGlossy || m_pView->frameHaze;
 	m_frameStats.glossyReflections = m_pView->frameGlossy;
 
 	m_instanceScratch.resize(std::max<std::size_t>(m_pView->instanceDraws.size(), 1));
@@ -4891,8 +4907,11 @@ void Renderer::WriteBodies(ViewFrame &frame, const std::vector<SceneDrawCommand>
 		                                             : PackAirless(centre, radius);
 		if (draw.rings != nullptr)
 			body.rings = PackRings(*draw.rings, draw.spinAxis);
+		m_pView->drawBodies[drawIndex] = static_cast<std::uint32_t>(m_pView->bodyScratch.size() + 1);
+		if (LaysOwnAir(drawIndex))
+			body.atmosphere.shell.z =
+			    static_cast<float>(ObjectId(static_cast<std::uint32_t>(drawIndex), kMaxOutlines));
 		m_pView->bodyScratch.push_back(body);
-		m_pView->drawBodies[drawIndex] = static_cast<std::uint32_t>(m_pView->bodyScratch.size());
 	}
 	const VkDeviceSize bytes = m_pView->bodyScratch.size() * sizeof(GpuBody);
 	EnsureCapacity(frame.bodies, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "bodies");
@@ -5705,6 +5724,10 @@ bool Renderer::Render(
 		}
 	if (m_pRays && !scene.Registry().view<const Scene::ProbeVolumeComponent>().empty())
 		fits |= kFitsProbes;
+	if (!scene.Registry().view<const Scene::HazeComponent>().empty())
+		fits |= kFitsHaze;
+	if (m_seesAir)
+		fits |= kFitsAir;
 	if (fits != 0)
 		m_pPipelines->FitLights(fits);
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
@@ -6327,6 +6350,8 @@ void Renderer::RecordPasses(
 		    planned.pass == m_glossyHistoryPass || planned.pass == m_glossyBlurAcrossPass ||
 		    planned.pass == m_glossyBlurPass)
 			RecordGlossy(viewFrame, commandBuffer, planned.pass);
+		else if (planned.pass == m_hazePass)
+			RecordHaze(viewFrame, commandBuffer);
 		else if (planned.pass == m_overlaidMotionPass)
 			RecordOverlaidMotion(viewFrame, commandBuffer);
 		else if (planned.pass == m_outlineMotionPass)

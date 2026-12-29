@@ -32,7 +32,8 @@ struct Atmosphere
 	// its scale height, w: the phase function's anisotropy, from -1 (back) to 1 (forwards).
 	vec4 mie;
 	// x: the top's radius, past which there is taken to be no air; y: 1 when the body has an
-	// atmosphere at all.
+	// atmosphere at all; z: in the frame's list, the object ID of the body's own surface where its program
+	// lays its air over it (ProgramDefinition::ownAir), else 0.
 	vec4 shell;
 };
 
@@ -46,6 +47,9 @@ struct AtmosphereRay
 
 // Samples along each half of a ray, the half down to its lowest point and the half up from it.
 const int kAtmosphereSamples = 8;
+// The same of a ray to something that stands in the air (hazed.glsl), whose way is short: within half a percent of
+// the whole integral over 5 km of the Earth's, and two over 30.
+const int kStandingAirSamples = 4;
 // The most a density's exponent is allowed, which a ray through the ground would pass: e^50 keeps the
 // column finite in a float, and its light is all but none.
 const float kAtmosphereMaxExponent = 50.0f;
@@ -151,8 +155,9 @@ vec3 AtmosphereExtinction(Atmosphere atmosphere, vec2 columns)
 // to the ground, which a ray stops at whether or not a mesh was drawn there, so a ray between a
 // coarse mesh's silhouette and the sphere sees the limb as one that reached it would. The samples
 // are bunched towards the ray's lowest point, where the air is densest: each half of the segment, to
-// that point and from it, takes kAtmosphereSamples at distances growing as the square from it.
-AtmosphereRay TraceAtmosphere(Atmosphere atmosphere, vec3 direction, float limit, vec3 toSun)
+// that point and from it, takes so many samples at distances growing as the square from it.
+AtmosphereRay TraceAtmosphereBy(
+    Atmosphere atmosphere, vec3 direction, float limit, vec3 toSun, int samples)
 {
 	AtmosphereRay none = AtmosphereRay(vec3(0.0f), vec3(1.0f));
 	if (atmosphere.shell.y == 0.0f)
@@ -197,11 +202,11 @@ AtmosphereRay TraceAtmosphere(Atmosphere atmosphere, vec3 direction, float limit
 		if (span <= 0.0f)
 			continue;
 		float side = part == 0 ? -1.0f : 1.0f;
-		for (int index = 0; index < kAtmosphereSamples; ++index)
+		for (int index = 0; index < samples; ++index)
 		{
-			float u = (float(index) + 0.5f) / float(kAtmosphereSamples);
+			float u = (float(index) + 0.5f) / float(samples);
 			float distance = lowest + side * span * u * u;
-			float step = 2.0f * span * u / float(kAtmosphereSamples);
+			float step = 2.0f * span * u / float(samples);
 			AtmospherePoint point = AtmosphereAt(atmosphere, fromCentre, direction, distance, way);
 			vec2 columns = max((enterColumns - point.columns) * way, vec2(0.0f));
 			vec3 toCamera = exp(-AtmosphereExtinction(atmosphere, columns));
@@ -218,6 +223,11 @@ AtmosphereRay TraceAtmosphere(Atmosphere atmosphere, vec3 direction, float limit
 	    vec3(atmosphere.rayleigh) * rayleighSum * rayleighPhase +
 	        atmosphere.mie.x * mieSum * miePhase,
 	    exp(-AtmosphereExtinction(atmosphere, max((enterColumns - leaveColumns) * way, vec2(0.0f)))));
+}
+
+AtmosphereRay TraceAtmosphere(Atmosphere atmosphere, vec3 direction, float limit, vec3 toSun)
+{
+	return TraceAtmosphereBy(atmosphere, direction, limit, toSun, kAtmosphereSamples);
 }
 
 #endif

@@ -52,6 +52,7 @@ world transforms before `IRenderer::Render`. It draws these components:
 | `DecalComponent` | A marking laid over what is in its box ([decals](#decals)). |
 | `SunComponent` | The directional light, in the frame constants. |
 | `SkyComponent` | The procedural sky, drawn behind the scene and captured into the environment. |
+| `HazeComponent` | The scene's haze, over all that is seen through it ([haze](#haze)). |
 | `BodyComponent`, `AtmosphereComponent`, `RingsComponent` | A body's occluding sphere, its air and its rings. |
 | `ColourGradeComponent`, `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent` | The effects in [transparency, particles and post-processing](rendering-effects.md). |
 | `HiddenComponent` | Set on a hidden [layer's](glossary.md#layer) entities: neither drawn nor casting shadows. |
@@ -164,7 +165,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
     refractive draw, **`soft-transparent`** (graphics) does so without the copy, its particles faded
     by the copied depth ([particles](rendering-effects.md#particles)).
     Where [glossy reflections](#glossy-reflections) are on, **`glossy-rays`** to **`glossy-blur`** (graphics) lay them
-    over the opaque surfaces before the copies, and the transparent draws then have a pass of their own.
+    over the opaque surfaces before the copies, and the transparent draws then have a pass of their own. In a frame with
+    any [haze](#haze), **`haze`** (graphics) lays it over the surfaces and the sky between the copies, and they have one too.
 11. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics), then the passes of
     [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), up to **`particle-light`**, which
     make the frame out of this one's samples and the last frame, the outlines' edges smoothed with the rest.
@@ -264,8 +266,8 @@ Three rules (2026-12-27), so that what is planned can be added without taking ap
 
 1. **Fog lies between the opaque surfaces and the transparent draws.** Light a pass adds to the opaque surfaces, as
    [J49c](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)'s glossy reflections do, is added
-   before the [fog](kanban/00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md), or it would shine through it. The transparent draws
-   and particles come after, each asking for the fog in front of it.
+   before the [haze](#haze), or it would shine through it. The transparent draws and particles come after, each asking
+   `hazed.glsl` for what is in front of it, as a new program must for itself.
 2. **Indirect light is asked for in one place.** A new program or pass takes it from `lighting.glsl`'s and `light_reach.glsl`'s functions and never reads the
    sky's cubes itself, so that [probes](#rooms-lit-by-probes) can stand in for the sky. Only a ray that meets nothing reads them directly.
 3. **What moves a vertex says where it was.** It gives the vertex's place last frame by the same function as this frame's, and moves it alike in every
@@ -1026,9 +1028,35 @@ over them. A detail layer repeats over the maps, kept to the land by the height 
 tangent frame comes from the direction out of the body's centre, so a planet is normal-mapped
 without vertex tangents.
 
-A mesh in front of a body's air is not hazed by it, which is right for a structure in orbit and
-wrong for a vehicle in the air; and bodies are not sorted, which is wrong only where two bodies' air
-or rings overlap on screen ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)).
+What stands or flies in a body's air is seen through it as the ground is ([haze](#haze)). Bodies are not sorted, which is wrong
+only where two bodies' air or rings overlap on screen ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)).
+
+### Haze
+
+A scene may have one haze (`HazeComponent`): the light in nits that is seen where nothing shows through it, the share it stops a
+metre at its entity's place, and the metres over which it thins by e up the entity's own Y, none for one that is the same at every height.
+That and a body's air lie over everything that is seen through them (J134a, `RendererHaze.cpp`).
+
+- **In closed form.** The density along a straight way is an exponential, so there is no grid and nothing to march: how thick a way of length *d*
+  is comes of the densities at its two ends, *d* (ρ₀ − ρ₁) / (h₁ − h₀), and of a series where they are nearly level (`haze.glsl`, which the
+  render suite runs as C++ against sums over 200,000 steps). The heights are over the haze's base, worked out in doubles for each view's camera.
+- **One function** gives what a way adds and what it lets through (`hazed.glsl`'s `VeilAlong`): the haze, before each body's air by `TraceAtmosphere`
+  with 4 samples a half for `planet`'s 8, which is within half a percent over 5 km of the Earth's air and 1.3 over 30. A pass asks it for the opaque surfaces, each transparent draw for itself,
+  each particle once, at its middle and in its vertices, and a reflection's ray for its own way. A `planet` lays its own air over itself
+  (`ProgramDefinition::ownAir`), and the pass knows its pixels by their object ID.
+- **What covers only part** of what is behind it adds only that part of the haze before it, since what is behind has its own already: *A* and *T*
+  ([transmissive blending](rendering-effects.md#transparency)) become *tA* + *I* (1 − *T*) and *T*, with *I* and *t* what the way to it adds and lets through. So nothing is
+  sorted anew. A pane that refracts takes its own haze off what it reads of the opaque copy first, and is then hazed whole.
+- **The sky** has the haze of the whole way: a low mist leaves the stars overhead and hides the horizon, and a haze alike at every height hides all of it.
+- **None, no cost.** The code is compiled in at the first haze, and that for the air at the first frame that sees something in a body's
+  (`PipelineCache::FitLights`, `SeenThroughAir`), so a frame with neither is the one it was, to the byte.
+- **What it costs** at 2560 × 1440, roughly, beside other work (2026-12-29): 0.12 ms on an RTX 5060 Ti and 0.06 on a 5070 Ti with every pixel hazed, of which
+  0.11 on the first is the blending's memory and next to none the arithmetic. A pixel with none before it is not blended: four towers on a planet, 0.09 and 0.05.
+
+What it does not do: it takes no light from the sun or the lamps on their way to a surface, and lamps do not light it
+([J134b](kanban/01-to-do/rendering/p4-ft-j134b-light-shafts-in-fog.md)). The environment's cubes and the probes are filled without it,
+so a rough surface's reflection of the sky is as clear as on a day with none. What a ray does not meet, glass and particles, is not in a mirror, hazed or not. A particle that is
+metres deep has the haze of its middle all through. A still thing or a particle seen from outside a body's air does not by itself have the air drawn.
 
 ### Materials and programs
 
@@ -3364,6 +3392,16 @@ both shows and lights the scene (`source/test/content/scene/main.yaml`):
         scale: 1.5
 ```
 
+A morning's mist, thickest where its entity is and thinner by e every 6 m up ([haze](#haze)):
+
+```yaml
+  - id: mist
+    haze:
+      color: [420, 450, 490]
+      density: 0.02
+      height: 6
+```
+
 An exposure that starts for a lit room and adapts between a dark passage and a sunlit window; `value` alone is a fixed one
 ([exposure](#exposure)):
 
@@ -3489,7 +3527,7 @@ committed images.
 
 - Not yet placed, all in [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md): shadow tuning, and bodies' shadows past the shadow
   distance (400 m by the cascades, 2 km by rays); a program's descriptor read again as it changes (its SPIR-V is,
-  [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; air over a mesh; the capture's planets and a gas giant's bands.
+  [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; the capture's planets and a gas giant's bands.
 - A spot or point light has no shadow where no ray is traced ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)); by rays, a pixel's lights past the four nearest that cast shine through, so a
   shadow can end along a line where its light stops being one of them. A lamp that casts over the whole view costs 0.15 ms at 1440p on an RTX 5060 Ti (2026-12-28), and four of them at one pixel are not measured
   ([J45](kanban/03-done/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md)).
@@ -3525,7 +3563,7 @@ built and measured is in [history](history.md).
   - `PassList.h`: the declared pass list and its barrier plan.
   - `Camera.h`, `SceneView.h`: `CameraView`, the projection, render space, `ScreenRay`.
   - `Culling.h`, `DrawBatches.h`: culling, levels of detail, batching, back-to-front order.
-  - `Clusters.h`, `Shadows.h`, `Atmosphere.h`, `DepthPyramid.h`, `Exposure.h`: the shaders' own GLSL compiled as C++.
+  - `Clusters.h`, `Shadows.h`, `Atmosphere.h`, `Haze.h`, `DepthPyramid.h`, `Exposure.h`: the shaders' own GLSL compiled as C++.
   - `RayTracing.h`: what gives way of the acceleration structures, and the ray check's totals.
   - `Material.h`, `Texture.h`, `Procedural.h`, `Mesh.h`: materials, texture decoding, shapes.
   - `FrameData.h`, `FrameStats.h`, `DebugDraw.h`, `Screenshot.h`, `Screen.h`.

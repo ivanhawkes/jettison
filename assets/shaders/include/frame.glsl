@@ -11,6 +11,7 @@
 #include "body.glsl"
 #include "depth_pyramid.glsl"
 #include "exposure.glsl"
+#include "haze.glsl"
 #include "meshlet_cull.glsl"
 #include "sky.glsl"
 #include "wind.glsl"
@@ -89,6 +90,8 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// xyz: what takes a place in this view's render space to that of the window's view, which the structures rays meet
 	// and the probe volumes are in, for every view reads the one; 0 for the window's.
 	vec4 toShared;
+	// The scene's haze (hazed.glsl).
+	Haze haze;
 } frame;
 
 // The exposure, which exposure.comp makes before anything is lit, and meter.comp counts the finished frame's light

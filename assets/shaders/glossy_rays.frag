@@ -99,9 +99,15 @@ void main()
 		reach = min(hit.distance, kMirroredFar);
 		float spread = frame.environment.y + 2.0 * turns + breadth;
 		mirrored = HitRadiance(origin, way, hit, away * frame.environment.y + spread * hit.distance);
+		if (kHazed)
+			mirrored = Veiled(VeilAlong(origin, way, hit.distance, kNoBody), mirrored);
 	}
 	else
+	{
 		mirrored = PrefilteredRadiance(direction, sqrt(breadth));
+		if (kHazed)
+			mirrored = Veiled(VeilOfSky(origin, direction), mirrored);
+	}
 	outRay = uvec2(
 	    PackLight(Exposed(mirrored * worth)),
 	    floatBitsToUint(max(

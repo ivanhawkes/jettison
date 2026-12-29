@@ -12,6 +12,7 @@
 #include "draw.glsl"
 #include "fade_in.glsl"
 #include "frame.glsl"
+#include "hazed.glsl"
 #include "material.glsl"
 #ifdef RAY_QUERY
 #include "normal_map.glsl"
@@ -74,8 +75,11 @@ void main()
 	            MaterialTexture(kTintTexture, MaterialTexCoord(kTintTexture)).rgb;
 	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;
 	vec3 light = reflected + Exposed(emissive.rgb * emissive.a);
+	vec3 through = tint * (vec3(1.0) - reflectance);
+	if (kHazed)
+		light = Hazed(VeilTo(fragRenderPosition), light, through);
 	outColor = vec4(light, LaidOver(light));
-	outThrough = vec4(tint * (vec3(1.0) - reflectance), 1.0);
+	outThrough = vec4(through, 1.0);
 	if (FadedOut(fragFade))
 		discard;
 }

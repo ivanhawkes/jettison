@@ -131,6 +131,10 @@ struct ProgramDefinition
 	// does not is whole from its first frame, so the two passes draw the same pixels.
 	bool fades{false};
 
+	// Its fragment stage lays the air of the body it draws over that body's surface, which nothing
+	// after it then does (docs/rendering.md, "Haze").
+	bool ownAir{false};
+
 	// Its fragment stage reads each texture through the mesh's texture coordinate set its slot names,
 	// or by the metre (ProgramTexture::repeats), as they are, so a draw's size says which of a
 	// texture's levels it samples, and a texture's finer levels are read only once a draw is near

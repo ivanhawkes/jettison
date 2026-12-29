@@ -274,6 +274,9 @@ class GroundGame final : public App::Game
 	// The wood's trees, null while it does not stand.
 	entt::entity m_woodDrawn{entt::null};
 
+	// The mist, null for none: the scene's alone, the world having nothing to do with it.
+	entt::entity m_mist{entt::null};
+
 	// A rambler, its proxy, and the proxy's child that draws its model.
 	struct DrawnRambler
 	{

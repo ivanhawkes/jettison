@@ -65,6 +65,7 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `structure` | `StructureComponent`: what carries the sounds fixed to it to its rooms, by the name of how it sounds | [audio](audio.md#structures) |
 | `soundRanks` | `SoundRanksComponent`: the level's set of sound ranks, by name, in force where the game asks for no other | [audio](audio.md#which-set-is-in-force) |
 | `sun`, `sky` | `SunComponent`, `SkyComponent`: the scene's one directional light and its environment | [rendering](rendering.md) |
+| `haze` | `HazeComponent`: the scene's haze, by its light, its density at the entity's place and the metres it thins over | [rendering](rendering.md#haze) |
 | `mesh` | `MeshComponent` (a model or a shape, a material, and a scale on its glow, `emissiveScale`), and `RigComponent` for a model | [rendering](rendering.md) |
 | `body`, `atmosphere`, `rings` | `BodyComponent`, `AtmosphereComponent`, `RingsComponent` | [rendering](rendering.md) |
 | `particles`, `forceField`, `outline`, `mask`, `grade` | `ParticleEmitterComponent`, `ForceFieldComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` | [effects](rendering-effects.md) |
@@ -79,7 +80,7 @@ among others:
 
 - an empty or repeated id, one with a `/`, which is a [group's part](#groups)'s alone, or a `parent`, orbit `target`, clip binding, particle `frame` or `leavesIn` that
   names no entity, or parents that close into a loop, named;
-- more than one active camera, sun, sky, air, set of sound ranks or colour grade, or an empty name for a set; a colour grade with a negative blend;
+- more than one active camera, sun, sky, haze, air, set of sound ranks or colour grade, or an empty name for a set; a colour grade with a negative blend;
 - a mesh with both a model and a shape, or neither; a `color` on a model; an `innerRadius` on
   anything but a ring; a negative `emissiveScale`;
 - a path that is not a virtual path (`../models/arm.glb`);
@@ -154,7 +155,7 @@ through the `changes` of the one between.
 
 | Refused, naming the group, the placement and the reason | |
 | --- | --- |
-| What a scene has one of | A sun, a sky, air, a set of sound ranks, a colour grade, an exposure or an active camera |
+| What a scene has one of | A sun, a sky, a haze, air, a set of sound ranks, a colour grade, an exposure or an active camera |
 | Any number of roots but one | |
 | A group in itself | The chain is named |
 | More than 8 groups deep, 65,536 parts in a scene or an addition, 16 MiB a group's file and patches, or 256 letters a part's id | A group is a mod's to write |

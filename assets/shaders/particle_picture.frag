@@ -13,6 +13,7 @@
 
 #include "draw.glsl"
 #include "frame.glsl"
+#include "hazed.glsl"
 #include "particles.glsl"
 #include "particle_sheet.glsl"
 
@@ -40,6 +41,9 @@ layout(location = 6) flat in uvec2 fragFrames;
 layout(location = 7) flat in vec2 fragShare;
 layout(location = 8) flat in vec3 fragEven;
 layout(location = 9) flat in mat3 fragLean;
+// The veil before it (hazed.glsl), taken once for the whole of it: the light it adds, and what it lets through.
+layout(location = 12) flat in vec3 fragVeilLight;
+layout(location = 13) flat in vec3 fragVeilThrough;
 
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outThrough;
@@ -129,6 +133,8 @@ void main()
 	    emitter.layering.y);
 	float cover = fragColor.a * texel.cover * shown;
 	vec3 light = Exposed(fragColor.rgb * texel.glow) * shown;
+	if (kHazed)
+		light *= fragVeilThrough;
 	float laid = emitter.layering.z != 0.0 ? PassingLight(light) : LaidOver(light);
 	if (emitter.albedo.a != 0.0 && cover > 0.0)
 	{
@@ -149,8 +155,16 @@ void main()
 		                     puff, fragAcross * normal.x + fragUp * normal.y +
 		                               outwards * normal.z)) *
 		                 (fragColor.a * shown);
+		if (kHazed)
+			scattered *= fragVeilThrough;
 		light += scattered;
 		laid += LaidOver(scattered);
+	}
+	if (kHazed)
+	{
+		vec3 haze = Exposed(fragVeilLight) * cover;
+		light += haze;
+		laid += LaidOver(haze);
 	}
 	outColor = vec4(light, laid);
 	outThrough = vec4(vec3(1.0 - cover), 1.0);

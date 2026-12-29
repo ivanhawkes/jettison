@@ -161,6 +161,29 @@ TEST_CASE("Views: a screen shows what another camera sees, until that or the scr
 }
 
 
+TEST_CASE("Views: haze is about the camera that sees it, and thins where that is")
+{
+	ViewStage stage;
+	if (!stage.pRenderer)
+		return;
+
+	// Red and close about the other camera, and thinning towards the window's by e every 10 m.
+	entt::registry &registry = stage.scene.Registry();
+	const entt::entity haze = registry.create();
+	registry.emplace<Scene::HazeComponent>(
+	    haze, Scene::HazeComponent{.color = {1000.0f, 0.0f, 0.0f}, .density = 5.0f, .height = 10.0f});
+	registry.emplace<Scene::WorldTransformComponent>(haze).matrix = glm::rotate(
+	    glm::translate(glm::dmat4{1.0}, {kAway, 0.0, 0.0}), glm::radians(90.0), {0.0, 0.0, 1.0});
+	stage.Frames(ViewStage::kSettled);
+	const glm::ivec3 seen = stage.Middle();
+	CHECK(seen.r > 60);
+	CHECK(seen.g < seen.r / 2);
+	registry.destroy(haze);
+	stage.Frames(ViewStage::kLoaded);
+	CHECK(Green(stage.Middle()));
+}
+
+
 TEST_CASE("Views: one is drawn at its rate, one a frame of several, and only while its screen is seen")
 {
 	ViewStage stage;

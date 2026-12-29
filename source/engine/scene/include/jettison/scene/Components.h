@@ -720,6 +720,23 @@ struct SkyComponent
 	friend bool operator==(const SkyComponent &, const SkyComponent &) = default;
 };
 
+// The scene's haze (docs/rendering.md, "Haze"), over everything that is seen through it. It is thickest
+// at the entity's place and below it, and thins up the entity's own Y. A scene has at most one, hidden
+// with its layer.
+struct HazeComponent
+{
+	// What is seen where the haze lets nothing through, in nits by colour.
+	glm::vec3 color{300.0f, 330.0f, 370.0f};
+
+	// The share of the light through it that it stops a metre, at the entity's place.
+	float density{0.01f};
+
+	// The metres up over which it thins by e, 0 for one that is the same at every height.
+	float height{0.0f};
+
+	friend bool operator==(const HazeComponent &, const HazeComponent &) = default;
+};
+
 // The scene's colour grade (render/ColourGrade.h): a .cube's table over the display's colours, after
 // the tonemap and under the UI, by a strength from 0 (none) to 1 (the table's grade). A scene has at
 // most one; without one, or while its table loads, the frame is shown as tonemapped. When the grade

@@ -178,6 +178,9 @@ struct MaterialBinding
 	// Its program fades (ProgramDefinition::fades).
 	bool fades{false};
 
+	// Its program lays a body's air over its surface (ProgramDefinition::ownAir).
+	bool ownAir{false};
+
 	// Its back faces are drawn (Geometry::DoubleSided), so a draw of it by meshlets culls none by their
 	// cones.
 	bool doubleSided{false};
