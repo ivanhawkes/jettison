@@ -41,7 +41,8 @@ On 2026-12-30, in the sources named.
 - **Its JACK capture asks for every physical port**, and makes a channel of each. How one interface's inputs are chosen from several has to be found out.
 - **JACK gives each MIDI event a sample index** in its block (`jack_midi_event_t::time`, `midiport.h` of jackaudio/headers), which is what the one clock wants.
 - **libremidi** (v5.4.3, January 2026) is C++20, for JACK, ALSA and PipeWire among others, under BSD 2-clause and MIT. **RtMidi** (6.1.0, October 2026) is MIT.
-- **The user's machine** has PipeWire with its JACK layer on, a Focusrite Scarlett 2i2 and an M-Audio MidiSport 4x4.
+- **The user's machine** has PipeWire with its JACK layer on, a Focusrite Scarlett 2i2 and an M-Audio MidiSport 4x4. The instruments are a Roland FP-30X, whose one USB port carries MIDI and sound
+  ([Roland](https://www.roland.com/global/products/fp-30x/specifications/)), and a Korg Triton, which goes through the MidiSport. The Roland's sound over USB is untried on Linux.
 
 ## To settle
 
@@ -49,11 +50,12 @@ On 2026-12-30, in the sources named.
   small JACK client of our own.
 - **PipeWire's JACK library leaks at exit**, 34 allocations a client, which is why `devenv.nix` keeps miniaudio from falling through to it. A sanitised run that opens JACK needs an answer.
 - **One duplex device, or two devices.** One keeps input and output in step, which hearing an input as it is played asks for; the mixer opens its own playback device now.
+- **MIDI out.** Not asked for yet, but the Triton is a synthesiser, and could play a song's other parts if it were sent them. A library chosen now should not rule it out.
 - **Where MIDI lives:** in `audio`, whose clock it needs, or in `input`.
 
 **Done when**
 
-- on the user's machine, a piano's notes, releases and pedal arrive with their times, through being unplugged and put back, and the Scarlett's input arrives with no block dropped in ten minutes;
+- on the user's machine, the Roland's notes, releases and pedal arrive with their times by USB, through being unplugged and put back, and the Triton's through the MidiSport, and the Scarlett's input arrives with no block dropped in ten minutes;
 - the Scarlett's input is heard through the mixer, with a plain gain in the effects' place, while the listener gets the samples without it;
 - the delay from input to output is measured by a cable from one to the other, and written here with the device, the rate and the buffer;
 - with no JACK and no MIDI device the shell starts as it does now, with a warning only if one was asked for;
