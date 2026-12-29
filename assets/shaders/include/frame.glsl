@@ -85,7 +85,8 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// (meshlet_cull.glsl's MeshletAheadSphere), 0 in a frame that asks for what it draws alone.
 	vec4 meshletAhead;
 	// The probe volumes (probes.glsl), x: how many are read, 0 in a frame with none; y: the atlases' layer they are read
-	// from; z: the lights that follow the view's in the light list, for what rays meet.
+	// from; z: the lights that follow the view's in the light list, for what rays meet; w: 1 where a leaf reads them for itself,
+	// 0 everyday, when it takes the laid light of the surface it is (lighting.glsl's LaidProbes).
 	uvec4 probes;
 	// xyz: what takes a place in this view's render space to that of the window's view, which the structures rays meet
 	// and the probe volumes are in, for every view reads the one; 0 for the window's.

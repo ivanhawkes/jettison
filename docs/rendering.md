@@ -556,7 +556,7 @@ The method is Majercik et al.'s, from "[Dynamic Diffuse Global Illumination with
   room's probes from lighting the dark one next door.
 - **What the opaque pass shades is read for in a pass of its own**, `probe-light` (`probe_light.frag`): at half size, of one pixel in each two by two, the nearest and the furthest by turns, from the prepass's depth and normals. It leaves the light as a
   luminance that goes straight with the way a surface faces, true for the normal and where it mirrors, and one colour (`ProbeLightOf`), with the sky's light mixed in where the probes' is not all. A lit program takes two reads of it for its own normal
-  and mirror, from the four about it, or where one of those is another surface, from the nearest in depth. The two images are bloom's and depth of field's, which have no use until later. What is drawn see-through, what a ray hits, and [a leaf](#light-through-a-leaf), whose back is not laid, reads the probes
+  and mirror, from the four about it, or where one of those is another surface, from the nearest in depth. The two images are bloom's and depth of field's, which have no use until later. What is drawn see-through, what a ray hits, and [a leaf](#light-through-a-leaf) at its best, whose back is not laid, reads the probes
   itself. The pass runs from the first scene that has a volume.
 - **One way in.** `SurroundingIrradiance` and `SurroundingRadiance` give the probes' light where a place has some, so everything lit takes it: surfaces and their coats, hair, skin, glass, particles and smoke, a mirror too rough to be traced, and what a
   reflection's ray hits. The probes know nothing sharper than what falls on a surface, so any lobe of a surface has the light on one that faces where its base mirrors.
@@ -3116,8 +3116,8 @@ parameters:
   side the lamp is on. A soft shadow's mask is of what faces the lamp, so light from behind keeps the hard ray.
 - **The sun** has a rule of its own (`include/through.glsl`, which the ground's [plants](#plants) are by too): the leaf is lit on whichever side faces the sun, is brighter seen against it, and does not mirror it from behind. That is for a wood, whose light was
   matched to a path tracer's with it. The normal it turns to the sun is for the sun and the sky; lamps and probes have the leaf's own.
-- **Probes** (`SurroundingsAt`): a leaf in [a room with them](#rooms-lit-by-probes) is read for both its sides, the back's light by the same share. Other opaque surfaces have that light [laid](#rooms-lit-by-probes) for their front and their mirror, and a leaf reads the probes itself: 0.36 ms
-  at 2560 x 1440 on an RTX 5060 Ti where the planter fills the view, and nothing where no leaf is seen. The sky comes through
+- **Probes** (`SurroundingsAt`): a leaf in [a room with them](#rooms-lit-by-probes) is lit on both its sides, the back's light by the same share. With `render.plants` at `high` it reads the probes itself for both, 0.2 ms at 2560 x 1440 on an RTX 5060 Ti where the planter
+  fills the view. Everyday it takes the light [laid](#rooms-lit-by-probes) for its front as other opaque surfaces do, and its back is taken to be as bright (`SeenSurroundings`). The sky comes through
   [under trees](#light-under-trees) alone.
 - **What a ray hits** is lit by all of that, so a mirror shows a leaf glow, and light comes through leaves into the probes (`kHitLeaf`).
 - **A material without it** is not built with any of this. A ray's hit asks it of every surface it lights.
@@ -3136,15 +3136,18 @@ The lounge's planter (`groups/planter.yaml`, J133e) has a weeping fig on three p
 - **A plant of your own** wants a rig and a clip as these have, `doubleSided` and `through`. Cut out its leaves only where they are far or many, and then give the colour texture's settings file the material's
   [`cutoff`](dense-geometry-and-ray-tracing.md).
 
-What the five cost the frame at 2560 x 1440, everyday, taken by the [benchmark](build-and-gates.md#benchmark) with the planter bare and full. Rough figures, with other work on the machine (2026-12-29).
+- **Two levels** (J205), by `render.plants` or `--plants`: everyday, and `high`, which `--best` and films have. They are of the same triangles, so nothing changes shape as the camera comes up. Everyday,
+  [ambient occlusion's rays](rendering-effects.md#ambient-occlusion-by-rays) meet a plant half the time and leave none from it, and a leaf takes [the light by probes](#light-through-a-leaf) that is laid for other surfaces.
 
-| | 5060 Ti, bare | with plants | of it opaque | of it occlusion | 5070 Ti, bare | with plants |
+What the five add to the frame at 2560 x 1440, taken by the [benchmark](build-and-gates.md#benchmark) with the planter bare and full (2026-12-30).
+
+| | 5060 Ti, bare | everyday adds | `high` adds | 5070 Ti, bare | everyday adds | `high` adds |
 | --- | --- | --- | --- | --- | --- | --- |
-| Close up, the planter over the frame | 13.3 ms | 17.9 ms | 2.1 ms | 2.0 ms | 6.9 ms | 9.4 ms |
-| Across the room | 14.5 ms | 16.3 ms | 1.4 ms | 0.2 ms | 7.7 ms | 8.7 ms |
+| Close up, the planter over the frame | 12.0 ms | 1.9 ms | 3.7 ms | 6.2 ms | 1.0 ms | 2.0 ms |
+| Across the room | 13.6 ms | 1.4 ms | 1.7 ms | 7.1 ms | 0.8 ms | 1.0 ms |
 
-Posing them is 0.06 ms and refitting their ray structures 0.08. What the opaque pass takes more is for their triangles, small ones, and as much with no ray in it (`--no-ray-shadows`); occlusion by the screen's depth
-(`--no-ray-occlusion`) costs no more for them than without.
+Everyday close up, 1.5 ms of it is the opaque pass and 0.2 the prepass; occlusion takes nothing. Of the leaves' whole shading, 3.1 ms, the lamps' rays are 0.3 and the normal map 0.1, so neither is worth taking away. With no leaf
+in sight nothing is drawn or shaded slower for them, but posing them and refitting their ray structures still take 0.09 ms, since a mirror or a shadow may show them.
 
 #### Pictures of trees
 

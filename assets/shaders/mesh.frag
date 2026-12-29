@@ -698,7 +698,7 @@ void main()
 		float share = MaterialParameter(kThrough).x;
 		vec3 colour = MaterialParameter(kThroughColour).rgb;
 		backThrough = share * colour;
-		readsLaidProbes = false;
+		readsLaidProbes = frame.probes.w == 0u;
 		thinNormal = normal;
 		thinLobes = lobes;
 		float front;

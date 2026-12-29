@@ -104,7 +104,8 @@ ProbesAbout LaidProbes(vec3 renderPosition, vec3 normal, vec3 facing, vec3 mirro
 }
 #endif
 
-// Whether the surface reads that laid light. A thin one's back is not in it, so its program says not, before it is lit.
+// Whether the surface reads that laid light. A thin one's back is not in it, so its program says not, before it is lit, where
+// plants are at their best.
 bool readsLaidProbes = true;
 
 // What surrounds the surface in this pixel, as the camera sees it.
@@ -119,6 +120,8 @@ Surroundings SeenSurroundings(vec3 renderPosition, vec3 normal, vec3 facing, vec
 		{
 			around.laid = true;
 			around.probes = LaidProbes(renderPosition, normal, facing, mirrored);
+			// A thin one's back is not laid, and is taken to be as bright.
+			around.probes.facing *= 1.0 + backThrough;
 		}
 		return around;
 	}

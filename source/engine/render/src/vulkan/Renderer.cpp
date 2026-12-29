@@ -3145,7 +3145,8 @@ void Renderer::WriteFrame(
 		    UpkeepOf(m_probeUpdates));
 		m_frameStats.probesTraced = m_pProbes->Traced();
 	}
-	constants.probes = {m_frameProbes, m_pView->mirroredLights.size(), 0u};
+	constants.probes = {
+	    m_frameProbes, m_pView->mirroredLights.size(), m_plantDetail == PlantDetail::High ? 1u : 0u};
 	WriteDecals(frame, sceneRegistry, camera);
 	constants.counts.x = static_cast<uint32_t>(m_pView->lightScratch.size());
 	constants.counts.y = static_cast<uint32_t>(m_debugView);

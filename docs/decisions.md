@@ -1208,8 +1208,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Every other occlusion ray passes an everyday plant by, and the rest count it twice** (2026-12-30, J205), and its own
   pixels take the screen's samples: with rays alone five pot plants took 1.4 ms over the whole view at 2560 x 1440 on the
   5060 Ti, and so they take nothing, the view's mean brightness within 0.1%. Rejected: passed by for all, which was 0.3 ms
-  less and had the view 5% lighter, the pot's earth most. The full level, `render.plants` at `high`, is as it was to the
-  byte. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
+  less and had the view 5% lighter, the pot's earth most. The full level, `render.plants` at `high`, meets them all, as
+  before. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
+- **An everyday leaf takes the laid light by probes, and its back is as bright as its front** (2026-12-30, J205): 0.2 ms less close
+  up than reading them itself, and the view's mean brightness within 0.4%. Rejected: the back's light from how the laid light
+  leans, which was no nearer and reads it twice. [Light through a leaf](rendering.md#light-through-a-leaf)
+- **Pot plants keep one set of triangles at both levels** (2026-12-30, J205): half as many saved some 0.2 ms, and
+  a coarser level would show as the camera came up. [Pot plants](rendering.md#pot-plants)
 - **An occlusion ray is stopped by back faces too** (2026-12-24, J46). It starts off its surface, and where another
   stands on that surface it starts inside it; passing out through the back left a ring of light round every
   figure's feet. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
