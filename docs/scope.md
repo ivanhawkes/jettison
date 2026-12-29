@@ -274,7 +274,7 @@ How: [UI, input and localisation](ui.md).
 | Input | In | Actions, stacked contexts, rebinding saved in settings, gamepads read a player each, joysticks named by device |
 | MIDI input | In | Notes, pedals and all else with their times, by the kernel's sequencer, or fed ([J207](kanban/02-in-progress/audio-and-animation/p1-ft-j207-instruments-by-jack-and-midi.md)) |
 | Following another's MIDI clock | In | Its tempo and place out of ticks that jitter, with start, stop, continue and song position ([UI](ui.md#following-anothers-clock)); recorded music that goes by it is open ([J207](kanban/02-in-progress/audio-and-animation/p1-ft-j207-instruments-by-jack-and-midi.md)) |
-| MIDI output | Open | [J207](kanban/02-in-progress/audio-and-animation/p1-ft-j207-instruments-by-jack-and-midi.md) |
+| MIDI output | In | Parts for instruments, and a clock for gear to follow, each at its own time by the kernel; no system exclusive ([UI](ui.md#midi-output)) |
 | Localisation | In | String tables per language through the VFS, with formatting and plurals; more is [J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md) |
 | Subtitles and captions | In | Speech, sounds and films in words, cut and timed by the engine and drawn by a game's document ([J150](kanban/03-done/ui-and-localisation/p3-ft-j150-subtitles.md)) |
 | Rumble | In | Shakes as data that answer cues, on the gamepad of the player it happened to ([J149](kanban/02-in-progress/ui-and-localisation/p3-ft-j149-rumble.md)) |

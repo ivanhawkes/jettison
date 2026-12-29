@@ -3,23 +3,18 @@
 
 #include <doctest/doctest.h>
 
-#include <fcntl.h>
 #include <sound/asequencer.h>
-#include <sys/ioctl.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
-#include <cstring>
-#include <format>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <vector>
 
-#include <jettison/core/Descriptor.h>
 #include <jettison/test/LogCapture.h>
+
+#include "Fixture.h"
 
 using namespace Jettison;
 using namespace Jettison::Input;
@@ -27,103 +22,6 @@ using namespace std::chrono_literals;
 
 namespace
 {
-using Clock = std::chrono::steady_clock;
-
-
-bool HasSequencer()
-{
-	const Core::UniqueDescriptor sequencer{::open("/dev/snd/seq", O_RDWR | O_CLOEXEC)};
-	return sequencer.Get() >= 0;
-}
-
-
-// An instrument of this process's own, plugged in for as long as it is: a client of the kernel's
-// sequencer with one port, which no other program is to route from, so none shows it.
-class Instrument
-{
-  public:
-	explicit Instrument(const std::string &name)
-	    : m_sequencer{::open("/dev/snd/seq", O_RDWR | O_CLOEXEC)}
-	{
-		REQUIRE(m_sequencer.Get() >= 0);
-		int client = 0;
-		REQUIRE(::ioctl(m_sequencer.Get(), SNDRV_SEQ_IOCTL_CLIENT_ID, &client) == 0);
-		snd_seq_client_info own{};
-		own.client = client;
-		REQUIRE(::ioctl(m_sequencer.Get(), SNDRV_SEQ_IOCTL_GET_CLIENT_INFO, &own) == 0);
-		std::strncpy(own.name, name.c_str(), sizeof(own.name) - 1);
-		REQUIRE(::ioctl(m_sequencer.Get(), SNDRV_SEQ_IOCTL_SET_CLIENT_INFO, &own) == 0);
-		snd_seq_port_info port{};
-		port.addr.client = static_cast<unsigned char>(client);
-		std::strncpy(port.name, (name + " MIDI 1").c_str(), sizeof(port.name) - 1);
-		port.capability =
-		    SNDRV_SEQ_PORT_CAP_READ | SNDRV_SEQ_PORT_CAP_SUBS_READ | SNDRV_SEQ_PORT_CAP_NO_EXPORT;
-		port.type = SNDRV_SEQ_PORT_TYPE_MIDI_GENERIC;
-		REQUIRE(::ioctl(m_sequencer.Get(), SNDRV_SEQ_IOCTL_CREATE_PORT, &port) == 0);
-		m_own = port.addr;
-	}
-
-
-	void Note(bool on, int key, int strength) const
-	{
-		snd_seq_event event{};
-		event.type = on ? SNDRV_SEQ_EVENT_NOTEON : SNDRV_SEQ_EVENT_NOTEOFF;
-		event.data.note.note = static_cast<unsigned char>(key);
-		event.data.note.velocity = static_cast<unsigned char>(strength);
-		Send(event);
-	}
-
-
-	void Control(int type, int param, int value) const
-	{
-		snd_seq_event event{};
-		event.type = static_cast<snd_seq_event_type_t>(type);
-		event.data.control.channel = 2;
-		event.data.control.param = static_cast<unsigned>(param);
-		event.data.control.value = value;
-		Send(event);
-	}
-
-
-	void Exclusive(const std::vector<std::uint8_t> &piece) const
-	{
-		snd_seq_event event{};
-		event.type = SNDRV_SEQ_EVENT_SYSEX;
-		event.flags = SNDRV_SEQ_EVENT_LENGTH_VARIABLE;
-		event.data.ext.len = static_cast<unsigned>(piece.size());
-		Send(event, piece);
-	}
-
-  private:
-	void Send(snd_seq_event event, const std::vector<std::uint8_t> &extra = {}) const
-	{
-		event.source = m_own;
-		event.dest = {SNDRV_SEQ_ADDRESS_SUBSCRIBERS, 0};
-		event.queue = SNDRV_SEQ_QUEUE_DIRECT;
-		std::vector<std::uint8_t> bytes(sizeof(event) + extra.size());
-		std::memcpy(bytes.data(), &event, sizeof(event));
-		std::ranges::copy(extra, bytes.begin() + sizeof(event));
-		REQUIRE(::write(m_sequencer.Get(), bytes.data(), bytes.size()) > 0);
-	}
-
-	Core::UniqueDescriptor m_sequencer;
-	snd_seq_addr m_own{};
-};
-
-
-template <typename Until> bool Within(Until until)
-{
-	const Clock::time_point end = Clock::now() + 5s;
-	while (!until())
-	{
-		if (Clock::now() > end)
-			return false;
-		std::this_thread::sleep_for(1ms);
-	}
-	return true;
-}
-
-
 std::vector<MidiMessage> TakeAll(MidiInput &midi, std::size_t count)
 {
 	std::vector<MidiMessage> all;
@@ -135,12 +33,6 @@ std::vector<MidiMessage> TakeAll(MidiInput &midi, std::size_t count)
 		    return all.size() >= count;
 	    }));
 	return all;
-}
-
-
-std::string NameOf(std::string_view what)
-{
-	return std::format("Jettison {} {}", what, ::getpid());
 }
 } // namespace
 

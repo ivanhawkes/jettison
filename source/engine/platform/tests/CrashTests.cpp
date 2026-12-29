@@ -18,10 +18,12 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
 #include <jettison/core/Assert.h>
+#include <jettison/core/Descriptor.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/test/Checks.h>
@@ -151,6 +153,43 @@ TEST_CASE("Crash: a fault writes a report of the signal, the frames and the log'
 	CHECK(report.find("The log's tail") < report.find("Frames, as module+offset"));
 	CHECK(!Jettison::Test::Contains(crashed.stderrText, "The log's tail"));
 	CHECK(!Jettison::Test::Contains(crashed.stderrText, "the line before the fault (CrashTests.cpp:"));
+}
+
+
+namespace
+{
+void SayLast() noexcept
+{
+	constexpr std::string_view kLast = "the last word\n";
+	(void)Jettison::Core::WriteAll(STDERR_FILENO, kLast.data(), kLast.size());
+}
+} // namespace
+
+
+TEST_CASE(
+    "Crash: what is to be called as the program is ended is, once, by a crash or by being told to")
+{
+	for (const int signal : {SIGSEGV, SIGABRT, SIGINT, SIGTERM, SIGHUP})
+	{
+		CAPTURE(signal);
+		const Crashed crashed = CrashInChild(
+		    "ended",
+		    [signal]
+		    {
+			    // The suite's own are not the program's.
+			    for (const int number : {SIGINT, SIGTERM, SIGHUP})
+				    std::signal(number, SIG_DFL);
+			    Jettison::Platform::AtSuddenEnd(SayLast);
+			    Jettison::Platform::AtSuddenEnd(SayLast);
+			    std::raise(signal);
+		    });
+		if (crashed.exitStatus == kNotInstalled)
+			return;
+		CHECK(crashed.signal == signal);
+		const std::size_t last = crashed.stderrText.find("the last word");
+		CHECK(last != std::string::npos);
+		CHECK(crashed.stderrText.find("the last word", last + 1) == std::string::npos);
+	}
 }
 
 

@@ -6,6 +6,7 @@
 
 #include <jettison/core/Log.h>
 
+#include "MidiClaim.h"
 #include "MidiSequencer.h"
 
 namespace Jettison::Input
@@ -75,11 +76,11 @@ std::vector<std::string> MidiInput::Ports()
 
 std::uint32_t MidiInput::Open(std::string_view name)
 {
-	const auto known = std::ranges::find(m_names, name);
+	const auto known = std::ranges::find(m_names, name, &MidiClaim::Name);
 	const auto port = static_cast<std::uint32_t>(known - m_names.begin());
 	if (known != m_names.end())
 		return port;
-	m_names.emplace_back(name);
+	m_names.emplace_back(name, MidiWay::Listen);
 	if (MidiSequencer *pSequencer = Sequencer())
 		pSequencer->Listen(std::string{name}, port);
 	if (!Connected(port))

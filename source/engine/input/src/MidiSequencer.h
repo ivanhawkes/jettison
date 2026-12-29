@@ -17,12 +17,12 @@
 #include <jettison/core/Descriptor.h>
 #include <jettison/input/Midi.h>
 
+#include "MidiClient.h"
+
 namespace Jettison::Input
 {
-// The machine's MIDI, by the kernel's own sequencer (/dev/snd/seq, its interface sound/asequencer.h),
-// which every instrument plugged in and every program that plays MIDI has its ports on, and which
-// stamps each message as the instrument's bytes come in. Why that and not JACK or a library is in
-// docs/decisions.md, "UI, input and localisation". Linux alone.
+// What is played on the machine's MIDI ports, by the kernel's own sequencer (MidiClient.h), which
+// stamps each message as the instrument's bytes come in.
 class MidiSequencer
 {
   public:
@@ -43,15 +43,6 @@ class MidiSequencer
 	bool Connected(std::uint32_t port) const;
 
   private:
-	// A client's number and its port's, as the sequencer has them.
-	using Address = std::pair<std::uint8_t, std::uint8_t>;
-
-	struct Port
-	{
-		Address address;
-		std::string name;
-	};
-
 	// A port listened to, and what has come of a system exclusive message that comes in pieces.
 	struct Source
 	{
@@ -59,9 +50,6 @@ class MidiSequencer
 		MidiMessage partial;
 	};
 
-	void Control(unsigned long request, void *argument, const char *doing) const;
-	void StartQueue();
-	std::vector<Port> Find() const;
 	void ConnectAll();
 	void Read();
 	void Receive(std::span<const std::byte> bytes);
@@ -70,15 +58,13 @@ class MidiSequencer
 	    std::chrono::steady_clock::time_point at);
 
 	Deliver m_deliver;
-	Core::UniqueDescriptor m_sequencer;
+	MidiClient m_client{MidiWay::Listen};
 	Core::UniqueDescriptor m_stop;
-	snd_seq_addr m_own{};
-	int m_queue{0};
 
 	// What the reading thread and the caller share.
 	mutable std::mutex m_mutex;
 	std::vector<std::pair<std::string, std::uint32_t>> m_wanted;
-	std::map<Address, Source> m_sources;
+	std::map<MidiClient::Address, Source> m_sources;
 
 	std::chrono::steady_clock::time_point m_last;
 	std::thread m_reader;

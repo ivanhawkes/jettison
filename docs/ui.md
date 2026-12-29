@@ -283,7 +283,44 @@ for (const Input::MidiMessage &message : midi.Take())
 
 It is the kernel's sequencer, `/dev/snd/seq` ([why](decisions.md#ui-input-and-localisation)): every instrument by USB or a sound card, and
 every program that plays MIDI by ALSA. A Bluetooth instrument that PipeWire alone has, or a program that has only JACK's MIDI, is not heard.
-The [sound lab](sample-game.md#the-sound-lab) shows what comes.
+The [sound lab](sample-game.md#the-sound-lab) shows what comes, and sends.
+
+### MIDI output
+
+An instrument plays a part in the music, or other gear keeps in time with it, by `Input::MidiOutput` (`input/MidiOutput.h`). A game that wants it makes one for all its ports, and opens
+only what the player has chosen: a real instrument sounds in the room it stands in.
+
+```cpp
+Input::MidiOutput output;
+const std::uint32_t bass = output.Open("MidiSport 4x4 MIDI 2"); // one of output.Ports()
+output.SetPart(bass, {{0.0, {0xC0, 32}}, {0.0, {0x90, 40, 90}}, {0.75, {0x80, 40, 64}}}); // places in crotchets
+output.SendClock(bass, true);
+output.SetDelay(bass, -5ms);  // the player's to turn: this one sounds late
+output.Update(music);         // once a frame, a Time::MusicClock, or follower.Music()
+```
+
+- **It goes at its time, not a frame's.** The kernel is given what is to come two seconds ahead and sends each message itself, so a frame of less than that makes nothing late.
+- **The music is whoever's leads**: the engine's own `MusicClock`, or a `MidiFollower`'s.
+- **What is no longer right is taken back**, as the music stops, jumps or changes tempo, a delay is turned or a part is another, and what is right is given instead; but not what is due within 10 ms, which goes as it
+  was. As it stops or jumps, what sounds is let go, pedals too. As it begins or jumps, the last of each controller, programme, channel pressure and bend before that place is sent first, so that the part sounds as if played from its start.
+- **The clock** is 24 ticks a crotchet, with a start at the music's beginning and a stop as it stands. From any other place it is a song position and a continue. That counts in semiquavers, so gear goes on from the next one, and is at
+  most 4096 crotchets.
+- **`Send`** gives one message at a time of its own, which is never taken back. No system exclusive message is sent.
+- **One port is never both listened to and sent to**: whichever is asked for second throws and says why, since what an instrument is sent may come back from it as if it were played. The name is what counts, so a piano whose one USB port goes both ways is one or the other.
+- **A port is kept by its name**, as an input's is: one plugged back in starts anew where the music is.
+- **No note is left sounding**, and gear that follows is told to stop, as a part or the output ends, or as the program does: by a crash, an abort, or SIGINT, SIGTERM or SIGHUP ([how](runtime.md#crash-reports)). `kill -9`, or the power going, leaves what was
+  struck sounding, and its pedal down, until the instrument is told otherwise or turned off.
+- **For a test**, `MidiOutput` made with a function gives that each message instead and touches nothing of the machine's.
+
+How late a tick is at 120 a minute, in milliseconds, over five minutes of each: a debug build on a busy machine, 60 frames a second and slower, to a port of the suite's own (2026-12-30). An instrument's cable and USB come after, and are not in it:
+
+| Clock | Late by: middle | Spread (root mean square) | Least to most | From one tick to the next out by: middle | 99 in 100 | Most |
+| --- | --- | --- | --- | --- | --- | --- |
+| The engine's | 0.08 | 0.05 | -0.03 to 0.24 | 0.03 | 0.13 | 0.20 |
+| Another's that is followed, spread by 1 | 0.09 | 0.23 | -0.67 to 0.86 | 0.03 | 0.14 | 0.43 |
+
+The best gear's own is 0.00 at a sample's fineness, by [an Innerclock Sync-Gen](https://www.innerclocksystems.com/litmus), and a Pioneer Squid's at most 0.30; by [one test of programs](https://simntonic.com/blogs/blog/how-much-does-u-sync-2-0-reduce-your-daw-s-midi-clock-jitter), by
+USB, their spread is 0.04 at the best, 1 in the middle and 5 at the worst. The kernel looks at what is due each 0.16 ms, its finest, which is most of ours.
 
 ### Following another's clock
 
@@ -306,7 +343,7 @@ follower.Music().TimeOf(16.0); // when the 17th crotchet will be, once it was st
   a continue the tick after the last before the stop, and after a song position that place, as MIDI 1.0 has them. `PlaceAt` is nothing until then; the tempo is known before, from gear that ticks as it stands.
 - **No tick for half a second**, by its fault or the cable's, is warned of once. `WhenLost::GoOn` keeps the last tempo, and as ticks come again counts those there would have been, so that it is on the beat
   still if the gear kept its tempo; `WhenLost::Stop` stands until a start or a continue. Gear that was stopped first may be silent.
-- **Never lead on a port that is followed**: MIDI output is not there yet, and is to refuse it.
+- **A port that is followed is not led**: [sending](#midi-output) refuses it, whose clock would come back to it. Other gear is kept in time with it by a port of its own.
 
 How far the music is from the gear's own, by the suite, in milliseconds, over eight runs of 2000 ticks at 120 a minute (2026-12-30):
 
@@ -1122,7 +1159,7 @@ to be is in [history](history.md).
 
 - Module `input` (`source/engine/input`): `input/Actions.h` (`InputSystem`, actions and
   contexts), `input/InputCode.h` (codes, `Binding`, the text form), `input/Joysticks.h`
-  (`JoystickMap`), `input/Midi.h` (`MidiInput`), `input/MidiFollower.h`, `src/MidiSequencer.h` (the kernel's). Tests: `InputTests.cpp`, `JoystickTests.cpp`, `MidiTests.cpp`, `MidiFollowerTests.cpp`.
+  (`JoystickMap`), `input/Midi.h` (`MidiInput`), `input/MidiFollower.h`, `input/MidiOutput.h`, `src/MidiSequencer.h` and `src/MidiSender.h` (the kernel's). Tests: `InputTests.cpp`, `JoystickTests.cpp`, `MidiTests.cpp`, `MidiFollowerTests.cpp`, `MidiOutputTests.cpp`, `MidiSenderTests.cpp`.
 - Rumble, in `app`: `app/Rumble.h` (`Shake`, `Rumble`), `src/PadMotors.h`. Tests: `RumbleTests.cpp`, `PadMotorsTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
   `ui/DataModel.h`, `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),

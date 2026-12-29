@@ -57,6 +57,15 @@ struct CrashOptions
 // after the directory is made. Call it from the main thread, before other threads are started.
 bool InstallCrashHandler(const CrashOptions &options);
 
+// Has a function called as the program is ended before its time, which leaves what it has outside
+// itself, notes that sound on an instrument say, as nobody else would: first thing in the crash
+// handler, where that is installed, and by SIGINT, SIGTERM and SIGHUP, where they would otherwise end
+// the program at once. The program ends of the signal all the same. It is called from a signal handler,
+// and so does only what one may, on any thread, with the others running on. Each is called once, and
+// kept for good: asked for again, it is the one it was. Throws std::logic_error for more than four.
+// Nothing is called for SIGKILL.
+void AtSuddenEnd(void (*last)() noexcept);
+
 // The reports in the directory written since this was last asked, oldest first, which it marks seen
 // (kSeenReportsFile beside them names the newest), so a program names each once, on its next start.
 // None for a directory that does not exist. One that cannot be listed to its end is logged and gives

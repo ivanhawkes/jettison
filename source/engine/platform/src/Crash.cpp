@@ -85,6 +85,9 @@ std::atomic<pid_t> g_reporting{0};
 // The signal being reported, which the time limit ends the process with.
 volatile std::sig_atomic_t g_signal = 0;
 
+// What is called as the program is ended before its time (AtSuddenEnd).
+std::array<std::atomic<void (*)() noexcept>, 4> g_last{};
+
 // Set once stderr has taken nothing for kStderrWaitMilliseconds: what is left skips it.
 bool g_stderrStalled = false;
 
@@ -121,6 +124,22 @@ std::string FindOnPath(std::string_view name)
 }
 
 // --- Everything below until OnTerminate runs inside the signal handler. ---
+
+
+void CallLast() noexcept
+{
+	for (std::atomic<void (*)() noexcept> &last : g_last)
+		if (void (*const call)() noexcept = last.exchange(nullptr))
+			call();
+}
+
+
+// Installed to be called once, with its signal let in: raised again it ends the process.
+void OnEnded(int signal)
+{
+	CallLast();
+	::raise(signal);
+}
 
 
 std::size_t Length(const char *text) noexcept
@@ -945,6 +964,7 @@ void OnSignal(int signal, siginfo_t *pInfo, void *pContext)
 		ignored.sa_handler = SIG_IGN;
 		::sigaction(SIGPIPE, &ignored, nullptr);
 		::alarm(kTimeLimitSeconds);
+		CallLast();
 		WriteReport(signal, *pInfo, *static_cast<const ucontext_t *>(pContext));
 	}
 
@@ -1050,6 +1070,30 @@ bool InstallCrashHandler(const CrashOptions &options)
 	    Core::Severity::Debug, kCrash, "Crash reports go to {}{}", g_settings.directory.data(),
 	    symboliser.empty() ? ", their frames unnamed" : ", their frames named by " + symboliser);
 	return true;
+}
+
+
+void AtSuddenEnd(void (*last)() noexcept)
+{
+	const auto taken = std::ranges::find_if(
+	    g_last,
+	    [last](std::atomic<void (*)() noexcept> &slot)
+	    {
+		    void (*was)() noexcept = nullptr;
+		    return slot.compare_exchange_strong(was, last) || was == last;
+	    });
+	if (taken == g_last.end())
+		throw std::logic_error("Too many are to be called as the program is ended");
+	for (const int number : {SIGINT, SIGTERM, SIGHUP})
+	{
+		struct sigaction action{};
+		::sigaction(number, nullptr, &action);
+		if ((action.sa_flags & SA_SIGINFO) != 0 || action.sa_handler != SIG_DFL)
+			continue;
+		action.sa_handler = OnEnded;
+		action.sa_flags = static_cast<int>(SA_RESETHAND | SA_NODEFER);
+		::sigaction(number, &action, nullptr);
+	}
 }
 
 

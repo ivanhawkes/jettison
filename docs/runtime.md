@@ -268,7 +268,8 @@ flowchart TD
     S["Fatal signal"] --> R{"First thread to report?"}
     R -- "no, another thread" --> W["Wait; the report ends the process"]
     R -- yes --> T["Arm SIGALRM for 30 s, to raise the signal; ignore SIGPIPE"]
-    T --> H["Write the head: signal and cause, thread, time, build, command line"]
+    T --> A["Call what asked to be, by AtSuddenEnd"]
+    A --> H["Write the head: signal and cause, thread, time, build, command line"]
     H --> L["Append the log tail"]
     L --> F["Frames from backtrace, as module+offset from /proc/self/maps; fsync"]
     F --> Q{"Symboliser found at installation?"}
@@ -280,6 +281,8 @@ flowchart TD
 
 Each step has a reason:
 
+- **What the program leaves outside itself is seen to before the report**, which may take seconds: `Platform::AtSuddenEnd` has up to four functions called, once each, such as the one that lets go of the
+  notes that sound on an instrument ([MIDI output](ui.md#midi-output)). They do only what a signal handler may. SIGINT, SIGTERM and SIGHUP call them too, where nobody else has taken those, and then end the program as they would have.
 - **What cannot fail is written first.** Walking a stack that has been written over can fault inside the
   handler, which ends the process there, with the head and the log's tail already in the file.
 - **The symboliser runs last, in a child.** `vfork` and `exec` run none of the fork handlers that

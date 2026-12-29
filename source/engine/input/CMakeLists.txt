@@ -1,6 +1,7 @@
 jettison_add_module(input
 	DEPENDS
 		core
+		platform
 		time
 	HEADERS
 		include/jettison/input/Actions.h
@@ -8,21 +9,33 @@ jettison_add_module(input
 		include/jettison/input/Joysticks.h
 		include/jettison/input/Midi.h
 		include/jettison/input/MidiFollower.h
+		include/jettison/input/MidiOutput.h
 		include/jettison/input/ShellActions.h
 	SOURCES
 		src/Actions.cpp
 		src/InputCode.cpp
 		src/Joysticks.cpp
 		src/Midi.cpp
+		src/MidiClaim.cpp
+		src/MidiClaim.h
+		src/MidiClient.cpp
+		src/MidiClient.h
 		src/MidiFollower.cpp
+		src/MidiOutput.cpp
+		src/MidiSender.cpp
+		src/MidiSender.h
 		src/MidiSequencer.cpp
 		src/MidiSequencer.h
+		src/MidiSounding.cpp
+		src/MidiSounding.h
 		src/ShellActions.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/InputTests.cpp
 		tests/JoystickTests.cpp
 		tests/MidiFollowerTests.cpp
+		tests/MidiOutputTests.cpp
+		tests/MidiSenderTests.cpp
 		tests/MidiTests.cpp
 	PUBLIC_LIBRARIES
 		glm
