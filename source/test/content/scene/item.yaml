@@ -1,5 +1,5 @@
 # A place to stand, and out of its sight a figure that turns, for a panel of the UI to show (docs/ui.md, "A view in a
-# document"): --run "camera - item item-camera 306 408 0" --run "document ui/item.rml".
+# document"): --run "screen_camera - item item-camera 306 408 0" --run "document ui/item.rml".
 version: 3
 entities:
   - id: exposure

@@ -630,7 +630,7 @@ Application::Application(
 	    "film <entity> <place> <file> <width> <height> [from seconds]",
 	    [this](Console::Console &, std::span<const std::string> arguments) { PlayFilm(arguments); });
 	m_console.RegisterCommand(
-	    "camera",
+	    "screen_camera",
 	    "Shows what the scene's camera of that id sees at the place the scene's entity of that id "
 	    "shows a "
 	    "screen, or with - for the entity where the UI has <img src=\"screen:<place>\">, on a screen "
@@ -638,7 +638,7 @@ Application::Application(
 	    "that size in pixels, so many times a second, 20 unless said and 0 for every frame, with what "
 	    "is "
 	    "named of what costs the most: "
-	    "camera <entity> <place> <camera> <width> <height> [rate] [reflections] [soft_shadows] "
+	    "screen_camera <entity> <place> <camera> <width> <height> [rate] [reflections] [soft_shadows] "
 	    "[no_occlusion]",
 	    [this](Console::Console &, std::span<const std::string> arguments) { ShowCamera(arguments); });
 	m_console.RegisterCommand(

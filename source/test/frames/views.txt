@@ -470,4 +470,4 @@ fog --scene $CONTENT/scene/fog.yaml --ray-shadows --ray-reflections --light-shaf
 fog-plain --scene $CONTENT/scene/fog.yaml --ray-shadows --ray-reflections --after-frames 48
 fog-within --scene $CONTENT/scene/fog.yaml --ray-shadows --light-shafts on --after-frames 48 --run orbit|0.1|-0.42|2|middle
 # A figure that turns in a panel of the UI, as a camera of its own sees it (J146).
-panel --scene $CONTENT/scene/item.yaml --run camera|-|item|item-camera|306|408|0 --run document|ui/item.rml --ambient-occlusion
+panel --scene $CONTENT/scene/item.yaml --run screen_camera|-|item|item-camera|306|408|0 --run document|ui/item.rml --ambient-occlusion
