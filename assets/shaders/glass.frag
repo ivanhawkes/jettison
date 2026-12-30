@@ -26,11 +26,11 @@
 // in the transparent pass. Its surface reflects as any dielectric does, through the one lighting
 // include, with no diffuse lobe: the sun's highlight, the clusters' lights and the environment. What
 // it does not reflect it lets through, tinted, as the second output, which BlendMode::Transmissive
-// multiplies what is behind it by, by colour; nothing bends on its way through. Both faces are
-// drawn, the back one with its normal turned to the camera, so a canopy is two panes from outside and
-// one from inside, and since each pane's light is added and what is behind multiplied, the order of
-// the two changes only how much of the far one's reflection the near one tints. Its vertex stage is
-// mesh.vert, built as glass.vert.
+// multiplies what is behind it by, by colour; nothing bends on its way through. A sheet of the mesh is a
+// whole pane, both of its surfaces, and is drawn from either side, with its normal turned to the camera: so a
+// canopy is two panes from outside and one from inside, and since each pane's light is added and what
+// is behind multiplied, the order of the two changes only how much of the far one's reflection the
+// near one tints. Its vertex stage is mesh.vert, built as glass.vert.
 const uint kTintTexture = 0u;
 
 // rgb: what it lets through at normal incidence, by colour, multiplied by the texture.
@@ -75,6 +75,11 @@ void main()
 #endif
 	vec3 reflected = ShadeTransparentSurface(surface, normal, fragRenderPosition);
 	vec3 reflectance = SpecularReflectance(surface, normal, fragRenderPosition);
+
+	// A pane's two surfaces send back 2r / (1 + r) where one sends back r, by all the light goes between them.
+	vec3 bothSurfaces = 2.0 / (1.0 + reflectance);
+	reflected *= bothSurfaces;
+	reflectance *= bothSurfaces;
 	vec3 tint = MaterialParameter(kTint).rgb *
 	            MaterialTexture(kTintTexture, MaterialTexCoord(kTintTexture)).rgb;
 	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;

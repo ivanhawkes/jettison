@@ -98,7 +98,10 @@ order.
 through the shared lighting include with a black base colour, so only the specular lobe is left: the
 sun's highlight, the clustered lights and the environment's reflection. It lets through its tint
 times what the split-sum approximation says it does not reflect (`SpecularReflectance`), so it lets
-less through and reflects more towards its edges. Nothing bends on its way through; glass that bends
+less through and reflects more towards its edges. **A sheet of the mesh is a whole pane**, both of its surfaces: where one
+sends back *r* of the light, the two send back 2*r* / (1 + *r*), and the tint is the pane's from one side to the other. So
+model a window as one sheet and not a slab. A slab is two panes: its tint is taken twice, it mirrors twice, and it is drawn and
+[its rays traced](rendering.md#reflections-by-rays) twice for every pixel. A closed thing of glass, a jar or a ball, is two sheets, as its walls are. Nothing bends on its way through; glass that bends
 is `mesh` with transmission ([refraction](#refraction)). The program's parameters are `tint` (with a texture of the same
 name), `surface` (x is the roughness) and `emissive`.
 

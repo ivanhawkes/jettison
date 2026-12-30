@@ -32,7 +32,9 @@ The sun and the lamps through coloured glass throw its colour, through smoked gl
 - **The shadow distance, 400 m, is kept,** by measurement.
 - **Bounced light takes the colour:** the rays that fill the probes meet panes, by two programs or by one. Six reference views moved by it, all of the two rooms, the only
   scene with probes and glass: the light the sun sends up from the floor by the window has come through the glass, so the lounge is 1.6 of 255 darker in the mean (2026-12-31, before occlusion was made lighter in corners). With
-  that alone taken out they are the same as before to the byte.
+  that alone taken out no pixel of them is past the 2% the reference views allow.
+- **A sheet of glass is a whole pane** ([why](../../../decisions.md#rendering)): it sends back what both of its surfaces do, and the lounge's window is three sheets where it was three slabs, which had
+  each pixel shaded and its mirrored ray traced twice. Twenty-three reference views moved, on the glass or through it: what a pane mirrors is up to twice as bright.
 - **The loop was made cheaper,** with no change to a picture: [how, and what was not taken](../../../decisions.md#rendering).
 - **Fog and light shafts take no colour.** They first did in part, as compute programs are told of no scene's needs and so hold all the code: a very dark pane stopped a
   shaft. Now they leave panes out. The lamps' light in a cell of the shafts is by colour already, so it would be the ray alone; the sun's is one

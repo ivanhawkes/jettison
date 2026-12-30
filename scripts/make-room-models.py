@@ -93,6 +93,13 @@ def slab(material, outline, axis, span, bevel=0.006, segments=2):
 	take(material, shape)
 
 
+def sheet(material, outline, axis, along):
+	# An outline as slab takes it, of no thickness: a pane of glass, whose material is both of its surfaces.
+	shape = bmesh.new()
+	shape.faces.new([shape.verts.new(Vector((*pair[:axis], along, *pair[axis:]))) for pair in outline])
+	take(material, shape)
+
+
 def box(material, least, most, bevel=0.006, segments=2):
 	slab(material, [(least[0], least[1]), (most[0], least[1]), (most[0], most[1]), (least[0], most[1])], 2,
 	     (least[2], most[2]), min(bevel, 0.45 * min(b - a for a, b in zip(least, most))), segments)
@@ -520,7 +527,7 @@ def panes():
 		light = (7.2 - 0.8) / 3
 		for at in range(3):
 			low = 0.8 + at * light
-			slab('glass', rounded((low + 0.12, 0.56), (low + light - 0.12, 2.60), 0.2), 2, (-0.25, -0.23), 0)
+			sheet('room-glass', rounded((low + 0.12, 0.56), (low + light - 0.12, 2.60), 0.2), 2, -0.24)
 	export('lounge-panes')
 
 

@@ -949,8 +949,8 @@ the lamps, where [their shadows are by rays](#sun-shadows-by-rays). It is the sh
 
 - **What tints.** The transparent primitives whose material lets some light through and takes some of it (`Geometry::TintsLight`): of a program whose
   `hit` is `Pane`, as `glass`, by its tint from both sides; and of `mesh`, by what covers and what transmits (`panes.glsl`), its volume's colour
-  over its thickness with it, from the sides that are drawn. So a light reaches a place as a camera there would see the lamp through the pane. A box of
-  glass is two faces of it, its tint twice. Not in it: the light a pane mirrors, a twentieth but where it grazes, and the light a volume bends together.
+  over its thickness with it, from the sides that are drawn. So a light reaches a place as a camera there would see the lamp through the pane. A sheet is
+  [a whole pane](rendering-effects.md#transparency), its tint once; a box of glass is two, its tint twice. Not in it: the light a pane mirrors, a twentieth but where it grazes, and the light a volume bends together.
 - **How.** A model's panes are a structure and an instance of their own, with a mask that only a light's ray asks for (`kLightInstances`), so no
   other ray meets them. The ray steps through them as candidates and multiplies its light by each one's share, up to eight (`kMostPanes`), past which the
   light goes on as it is; under a 250th of it left (`kLeastTinted`), it is stopped.

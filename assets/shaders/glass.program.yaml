@@ -1,7 +1,8 @@
 # glass.frag, with mesh.vert as its vertex stage: Geometry::ProgramDefinition (geometry/Material.h). A
 # thin pane of glass, transparent: drawn after the opaque surfaces and the sky, sorted back to front,
 # reflecting the lights and the environment and letting the rest through, tinted. The mesh's colour
-# is not used: it is what the mesh shows while the material loads.
+# is not used: it is what the mesh shows while the material loads. A sheet of the mesh is a whole pane, both of its
+# surfaces: model one sheet and not a slab, which is two panes, drawn and paid for twice.
 version: 1
 # Its fragment stage leaves out a fading draw's pixels as the depth prepass does (fade_in.glsl).
 fades: true
@@ -15,8 +16,8 @@ hit: Pane
 # Both faces, so a canopy is seen from inside.
 doubleSided: true
 parameters:
-  # rgb: the share of the light behind it that it lets through at normal incidence, by colour, before
-  # what its surface reflects; a: unused.
+  # rgb: the share of the light behind it that the whole pane lets through at normal incidence, by colour, before
+  # what its surfaces reflect; a: unused.
   - name: tint
     default: [0.92, 0.94, 0.95, 1]
     components: 3

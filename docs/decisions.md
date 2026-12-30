@@ -1216,6 +1216,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   second 0.06 in the lounge and 0.07 at the window: held, the tint took registers across every ray that followed. Not taken: the tint in the instance itself, with no
   record read, for 0.03 to 0.05 ms more by a trial that drew it wrong; it would want eight bits a channel in place of ten, and a way for panes of two colours in one structure.
   [Rendering](rendering.md#coloured-shadows)
+- **A sheet of glass is a whole pane, both of its surfaces** (2026-12-31, J209). A window was a slab 2 cm thick, so each of its pixels was shaded, and its
+  mirrored ray traced and lit, twice for two mirrors that far apart: half of all the glass cost. One face told to stand for both by a parameter would have
+  kept slabs and been one more thing to know. A closed thing of glass is two panes to look through, which a jar is. The cook does not warn of a slab: it would have to
+  tell one from a jar. [Transparency](rendering-effects.md#transparency)
 - **Bounced light takes a pane's colour, and light shafts and mirrors do not** (2026-12-31, J209). The probes' rays hold a room for many frames, so theirs costs a frame
   at rest nothing, and white light about a room behind red glass is seen. The shafts keep one number for the sun and would want three. [Rendering](rendering.md#coloured-shadows)
 - **Skin takes one ray a local light** (2026-12-24, J45), where the sun takes up to three, so the bound on lights

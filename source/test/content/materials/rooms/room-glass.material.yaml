@@ -1,0 +1,6 @@
+# The lounge's window (scripts/make-room-models.py): clear glass as thick as a building's, a little blue-grey, a sheet a pane.
+version: 1
+program: glass
+parameters:
+  - name: tint
+    value: [0.74, 0.81, 0.884, 1]
