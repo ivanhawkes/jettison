@@ -194,6 +194,10 @@ struct MaterialBinding
 	// Its program's surface looks different from frame to frame (ProgramDefinition::restless).
 	bool restless{false};
 
+	// Which of its program's parameters are its waves, where it draws water: refractive, with one named
+	// "waves" (docs/rendering.md, "Water").
+	std::optional<std::uint32_t> waves;
+
 	// Its back faces are drawn (Geometry::DoubleSided), so a draw of it by meshlets culls none by their
 	// cones.
 	bool doubleSided{false};
@@ -311,6 +315,13 @@ class MaterialCache
 	// I/O worker for the levels draws want that are not yet read. Starts the frame's material blocks
 	// with the default program's, at offset 0.
 	void BeginFrame(std::uint64_t frameNumber, std::vector<glm::vec4> &parameters);
+
+	// The longest wave's length of each water resolved this frame, in metres and none twice, in the
+	// order its waves parameter's w names them (WaterTiles).
+	std::span<const float> WaterLengths() const
+	{
+		return m_waterLengths;
+	}
 
 	// The copies of the textures placed since the last frame, at the head of the frame's command
 	// buffer, ahead of all that samples them.
@@ -625,6 +636,10 @@ class MaterialCache
 	// descriptor that is refused.
 	Program MakeProgram(const std::string &name);
 
+	// Which of the frame's longest waves (WaterLengths) one of so many metres is: another where there
+	// are as many as there can be, the nearest to it.
+	std::size_t WaterLength(float metres);
+
 	// Why a program that can be masked cannot be paired with the masked depth programs, whose coverage
 	// its fragment stage must compute: its descriptor, its stages and theirs are not one mount's, or
 	// its fragment stage does not test its masked variant's bit (kAlphaTestVariantConstant); nothing
@@ -760,6 +775,7 @@ class MaterialCache
 	// The frame's draws that show a screen, each where it stays until the next BeginFrame; and the
 	// models logged for having more materials than the one a screen's draw can bind.
 	std::deque<Binding> m_screenBindings;
+	std::vector<float> m_waterLengths;
 	std::set<std::string> m_screensRefused;
 	std::vector<Retired> m_retired;
 	std::uint64_t m_frame{0};

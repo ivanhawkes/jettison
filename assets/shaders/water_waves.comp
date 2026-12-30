@@ -1,0 +1,31 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "wind.glsl"
+#include "water.glsl"
+
+// Water's waves summed into its tiles, once a frame for each longest wave there is (docs/rendering.md, "Water"): xy: how
+// steep the surface is along the tile's own two ways, z: the square of that, whose mean the tile's smaller levels keep, so
+// what one of them has averaged away is known.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2DArray tiles;
+
+// Of each tile in turn (GpuWaterWave).
+layout(std430, set = 0, binding = 1) readonly buffer Waves
+{
+	vec4 waves[];
+};
+
+void main()
+{
+	uvec3 at = gl_GlobalInvocationID;
+	vec2 place = (vec2(at.xy) + 0.5) / float(kWaterTileTexels);
+	vec2 slope = vec2(0.0);
+	for (uint index = 0u; index < kWaterTileWaves; ++index)
+	{
+		vec4 wave = waves[at.z * kWaterTileWaves + index];
+		slope += wave.xy * (wave.w * sin(kWindTurn * (dot(wave.xy, place) + wave.z)));
+	}
+	imageStore(tiles, ivec3(at), vec4(slope, dot(slope, slope), 0.0));
+}

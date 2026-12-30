@@ -1,38 +1,33 @@
-// Water's waves (docs/rendering.md, "Water"): a sum of plain waves of falling lengths about one way, each going at the
-// speed deep water gives its length, by a place on the water and the scene's slow turn (wind.glsl's Wind). What is too
-// fine for a pixel is not lost but taken for roughness, so far water neither shimmers nor turns to a mirror (Bruneton,
-// Neyret and Holzschuch, "Real-time Realistic Ocean Lighting using Seamless Transitions from Geometry to BRDF", 2010).
+// Water's waves (docs/rendering.md, "Water"): what its tiles are (water_waves.comp), how a place on the water lies in one,
+// and what comes of the waves too fine to draw. Those are not lost but taken for roughness, so far water neither shimmers
+// nor turns to a mirror (Bruneton, Neyret and Holzschuch, "Real-time Realistic Ocean Lighting using Seamless Transitions
+// from Geometry to BRDF", 2010).
 //
 // It is written in the subset of GLSL that GLM also compiles as C++, as post.glsl is, and needs wind.glsl.
 
 #ifndef JETTISON_WATER_GLSL
 #define JETTISON_WATER_GLSL
 
-const uint kWaterWaves = 14u;
+// The waves are summed into so many square tiles, of so many texels a side and waves each.
+const uint kWaterTiles = 3u;
+const uint kWaterTileTexels = 256u;
+const uint kWaterTileWaves = 128u;
 
-// Each wave's length to the one's before it.
-const float kWaterShorter = 0.72f;
+// Each tile's size by the longest wave's length, and how far it is turned from the way the waves go, in radians: the sizes
+// go into each other no whole times and no two lie alike, so what the three make together does not come round.
+const vec3 kWaterTileSizes = vec3(16.0f, 4.6f, 1.37f);
+const vec3 kWaterTileTurns = vec3(0.0f, 2.0f, 0.7f);
 
-// How far to either side of the way they go the waves are spread, in radians: the longest, and the shortest, which go
-// nearly every way. Spread alike the shortest lay the sun's glints in rows.
-const float kWaterSpread = 0.7f;
-const float kWaterShortSpread = 2.6f;
-
-// Steps of a turn by which the waves' ways and starts fall far from their neighbours': the golden ratio's, and the
-// plastic number's.
-const float kWaterWayStep = 0.61803399f;
+// Steps of a turn by which the pixels' shares of the finer waves fall far from their neighbours': the plastic number's.
 const float kWaterStartStep = 0.75487767f;
 const float kWaterScatterStep = 0.56984029f;
 
-const float kWaterGravity = 9.81f;
+// How many pixels are read as one of the waves: fewer, and the finest drawn shimmer as they go.
+const float kWaterDrawnBy = 2.0f;
 
-// How much of a wave is left to be drawn by how much of its turn a pixel spans: at half a turn next to none.
-const float kWaterFade = 20.0f;
-
-// How many times as broad a wave must be to bend what the water mirrors of the scene as to bend the sky's light. Any finer
-// mirrors an edge by itself, and a tower's side was printed in dots (2026-12-30); at two and a half times as broad the
-// streaks went too, which made the mirror look washed out.
-const float kWaterMirrorsFrom = 1.5f;
+// And of what the water mirrors of the scene. Any finer a wave mirrors an edge by itself, and a tower's side was printed in
+// dots (2026-12-30).
+const float kWaterMirrorsBy = 3.0f;
 
 // What water reflects face on, by its index of refraction of 1.333, and that.
 const float kWaterF0 = 0.02f;
@@ -68,50 +63,22 @@ vec2 WaterScatter(int x, int y, int side, int turn, float rough)
 	return sqrt(-rough * log(max(1.0f - even, 1.0e-6f))) * vec2(cos(round), sin(round));
 }
 
-struct WaterSurface
+// The way a tile lies on the water, as a unit, for waves that go a way in radians from x towards z.
+vec2 WaterTileWay(uint tile, float way)
 {
-	// How steep the surface is along x and z.
-	vec2 slope;
-	// The mean square slope of the waves too fine to draw, which is the square of GGX's alpha they make.
-	float fine;
-	// How steep it is by the waves alone that are broad enough to mirror the scene, and the mean square slope of the rest.
-	vec2 broad;
-	float rough;
-};
+	float turned = way + kWaterTileTurns[int(tile)];
+	return vec2(cos(turned), sin(turned));
+}
 
-// The surface at a place in metres, a pixel of which spans across and down, by the longest wave's length in metres, the
-// root mean square slope of them all and the way they go in radians from x towards z; turn: how far the slow turn is
-// round, from nought to one.
-WaterSurface WaterAt(vec2 place, vec2 across, vec2 down, float longest, float steepness, float way, float turn)
+// A step along x and z by a tile's own two ways, and one by those along x and z.
+vec2 WaterIntoTile(vec2 tileWay, vec2 along)
 {
-	WaterSurface surface;
-	surface.slope = vec2(0.0f);
-	surface.fine = 0.0f;
-	surface.broad = vec2(0.0f);
-	surface.rough = 0.0f;
-	float steep = steepness * sqrt(2.0f / float(kWaterWaves));
-	float turns = kWindTurn / longest;
-	for (uint index = 0u; index < kWaterWaves; ++index)
-	{
-		float spread = mix(kWaterSpread, kWaterShortSpread, float(index) / float(kWaterWaves - 1u));
-		float angle = way + spread * (2.0f * fract(float(index) * kWaterWayStep) - 1.0f);
-		vec2 along = vec2(cos(angle), sin(angle));
+	return vec2(dot(tileWay, along), tileWay.x * along.y - tileWay.y * along.x);
+}
 
-		// Whole times in the slow turn, or it would jump as that comes round.
-		float times = max(floor(sqrt(kWaterGravity * turns) * kTreeTurn / kWindTurn + 0.5f), 1.0f);
-		float phase = turns * dot(along, place) +
-		              kWindTurn * (fract(float(index) * kWaterStartStep) - fract(times * turn));
-		float spans = turns * max(abs(dot(along, across)), abs(dot(along, down))) / kWindTurn;
-		float drawn = exp(-kWaterFade * spans * spans);
-		vec2 slope = along * (steep * sin(phase));
-		surface.slope += slope * drawn;
-		float whole = exp(-kWaterFade * kWaterMirrorsFrom * kWaterMirrorsFrom * spans * spans);
-		surface.broad += slope * whole;
-		surface.rough += 0.5f * steep * steep * (1.0f - whole * whole);
-		surface.fine += 0.5f * steep * steep * (1.0f - drawn * drawn);
-		turns /= kWaterShorter;
-	}
-	return surface;
+vec2 WaterOutOfTile(vec2 tileWay, vec2 along)
+{
+	return vec2(tileWay.x * along.x - tileWay.y * along.y, tileWay.y * along.x + tileWay.x * along.y);
 }
 
 #endif

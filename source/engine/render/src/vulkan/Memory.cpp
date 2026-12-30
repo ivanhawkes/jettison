@@ -272,13 +272,13 @@ Image DeviceContext::CreateImage(
 
 Image DeviceContext::CreateArrayImage(
     uint32_t width, uint32_t height, uint32_t layers, VkFormat format, VkImageUsageFlags usage,
-    const std::string &name)
+    const std::string &name, uint32_t mipLevels)
 {
 	VkImageCreateInfo imageInfo{};
 	imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
 	imageInfo.imageType = VK_IMAGE_TYPE_2D;
 	imageInfo.extent = {width, height, 1};
-	imageInfo.mipLevels = 1;
+	imageInfo.mipLevels = mipLevels;
 	imageInfo.arrayLayers = layers;
 	imageInfo.format = format;
 	imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;

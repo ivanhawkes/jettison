@@ -132,6 +132,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    **`exposure-readback`** (transfer), a copy of it for the frame's stats alone ([exposure](#exposure)).
    **`deform`** (compute, `deform`). Each skinned draw's vertices posed by its skin into its share of
    the frame's deformed vertices, which every pass after it draws ([the deform pass](#the-deform-pass)).
+   **`water-waves`** (compute, `water_waves`), in a frame with water: [its waves](#water) summed into their tiles.
    In a frame that traces rays, as every frame with a sun does where [its shadows are
    traced](#sun-shadows-by-rays), **`acceleration-structures`** (compute) then builds what they are traced against
    ([ray tracing](#ray-tracing)). **`probes`** (compute, `probe_ask` and `probe_gather`), in a frame that fills the rooms' probes or keeps them up, gives them a share of their rays ([rooms lit by probes](#rooms-lit-by-probes)).
@@ -3369,17 +3370,22 @@ A lake is an entity with a mesh whose top is level, a flat box say, and a materi
 component for it, and a scene without one draws and costs what it did. It is [refractive](rendering-effects.md#refraction), so it is drawn among the transparent draws and reads the
 copy of the opaque surfaces and their depth. It is made to be seen from above.
 
-- **Waves** are 14 plain ones, each 0.72 as long as the last and all as steep, about the way they go (`waves`: the longest's length, how steep they are altogether, the way), the shorter the further to either side of it. Each
+- **Waves** are 384 plain ones, all as steep, from the longest to a 47th of it, about the way they go (`waves`: the longest's length, how steep they are altogether, the way), the shorter the further to either side of it. Their
+  lengths, ways and starts are drawn at random, the same ones every time (`WaterWaves`), so that they are in no step with each other: 14 that crossed evenly stood in the picture as a grid of diamonds. Each
   goes at the speed deep water gives its length, brought to whole times in the slow turn of 24 s that trees swing by, so nothing jumps as that comes round. They turn the normal
   and move no vertex, so the line where a post stands in the water is straight.
-- **Far off** a wave finer than a pixel is not drawn, and its slope is added to the roughness instead, so the sun's path widens and nothing shimmers.
-- **What it mirrors** is the room's or the sky's cube, or the scene by [rays](#reflections-by-rays) where they are traced. Without rays the far bank is not in it. A ray goes by the waves that are 1.5 times as broad as the finest drawn, and by
+- **Their tiles** are summed once a frame by `water-waves` (`water_waves.comp`, `WaterTiles`): three, each of 128 waves in 256 x 256 texels, 16, 4.6 and 1.37 times the longest wave across. A wave goes whole times across its
+  tile, 16 to 64, so the tile joins up; the tiles' sizes do not go into each other and no two lie the same way, so the three together do not come round. Each longest wave the frame's materials have takes three of its own, as speed
+  goes by length, up to four of them; a fifth goes at the speeds of the one nearest it. They take 8 MiB, from the first frame with water.
+- **Far off** a pixel reads a smaller level of the tiles, which keeps the mean of the slopes and of their squares: what the first has lost of the second is added to the roughness instead, so the sun's path widens and nothing
+  shimmers.
+- **What it mirrors** is the room's or the sky's cube, or the scene by [rays](#reflections-by-rays) where they are traced. Without rays the far bank is not in it. A ray goes by the waves left when they are read over 1.5 times as many pixels as those drawn, and by
   one of the slopes that the rest have together, which blurs what it meets: by a wave a few pixels broad the side of a tower was printed in dots. It leans towards the waves that turn from the eye, since those reflect the most.
 - **Those slopes** are shared out evenly over each small square of pixels, and what the rays of a square meet is averaged over just as many (`WaterScatter`), so the pattern they are shared by is not in the picture. Taken from the pattern
   that soft shadows use they showed as a grid, as the four frames of water's history are too few to average it away.
 - **Two levels**, where shadows are by rays. Everyday the rays, for what it mirrors, the sun's shadow and the lamps, are traced for one pixel in four (`laid-rays`, in the images that bloom and depth of field use later in the frame) and averaged over four by
-  four of those, while the waves, the bed and the light are worked out at every pixel. At its best (`--fine-water`, `render.fineWater`, `--best`) every pixel has its own, averaged over two by two. Without rays the two are the same.
-- **Against the truth,** 32 rays a pixel with every wave whole, a tower takes 0.73 to 0.94 as much of the light from the water that mirrors it, and is as broad (2026-12-31).
+  four of those, while the waves, the bed and the light are worked out at every pixel. At its best (`--fine-water`, `render.fineWater`, `--best`) every pixel has its own, averaged over two by two, and the waves are read a little clearer far off (at 16 to 1 for 4, seen edge on), which is all there is between the two without rays.
+- **Against the truth,** 32 rays a pixel with every wave whole, a tower takes 0.73 to 0.94 as much of the light from the water that mirrors it, and is as broad (2026-12-31, by the 14 waves it had then).
 - **What lies in it** is read where the view, bent into the water, meets the bed. That place is looked for in four reads of the depth, the first by how deep it is straight behind and the rest by how
   far the last two missed, so that a post is as short under water as it should be and its shadow starts at its foot. Where the place is hidden by something before the water, the bed is read beside it, 0.25 or
   0.75 m to a side; behind a thing wider than that the view is left straight. Past the frame's edge it is the edge that is read.
@@ -3392,14 +3398,14 @@ copy of the opaque surfaces and their depth. It is made to be seen from above.
 
 | View | Everyday | At its best |
 | --- | --- | --- |
-| From its shore, water over 55% of the frame | 0.44 | 0.75 |
-| The same, no rays traced | 0.29 | 0.29 |
-| Looking down, water over all of it | 0.62 | 0.96 |
-| The same, no rays traced | 0.43 | 0.43 |
+| From its shore, water over 55% of the frame | 0.46 | 0.84 |
+| The same, no rays traced | 0.30 | 0.31 |
+| Looking down, water over all of it | 0.59 | 0.99 |
+| The same, no rays traced | 0.39 | 0.39 |
 | Inland, the lake behind the camera (2026-12-30) | 0.08 | 0.08 |
 | Inland, out of the ball round the lake (2026-12-30) | 0 | 0 |
 
-Of the first, the copy of the opaque surfaces is 0.07, the rays at half size 0.15 and the water itself 0.20, of which the waves are 0.07 and the search for the bed 0.02. On the RTX 5060 Ti, before the levels were made (2026-12-30), it was 1.28 from
+Of the first, the copy of the opaque surfaces is 0.07, the waves' tiles 0.04, the rays at half size 0.16 and the water itself 0.16. On the RTX 5060 Ti, before the levels were made (2026-12-30), it was 1.28 from
 the shore and 1.70 looking down; the levels are not measured there. What is not in view is known by a ball round the whole
 mesh, and the copy is made for any lake that may be, so a large one is better in several pieces.
 

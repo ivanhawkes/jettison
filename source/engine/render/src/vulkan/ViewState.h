@@ -234,6 +234,9 @@ struct ViewFrame
 	// while there is no copy, which no draw of a frame without one reads.
 	VkImageView opaqueCopyView{VK_NULL_HANDLE};
 
+	// The sampler it names for water's tiles: their level's, or the shadow maps' while there are none.
+	VkSampler waterTilesSampler{VK_NULL_HANDLE};
+
 	// The cluster check: the grid and the index list as this slot's frame left them, and what
 	// the CPU needs to assign the same lights. Pending from the frame that copied them out until
 	// the slot's fence is next waited on.

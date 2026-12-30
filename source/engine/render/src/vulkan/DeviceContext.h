@@ -484,10 +484,10 @@ class DeviceContext
 	    uint32_t size, uint32_t mipLevels, VkFormat format, VkImageUsageFlags usage,
 	    const std::string &name);
 
-	// A device-local 2D array image, one level: the sun's shadow cascades.
+	// A device-local 2D array image: the sun's shadow cascades.
 	Image CreateArrayImage(
 	    uint32_t width, uint32_t height, uint32_t layers, VkFormat format, VkImageUsageFlags usage,
-	    const std::string &name);
+	    const std::string &name, uint32_t mipLevels = 1);
 
 	// A device-local 3D image, one level, single-sampled: a colour grade's table, a grid of light.
 	Image CreateVolumeImage(

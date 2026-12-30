@@ -25,6 +25,9 @@ Lakes, rivers and seas: a surface with waves, a shore, and what is seen through 
 **Two levels, and a mirror with no dots** (2026-12-31): everyday the rays are traced for one pixel in four, at its best for each (`--fine-water`), and what is mirrored is blurred by the waves too fine to mirror by. What it is and
 costs is in [rendering](../../../rendering.md#water).
 
+**Waves with no pattern** (2026-12-31): 384 at random, summed into three tiles once a frame, in place of 14 that crossed in diamonds, which the user saw at both levels
+([how it works](../../../rendering.md#water)). Looking down, the strongest narrow peak in the picture's spectrum stands 28 times over its surroundings where it stood 1909.
+
 ## The budget
 
 At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **The levels are not measured there yet.** By their
@@ -33,7 +36,7 @@ At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the ever
 ## What remains
 
 - **The levels' timings on the RTX 5060 Ti.**
-- **Waves without a pattern:** seen from above the 14 straight trains cross in diamonds.
+- **Everyday, a soft mottling** under the far bank, some 8 pixels across and a few grey levels, from the rays at half size. Averaging far rays over twice as many up and down took it down by a quarter and cost 0.03 ms: left as it is.
 - **How much it reflects:** far off the tower's mirror is 6 to 27% paler than by 32 rays a pixel, which the engine's term for rough surfaces may be the cause of; not shown by a test.
 - **Waves that rise,** to a sea's swell: vertices moved, each one's place last frame given with it for the motion. A river's flow.
 - **The view into the water by a ray,** at its best. Now what is seen there is found by the depth on the screen, which has no bed behind a thing wider

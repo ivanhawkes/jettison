@@ -9,7 +9,7 @@ restless: true
 blend: Refractive
 parameters:
   # x: the longest wave's length in metres, y: how steep the waves are altogether, as a root mean square slope, z: the
-  # way they go in degrees, from x towards z.
+  # way they go in degrees, from x towards z. w is the renderer's: which of the frame's longest waves its is.
   - name: waves
     default: [3, 0.1, 30, 0]
     components: 3

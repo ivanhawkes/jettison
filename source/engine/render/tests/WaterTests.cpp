@@ -2,7 +2,13 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <set>
+#include <vector>
+
+#include <jettison/render/WaterWaves.h>
 
 // The shaders' own source, as C++, in a namespace of its own: PlantsTests.cpp has wind.glsl too.
 namespace Jettison::Render::Tests::WaterGlsl
@@ -15,72 +21,62 @@ using namespace glm;
 
 namespace
 {
+namespace Render = Jettison::Render;
 namespace Glsl = Jettison::Render::Tests::WaterGlsl;
 
 constexpr float kLongest = 3.0f;
-constexpr float kSteepness = 0.1f;
-constexpr float kWay = 0.4f;
-
-
-// The surface at a place, seen by pixels so many metres across.
-Glsl::WaterSurface At(const glm::vec2 &place, float pixel, float turn)
-{
-	return Glsl::WaterAt(place, {pixel, 0.0f}, {0.0f, pixel}, kLongest, kSteepness, kWay, turn);
-}
-
-
-// Over a square of water: the mean square slope that is drawn and what is left out of it as too fine,
-// then that by which it mirrors the scene and what blurs that.
-glm::vec4 MeanSquares(float pixel)
-{
-	constexpr int kSide = 120;
-	constexpr float kStep = 0.37f;
-	glm::dvec4 sum{0.0};
-	for (int z = 0; z < kSide; ++z)
-		for (int x = 0; x < kSide; ++x)
-		{
-			const Glsl::WaterSurface surface =
-			    At({static_cast<float>(x) * kStep, static_cast<float>(z) * kStep}, pixel, 0.3f);
-			sum += glm::dvec4{
-			    glm::dot(surface.slope, surface.slope), surface.fine,
-			    glm::dot(surface.broad, surface.broad), surface.rough};
-		}
-	return glm::vec4{sum / static_cast<double>(kSide * kSide)};
-}
 } // namespace
 
 
-TEST_CASE("Water: its waves are as steep as asked, and what a pixel cannot show of them is not lost")
+TEST_CASE("Water: each tile's waves join up at its edges, none is there twice and none is too fine")
 {
-	const float whole = kSteepness * kSteepness;
-
-	// Close by all is drawn, far off none is, and between the two and everywhere it adds up.
-	for (const float pixel : {0.0001f, 0.02f, 0.1f, 0.5f, 20.0f})
+	const std::vector<Render::WaterWave> waves = Render::WaterWaves();
+	REQUIRE(waves.size() == std::size_t{Glsl::kWaterTiles} * Glsl::kWaterTileWaves);
+	std::set<std::array<int, 3>> seen;
+	for (std::size_t index = 0; index < waves.size(); ++index)
 	{
-		CAPTURE(pixel);
-		const glm::vec2 squares = MeanSquares(pixel);
-		CHECK(squares.x + squares.y == doctest::Approx(whole).epsilon(0.1));
+		CAPTURE(index);
+		const Render::WaterWave &wave = waves[index];
+		CHECK(wave.across == glm::round(wave.across));
+		CHECK(seen.insert({static_cast<int>(index / Glsl::kWaterTileWaves),
+		                   static_cast<int>(wave.across.x), static_cast<int>(wave.across.y)})
+		          .second);
+
+		// Four texels to the shortest, and the longest no longer than asked but for the rounding.
+		CHECK(glm::length(wave.across) < static_cast<float>(Glsl::kWaterTileTexels) / 4.0f + 1.0f);
+		CHECK(wave.length < 1.1f);
 	}
-	CHECK(MeanSquares(0.0001f).y < 0.01f * whole);
-	CHECK(MeanSquares(20.0f).x < 0.01f * whole);
 }
 
 
-TEST_CASE(
-    "Water: the waves it mirrors the scene by and those that blur what it mirrors are all of them")
+TEST_CASE("Water: its waves are as steep as asked, and about as much across the wind as at sea")
 {
-	const float whole = kSteepness * kSteepness;
-	for (const float pixel : {0.0001f, 0.02f, 0.1f, 0.5f, 20.0f})
+	const std::vector<Render::WaterWave> waves = Render::WaterWaves();
+	glm::vec2 squares{0.0f};
+	for (std::size_t index = 0; index < waves.size(); ++index)
 	{
-		CAPTURE(pixel);
-		const glm::vec4 squares = MeanSquares(pixel);
-		CHECK(squares.z + squares.w == doctest::Approx(whole).epsilon(0.1));
-
-		// A wave is no longer mirrored by before it is no longer drawn.
-		CHECK(squares.w >= squares.y);
+		const auto tile = static_cast<Glsl::uint>(index / Glsl::kWaterTileWaves);
+		const glm::vec4 wave = Render::GpuWaterWave(waves[index], kLongest, 12.3);
+		const glm::vec2 slope =
+		    Glsl::WaterOutOfTile(Glsl::WaterTileWay(tile, 0.0f), glm::vec2{wave.x, wave.y} * wave.w);
+		squares += 0.5f * slope * slope;
 	}
-	CHECK(MeanSquares(0.0001f).w < 0.01f * whole);
-	CHECK(MeanSquares(20.0f).z < 0.01f * whole);
+	CHECK(squares.x + squares.y == doctest::Approx(1.0));
+
+	// By the sea's glitter, as Cox and Munk measured it.
+	CHECK(squares.y / squares.x > 0.54f);
+	CHECK(squares.y / squares.x < 1.0f);
+}
+
+
+TEST_CASE("Water: a place and a slope are the same through a turned tile and back")
+{
+	const glm::vec2 along{3.0f, -1.5f};
+	for (Glsl::uint tile = 0; tile < Glsl::kWaterTiles; ++tile)
+	{
+		const glm::vec2 way = Glsl::WaterTileWay(tile, 0.4f);
+		CHECK(glm::distance(Glsl::WaterOutOfTile(way, Glsl::WaterIntoTile(way, along)), along) < 1e-5f);
+	}
 }
 
 
@@ -118,11 +114,21 @@ TEST_CASE("Water: each small square of pixels shares out the slopes that blur wh
 }
 
 
-TEST_CASE("Water: its waves go on without a jump as the slow turn comes round, and do move")
+TEST_CASE("Water: its waves go on without a jump as the slow turn comes round, and the long go faster")
 {
-	const glm::vec2 place{41.7f, -230.2f};
-	const glm::vec2 before = At(place, 0.001f, 1.0f).slope;
-	const glm::vec2 after = At(place, 0.001f, 0.0f).slope;
-	CHECK(glm::length(before - after) < 1e-3f);
-	CHECK(glm::length(At(place, 0.001f, 0.02f).slope - after) > 1e-2f);
+	const auto round = [](const Render::WaterWave &wave, double seconds)
+	{ return Render::GpuWaterWave(wave, kLongest, seconds).z; };
+	for (const Render::WaterWave &wave : Render::WaterWaves())
+	{
+		CAPTURE(wave.length);
+		const float jump = round(wave, 0.0) - round(wave, double{Glsl::kTreeTurn});
+		CHECK(std::abs(jump - std::round(jump)) < 1e-3f);
+	}
+
+	// A wave of three metres takes 1.39 seconds in deep water, and one of a quarter its length half
+	// that.
+	const Render::WaterWave longWave{{16.0f, 0.0f}, 0.5f, 1.0f};
+	const Render::WaterWave shortWave{{64.0f, 0.0f}, 0.5f, 0.25f};
+	CHECK(round(longWave, 0.1) == doctest::Approx(0.5 - 0.1 / 1.39).epsilon(0.02));
+	CHECK(round(shortWave, 0.1) == doctest::Approx(0.5 - 0.2 / 1.39).epsilon(0.02));
 }

@@ -47,6 +47,7 @@
 #include "vulkan/ScreenRenderer.h"
 #include "vulkan/ShaftGrid.h"
 #include "vulkan/TextureUpload.h"
+#include "vulkan/WaterTiles.h"
 
 #include "vulkan/PassBarriers.h"
 
@@ -218,6 +219,9 @@ constexpr std::uint32_t kLaidProbesBinding = 46;
 
 // And what the laid-rays pass leaves the refractive draws that read it (water.frag), two images.
 constexpr std::uint32_t kLaidRaysBinding = 51;
+
+// Water's waves (WaterTiles).
+constexpr std::uint32_t kWaterTilesBinding = 53;
 
 // The instances and their motions, which the still things' pass writes by address (StillRenderer).
 constexpr VkBufferUsageFlags kInstanceUsage =
@@ -736,7 +740,8 @@ void Renderer::CreateLayouts()
 		frameBindings.push_back(
 		    {binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr});
 	for (const std::uint32_t binding :
-	     {kLaidProbesBinding, kLaidProbesBinding + 1, kLaidRaysBinding, kLaidRaysBinding + 1})
+	     {kLaidProbesBinding, kLaidProbesBinding + 1, kLaidRaysBinding, kLaidRaysBinding + 1,
+	      kWaterTilesBinding})
 		frameBindings.push_back(
 		    {binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
 		     nullptr});
@@ -1043,6 +1048,10 @@ void Renderer::CreatePassList()
 	// pass draws it, so every pass reads one pose.
 	m_deformPass = m_passes.AddPass(
 	    "deform", PassKind::Compute, {{m_deformedResource, Usage::StorageWriteCompute}});
+
+	// Water's waves (docs/rendering.md, "Water"), in a frame that has some. The pass orders its tiles
+	// itself (WaterTiles) and declares none.
+	m_waterWavesPass = m_passes.AddPass("water-waves", PassKind::Compute, {});
 
 	// The still things the GPU chooses (docs/rendering.md, "Still things chosen by the GPU"), in a
 	// frame with any, before what they are traced against is built: what it writes is the frame slot's
@@ -1695,7 +1704,8 @@ void Renderer::CreatePassList()
 	    m_screensPass,         m_exposureReadbackPass, m_canopyPass,        m_farHillsPass,
 	    m_deformPass,          m_structuresPass,       m_probesPass,        m_landingParticlePass,
 	    m_rayCheckPass,        m_raysViewPass,         m_viewsPass,         m_outputPass,
-	    m_clusterReadbackPass, m_screenshotPass,       m_debrisPrepassPass, m_debrisReadbackPass};
+	    m_clusterReadbackPass, m_screenshotPass,       m_debrisPrepassPass, m_debrisReadbackPass,
+	    m_waterWavesPass};
 	std::erase(m_sharedPasses, kNoPass);
 	const auto viewPlan = [&](std::initializer_list<std::uint32_t> without)
 	{ return m_passes.Compile(std::vector<std::uint32_t>{without}, m_sharedPasses); };
@@ -1948,8 +1958,12 @@ void Renderer::EnsureOpaqueCopy(ViewFrame &frame)
 		    m_frameNumber, extent.width, extent.height, m_pView->targets.opaqueCopyLevels);
 	}
 
+	if (!m_pWaterTiles && !m_pMaterials->WaterLengths().empty())
+		m_pWaterTiles = std::make_unique<WaterTiles>(m_pDeviceContext, *m_pPipelines);
+
 	// The slot's fence has been waited on, so no submission in flight reads its set.
-	if (frame.opaqueCopyView != m_pView->targets.opaqueCopyView)
+	if (frame.opaqueCopyView != m_pView->targets.opaqueCopyView ||
+	    (m_pWaterTiles && frame.waterTilesSampler != m_pWaterTiles->Tiles(m_fineWater).sampler))
 		WriteFrameSet(frame);
 }
 
@@ -2406,6 +2420,13 @@ void Renderer::WriteFrameSet(ViewFrame &frame)
 		image.pImageInfo = &laidRays[index];
 		writes.push_back(image);
 	}
+
+	const VkDescriptorImageInfo waterTiles =
+	    m_pWaterTiles ? m_pWaterTiles->Tiles(m_fineWater) : shadowDepths;
+	frame.waterTilesSampler = waterTiles.sampler;
+	image.dstBinding = kWaterTilesBinding;
+	image.pImageInfo = &waterTiles;
+	writes.push_back(image);
 
 	const VkDescriptorImageInfo shaftsBefore =
 	    m_pView->pShafts ? m_pView->pShafts->Before() : m_pShaftPrograms->Nothing();
@@ -6750,6 +6771,9 @@ void Renderer::RecordPasses(
 			RecordFarHills(frame, commandBuffer);
 		else if (planned.pass == m_deformPass)
 			RecordDeform(viewFrame, commandBuffer);
+		else if (
+		    planned.pass == m_waterWavesPass && m_pWaterTiles && !m_pMaterials->WaterLengths().empty())
+			m_pWaterTiles->Record(commandBuffer, m_pMaterials->WaterLengths(), m_presentationTime);
 		else if (planned.pass == m_structuresPass)
 		{
 			if (m_pView->frameRays)

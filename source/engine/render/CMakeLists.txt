@@ -42,6 +42,7 @@ jettison_add_module(render
 		include/jettison/render/Particles.h
 		include/jettison/render/PassList.h
 		include/jettison/render/Plants.h
+		include/jettison/render/WaterWaves.h
 		include/jettison/render/PostProcess.h
 		include/jettison/render/Probes.h
 		include/jettison/render/Procedural.h
@@ -80,6 +81,7 @@ jettison_add_module(render
 		src/LightShafts.cpp
 		src/PassList.cpp
 		src/Plants.cpp
+		src/WaterWaves.cpp
 		src/PostProcess.cpp
 		src/Probes.cpp
 		src/Procedural.cpp
@@ -157,6 +159,8 @@ jettison_add_module(render
 		src/vulkan/TextureUpload.cpp
 		src/vulkan/TextureUpload.h
 		src/vulkan/VulkanRenderer.cpp
+		src/vulkan/WaterTiles.cpp
+		src/vulkan/WaterTiles.h
 		src/vulkan/Window.cpp
 		src/vulkan/Window.h
 		src/vulkan/ProbeField.cpp

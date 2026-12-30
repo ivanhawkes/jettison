@@ -44,6 +44,9 @@ const uint kDeep = 3u;
 const uint kShore = 4u;
 const uint kReflectionRoughness = 5u;
 
+// The least the longest wave may be, in metres.
+const float kLeastWave = 0.01;
+
 // How far off what has no surface behind it is taken to be, in metres.
 const float kNoBed = 1.0e5;
 
@@ -87,6 +90,7 @@ const int kScatterSide = 2;
 
 layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
 layout(set = 0, binding = 22) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 53) uniform sampler2DArray waterTiles;
 #ifdef TRACED_LAID
 layout(set = 0, binding = 51) uniform sampler2D laidMirrors;
 layout(set = 0, binding = 52) uniform sampler2D laidShade;
@@ -138,6 +142,26 @@ float DeepAt(vec3 place, vec3 up, vec3 toViewer)
 	return dot(above, level) > -kNearerShare * deep ? deep : 0.0;
 }
 
+// xy: how steep the waves make the surface along x and z at a place on it, the mean over so many pixels, z: the mean square
+// slope of the waves that loses. By the material's waves.
+vec3 WavesBy(float pixels, vec4 waves)
+{
+	vec2 place = fragWaterPlace.xz;
+	vec2 across = pixels * kOfPixels * dFdx(place);
+	vec2 down = pixels * kOfPixels * dFdy(place);
+	vec3 sum = vec3(0.0);
+	for (uint tile = 0u; tile < kWaterTiles; ++tile)
+	{
+		vec2 tileWay = WaterTileWay(tile, radians(waves.z));
+		float size = kWaterTileSizes[tile] * max(waves.x, kLeastWave);
+		vec3 read = textureGrad(
+		    waterTiles, vec3(WaterIntoTile(tileWay, place) / size, waves.w * float(kWaterTiles) + float(tile)),
+		    WaterIntoTile(tileWay, across) / size, WaterIntoTile(tileWay, down) / size).xyz;
+		sum += vec3(WaterOutOfTile(tileWay, read.xy), max(read.z - dot(read.xy, read.xy), 0.0));
+	}
+	return sum * vec3(waves.yy, waves.y * waves.y);
+}
+
 // The normal of the surface where it is so steep, which mirrors no less than the least way up.
 vec3 Mirrors(vec3 up, vec3 toViewer, vec2 slope)
 {
@@ -158,24 +182,23 @@ void main()
 	vec3 up = normalize(fragNormal);
 	vec3 toViewer = normalize(-fragRenderPosition);
 	vec4 waves = MaterialParameter(kWaves);
-	WaterSurface water = WaterAt(
-	    fragWaterPlace.xz, kOfPixels * dFdx(fragWaterPlace.xz), kOfPixels * dFdy(fragWaterPlace.xz), max(waves.x, 0.01),
-	    waves.y, radians(waves.z), frame.wind.way.z);
-	vec3 normal = Mirrors(up, toViewer, water.slope);
+	vec3 drawn = WavesBy(kWaterDrawnBy, waves);
+	vec3 normal = Mirrors(up, toViewer, drawn.xy);
 
 	float roughness = clamp(MaterialParameter(kSurface).x, 0.0, 1.0);
 	float alpha = roughness * roughness;
-	Surface surface = Surface(vec3(0.0), 0.0, sqrt(sqrt(min(alpha * alpha + water.fine, 1.0))));
+	Surface surface = Surface(vec3(0.0), 0.0, sqrt(sqrt(min(alpha * alpha + drawn.z, 1.0))));
 	Lobes lobes = NoLobes();
 	lobes.dielectricF0 = vec3(kWaterF0);
 #ifdef RAY_QUERY
 	LeaveSurface(fragRenderPosition, fragNormal, fragRayLeave);
 	// By one of the slopes that the finer waves have there, another at each pixel and in each frame, so they blur it.
-	float facing = dot(toViewer, normalize(up - vec3(water.broad.x, 0.0, water.broad.y)));
-	vec2 finer = WaterLean(facing, water.rough) * toViewer.xz +
-	             WaterScatter(
-	                 int(gl_FragCoord.x), int(gl_FragCoord.y), kScatterSide, int(frame.glossy.x), water.rough);
-	mirrorsBy = Mirrors(up, toViewer, water.broad + finer);
+	vec3 broad = WavesBy(kWaterMirrorsBy, waves);
+	float facing = dot(toViewer, normalize(up - vec3(broad.x, 0.0, broad.y)));
+	vec2 finer =
+	    WaterLean(facing, broad.z) * toViewer.xz +
+	    WaterScatter(int(gl_FragCoord.x), int(gl_FragCoord.y), kScatterSide, int(frame.glossy.x), broad.z);
+	mirrorsBy = Mirrors(up, toViewer, broad.xy + finer);
 	Mirror(MaterialParameter(kReflectionRoughness).x, 1.0, mirrorsBy, mirrorsBy);
 #endif
 	vec2 scaleBias = textureLod(

@@ -1614,15 +1614,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   a holder, which nothing yet needs, and what textures want found a share a frame, which would have a picture depend on the frames before it. What is left goes by the models, some 8 microseconds a mesh, and is accepted. [Rendering](rendering.md#still-things-chosen-by-the-gpu)
 - **The numbers of plants** (2026-12-28, J172, best guesses, open to change): the costly level has half as many again half as far again; the grass is 36 clumps to a square metre and gone at 70 m; a breeze of
   3.5 m/s everywhere; a leaf shows 0.3 of what it would mirror alone, the rest being hidden by its neighbours. The budget was set beforehand: 1 ms and 2.5 ms at 1440p on the RTX 5060 Ti.
-- **Water is a program and a material, and no component** (2026-12-30, J136e): any level mesh is a lake, drawn as a refractive surface is, so nothing new is collected, sorted or synchronised. Its waves are a sum in the
-  shader. Rejected for now: waves by a Fourier transform on the GPU, a pass and textures more for what a lake does not show.
+- **Water is a program and a material, and no component** (2026-12-30, J136e): any level mesh is a lake, drawn as a refractive surface is, so nothing new is collected, sorted or synchronised.
   [Rendering](rendering.md#water)
 - **The bed under water is looked for by the screen's depth, four reads by the secant rule** (2026-12-30, J136e). One guess left a post broken in two under water, and eight plain corrections looked no better than these four, which cost 0.02 ms.
   Rejected: the picture turned over past the frame's edge, as it is bed from far off, dark and with stones upside down. [Rendering](rendering.md#water)
 - **Water's rays are traced at half size everyday, and nothing else of it is** (2026-12-31, J136e): with its light at half size too the waves went soft for no less time, and the pass gave nothing without rays. Each small square of
   pixels shares out the slopes of the waves too fine to mirror by and is averaged over itself. Rejected: soft shadows' pattern of directions, which stood in the picture as a grid, and no blur, which printed a tower's edge in dots. That the mirror is
   softer for it is accepted (the user's, 2026-12-31). [Rendering](rendering.md#water)
-- **The numbers of water** (2026-12-30, J136e, best guesses, open to change): 14 waves, four frames of history, and a budget set beforehand of 0.5 ms for the everyday level and 1.5 ms for the full one at 1440p on the RTX 5060 Ti.
+- **Water's waves are many, drawn at random and summed into tiles once a frame** (2026-12-31, J136e): few enough to sum in the pixels, 14, crossed in a grid the user saw at both levels. By a trial in numbers a patch of those is as like
+  itself further off as 0.98, of three tiles of 128 each 0.38 to 0.44, and of 300 with no tile 0.39. Rejected: the 14 bent by slower ones, which left rings, or in groups, still 0.67 to 0.84 alike; and the Fourier transform, as the plain
+  sum is 0.016 ms on the RTX 5070 Ti. [Rendering](rendering.md#water)
+- **The numbers of water** (2026-12-30, J136e, best guesses, open to change): 128 waves a tile, four frames of history, and a budget set beforehand of 0.5 ms for the everyday level and 1.5 ms for the full one at 1440p on the RTX 5060 Ti.
 - **Its nearer half keeps the materials' fine light and dark** (2026-12-27, J136h, best guesses, open to change), what is finer than its texels alone, gone from 400 to 800 m. Without it the
   ground at 160 m looked out of focus, and all of the materials' light and dark would bring the repeats back.
 - **A cluster's far model gives way at 1 km, and its files come in at 1.25** (2026-12-27, J136g, best guesses, open to change), with 20 m of slack either way: at 50 m/s that is 5 s for what

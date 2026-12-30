@@ -93,6 +93,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/temporal_depths.comp
 	shaders/unlit.frag
 	shaders/water.frag
+	shaders/water_waves.comp
 )
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/mesh_triplanar.vert DEFINES TRIPLANAR)

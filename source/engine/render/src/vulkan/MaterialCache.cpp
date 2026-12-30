@@ -17,6 +17,7 @@
 #include "vulkan/Model.h"
 #include "vulkan/SceneDraws.h"
 #include "vulkan/TextureUpload.h"
+#include "vulkan/WaterTiles.h"
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
@@ -32,6 +33,9 @@ namespace
 {
 // The program every draw without a material of its own uses.
 constexpr const char *kDefaultProgram = "mesh";
+
+// A refractive program's parameter of this name is water's waves (docs/rendering.md, "Water").
+constexpr std::string_view kWavesParameter = "waves";
 
 // The programs a masked material is drawn by in the depth prepass and the cascades (alpha_test.glsl).
 constexpr const char *kPrepassMaskedProgram = "depth_prepass_masked";
@@ -420,6 +424,7 @@ void MaterialCache::BeginFrame(std::uint64_t frameNumber, std::vector<glm::vec4>
 	m_retired.erase(done, m_retired.end());
 	StreamTextures();
 	m_screenBindings.clear();
+	m_waterLengths.clear();
 
 	parameters.clear();
 	if (m_pDefaultProgram != nullptr)
@@ -628,6 +633,18 @@ RenderState MaterialCache::LensState(VkCullModeFlags cullMode) const
 }
 
 
+std::size_t MaterialCache::WaterLength(float metres)
+{
+	auto found = std::ranges::find(m_waterLengths, metres);
+	if (found == m_waterLengths.end() && m_waterLengths.size() < WaterTiles::kLengths)
+		found = m_waterLengths.insert(found, metres);
+	else if (found == m_waterLengths.end())
+		found = std::ranges::min_element(
+		    m_waterLengths, {}, [metres](float length) { return std::abs(length - metres); });
+	return static_cast<std::size_t>(found - m_waterLengths.begin());
+}
+
+
 MaterialCache::Binding MaterialCache::Pipelines(
     const std::string &name, const Program &program, const Geometry::ResolvedMaterial &material,
     std::vector<PipelineRef> &asked, std::uint32_t meshletReads)
@@ -646,6 +663,10 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	binding.fades = definition.fades;
 	binding.ownAir = definition.ownAir;
 	binding.restless = definition.restless;
+	if (const auto waves = std::ranges::find(
+	        definition.parameters, kWavesParameter, &Geometry::ProgramParameter::name);
+	    binding.refractive && waves != definition.parameters.end())
+		binding.waves = static_cast<std::uint32_t>(waves - definition.parameters.begin());
 	binding.doubleSided = Geometry::DoubleSided(definition, variants);
 	binding.leaf = material.hit == Geometry::ProgramHit::Leaf;
 	binding.tints = Geometry::TintsLight(definition, material);
@@ -888,6 +909,13 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 		}
 		bound.binding.parameterOffset = static_cast<std::uint32_t>(parameters.size());
 		AppendBlock(material.slots, bound.sets, material.resolved, time, parameters);
+		if (bound.binding.waves)
+		{
+			// The block ends in its parameters, in the program's order.
+			glm::vec4 &waves = parameters.at(
+			    parameters.size() - material.resolved.parameters.size() + *bound.binding.waves);
+			waves.w = static_cast<float>(WaterLength(waves.x));
+		}
 		bound.parameterFrame = m_frame;
 	}
 	return &bound.binding;

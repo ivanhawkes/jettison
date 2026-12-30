@@ -86,6 +86,7 @@ class OverlayRenderer;
 struct OverlayPrograms;
 class ProbeField;
 class ShaftPrograms;
+class WaterTiles;
 class ScreenRenderer;
 struct ScreenSource;
 struct ShownScreen;
@@ -1348,6 +1349,9 @@ class Renderer : private GradeTables
 	// is as it is to be: after so many frames in a row that traced for it with nothing streaming in.
 	std::unique_ptr<ProbeField> m_pProbes;
 	std::unique_ptr<ShaftPrograms> m_pShaftPrograms;
+
+	// Made for the first frame with water (EnsureOpaqueCopy).
+	std::unique_ptr<WaterTiles> m_pWaterTiles;
 	bool m_frameFillsProbes{false};
 	bool m_frameTracesProbes{false};
 	bool m_probesReady{false};
@@ -1860,6 +1864,7 @@ class Renderer : private GradeTables
 	static constexpr uint32_t kNoPass = UINT32_MAX;
 	uint32_t m_screensPass{0};
 	uint32_t m_deformPass{0};
+	uint32_t m_waterWavesPass{0};
 	uint32_t m_shadowPass{0};
 	uint32_t m_prepassPass{0};
 	uint32_t m_clusterResetPass{0};
