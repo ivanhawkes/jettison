@@ -71,6 +71,7 @@
     vulkan-validation-layers
     vulkan-tools # Provides vulkaninfo, vkcube, etc.
     shaderc # GLSL to SPIR-V compiler (glslc)
+    spirv-tools # spirv-val, which checks every program the build compiles
     mesa # lavapipe: software Vulkan for scripts/smoke-test.sh --llvmpipe
     glfw # Or SDL2, if your app uses it for windowing
     wayland
