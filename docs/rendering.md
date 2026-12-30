@@ -3789,6 +3789,6 @@ built and measured is in [history](history.md).
 - `assets/shaders`: the programs and their descriptors; `assets/shaders/include` the shared GLSL
   (`lighting.glsl`, `light_reach.glsl`, `exposure.glsl`, `brdf.glsl`, `clusters.glsl`, `shadows.glsl`, `sky.glsl`, `tonemap.glsl`).
 - `source/engine/render/tests`: the `render` suite, device-free but for the tests that run on a device
-  (`DeviceFixture.h`: no window or surface, lavapipe by preference, skipped where no Vulkan device can be
+  (`DeviceFixture.h`: no window or surface, [lavapipe and no card](build-and-gates.md#tests-use-the-defaults), skipped where it cannot be
   made, and failed instead where the runner sets `JETTISON_REQUIRE_DEVICE`, as the gate's lavapipe run does): the deform pass against a CPU calculation, and a model set whose upload fails freeing what it made.
 - `source/test/content/scene`: the test scenes the reference frames draw.

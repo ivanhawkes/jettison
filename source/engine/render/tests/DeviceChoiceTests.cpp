@@ -205,7 +205,7 @@ TEST_CASE("TestDevice: a runner that requires a device fails a test whose device
 	// Not required, the test is reported not run, with the reason.
 	::unsetenv(kRequireDevice);
 	{
-		const TestDevice device({"no-such-device"});
+		const TestDevice device{"no-such-device"};
 		CHECK(device.context == nullptr);
 		CHECK_FALSE(device.why.empty());
 	}
@@ -213,7 +213,7 @@ TEST_CASE("TestDevice: a runner that requires a device fails a test whose device
 	// Required, the reason fails the test.
 	::setenv(kRequireDevice, "1", 1);
 	const std::string refusal =
-	    Jettison::Test::Refusal([] { const TestDevice device({"no-such-device"}); });
+	    Jettison::Test::Refusal([] { const TestDevice device{"no-such-device"}; });
 	if (kept)
 		::setenv(kRequireDevice, kept->c_str(), 1);
 	else

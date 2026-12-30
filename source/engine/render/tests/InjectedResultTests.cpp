@@ -26,6 +26,7 @@
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
+#include <jettison/test/Checks.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -362,6 +363,27 @@ TEST_CASE("Window wait: a device that cannot go idle after a resize throws befor
 	refuseWaitIdle = VK_ERROR_OUT_OF_HOST_MEMORY;
 	CHECK_THROWS_AS((void)device.context->WaitOnWindowResized(), std::runtime_error);
 	CHECK(device.context->WaitOnWindowResized());
+}
+
+
+TEST_CASE("OffscreenRenderer: one lavapipe refuses throws why, and no other device is tried")
+{
+	Vfs::FileSystem files;
+	files.AddMount({"assets", JETTISON_ENGINE_ASSET_DIR, false});
+	Jobs::IoWorker worker;
+	Jobs::WorkerPool workers{2};
+	const auto made = [&]
+	{
+		Resource::ResourceManager resources{files, worker, {.hotReload = false}};
+		return OffscreenRenderer(files, resources, workers) != nullptr;
+	};
+	if (!made())
+		return;
+	refuseAllocate = VK_ERROR_OUT_OF_HOST_MEMORY;
+	const std::string refusal = Test::Refusal([&] { (void)made(); });
+	refuseAllocate = VK_SUCCESS;
+	CAPTURE(refusal);
+	CHECK(Test::Contains(refusal, "command buffer"));
 }
 
 

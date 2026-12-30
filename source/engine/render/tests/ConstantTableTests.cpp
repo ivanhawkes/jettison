@@ -36,8 +36,8 @@ glm::vec4 Entry(std::uint32_t x, std::uint32_t y)
 
 TEST_CASE("Constant table: one of 4,096 in a fragment shader is read as it is written")
 {
-	const char *asked = std::getenv("JETTISON_PROBE_GPU");
-	const TestDevice device{asked != nullptr ? asked : "llvmpipe"};
+	const char *asked = std::getenv(kProbeCard);
+	const TestDevice device{asked != nullptr ? asked : kTestDevice};
 	if (!device.context)
 	{
 		REQUIRE(asked == nullptr);

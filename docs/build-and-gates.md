@@ -535,6 +535,11 @@ that is skipped and that another runs as a process of its own.
 
 ### Tests use the defaults
 
+**No test draws on a card**, which others may be using and a test may hang. The render suite and `hall` have the Vulkan loader open lavapipe's
+driver alone (`VK_LOADER_DRIVERS_SELECT`, if it is not set already), by hand as by ctest, for a driver that is only listed holds its cards open. A renderer
+that lavapipe refuses fails its test with why. The one way to a card is `JETTISON_PROBE_GPU`, for
+[a probe that may hang it](faults-of-others.md#a-probe-that-may-hang-a-card).
+
 A suite, a script and a reference frame run on the engine's and the game's own defaults, never on the
 settings, the saves or the controllers of whoever runs them:
 

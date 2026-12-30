@@ -32,7 +32,8 @@ def record(name, start, end, lead, *arguments):
              "--window", f"{WIDTH}x{HEIGHT}", "--frame-step", f"1/{RATE}", "--scene", content + "/scene/hall.yaml",
              "--run", "volume music 0", "--run", "sequence hall", *arguments, "--record", str(start), str(end),
              "--record-lead", str(lead), "--record-pictures", base + ".raw", "--record-sound", base + ".wav"],
-            stdout=log, stderr=subprocess.STDOUT, check=False)
+            stdout=log, stderr=subprocess.STDOUT, check=False,
+            env={"VK_LOADER_DRIVERS_SELECT": "*lvp*", **os.environ})  # no card's driver so much as opened
     assert run.returncode == 0, f"the run failed: {base}.log"
     with open(base + ".raw", "rb") as file:
         raw = file.read()
