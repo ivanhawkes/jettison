@@ -302,6 +302,20 @@ proved by an independent consumer of the engine's own as well as by its Manifest
 [Game integration](game-integration.md) says how a gap is found and provisioned, and
 [scope](scope.md) gives the verdict for each area.
 
+## Reachable without a screen
+
+Every key feature, of the engine and of each game on it, can be used through the console and by scripts, safely, and
+then by whatever MCP servers and agents need that make use of those (the user's, 2026-12-30). So a feature that only
+a key or a panel reaches is not finished.
+
+- **A command does what the key does,** through the same function, and refuses what makes no sense with the reason.
+- **What a player can see can be asked for:** a command prints the state it changes, so that a program knows what
+  came of it without a picture.
+- **Safely:** a way in from outside the program is closed unless the run asks for it
+  ([a way in to a running game](app-shell.md#a-way-in-to-a-running-game)), and what writes, deletes or sends says so in
+  its help.
+- **An MCP server is a layer over the commands,** and holds no rules of the game's.
+
 ## Dependencies
 
 Every third-party library goes through `source/external/CMakeLists.txt`. It is pinned to a tag or
