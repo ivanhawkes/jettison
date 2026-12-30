@@ -1,0 +1,82 @@
+---
+title: 'Games driven by an AI model'
+description: 'The part every game shares, taken from Oddkind'
+date: '2026-12-30'
+author: Ivan Hawkes
+params:
+    completionDate: null
+    due: null
+    dependencies: null
+    references: null
+---
+
+Claude, or another model, sees what a player sees of a game and works it for them, through tools. Oddkind has the first of it; what is not Oddkind's own belongs here, for every game.
+
+<!--more-->
+
+The user's, 2026-12-30: the games are to be controlled by Opus and other models, as Blender can be, from a client such as Claude Code or Claude Desktop, and in time by a chat in the game. It stands on their rule that [every key feature is reached by console and script](../../../coding-standards.md#reachable-without-a-screen).
+
+**Done when** the ground sample, run with `--listen`, is asked by a model in Claude Code what is in front of the rover and answers with the names and a picture, and Oddkind's server is its own table of tools over the engine's part, with no protocol of its own. Manifest's part is its L136 and Lexagon's its X22.
+
+## What exists
+
+**Here,** since `d590fd94`: the [way in to a running game](../../../app-shell.md#a-way-in-to-a-running-game), a Unix socket that takes a console line and gives back `ok` or `error` and what was printed, and `scripts/console.py`, its client. Linux and development builds alone.
+
+**In Oddkind** (its card K33, in `../oddkind`; on 2026-12-30 not yet committed, and not yet run against the real game, only against one that is pretended):
+
+| File | What it is |
+| --- | --- |
+| `scripts/mcp_server.py` | The MCP server: Python's standard library alone, some 300 lines, of which about half is any game's |
+| `scripts/test_mcp_server.py` | Its suite: both ways of speaking, refusals, a pretended game on a socket. No game and no GPU |
+| `source/apps/client/ClientReports.cpp` | What `tell <now, song, result, takes, inputs, drums>` prints: one object of JSON on one line |
+| `source/game/playing/include/oddkind/playing/Json.h` | A JSON object written field by field, over `Core::JsonQuote` |
+| `docs/client.md`, "A teacher" | How a player sets it up |
+
+## How it is made
+
+```
+model's client  --MCP by stdin and stdout-->  mcp_server.py  --a console line-->  console.sock  -->  the game's console
+```
+
+- **The game has the rules.** A tool is a few console lines and the server knows nothing else. A command refuses what makes no sense by throwing, with the reason in words, and the model reads that reason.
+- **Few tools, not one a command.** Oddkind has five: `tell`, `play`, `stop`, `show_screen`, and `command` for the rest, by a list.
+- **A list of what may be sent,** and not of what may not. Nothing that quits, writes a file by a path, deletes, or leads to something being deleted is on it.
+
+## Plan
+
+Proposed, each step of use alone.
+
+1. **The server's shared part** to `scripts/`, with its suite: the protocol, the asking (`console.py` has it), the checking of arguments, the quoting and the picture. A game's own script gives it a name, instructions, a table of tools and the commands allowed, and finds it at its pin as its `scripts/kanban.py` does.
+2. **JSON from reflection.** One function that writes any value registered with `Reflect` as JSON on one line, beside the YAML writer in `Serialise`. The games already register what their screens show, so most of a `tell` is then a line of code. Oddkind's `Json.h` goes.
+3. **What every game can tell:** the scene and step, which documents are shown, the elements of one with their ids and text, and the log since a line. Manifest's `press` and `read` do the elements for its own screens: they belong here, and give a model any game's panels at once.
+4. **The engine's own server** over those, for the samples and for an agent at work on the engine: `tell`, `show_screen`, the camera, and what is `at` a pixel.
+5. **A smaller picture:** `screenshot <file> [width]`. A client may refuse a large image, and a window's PNG can be some megabytes. Not measured.
+
+## What was learned
+
+- **There are two protocols.** MCP's revision of 2026-07-28 has no `initialize`: each request carries its version in `_meta`, and a server must answer `server/discover`. Clients of 2025-11-25 and before open with `initialize`. The server answers both, as [the specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) allows.
+- **An answer has the log in it.** What was logged while a line ran comes back with what it printed, so the JSON is found as the last line that begins with `{`.
+- **A screenshot is written after the next frame.** The server waits until the file ends with a PNG's last chunk, in a directory of its own that it then deletes.
+- **An argument with a line's end in it would be a second line.** Control characters are refused, and quotes and backslashes escaped.
+- **Commands that did nothing in silence** are no use to a model: a number out of range was clamped, and some were ignored while a song played. They now refuse and say why. Go through a game's commands for these first.
+- **What a key cannot do a command can,** such as beginning with a panel open. Each command needs the checks that the key's handler had.
+- **A suite holds the server's list to the commands that are registered,** by reading the source, so that a renamed one is found.
+
+## Decided
+
+The user's, 2026-12-30.
+
+- **Every player is to have it,** so a shipped build has a way in, and it has to be safe.
+- **A model may play the games too,** by the same interface. Each player gives their own API key, which is kept on their own machine alone; chooses the model and its effort; and says how much it may control, and where.
+
+## For every player
+
+Proposed, from what was decided. A part of its own, after the steps above. **Done when** a player with a shipped build sets a key, a model and what it may do, on screen; it does that and is refused the rest by the game; and the key is found in no log, save, crash report or picture.
+
+1. **The game refuses, and not the server.** Any program of the player's can reach the socket, so a list in a script holds nobody to it. Each command says as it is registered what it does: tells, changes the game, spends or loses something, writes files, or ends the run. One that says nothing is not to be had from outside. A shipped build's way in takes only what the player has allowed; a development build's stays as it is.
+2. **What it may do is the player's to say,** by area (the engine names none: a game gives its own, such as practice, trade or matches), each at one of three: nothing, look, or act. And whether it acts only when asked, or by itself. All of it is off until they turn it on.
+3. **They can see it and stop it.** The screen shows that a model is connected and what it last did, and one key ends it at once.
+4. **The key** is kept in a file of its own with mode 0600, or in the desktop's keyring, and never in `settings.yaml`, which players send to each other. It is typed into a masked field, and can be taken out again. No command prints it, and it goes to its maker alone: not to a log, a save, a crash report or a game's server.
+5. **What it costs is shown,** in tokens for the session, with a limit that the player sets.
+6. **The model is asked by a helper program,** as there is no Anthropic library for C++, with the same tools as the server's. Claude first; the rest of it knows no maker's name, so that another can be added.
+7. **What a model reads may be written by somebody else:** another player's name, a song's title, a chat. It is given as what the game holds and never as instructions, and what may be done is held by step 1 whatever it says.
