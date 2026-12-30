@@ -15,7 +15,7 @@ Each was seen to fail its test with the patch taken off, on 2026-12-30.
 | | So was a glyph FreeType gives a size and no picture | `ui`: "a glyph too large for FreeType to draw…", a crash |
 | RmlUi 6.3, `rmlui-render-managers` | A box shadow and a decorator made for one screen were given to another | `ui`: "one document on two screens…", for each of the two |
 | RmlUi 6.3, `rmlui-closed-views` | A closed document's data views ran once more | `ui`: "a closed document's views are not run again" |
-| KTX-Software 4.4.2, `ktx-uastc-rdo-hash` | Four bytes nothing wrote were hashed, so an image was encoded to other bytes from one run to the next ([reported](https://github.com/BinomialLLC/basis_universal/issues/494)) | `cook`: "encoded to the same bytes whatever was on the stack" |
+| KTX-Software 4.4.2, `ktx-uastc-rdo-hash` | Four bytes nothing wrote were hashed, so an image was encoded to other bytes from one run to the next ([reported](https://github.com/BinomialLLC/basis_universal/issues/494)). **Mended upstream** in Basis Universal 1.50 and KTX-Software 5.0's candidates: with a newer pin the patch goes | `cook`: "encoded to the same bytes whatever was on the stack" |
 | KTX-Software 4.4.2, `ktx-writer-leak` | A file that names its writer leaked the entry. **Mended upstream** after 4.4.2: with a newer pin the patch must go, as it would free twice | `cook` in `clang-asan`: "each texture setting…", a leak |
 | KTX-Software 4.4.2, `ktx-short-header-leak` | A file shorter than a header leaked its stream | `cook` in `clang-asan`: "a model's KTX 2 image cut short of its header…", a leak |
 | KTX-Software 4.4.2, `ktx-etc1s-data` | Tables that do not decode were used all the same | `render`: "a file claiming more than it holds…", an assertion |
