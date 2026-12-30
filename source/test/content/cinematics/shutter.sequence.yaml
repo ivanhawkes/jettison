@@ -1,0 +1,27 @@
+# A shutter and a lens over their bench (scene/shutter.yaml), by a 50-degree lens open for half of each frame: a camera
+# that stands while the truss turns past it; one that sweeps along the hall; and one that goes by a lamp, which flares,
+# until a pillar is before it.
+version: 1
+shots:
+  - duration: 5
+    rail: [[0, 1.5, 0]]
+    lookAt: [0.6, 1.5, -5]
+    fov: [50]
+    shutter: 0.5
+  - duration: 4.5
+    rail: [[0, 1.6, 0.5]]
+    pan:
+      - {time: 0.4, value: 38}
+      - {time: 1.8, value: -38, easing: inOutCubic}
+      - {time: 2.4, value: -38}
+      - {time: 3.6, value: 34, easing: inOutCubic}
+    tilt: [0]
+    fov: [50]
+    shutter: 0.5
+  - duration: 5
+    rail: [[2.2, 1.7, 0], [-2, 1.7, 0]]
+    easing: inOutQuad
+    lookAt: [-1.6, 2, -9]
+    fov: [50]
+    shutter: 0.5
+    flares: 1

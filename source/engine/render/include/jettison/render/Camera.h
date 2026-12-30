@@ -23,6 +23,16 @@ struct CameraView
 	// platform or body an orbit camera circles, or the system's origin. The sun's shadow maps keep
 	// their texel grid still in this frame (render/Shadows.h).
 	glm::dvec3 frameOrigin{0.0};
+
+	// What its lens adds, of itself or by the sequence that has it (docs/rendering-effects.md, "Motion
+	// blur" and "Lens flares"): the share of the frame its shutter is open for, and how strongly bright
+	// lights flare in it.
+	float shutter{0.0f};
+	float flares{0.0f};
+
+	// How much of it is a sequence's, and whether that has just cut to it from another shot.
+	float staged{0.0f};
+	bool cut{false};
 };
 
 // The tangent of half the vertical field of view, in double precision: how far the screen's top edge

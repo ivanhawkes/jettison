@@ -174,6 +174,18 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetMotionBlur(bool enabled) override
+	{
+		motionBlur = enabled;
+	}
+
+
+	bool GetMotionBlur() const override
+	{
+		return motionBlur;
+	}
+
+
 	void SetPlants(Render::PlantDetail detail) override
 	{
 		plants = detail;
@@ -396,6 +408,7 @@ class QuietRenderer final : public Render::IRenderer
 		cinematicHair = options.cinematicHair;
 		fineOcclusion = options.fineOcclusion;
 		fineSmoke = options.fineSmoke;
+		motionBlur = options.motionBlur;
 		plants = options.plants;
 		probeUpdates = options.probeUpdates;
 		lightShafts = options.lightShafts;
@@ -498,6 +511,7 @@ class QuietRenderer final : public Render::IRenderer
 	bool cinematicHair{false};
 	bool fineOcclusion{false};
 	bool fineSmoke{false};
+	bool motionBlur{false};
 	Render::PlantDetail plants{Render::PlantDetail::Off};
 	Render::ProbeUpdates probeUpdates{Render::ProbeUpdates::Off};
 	Render::LightShafts lightShafts{Render::LightShafts::High};

@@ -180,8 +180,10 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 12. **`depth-of-field-circles`**, **`depth-of-field-tiles`**, **`depth-of-field`** and **`depth-of-field-mix`** (graphics). At half the frame's
     size, the frame with each pixel's circle of confusion, and how far what is before the focus spreads into each tile; a cinematic's blur gathered from those, a
     pixel's own and a nearer surface's over it; then both over a copy of the frame. Recorded only while a sequence shows a lens
-    ([depth of field](rendering-effects.md#depth-of-field)).
-13. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
+    ([depth of field](rendering-effects.md#depth-of-field)). While a shutter is open, **`motion-blur`** and **`motion-blur-mix`** (graphics) go over the same
+    copy after them, from what **`motion-sweeps`**, **`motion-tile-sweeps`** and **`motion-tiles`** took before `lens-layers` ([motion blur](rendering-effects.md#motion-blur)).
+13. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain. With a lens that flares, **`flare-bright`**, **`flare-discs`**, **`lens-flares`**
+    and **`lens-flares-up`** (graphics) add to its top level ([lens flares](rendering-effects.md#lens-flares)).
 14. **`output`** (graphics). The tonemap into the sRGB swapchain image, with bloom added where the stencil allows; then the colour grade, the
     fade and a cinematic's letterbox; then the game UI's overlay, clipped where RmlUi masks it by a
     stencil of the pass's own ([clipping](ui.md#the-game-ui)), and the dev tools over it. A frame

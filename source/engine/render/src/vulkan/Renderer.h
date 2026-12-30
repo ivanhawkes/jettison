@@ -458,6 +458,17 @@ class Renderer : private GradeTables
 		return m_fineSmoke;
 	}
 
+	// IRenderer::SetMotionBlur.
+	void SetMotionBlur(bool enabled)
+	{
+		m_motionBlur = enabled;
+	}
+
+	bool GetMotionBlur() const
+	{
+		return m_motionBlur;
+	}
+
 	// IRenderer::SetPlants.
 	void SetProbeUpdates(ProbeUpdates level)
 	{
@@ -1256,6 +1267,17 @@ class Renderer : private GradeTables
 	void RecordDepthOfField(
 	    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const;
 
+	// What of motion blur and of lens flares the view's frame has (ViewState::shutter, flares).
+	void PlanLens(const CameraView &camera, double seconds);
+
+	// One of motion blur's four passes: the last mixes it over the frame's copy, as depth of field's
+	// does.
+	void RecordMotionBlur(
+	    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const;
+
+	// One of the lens flares' four passes: the last adds them to what bloom has spread.
+	void RecordFlares(const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const;
+
 	// The outlines of the draws the view keeps, each draw's index among them, and their list into the
 	// slot's outline buffer.
 	void WriteOutlines(ViewFrame &frame);
@@ -1476,6 +1498,13 @@ class Renderer : private GradeTables
 	PipelineRef m_depthOfFieldTilesPipeline;
 	PipelineRef m_depthOfFieldPipeline;
 	PipelineRef m_depthOfFieldMixPipeline;
+	PipelineRef m_sweepsPipeline;
+	PipelineRef m_sweepTilesPipeline;
+	PipelineRef m_motionBlurPipeline;
+	PipelineRef m_motionBlurMixPipeline;
+	PipelineRef m_flareBrightPipeline;
+	PipelineRef m_flareDiscsPipeline;
+	PipelineRef m_lensFlaresPipeline;
 	PipelineRef m_skyPipeline;
 
 	// The bodies' air and rings over the sky, after it (atmosphere.frag).
@@ -1574,6 +1603,7 @@ class Renderer : private GradeTables
 	bool m_fineOcclusion{false};
 	bool m_cinematicHair{false};
 	bool m_fineSmoke{false};
+	bool m_motionBlur{false};
 	PlantDetail m_plantDetail{PlantDetail::On};
 	LightShafts m_lightShafts{LightShafts::Off};
 	bool m_reduceFlashing{false};
@@ -1754,6 +1784,12 @@ class Renderer : private GradeTables
 	PassResource m_depthOfFieldResource;
 	PassResource m_lensCirclesResource;
 	PassResource m_lensTilesResource;
+	PassResource m_sweepsResource;
+	PassResource m_tileSweepsResource;
+	PassResource m_sweepTilesResource;
+	PassResource m_flareBrightResource;
+	PassResource m_flareDiscsResource;
+	PassResource m_flaresResource;
 	PassResource m_hdrResource;
 	PassResource m_swapchainResource;
 	PassResource m_uiStencilResource;
@@ -1838,6 +1874,15 @@ class Renderer : private GradeTables
 	uint32_t m_depthOfFieldTilesPass{0};
 	uint32_t m_depthOfFieldPass{0};
 	uint32_t m_depthOfFieldMixPass{0};
+	uint32_t m_sweepsPass{0};
+	uint32_t m_tileSweepsPass{0};
+	uint32_t m_sweepTilesPass{0};
+	uint32_t m_motionBlurPass{0};
+	uint32_t m_motionBlurMixPass{0};
+	uint32_t m_flareBrightPass{0};
+	uint32_t m_flareDiscsPass{0};
+	uint32_t m_lensFlaresPass{0};
+	uint32_t m_flaresUpPass{0};
 	uint32_t m_viewsPass{0};
 	uint32_t m_viewOutputPass{0};
 	uint32_t m_outputPass{0};

@@ -14,6 +14,7 @@ display:
     fine_occlusion: "Feine Umgebungsverdeckung"
     cinematic_hair: "Filmreifes Haar"
     fine_smoke: "Feiner Rauch"
+    motion_blur: "Bewegungsunschärfe"
     plants: "Pflanzen"
     probe_updates: "Streulicht in Räumen"
     light_shafts: "Lichtstrahlen im Dunst"

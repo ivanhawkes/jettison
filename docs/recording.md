@@ -138,6 +138,8 @@ no whole number of pictures, the picture is of the view cut to alone.
   A soft shadow keeps a blur of one pixel (`kMeanShadowBlur`), which takes out the grain that sixteen rays a pixel leave in a wide edge: its
   error there is 2.6 with it and 1.9 without, but as a softness and not as grain.
   Fewer samples than eight keep all three, as a preview should look like what is played.
+- **[Motion blur](rendering-effects.md#motion-blur) is left out from two samples,** a shot's and the player's: the mean has the shutter's blur of itself, and the two would add. How long the
+  shutter is open is then `--record-shutter`'s, not the shot's.
 
 **Failure.** A closed pipe, a full disk or a run that something ends early ends the program in failure, saying which.
 What was written until then may look whole and is not: the exit status says so, and the script goes by it.

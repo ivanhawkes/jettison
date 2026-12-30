@@ -302,6 +302,30 @@ TEST_CASE("Temporal: a camera is cut to another view, and not turned to it, by h
 }
 
 
+TEST_CASE("Temporal: what a cut or a change of view moves over the screen is no motion to blur by")
+{
+	constexpr double kSeconds = 1.0 / 60.0;
+	CameraView last;
+	CHECK_FALSE(PictureCut(last, last, kSeconds));
+	const auto cut = [&](const auto &change)
+	{
+		CameraView now = last;
+		change(now);
+		return PictureCut(last, now, kSeconds);
+	};
+
+	// A vehicle at 300 m/s, and a chase view 12 m behind it changed for its cockpit's; a sequence
+	// blended to over half a second, one that takes the camera at once, and one that cuts.
+	CHECK_FALSE(cut([](CameraView &now) { now.position.x += 300.0 * kSeconds; }));
+	CHECK(cut([](CameraView &now) { now.position.x += 12.0; }));
+	CHECK_FALSE(cut([](CameraView &now) { now.staged = 0.07f; }));
+	CHECK(cut([](CameraView &now) { now.staged = 1.0f; }));
+	CHECK(cut([](CameraView &now) { now.cut = true; }));
+	CHECK(
+	    cut([](CameraView &now) { now.orientation = glm::angleAxis(1.0, glm::dvec3{0.0, 1.0, 0.0}); }));
+}
+
+
 TEST_CASE("Temporal: a line a pixel wide is thin, and the edge or the middle of a surface is not")
 {
 	const auto thin = [](const char (&rows)[10])

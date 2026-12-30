@@ -77,6 +77,6 @@ old code and the new, over moving, turning and scaled roles, 24,200 samples of 1
 - A lag, and a role that jumps, are as the frames have them: a role that is moved elsewhere at once is followed from there.
 - `dollyZoom` and `framing` are one value for a shot, without keys.
 - `sequence stop` on a loop cuts to the game's camera; a game that wants it handed back sets the player's `loop` to `Once`.
-- Motion blur, which a whip pan wants, is [J140](../../01-to-do/rendering/p6-ft-j140-motion-blur-and-lens-flares.md).
+- Motion blur, which a whip pan wants, is [J140](../rendering/p6-ft-j140-motion-blur-and-lens-flares.md).
 
 **Feature doc:** [sequences](../../../animation.md#sequences).

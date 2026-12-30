@@ -471,6 +471,117 @@ float DofNearCover(float tapRadius, float distance, float reach)
 	return DofReaches(tapRadius, distance) * scale * scale / float(kDofSamples);
 }
 
+// Motion blur (docs/rendering-effects.md, "Motion blur"): a surface's sweep is how far it goes on the screen in half the
+// time the shutter is open, in pixels, so it is seen from one sweep behind where it is drawn to one ahead.
+
+// The rows of tiles the frame has, by which what passes over a pixel is found. A tile is as wide as the longest
+// sweep there is, so that what reaches a pixel is in its tile or one beside it.
+const int kSweepRows = 32;
+// The taps along a pixel's own sweep and as many along its tile's, of the four times as many it shares out with its
+// neighbours.
+const int kSweepTaps = 8;
+const int kSweepTurns = 4;
+// How much nearer than another a surface is, as a share of its distance, to be another surface at all, and to be so
+// for certain; and how unlike their sweeps are, in pixels, for it to matter: what moves together is blurred together,
+// as the picture it is.
+const float kSweepLevel = 0.005f;
+const float kSweepNearer = 0.02f;
+const float kSweepAlike = 0.5f;
+const float kSweepUnlike = 1.5f;
+
+// The side of a tile in half-size pixels, for a frame of this height, and with it twice that in pixels.
+int SweepTile(int height)
+{
+	return max((height + 2 * kSweepRows - 1) / (2 * kSweepRows), 1);
+}
+
+// The sweep of what moved so far over the frame, its shutter open for this share of it, no longer than most.
+vec2 SweepOf(vec2 motion, float shutter, float most)
+{
+	vec2 sweep = motion * (0.5f * shutter);
+	float far = length(sweep);
+	return far > most ? sweep * (most / far) : sweep;
+}
+
+// A reversed depth as the sweeps keep it, in a half float: its root, which has as many digits a hundred kilometres off.
+float SweepDepth(float depth)
+{
+	return sqrt(max(depth, 0.0f));
+}
+
+// Whether a tap is of something before the pixel that moves apart from it, from 0 to 1, by the sweep and the depth
+// (SweepDepth) of each. The sky's depth is 0.
+float SweepBefore(vec3 tap, vec3 here)
+{
+	float nearer = tap.z * tap.z / max(here.z * here.z, 1e-12f) - 1.0f;
+	float unlike = length(vec2(tap.x - here.x, tap.y - here.y));
+	return clamp((nearer - kSweepLevel) / (kSweepNearer - kSweepLevel), 0.0f, 1.0f) *
+	       clamp((unlike - kSweepAlike) / (kSweepUnlike - kSweepAlike), 0.0f, 1.0f);
+}
+
+// Whether two are of one surface, or move as one.
+float SweepTogether(vec3 a, vec3 b)
+{
+	return (1.0f - SweepBefore(a, b)) * (1.0f - SweepBefore(b, a));
+}
+
+// Which of the four shares of the taps a half-size pixel takes: along a row, and down a column, any four have each.
+int SweepTurn(int x, int y)
+{
+	return (x + 2 * y + ((y & 2) >> 1)) & 3;
+}
+
+// How much of a sweep of this length its taps leave between them, each as wide as the two pixels it is the mean of:
+// none up to eight pixels each way. So far are the four shares of the taps spread.
+float SweepGaps(float sweep)
+{
+	return clamp(1.0f - float(kSweepTaps) / max(sweep, 1e-3f), 0.0f, 1.0f);
+}
+
+// Where a tap is on a sweep of this length, from -1 to 1.
+float SweepAlong(int tap, int turn, float sweep)
+{
+	float share = (float(turn) + 0.5f) / float(kSweepTurns) - 0.5f;
+	return 2.0f * (float(tap) + 0.5f + share * SweepGaps(sweep)) / float(kSweepTaps) - 1.0f;
+}
+
+// How much of the time a pixel is under what a tap found before it, of kSweepTaps taps from one end of reach to the
+// other: a surface is over each place it sweeps for as much less of the time as it sweeps further.
+float SweepCover(float tapSweep, float distance, float reach)
+{
+	float over = clamp(tapSweep - distance + 0.5f, 0.0f, 1.0f);
+	return over * min(reach / (max(tapSweep, kDofSharpRadius) * float(kSweepTaps)), 1.0f);
+}
+
+// Lens flares (docs/rendering-effects.md, "Lens flares"), all at an eighth of the frame's size.
+
+// The display's whites past which light flares, and the most that a pixel's counts as: what it is over the first
+// comes towards the second, so that a light flares by how much of it is seen, and a sun not a thousand times a lamp.
+const float kFlareLeast = 4.0f;
+const float kFlareMost = 64.0f;
+// The radius of a ghost, which is the lens's own opening, as a share of the frame's height.
+const float kFlareDisc = 0.045f;
+const int kFlareDiscTaps = 96;
+// How far in from the frame's edge, in such radii, a light begins to flare and flares whole: none of its ghosts is
+// cut off, and none goes out at once as the light leaves the frame.
+const float kFlareEdgeLeast = 1.0f;
+const float kFlareEdgeMost = 3.0f;
+
+// The light of a pixel that flares.
+vec3 FlareLight(vec3 colour)
+{
+	float brightest = min(max(max(colour.x, colour.y), colour.z), kMostRadiance);
+	float over = max(brightest - kFlareLeast, 0.0f);
+	return colour * (over * kFlareMost / ((over + kFlareMost) * max(brightest, kFlareLeast)));
+}
+
+// How much of a light flares, by its place in an image of this size.
+float FlareWithin(vec2 at, vec2 size)
+{
+	float edge = min(min(at.x, size.x - at.x), min(at.y, size.y - at.y)) / (kFlareDisc * size.y);
+	return smoothstep(kFlareEdgeLeast, kFlareEdgeMost, edge);
+}
+
 // A grade's table is a 3D texture of its entries (render/ColourGrade.h), sampled with the colour on
 // the display, encoded sRGB, after the tonemap.
 

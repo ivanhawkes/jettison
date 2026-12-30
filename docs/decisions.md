@@ -1717,6 +1717,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   to make that image and the tiles, where it took 0.56 from the frame itself, which pays for part of what was added. What the taps leave between them is filled by a mean of nine
   samples in the mix, as wide as the circle asks: a median of three by three loses a point of one or two pixels, the brightest of them makes it uneven, and sixteen
   neighbours for four left a pattern on the screen and ragged edges.
+- **Depth of field, then motion blur, then bloom** (2026-12-30, J140). A circle is chosen by the depth at its pixel, so the lens needs the frame before anything is drawn along its way; and a lamp
+  glows as the streak or the disc it is drawn as. Motion blur is after McGuire and others ("A Reconstruction Filter for Plausible Motion Blur", 2012), Guertin and others ("A Fast and Stable
+  Feature-Aware Motion Blur Filter", 2014) and Jimenez (2014): tiles of the longest sweep, and what passes before a pixel gathered apart from its own blur, so what stands still stays clean. What moves together is one picture
+  whatever its depths: by depth alone a camera's sweep cut the hall up at every edge. One level, the full one being the recorder's many samples, which leave it out so that the two do not
+  add. In play it is off until the player asks. What is transparent goes by what is behind it: J22's second drawing gives a depth and no motion, and costs 0.24 ms where there is no lens.
+  Best guesses, open to change (`post.glsl`): a sweep of a thirty-second of the frame's height each way at the most, 16 taps, a shutter of a half in play. [Motion blur](rendering-effects.md#motion-blur)
+- **Lens flares are taken from the frame, and are a camera's** (2026-12-30, J140): from the light on the screen past four whites, so a light half behind a wall flares by half with no ray or query, at the price
+  that one out of the frame gives none. They ride on bloom's image, so the output pass has nothing new and what is unprocessed has none. A shot or a camera has them, and the player has no setting: a pilot's eye has no
+  glasses to mirror a lamp. Best guesses, open to change (`post.glsl`, `lens_flares.frag`). [Lens flares](rendering-effects.md#lens-flares)
 - **Bloom is taken from the blurred frame** (2026-12-30, J22): the blur goes over the copy the particles' light is drawn on, before the bloom chain, and not in the
   output pass. [Depth of field](rendering-effects.md#depth-of-field)
 - **A particle lands on what the camera sees, by this frame's own depth and normals** (2026-12-27, J167, the user's sparks). The prepass is

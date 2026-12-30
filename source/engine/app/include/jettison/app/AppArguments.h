@@ -162,6 +162,11 @@ struct AppArguments
 	// over the setting render.fineSmoke; empty for the setting's (Render::IRenderer::SetFineSmoke).
 	std::optional<bool> fineSmoke;
 
+	// What moves blurred in play (--motion-blur, --no-motion-blur), over the setting render.motionBlur;
+	// empty for the setting's (Render::IRenderer::SetMotionBlur). A look and no quality, so --best
+	// leaves it.
+	std::optional<bool> motionBlur;
+
 	// How much of a terrain's plants is drawn (--plants off, on or high), over the setting
 	// render.plants; empty for the setting's (Render::IRenderer::SetPlants).
 	std::optional<Render::PlantDetail> plants;

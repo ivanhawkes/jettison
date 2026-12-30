@@ -145,6 +145,11 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(run.renderer.fineSmoke);
 	CHECK_FALSE(run.Of(kFineSmokeKey).restart);
 
+	CHECK_FALSE(run.renderer.motionBlur);
+	set(kMotionBlurKey, "true");
+	CHECK(run.renderer.motionBlur);
+	CHECK_FALSE(run.Of(kMotionBlurKey).restart);
+
 	// Plants grow until the player turns them off, and in three amounts.
 	CHECK(run.renderer.plants == Render::PlantDetail::On);
 	CHECK(run.Of(kPlantsKey).choices.size() == 3);
@@ -196,6 +201,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(next.options.cinematicHair);
 	CHECK(next.options.fineOcclusion);
 	CHECK(next.options.fineSmoke);
+	CHECK(next.options.motionBlur);
 	CHECK(next.options.plants == Render::PlantDetail::Off);
 	CHECK(next.options.probeUpdates == Render::ProbeUpdates::Off);
 	CHECK(next.options.lightShafts == Render::LightShafts::High);

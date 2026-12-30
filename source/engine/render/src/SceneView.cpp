@@ -1,5 +1,7 @@
 #include <jettison/render/SceneView.h>
 
+#include <algorithm>
+
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
 
@@ -16,13 +18,23 @@ CameraView CameraViewOf(const entt::registry &registry, entt::entity cameraEntit
 	using Scene::CameraComponent;
 	CameraView view;
 	if (cameraEntity != entt::null)
-		view.nearPlane = registry.get<CameraComponent>(cameraEntity).nearPlane;
+	{
+		const auto &own = registry.get<CameraComponent>(cameraEntity);
+		view.nearPlane = own.nearPlane;
+		view.flares = own.flares;
+	}
 	Scene::CameraSetting camera = Scene::CameraOf(registry, cameraEntity);
 	const auto *player = cameraEntity == entt::null
 	                         ? nullptr
 	                         : registry.try_get<Scene::SequencePlayerComponent>(cameraEntity);
 	if (player != nullptr && player->started)
+	{
 		camera = {player->pose, player->verticalFovDegrees};
+		view.shutter = player->shutter;
+		view.flares = std::max(view.flares, player->flares);
+		view.staged = player->weight;
+		view.cut = player->cut;
+	}
 	view.position = camera.pose.position;
 	view.orientation = camera.pose.orientation;
 	view.verticalFov = glm::radians(camera.verticalFovDegrees);

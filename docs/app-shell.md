@@ -253,6 +253,7 @@ and ends the program with failure.
 | `--fine-occlusion`, `--no-fine-occlusion` | Ambient occlusion found [for every pixel](rendering-effects.md#two-levels-of-ambient-occlusion), or for one in four, over the setting `render.fineOcclusion` |
 | `--cinematic-hair`, `--no-cinematic-hair` | [Hair at its best](rendering.md#two-qualities-of-hair) or everyday, over the setting `render.cinematicHair` |
 | `--fine-smoke`, `--no-fine-smoke` | The light on [particles with pictures](rendering-effects.md#particles-with-pictures) worked out at each pixel, or once for each, over the setting `render.fineSmoke` |
+| `--motion-blur`, `--no-motion-blur` | What moves over the screen [blurred along its way](rendering-effects.md#motion-blur) in play, over the setting `render.motionBlur` |
 | `--probe-updates <off \| on \| high>` | How the light that bounces in a room [follows](rendering.md#probes-follow) its lamps and doors, over the setting `render.probeUpdates` |
 | `--plants <off \| on \| high>` | How much of the ground's [plants](rendering.md#plants) is drawn, and at `high` [pot plants](rendering.md#pot-plants) lit at their best, over the setting `render.plants` |
 | `--light-shafts <off \| on \| high>` | [Light shafts](rendering.md#light-shafts) in a scene's haze, over the setting `render.lightShafts` |
@@ -435,6 +436,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.fineOcclusion` | `true`, `false` ([ambient occlusion's two levels](rendering-effects.md#two-levels-of-ambient-occlusion)) | `false` | At once |
 | `render.cinematicHair` | `true`, `false` ([two qualities of hair](rendering.md#two-qualities-of-hair)) | `false` | At once |
 | `render.fineSmoke` | `true`, `false` ([particles with pictures](rendering-effects.md#particles-with-pictures)) | `false` | At once |
+| `render.motionBlur` | `true`, `false` ([motion blur](rendering-effects.md#motion-blur)) | `false` | At once |
 | `render.probeUpdates` | `off`, `on`, `high` ([how a room's bounced light follows](rendering.md#probes-follow)), where there are ray queries | `on` | At once |
 | `render.plants` | `off`, `on`, `high` ([plants](rendering.md#plants), and how [pot plants](rendering.md#pot-plants) are lit) | `on` | At once |
 | `render.lightShafts` | `off`, `on`, `high` ([light shafts](rendering.md#light-shafts)) | `off` | At once |

@@ -14,6 +14,7 @@ display:
     fine_occlusion: "Occlusion ambiante détaillée"
     cinematic_hair: "Cheveux cinématiques"
     fine_smoke: "Fumée détaillée"
+    motion_blur: "Flou de mouvement"
     plants: "Végétation"
     probe_updates: "Lumière réfléchie des pièces"
     light_shafts: "Rayons de lumière dans la brume"

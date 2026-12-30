@@ -48,6 +48,16 @@ inline constexpr double kCutTurn = 50.0;
 // kCutDistance.
 bool CameraCut(const CameraView &last, const CameraView &now, double seconds);
 
+// Faster than this between two frames, in metres a second, the camera did not go there but was changed
+// to another place, as from a chase view to a cockpit: a vehicle that does go so fast has little near
+// it.
+inline constexpr double kCutSpeed = 500.0;
+
+// Whether what moved over the screen from one frame to the next is no motion to blur by: the camera was
+// cut or put somewhere else, or a sequence cut from one shot to the next, or took the camera or gave it
+// back with no blend.
+bool PictureCut(const CameraView &last, const CameraView &now, double seconds);
+
 // Whether the camera jumped between two frames, measured both in the system and from the frame's
 // origin, so neither a fast platform it rides nor another platform taken as the origin is a jump.
 bool CameraJumped(const CameraView &last, const CameraView &now);

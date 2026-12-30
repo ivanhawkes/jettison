@@ -195,6 +195,7 @@ jettison_add_module(render
 		tests/EnvironmentTests.cpp
 		tests/ExposureTests.cpp
 		tests/LargeWorldTests.cpp
+		tests/LensTests.cpp
 		tests/MaterialCacheTests.cpp
 		tests/MaterialSampleTests.cpp
 		tests/MaterialTests.cpp
@@ -227,7 +228,7 @@ jettison_add_module(render
 		tests/WindowWaitTests.cpp
 	# The cases that draw whole frames, those of an effect with a history many of them.
 	TEST_PARTS
-		frames "Display state:*,Lights:*,Reflections:*,Screens:*,Views:*"
+		frames "Display state:*,Lens flares:*,Lights:*,Motion blur:*,Reflections:*,Screens:*,Views:*"
 		swapchain "Swapchain:*"
 		haze "Fog:*,Haze:*"
 		light_shafts "Light shafts:*"

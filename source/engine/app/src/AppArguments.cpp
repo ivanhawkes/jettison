@@ -172,8 +172,8 @@ void PrintUsage(const char *argv0)
 	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
 	             "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
 	             "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
-	             "[--[no-]fine-occlusion] [--[no-]cinematic-hair] [--[no-]fine-smoke] [--plants <off | "
-	             "on | high>] "
+	             "[--[no-]fine-occlusion] [--[no-]cinematic-hair] [--[no-]fine-smoke] "
+	             "[--[no-]motion-blur] [--plants <off | on | high>] "
 	             "[--probe-updates <off | on | high>] "
 	             "[--light-shafts <off | on | high>] "
 	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
@@ -339,6 +339,10 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.fineSmoke = true;
 		else if (argument == "--no-fine-smoke")
 			arguments.fineSmoke = false;
+		else if (argument == "--motion-blur")
+			arguments.motionBlur = true;
+		else if (argument == "--no-motion-blur")
+			arguments.motionBlur = false;
 		else if (argument == "--no-opacity-micromaps")
 			arguments.noOpacityMicromaps = true;
 		else if (argument == "--no-mega-geometry")

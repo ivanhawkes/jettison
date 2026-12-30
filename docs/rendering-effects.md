@@ -24,6 +24,8 @@ Every effect is [presentation](glossary.md#presentation): nothing the
 | Object ID | A number per pixel, written by the depth prepass, naming the draw and the outline on it (`Render::ObjectId`, `render/PostProcess.h`). |
 | Outline | A line or a glow drawn on the screen round a mesh and everything under it (`Scene::OutlineComponent`). |
 | Depth of field | A sequence's shot drawn as a lens draws: sharp at its focus, blurred before and behind it by a thin lens's circle of confusion (`SequenceShot::fNumber`, `post.glsl`'s `DofCircle`). |
+| Motion blur | What moves over the screen blurred along its way, as through a shutter open for a share of the frame: a sequence's shot's, or in play where the player asks (`SequenceShot::shutter`, `render.motionBlur`). |
+| Lens flares | The ghosts, halo and streak of a bright light in a camera's lens, for a shot or a camera of the scene that has them (`SequenceShot::flares`, `CameraComponent::flares`). |
 | Colour grade | A 3D lookup table, read from a `.cube` file, that maps each displayed colour to a graded one (`Render::ColourLut`, `Scene::ColourGradeComponent`). |
 
 ## How it works
@@ -44,10 +46,12 @@ flowchart LR
     transparent["transparent or soft-transparent<br/>(a refracting or soft frame)"]
     bloom["bloom-down-1..5<br/>bloom-up-4..1"]
     outlines["outline-seeds,<br/>outline-flood-16..1,<br/>outlines"]
-    temporal["temporal-depths to<br/>temporal-resolve,<br/>lens-layers (a shot's lens),<br/>particle-light"]
+    temporal["temporal-depths to<br/>temporal-resolve,<br/>motion-sweeps to motion-tiles<br/>(a shutter),<br/>lens-layers (a shot's lens),<br/>particle-light"]
     dof["depth-of-field-circles,<br/>depth-of-field-tiles,<br/>depth-of-field<br/>(half size, a shot's lens),<br/>depth-of-field-mix"]
+    blur["motion-blur<br/>(half size, a shutter),<br/>motion-blur-mix"]
+    flares["flare-bright, flare-discs,<br/>lens-flares, lens-flares-up<br/>(a lens that flares)"]
     output["output<br/>bloom mix,<br/>tonemap, grade, fade, bars, UI"]
-    prepass --> particles --> ao --> opaque --> outlines --> temporal --> dof --> bloom --> output
+    prepass --> particles --> ao --> opaque --> outlines --> temporal --> dof --> blur --> bloom --> flares --> output
     opaque -.-> copy -.-> transparent -.-> outlines
     opaque -.-> transparent
 ```
@@ -585,7 +589,7 @@ checks the view position recovered from reversed depth, the occlusion of a flat 
 corner, the bloom filters, the jump flood against a search of every seed, and depth of field's
 circle of confusion.
 
-A cinematic's depth of field is mixed over the frame before the bloom chain reads it, so a lamp out of focus glows as wide as it is drawn; the
+A cinematic's depth of field, and then motion blur, are mixed over the frame before the bloom chain reads it, so a lamp out of focus glows as wide as it is drawn; the
 colour grade and its letterbox bars belong to the output pass after both.
 
 ### Ambient occlusion
@@ -864,6 +868,60 @@ before the focus and a wall behind it, mixed by depth, would come out sharp.
 
 A pixel has one colour and is blurred by one circle, so where a transparent draw counts for the most, what is seen through it is blurred
 with it, and a pane that counts for little is not blurred itself.
+
+### Motion blur
+
+What moves over the screen while a camera's shutter is open is drawn along its way. A sequence's shot asks for it by `shutter`, the share of
+the frame the shutter is open for ([animation](animation.md)): a film camera's is half. In play it is the player's to turn on, by
+`render.motionBlur`, `--motion-blur` or `IRenderer::SetMotionBlur`, with a shutter of a half (`kPlayShutter`), and off as it comes; a shot with a wider one
+keeps its own. It follows what the [prepass](rendering.md#the-depth-prepass) says each pixel moved by, so by a camera that turns and by a thing that does.
+
+**Its place** is after depth of field and before bloom. A lens chooses each pixel's circle by the depth at that pixel, so it needs a frame in which each thing is still where
+its depth is: were the shutter first, the streak of a truss in focus would lie over pixels whose depth is the far wall's, and be blurred again as the wall is, with a seam along
+the truss's edge. Both come before bloom, so that a lamp glows as the streak it is drawn as.
+
+| Pass | Does |
+| --- | --- |
+| `motion-sweeps` | At half the frame's size, how far each pixel sweeps to each side of its middle (`SweepOf`), and its depth, of the nearest of the four pixels it stands for. Before `lens-layers`, which draws over the image the motion is in |
+| `motion-tile-sweeps`, `motion-tiles` | The longest sweep of each tile, and then of it and the eight round it. A tile is as wide as the longest sweep there is, a thirty-second of the frame's height to each side, so nothing that reaches a pixel is missed, and a tile where nothing moves is passed by |
+| `motion-blur` | At half the frame's size, into two images: a pixel's own blur, 8 taps along its own sweep; and what passes before it, 8 along its tile's, each counted for as much of the time as its surface is over the pixel (`SweepCover`) |
+| `motion-blur-mix` | Both over the frame, at its own size: the blur by how far the pixel sweeps, from none at half a pixel, and what passes over that |
+
+**What stands still before a thing that moves stays clean.** A tap of something nearer than the pixel, that moves apart from it, never counts in the pixel's own blur, and one of
+something behind it never counts as passing before it (`SweepBefore`). What moves with the pixel is blurred with it whatever its depth, as the picture it is. Behind a thing that moves there is
+nothing to be seen but what is round about it, which its own blur takes in as it leaves the pixel.
+
+The sweeps are longer than the taps can fill, so four neighbours share out four times as many (`SweepTurn`), and the mix takes the mean of four pixels along the sweep, which has each share once.
+A sweep of up to eight pixels of the half-size image each way has no gaps, and its taps are not shared out. At an edge the mix takes only
+the half-size pixels of the same surface as its own, by how near they are.
+
+**Not blurred:** the first frame, a cut, a change of view (`PictureCut`, in `render/Temporal.h`), a screen's view, the debug views, and what the stencil marks as unprocessed. **A recording of many samples**
+has the shutter's blur by itself, as [the mean of its frames](recording.md#many-drawn-for-each-written), and this one is left out of it: the two never add. With `--samples 1` it is
+drawn as in play. Transparent draws and particles have no motion of their own and are blurred as what is behind them is.
+
+On an RTX 5060 Ti at 2560 × 1440 with the whole frame moving, and other work on the machine, its passes take about 0.39 ms, 0.18 of it the mix, and the copy of the frame they are laid over 0.06, which is
+shared with depth of field and sparks. There is one level of it, as of depth of field. The best there is is the recorder's.
+Off, no pass of it records anything and the frame is the same to the bit.
+
+### Lens flares
+
+A bright light in a camera's lens is mirrored between its glasses. A shot has them by `flares`, how strong they are from 0 to 1, and a camera of the scene by the same field ([scene](scene.md#camera-rigs)):
+a lens belongs to a camera, a security camera's or a film's, never to a pilot's eye, so they are off as they come and are no setting of the player's.
+
+`flare-bright` takes, at an eighth of the frame's size, what of the light is past four of the display's whites (`FlareLight`), over every pixel, so a light half behind a wall
+flares by half. `flare-discs` spreads each to the disc of the lens's opening. `lens-flares` makes of them:
+
+- five **ghosts**, on the line from the light through the frame's middle, each of its own size and colour, red and blue a little apart;
+- a **halo**, a ring about the light, red without and blue within;
+- a **streak** across, blue as a coated wide lens's.
+
+`lens-flares-up` adds that to the light bloom has spread, so the output pass lays it over the frame with bloom's, after both blurs, and not over what the mask says is unprocessed: a cockpit's screens stay
+clean. **Nothing pops.** A light is followed by what of it is in the frame, so it fades as something comes before it, and one near the frame's edge
+fades before it is there (`FlareWithin`). A light out of the frame does not flare, and with bloom off nothing does.
+
+On an RTX 5060 Ti at 2560 × 1440 the four take about 0.12 ms.
+
+The bench of both is `scene/shutter.yaml` with the sequence `shutter`, which the `motion-blur` and `lens-flares` [reference frames](build-and-gates.md#reference-frames) draw.
 
 ### Colour grading
 
@@ -1235,6 +1293,9 @@ canopy in each outline style's shape), which the `canopy` frame holds.
 - No pick from the object IDs; the UI is not under a mask: [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
 - Depth of field blurs a pixel by one circle, so what is seen through dense smoke or a bright reflection is blurred with it, and what lies behind
   a blurred thing in front is a guess from round about it: [depth of field](#depth-of-field).
+- Motion blur gives a pixel one sweep, and takes one direction for all that passes over it: where two things cross before it, in one tile, the slower is blurred along
+  the faster's way. It is a straight line, so a blade that turns far in one frame is not blurred along its arc. Shadows and mirror images are blurred as the surface they are on: [motion blur](#motion-blur).
+- Lens flares are of what is on the screen: a sun just out of the frame gives none: [lens flares](#lens-flares).
 - Rendering items not yet placed: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).
 - Screen-space reflections are out by decision, not open work.
 
@@ -1254,9 +1315,9 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 | `source/engine/render/include/jettison/render/Temporal.h` | Temporal anti-aliasing: the jitter, a camera's jump, what the prepass reads of the last frame, and `temporal.glsl` |
 | `source/engine/render/include/jettison/render/PostProcess.h` | Stencil bits, `ObjectId`, `BloomExtents`, and `post.glsl` as C++ (`Render::Post`) |
 | `source/engine/render/include/jettison/render/ColourGrade.h` | `ColourLut`, `ReadCubeLut`, `SampleLut`, the loader |
-| `source/engine/render/include/jettison/render/IRenderer.h` | `SetAmbientOcclusion`, `SetBloom`, `SetDepthOfField`, `RendererOptions` |
+| `source/engine/render/include/jettison/render/IRenderer.h` | `SetAmbientOcclusion`, `SetBloom`, `SetDepthOfField`, `SetMotionBlur`, `RendererOptions` |
 | `source/engine/scene/include/jettison/scene/Components.h` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` |
 | `source/engine/render/src/vulkan/Renderer.cpp` | The passes, their order and recording |
-| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `particle_volume.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field*.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/particle_volume.glsl`, `include/particle_heat.glsl`, `include/puff_light.glsl`, `particle_ribbon.vert`/`.frag`, `include/ribbon.glsl`, `include/lens.glsl`, `include/lens_layer.glsl` |
+| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `particle_volume.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field*.frag`, `motion_blur*.frag`, `flare_*.frag`, `lens_flares.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/particle_volume.glsl`, `include/particle_heat.glsl`, `include/puff_light.glsl`, `particle_ribbon.vert`/`.frag`, `include/ribbon.glsl`, `include/lens.glsl`, `include/lens_layer.glsl` |
 | `source/engine/render/include/jettison/render/Debris.h` | `DebrisChips`, the pieces told apart and turned |
-| `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `ColourGradeTests`, `GradeBlendTests` |
+| `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `LensTests`, `ColourGradeTests`, `GradeBlendTests` |

@@ -356,6 +356,10 @@ point it looks at. In place of metres a focus may name a `role` (and a point `at
 depth along the view, whichever way it or the camera moves; from one role to another is a pull of focus. A shot with no aperture is sharp throughout. The blur comes in and goes as the
 camera does, and between two shots with a lens their focus and f-number are blended.
 
+**Shutter and flares.** A shot's `shutter` is the share of the frame its camera's shutter is open for, from 0, where nothing is blurred by its motion, to 1; a film camera's is 0.5
+([motion blur](rendering-effects.md#motion-blur)). Its `flares`, from 0 to 1, is how strongly bright lights flare in its lens ([lens flares](rendering-effects.md#lens-flares)).
+Both are 0 unless given, and blended as the camera is.
+
 <a id="camera-moves"></a>**Camera moves.** What a film crew's camera does, and the shot's field for it. The ground sample's sequence
 [`moves`](sample-game.md#its-sequences) has a shot of each.
 
@@ -760,10 +764,10 @@ shots:
 ```
 
 The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`, [`lights`](#lights), `loop`, and a shot's `roll`,
-`around`, `aperture`, `focus`, `cinematicHair`, `exposure` and [camera moves](#camera-moves)) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
+`around`, `aperture`, `focus`, `shutter`, `flares`, `cinematicHair`, `exposure` and [camera moves](#camera-moves)) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
 blend longer than itself, a rail with the same point twice in a row, a field of view outside 0 to
 180 degrees, a roll outside -180 to 180 degrees, an aperture below 0, a focus of other than one or two
-distances above 0 or one with no aperture, keys that are not all timed or whose times do not rise within the shot, two ways of aiming,
+distances above 0 or one with no aperture, a shutter or flares outside 0 to 1, keys that are not all timed or whose times do not rise within the shot, two ways of aiming,
 zooming or moving one shot (a `pan` and a `look`, a `dollyZoom` and a `fov`, a `camera` and a `rail`), an exposure outside -10 to 24, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it, and a light track of no role, of one another track lights, or of a brightness, colour or delay below 0.
 
 In code, a game binds the roles and adds the player to its camera, as the sequence suite does
@@ -792,7 +796,7 @@ scripts/capture.sh build/dock.png --scene source/test/content/scene/orbit.yaml \
 
 A move easier drawn than written is animated in Blender and is a shot of its own, `camera: cinematics/drawn.glb`, in the
 frame of the shot's `frame` or `follow`. Its place, its turn and its lens are the clip's at the shot's time, held past
-its end; `aperture`, `focus` and `handheld` go with it, and nothing else that would move it.
+its end; `aperture`, `focus`, `shutter`, `flares` and `handheld` go with it, and nothing else that would move it.
 
 - Export a `.glb` with **Cameras** on, and, for a lens that is animated, **Export Animation Pointer** (under
   Animation; off by default): the field of view is no node's, so the exporter writes it as

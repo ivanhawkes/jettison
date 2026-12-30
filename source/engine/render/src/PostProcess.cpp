@@ -41,6 +41,12 @@ std::uint32_t ObjectId(std::uint32_t draw, std::uint32_t outline)
 }
 
 
+std::uint32_t SweepTile(std::uint32_t height)
+{
+	return static_cast<std::uint32_t>(Glsl::SweepTile(static_cast<int>(height)));
+}
+
+
 std::vector<glm::uvec2> BloomExtents(glm::uvec2 frame)
 {
 	std::vector<glm::uvec2> extents;

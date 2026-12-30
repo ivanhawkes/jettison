@@ -230,6 +230,9 @@ struct RendererOptions
 	// IRenderer::SetFineSmoke, as the renderer starts.
 	bool fineSmoke{false};
 
+	// IRenderer::SetMotionBlur, as the renderer starts.
+	bool motionBlur{false};
+
 	// IRenderer::SetPlants, as the renderer starts.
 	PlantDetail plants{PlantDetail::On};
 
@@ -385,6 +388,13 @@ class IRenderer
 	virtual void SetFineSmoke(bool enabled) = 0;
 
 	virtual bool GetFineSmoke() const = 0;
+
+	// Whether what moves is blurred in play too, as through a shutter open for half of each frame, and
+	// not only in a sequence's shot that has one (docs/rendering-effects.md, "Motion blur"). From the
+	// next frame.
+	virtual void SetMotionBlur(bool enabled) = 0;
+
+	virtual bool GetMotionBlur() const = 0;
 
 	// How much of a terrain's plants is drawn (docs/rendering.md, "Plants"), from the next frame: none,
 	// which costs nothing, each kind's own, or more of them and further off.

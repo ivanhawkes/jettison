@@ -54,6 +54,12 @@ depth-of-field-near --scene $CONTENT/scene/post.yaml --run sequence|near
 # flame, the lights in the glass ball and two thin rods blurred before it, sparks and the pane sharp beside it, and
 # the lamps behind it round.
 lens --scene $CONTENT/scene/lens.yaml --run sequence|lens --after-frames 120
+# Motion blur (cinematics/shutter.sequence.yaml, J140): a truss that turns past the camera is blurred along its turn, and
+# two posts that stand before it and the wall behind are as sharp as with none.
+motion-blur --scene $CONTENT/scene/shutter.yaml --run sequence|shutter|0.3 --after-frames 24
+# The same bench as the camera goes by a lamp that flares: its ghosts on the line through the frame's middle, its halo and
+# its streak, and none over the screen, which post-processing leaves alone.
+lens-flares --scene $CONTENT/scene/shutter.yaml --run sequence|shutter|10.5 --after-frames 4
 # Three grades mixed over the post bench 1 s into the changes (docs/rendering-effects.md, "Colour
 # grading"): the scene's cold-light half way through its 2 s cross-fade to ember, and the tinted
 # sequence's verdant over both at about half its weight, half way through its 2 s blend in. Its warm

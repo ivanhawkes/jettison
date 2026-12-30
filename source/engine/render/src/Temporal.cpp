@@ -4,6 +4,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 namespace Jettison::Render
 {
@@ -21,6 +22,20 @@ static_assert(kMostGone == Glsl::kMostGone);
 
 // No two samples are taken as nearer in time than this: two at one time turn by a rounding.
 constexpr double kLeastCutSeconds = 1.0e-4;
+
+// How far the camera moved between two frames, in metres, measured in the system or from the frame's
+// origin, whichever is less, so neither a fast platform it rides nor another taken as the origin moves
+// it.
+double MovedBetween(const CameraView &last, const CameraView &now)
+{
+	return std::min(
+	    glm::length(now.position - last.position),
+	    glm::length((now.position - now.frameOrigin) - (last.position - last.frameOrigin)));
+}
+
+
+// More of the camera than this taken by a sequence, or given back, within a frame is no blend.
+constexpr float kMostBlended = 0.5f;
 
 
 // An index's digits in the base, mirrored about the point.
@@ -74,12 +89,16 @@ bool CameraCut(const CameraView &last, const CameraView &now, double seconds)
 }
 
 
+bool PictureCut(const CameraView &last, const CameraView &now, double seconds)
+{
+	return now.cut || std::abs(now.staged - last.staged) > kMostBlended ||
+	       CameraCut(last, now, seconds) || MovedBetween(last, now) > kCutSpeed * seconds;
+}
+
+
 bool CameraJumped(const CameraView &last, const CameraView &now)
 {
-	const double inSystem = glm::length(now.position - last.position);
-	const double fromOrigin =
-	    glm::length((now.position - now.frameOrigin) - (last.position - last.frameOrigin));
-	return std::min(inSystem, fromOrigin) > kCutDistance;
+	return MovedBetween(last, now) > kCutDistance;
 }
 
 

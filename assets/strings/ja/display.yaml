@@ -14,6 +14,7 @@ display:
     fine_occlusion: "きめ細かい環境遮蔽"
     cinematic_hair: "シネマティックな髪"
     fine_smoke: "きめ細かい煙"
+    motion_blur: "モーションブラー"
     plants: "草木"
     probe_updates: "室内の反射光"
     light_shafts: "霞に差す光"

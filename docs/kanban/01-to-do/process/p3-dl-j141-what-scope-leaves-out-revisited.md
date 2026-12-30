@@ -21,7 +21,7 @@ The first verdicts were made for one space game. On 2026-12-27 the user set the 
 capable and performant engine, for more games than Manifest. "No consumer needs it" is no longer a reason to rule a
 thing out, only to build it later. The rendering rows were changed that day
 ([J133](../../00-epics/rendering/p4-ep-j133-decorated-station-interiors.md) to
-[J140](../rendering/p6-ft-j140-motion-blur-and-lens-flares.md)); these are the rest.
+[J140](../../03-done/rendering/p6-ft-j140-motion-blur-and-lens-flares.md)); these are the rest.
 
 ## Recommended
 

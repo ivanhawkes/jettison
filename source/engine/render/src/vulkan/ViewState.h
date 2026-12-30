@@ -81,6 +81,15 @@ enum PostSet : std::uint32_t
 	kPostDepthOfFieldTiles,
 	kPostDepthOfField,
 	kPostDepthOfFieldMix,
+	kPostSweeps,
+	kPostTileSweeps,
+	kPostSweepTiles,
+	kPostMotionBlur,
+	kPostMotionBlurMix,
+	kPostFlareBright,
+	kPostFlareDiscs,
+	kPostLensFlares,
+	kPostFlaresUp,
 	kPostOutput,
 	kPostSetCount
 };
@@ -174,6 +183,19 @@ struct Targets
 	Target lensCircles;
 	Target lensTiles;
 	VkExtent2D lensTilesExtent{0, 0};
+
+	// How far the frame's surfaces sweep while the shutter is open, at half its size, and the longest
+	// by tiles. Motion blur itself is drawn where depth of field's is, which is done with it.
+	Target sweeps;
+	Target tileSweeps;
+	Target sweepTiles;
+	VkExtent2D sweepTilesExtent{0, 0};
+
+	// The lights that flare in the lens, those as discs, and the flares, each at the size of bloom's
+	// third level.
+	Target flareBright;
+	Target flareDiscs;
+	Target flares;
 };
 
 // What the CPU writes of a view for one frame, and what the GPU leaves the CPU of it: one a turn, so
@@ -456,6 +478,11 @@ struct ViewState
 	std::vector<DeformRange> lastDeforms;
 	bool frameHistory{false};
 	bool lastHeld{true};
+
+	// The share of the frame its shutter is open for, 0 where nothing is blurred by its motion, and how
+	// strongly lights flare in its lens.
+	float shutter{0.0f};
+	float flares{0.0f};
 
 	// Whether it ran into both this frame and the last.
 	bool clockRuns{false};

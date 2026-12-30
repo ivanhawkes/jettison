@@ -742,3 +742,109 @@ TEST_CASE("Post: a lens's circle is the thin lens's for any lens a real camera h
 		CHECK(Radius(0.0f, 0.1f, lens) < 0.01f);
 	}
 }
+
+
+TEST_CASE("Post: a sweep is the shutter's share of a motion, and no tile's side is shorter than any")
+{
+	for (const int height : {64, 540, 720, 1080, 1440, 2160})
+	{
+		const int side = 2 * Glsl::SweepTile(height);
+		CHECK((height + side - 1) / side <= Glsl::kSweepRows);
+		CHECK(SweepTile(static_cast<std::uint32_t>(height)) * 2 == static_cast<std::uint32_t>(side));
+	}
+	const glm::vec2 sweep = Glsl::SweepOf({12.0f, -16.0f}, 0.5f, 34.0f);
+	CHECK(sweep.x == doctest::Approx(3.0f));
+	CHECK(sweep.y == doctest::Approx(-4.0f));
+	const glm::vec2 longest = Glsl::SweepOf({300.0f, -400.0f}, 1.0f, 34.0f);
+	CHECK(glm::length(longest) == doctest::Approx(34.0f));
+	CHECK(longest.y / longest.x == doctest::Approx(-4.0f / 3.0f));
+
+	// Any four pixels in a row or a column take the four shares, and all of them the whole of a long
+	// sweep evenly; of a short one each has the same, which leave no gaps.
+	CHECK(Glsl::SweepAlong(3, 0, 8.0f) == Glsl::SweepAlong(3, 3, 8.0f));
+	for (int at = 0; at < 8; ++at)
+	{
+		std::set<int> row;
+		std::set<int> column;
+		for (int next = 0; next < 4; ++next)
+		{
+			row.insert(Glsl::SweepTurn(at + next, 3));
+			column.insert(Glsl::SweepTurn(3, at + next));
+		}
+		CHECK(row.size() == 4);
+		CHECK(column.size() == 4);
+	}
+	std::set<float> places;
+	for (int turn = 0; turn < Glsl::kSweepTurns; ++turn)
+		for (int tap = 0; tap < Glsl::kSweepTaps; ++tap)
+			places.insert(Glsl::SweepAlong(tap, turn, 1.0e6f));
+	float before = -1.0f - 1.0f / 32.0f;
+	for (const float place : places)
+	{
+		CHECK(place - before == doctest::Approx(2.0f / 32.0f).epsilon(1e-4));
+		before = place;
+	}
+}
+
+
+TEST_CASE("Post: what passes covers a pixel for as long as it is over it, and only from before it")
+{
+	// A half plane that sweeps over still ground, its edge so far from the pixel: over it for the share
+	// of the sweep past that, whatever longer sweep the taps are spread along.
+	for (const float reach : {20.0f, 40.0f})
+		for (const float edge : {-15.0f, -5.0f, 0.0f, 5.0f, 15.0f})
+		{
+			float cover = 0.0f;
+			for (int turn = 0; turn < Glsl::kSweepTurns; ++turn)
+				for (int tap = 0; tap < Glsl::kSweepTaps; ++tap)
+				{
+					const float along = Glsl::SweepAlong(tap, turn, reach) * reach;
+					if (along > edge)
+						cover += Glsl::SweepCover(20.0f, std::abs(along), reach) / 4.0f;
+				}
+			CAPTURE(reach);
+			CAPTURE(edge);
+			CHECK(cover == doctest::Approx((20.0f - edge) / 40.0f).epsilon(0.08));
+		}
+
+	// By depths near and far, and against the sky; and nothing is before what it moves together with.
+	const auto before = [](float tap, float here)
+	{
+		const auto kept = [](float distance)
+		{ return Glsl::SweepDepth(std::isinf(distance) ? 0.0f : 0.1f / distance); };
+		CHECK(Glsl::SweepBefore({5.0f, 0.0f, kept(tap)}, {5.3f, 0.0f, kept(here)}) == 0.0f);
+		return Glsl::SweepBefore({5.0f, 0.0f, kept(tap)}, {0.0f, 1.0f, kept(here)});
+	};
+	const float sky = std::numeric_limits<float>::infinity();
+	for (const float distance : {1.0f, 100.0f, 50'000.0f})
+	{
+		CHECK(before(distance, distance) == 0.0f);
+		CHECK(before(distance, 1.05f * distance) == 1.0f);
+		CHECK(before(1.05f * distance, distance) == 0.0f);
+		CHECK(before(distance, sky) == 1.0f);
+	}
+	CHECK(before(sky, sky) == 0.0f);
+	CHECK(before(sky, 10.0f) == 0.0f);
+}
+
+
+TEST_CASE(
+    "Post: light flares from nothing at the brightness it begins at, and less the nearer the frame's "
+    "edge")
+{
+	CHECK(Glsl::FlareLight(glm::vec3{Glsl::kFlareLeast}) == glm::vec3{0.0f});
+	float last = 0.0f;
+	for (float light = Glsl::kFlareLeast; light < 1.0e6f; light *= 1.1f)
+	{
+		const float flared = Glsl::FlareLight(glm::vec3{light, 0.0f, 0.0f}).x;
+		CHECK(flared >= last);
+		CHECK(flared - last < 0.11f * light);
+		CHECK(flared < Glsl::kFlareMost * 40.0f);
+		last = flared;
+	}
+	const glm::vec2 size{320.0f, 180.0f};
+	const float radius = Glsl::kFlareDisc * size.y;
+	CHECK(Glsl::FlareWithin(size * 0.5f, size) == 1.0f);
+	CHECK(Glsl::FlareWithin({radius, 90.0f}, size) == 0.0f);
+	CHECK(Glsl::FlareWithin({160.0f, size.y - 2.0f * radius}, size) == doctest::Approx(0.5f));
+}

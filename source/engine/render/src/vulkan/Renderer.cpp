@@ -165,6 +165,13 @@ constexpr float kLightJump = 0.2f;
 // Where in a pixel the raster samples it, before the frame's jitter.
 constexpr glm::vec2 kPixelCentre{0.5f, 0.5f};
 
+// The share of a frame the shutter is open for where the player has motion blur in play: half, a film
+// camera's.
+constexpr float kPlayShutter = 0.5f;
+
+// The bloom's level whose size lens flares are drawn at, an eighth of the frame's.
+constexpr std::uint32_t kFlareLevel = 2;
+
 // The output pass's grade tables in its set: the scene's grade blended from, the one it blends to,
 // and the sequence's own.
 constexpr std::uint32_t kPostGradeFromBinding = 3;
@@ -981,6 +988,12 @@ void Renderer::CreatePassList()
 	m_depthOfFieldResource = m_passes.AddImage("depth-of-field");
 	m_lensCirclesResource = m_passes.AddImage("lens-circles");
 	m_lensTilesResource = m_passes.AddImage("lens-tiles");
+	m_sweepsResource = m_passes.AddImage("motion-sweeps");
+	m_tileSweepsResource = m_passes.AddImage("motion-tile-sweeps");
+	m_sweepTilesResource = m_passes.AddImage("motion-tiles");
+	m_flareBrightResource = m_passes.AddImage("flare-bright");
+	m_flareDiscsResource = m_passes.AddImage("flare-discs");
+	m_flaresResource = m_passes.AddImage("lens-flares");
 	m_swapchainResource = m_passes.AddImage("swapchain");
 	m_uiStencilResource = m_passes.AddImage("ui-stencil");
 	m_clusterBoundsResource = m_passes.AddBuffer("cluster-bounds");
@@ -1447,6 +1460,21 @@ void Renderer::CreatePassList()
 	     {m_exposureResource, Usage::StorageReadFragment},
 	     {m_hdrResource, Usage::ColorAttachment}});
 
+	// How far each surface sweeps while a shutter is open, for motion blur, before the motion is drawn
+	// over. Recorded in a frame with one.
+	m_sweepsPass = m_passes.AddPass(
+	    "motion-sweeps", PassKind::Graphics,
+	    {{m_motionResource, Usage::SampledFragment},
+	     {m_depthCopyResource, Usage::SampledFragment},
+	     {m_sweepsResource, Usage::ColorAttachment}});
+	m_tileSweepsPass = m_passes.AddPass(
+	    "motion-tile-sweeps", PassKind::Graphics,
+	    {{m_sweepsResource, Usage::SampledFragment}, {m_tileSweepsResource, Usage::ColorAttachment}});
+	m_sweepTilesPass = m_passes.AddPass(
+	    "motion-tiles", PassKind::Graphics,
+	    {{m_tileSweepsResource, Usage::SampledFragment},
+	     {m_sweepTilesResource, Usage::ColorAttachment}});
+
 	// What depth of field counts what is transparent by, drawn over the motion, which is done with.
 	// Recorded in a frame a sequence shows a lens in.
 	m_lensLayersPass = m_passes.AddPass("lens-layers", PassKind::Graphics, std::move(lensUses));
@@ -1520,6 +1548,25 @@ void Renderer::CreatePassList()
 	     {m_stencilCopyResource, Usage::StencilRead},
 	     {m_sceneColourResource, Usage::ColorAttachment}});
 
+	// Motion blur, over the frame depth of field has made, into the images that is then done with.
+	m_motionBlurPass = m_passes.AddPass(
+	    "motion-blur", PassKind::Graphics,
+	    readsFrame(
+	        {{m_hdrResource, Usage::SampledFragment},
+	         {m_sweepsResource, Usage::SampledFragment},
+	         {m_sweepTilesResource, Usage::SampledFragment},
+	         {m_depthOfFieldResource, Usage::ColorAttachment},
+	         {m_bloomResources[0], Usage::ColorAttachment}}));
+	m_motionBlurMixPass = m_passes.AddPass(
+	    "motion-blur-mix", PassKind::Graphics,
+	    {{m_depthOfFieldResource, Usage::SampledFragment},
+	     {m_bloomResources[0], Usage::SampledFragment},
+	     {m_sweepsResource, Usage::SampledFragment},
+	     {m_sweepTilesResource, Usage::SampledFragment},
+	     {m_depthCopyResource, Usage::SampledFragment},
+	     {m_stencilCopyResource, Usage::StencilRead},
+	     {m_sceneColourResource, Usage::ColorAttachment}});
+
 	// Bloom: down the chain from the frame, then back up it, each level adding the one below. Each
 	// step is a pass of its own, so the plan orders a level's reads after its writes; recorded in a
 	// frame with bloom on.
@@ -1537,6 +1584,26 @@ void Renderer::CreatePassList()
 		    "bloom-up-" + std::to_string(level + 1), PassKind::Graphics,
 		    {{m_bloomResources[level + 1], Usage::SampledFragment},
 		     {m_bloomResources[level], Usage::ColorAttachment}});
+
+	// Lens flares, from the frame, added to what bloom has spread, which the output pass lays over the
+	// frame but where post-processing leaves it alone. Recorded in a frame whose lens has them.
+	m_flareBrightPass = m_passes.AddPass(
+	    "flare-bright", PassKind::Graphics,
+	    readsFrame(
+	        {{m_hdrResource, Usage::SampledFragment},
+	         {m_flareBrightResource, Usage::ColorAttachment}}));
+	m_flareDiscsPass = m_passes.AddPass(
+	    "flare-discs", PassKind::Graphics,
+	    {{m_flareBrightResource, Usage::SampledFragment},
+	     {m_flareDiscsResource, Usage::ColorAttachment}});
+	m_lensFlaresPass = m_passes.AddPass(
+	    "lens-flares", PassKind::Graphics,
+	    {{m_flareBrightResource, Usage::SampledFragment},
+	     {m_flareDiscsResource, Usage::SampledFragment},
+	     {m_flaresResource, Usage::ColorAttachment}});
+	m_flaresUpPass = m_passes.AddPass(
+	    "lens-flares-up", PassKind::Graphics,
+	    {{m_flaresResource, Usage::SampledFragment}, {m_bloomResources[0], Usage::ColorAttachment}});
 
 	// The other views, each with a plan of its own (m_viewPlans), with every pass of this one before it
 	// done and none after it begun: RecordViews orders that itself. And the last pass of theirs, their
@@ -1791,6 +1858,19 @@ void Renderer::CreateTargets()
 	    Math::DivideUp(extent.width, kLensTile), Math::DivideUp(extent.height, kLensTile)};
 	m_pView->targets.lensTiles =
 	    target(m_pView->targets.lensTilesExtent, kHdrFormat, kRenderedAndRead, "lens-tiles");
+	m_pView->targets.sweeps =
+	    target(m_pView->targets.depthOfFieldExtent, kMotionFormat, kRenderedAndRead, "motion-sweeps");
+	const std::uint32_t sweepTile = 2 * SweepTile(extent.height);
+	m_pView->targets.sweepTilesExtent = {
+	    Math::DivideUp(extent.width, sweepTile), Math::DivideUp(extent.height, sweepTile)};
+	m_pView->targets.tileSweeps = target(
+	    m_pView->targets.sweepTilesExtent, kMotionFormat, kRenderedAndRead, "motion-tile-sweeps");
+	m_pView->targets.sweepTiles =
+	    target(m_pView->targets.sweepTilesExtent, kMotionFormat, kRenderedAndRead, "motion-tiles");
+	const VkExtent2D flares = m_pView->targets.bloomExtents[kFlareLevel];
+	m_pView->targets.flareBright = target(flares, kHdrFormat, kRenderedAndRead, "flare-bright");
+	m_pView->targets.flareDiscs = target(flares, kHdrFormat, kRenderedAndRead, "flare-discs");
+	m_pView->targets.flares = target(flares, kHdrFormat, kRenderedAndRead, "lens-flares");
 }
 
 
@@ -2358,6 +2438,23 @@ void Renderer::WritePostSets()
 		    {kPostDepthOfFieldMix, 3, m_pView->targets.bloom[0].view, true},
 		    {kPostDepthOfFieldMix, 4, m_pView->targets.lensCircles.view, false},
 		    {kPostDepthOfFieldMix, 5, m_pView->targets.lensTiles.view, false},
+		    {kPostSweeps, 0, m_pView->targets.motion.view, false},
+		    {kPostSweeps, 1, m_pView->targets.depthCopySampleView, false},
+		    {kPostTileSweeps, 0, m_pView->targets.sweeps.view, false},
+		    {kPostSweepTiles, 0, m_pView->targets.tileSweeps.view, false},
+		    {kPostMotionBlur, 0, hdr, true},
+		    {kPostMotionBlur, 1, m_pView->targets.sweeps.view, false},
+		    {kPostMotionBlur, 2, m_pView->targets.sweepTiles.view, false},
+		    {kPostMotionBlurMix, 0, m_pView->targets.depthOfField.view, true},
+		    {kPostMotionBlurMix, 1, m_pView->targets.depthCopySampleView, false},
+		    {kPostMotionBlurMix, 2, m_pView->targets.sweeps.view, false},
+		    {kPostMotionBlurMix, 3, m_pView->targets.bloom[0].view, true},
+		    {kPostMotionBlurMix, 4, m_pView->targets.sweepTiles.view, false},
+		    {kPostFlareBright, 0, hdr, true},
+		    {kPostFlareDiscs, 0, m_pView->targets.flareBright.view, true},
+		    {kPostLensFlares, 0, m_pView->targets.flareBright.view, true},
+		    {kPostLensFlares, 1, m_pView->targets.flareDiscs.view, true},
+		    {kPostFlaresUp, 0, m_pView->targets.flares.view, true},
 		};
 		for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 		{
@@ -2478,8 +2575,9 @@ void Renderer::PresentFrom(bool sceneColour)
 	const VkDescriptorImageInfo filtered{
 	    m_linearSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo whole{m_outputSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	std::array<VkWriteDescriptorSet, 3> writes{};
-	constexpr std::array<PostSet, 3> kReaders{kPostBloomDown, kPostDepthOfFieldCircles, kPostOutput};
+	constexpr std::array kReaders{
+	    kPostBloomDown, kPostDepthOfFieldCircles, kPostMotionBlur, kPostFlareBright, kPostOutput};
+	std::array<VkWriteDescriptorSet, kReaders.size()> writes{};
 	for (std::size_t index = 0; index < writes.size(); ++index)
 	{
 		VkWriteDescriptorSet &write = writes[index];
@@ -2819,6 +2917,15 @@ void Renderer::CreatePipelines()
 	mix.stencilCompareMask = kStencilUnprocessed;
 	mix.blend = BlendMode::Premultiplied;
 	m_depthOfFieldMixPipeline = m_pPipelines->Ask({"depth_of_field_mix", mix, m_postLayout});
+	m_motionBlurPipeline = m_pPipelines->Ask({"motion_blur", gather, m_postLayout});
+	m_motionBlurMixPipeline = m_pPipelines->Ask({"motion_blur_mix", mix, m_postLayout});
+	RenderState sweeps = post;
+	sweeps.colorFormat = kMotionFormat;
+	m_sweepsPipeline = m_pPipelines->Ask({"motion_blur_sweeps", sweeps, m_postLayout});
+	m_sweepTilesPipeline = m_pPipelines->Ask({"motion_blur_tiles", sweeps, m_postLayout});
+	m_flareBrightPipeline = m_pPipelines->Ask({"flare_bright", post, m_postLayout});
+	m_flareDiscsPipeline = m_pPipelines->Ask({"flare_discs", post, m_postLayout});
+	m_lensFlaresPipeline = m_pPipelines->Ask({"lens_flares", post, m_postLayout});
 
 	RenderState output = post;
 	output.colorFormat = m_pSwapchain->GetImageFormat();
@@ -3389,6 +3496,7 @@ void Renderer::PlanHistory(FrameUBO &constants, const CameraView &camera, double
 	                       : m_pView->frameHistory ? m_pView->jitterIndex + 1
 	                                               : 0;
 	constants.meshletAhead.x = PagesAhead();
+	PlanLens(camera, seconds);
 
 	// The rays' debug view is drawn over the frame, with nothing to smooth it.
 	m_pView->jitter = m_debugView == DebugView::Rays ? glm::vec2{0.0f}
@@ -3400,6 +3508,17 @@ void Renderer::PlanHistory(FrameUBO &constants, const CameraView &camera, double
 	constants.projection = Jittered(
 	    constants.projection, m_pView->jitter,
 	    {static_cast<float>(extent.width), static_cast<float>(extent.height)});
+}
+
+
+void Renderer::PlanLens(const CameraView &camera, double seconds)
+{
+	// Many frames' mean has the shutter's blur of itself (docs/recording.md).
+	const bool blurs = (IsWindowView() || m_pView->half) && m_pView->frameHistory && !MeansSamples() &&
+	                   m_debugView == DebugView::Shaded &&
+	                   !PictureCut(m_pView->lastView->camera, camera, seconds);
+	m_pView->shutter = blurs ? std::max(camera.shutter, m_motionBlur ? kPlayShutter : 0.0f) : 0.0f;
+	m_pView->flares = m_debugView == DebugView::Shaded && m_bloom > 0.0f ? camera.flares : 0.0f;
 }
 
 
@@ -4677,7 +4796,7 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 	m_frameStats.transparentBatches = static_cast<std::uint32_t>(m_pView->transparentBatches.size());
 	m_pView->viewInstances = m_pView->instanceDraws.size();
 	TakeOutParticleLight(draws);
-	PresentFrom(m_pView->frameParticleLight || HasLens());
+	PresentFrom(m_pView->frameParticleLight || HasLens() || m_pView->shutter > 0.0f);
 	for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 		join(m_pView->shadowBatches[cascade], m_listInstances[1 + cascade]);
 
@@ -6453,6 +6572,16 @@ std::vector<BoundResource> Renderer::BoundResources(uint32_t imageIndex) const
 	    m_pView->targets.lensCircles.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_lensTilesResource.index] = {
 	    m_pView->targets.lensTiles.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_sweepsResource.index] = {m_pView->targets.sweeps.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_tileSweepsResource.index] = {
+	    m_pView->targets.tileSweeps.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_sweepTilesResource.index] = {
+	    m_pView->targets.sweepTiles.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_flareBrightResource.index] = {
+	    m_pView->targets.flareBright.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_flareDiscsResource.index] = {
+	    m_pView->targets.flareDiscs.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_flaresResource.index] = {m_pView->targets.flares.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_hdrResource.index] = {Hdr(m_pView->turn).image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_motionResource.index] = {m_pView->targets.motion.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_lastDepthsResource.index] = {VK_NULL_HANDLE, 0, m_pView->targets.lastDepths.handle};
@@ -6583,7 +6712,7 @@ void Renderer::RecordPasses(
 		}
 		else if (planned.pass == m_lightCopyPass)
 		{
-			if (m_pView->frameParticleLight || HasLens())
+			if (m_pView->frameParticleLight || HasLens() || m_pView->shutter > 0.0f)
 				RecordFrameCopy(commandBuffer);
 		}
 		else if (planned.pass == m_particleLightPass)
@@ -6716,6 +6845,15 @@ void Renderer::RecordPasses(
 		    planned.pass == m_depthOfFieldCirclesPass || planned.pass == m_depthOfFieldTilesPass ||
 		    planned.pass == m_depthOfFieldPass || planned.pass == m_depthOfFieldMixPass)
 			RecordDepthOfField(viewFrame, commandBuffer, planned.pass);
+		else if (
+		    planned.pass == m_sweepsPass || planned.pass == m_tileSweepsPass ||
+		    planned.pass == m_sweepTilesPass || planned.pass == m_motionBlurPass ||
+		    planned.pass == m_motionBlurMixPass)
+			RecordMotionBlur(viewFrame, commandBuffer, planned.pass);
+		else if (
+		    planned.pass == m_flareBrightPass || planned.pass == m_flareDiscsPass ||
+		    planned.pass == m_lensFlaresPass || planned.pass == m_flaresUpPass)
+			RecordFlares(viewFrame, commandBuffer, planned.pass);
 		else if (planned.pass == m_viewsPass)
 			RecordViews(frame, commandBuffer);
 		else if (planned.pass == m_viewOutputPass)
@@ -8365,6 +8503,100 @@ void Renderer::RecordDepthOfField(
 		pass.set = kPostDepthOfFieldMix;
 		pass.load = true;
 		pass.stencil = true;
+	}
+	RecordFullscreen(frame, commandBuffer, pass);
+}
+
+
+void Renderer::RecordMotionBlur(
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const
+{
+	if (m_pView->shutter <= 0.0f)
+		return;
+	const auto tile = static_cast<float>(SweepTile(m_pView->targets.extent.height));
+	FullscreenPass pass;
+	pass.extent = m_pView->targets.depthOfFieldExtent;
+	pass.first = {tile, 0.0f, 0.0f, 0.0f};
+	if (passIndex == m_sweepsPass)
+	{
+		pass.target = m_pView->targets.sweeps.view;
+		pass.pipeline = m_sweepsPipeline;
+		pass.set = kPostSweeps;
+		pass.first = {m_pView->shutter, 2.0f * tile, 0.0f, 0.0f};
+	}
+	else if (passIndex == m_tileSweepsPass)
+	{
+		pass.target = m_pView->targets.tileSweeps.view;
+		pass.extent = m_pView->targets.sweepTilesExtent;
+		pass.pipeline = m_sweepTilesPipeline;
+		pass.set = kPostTileSweeps;
+		pass.first = {tile, tile, 0.0f, 0.0f};
+	}
+	else if (passIndex == m_sweepTilesPass)
+	{
+		pass.target = m_pView->targets.sweepTiles.view;
+		pass.extent = m_pView->targets.sweepTilesExtent;
+		pass.pipeline = m_sweepTilesPipeline;
+		pass.set = kPostSweepTiles;
+		pass.first = {1.0f, 3.0f, 1.0f, 0.0f};
+	}
+	else if (passIndex == m_motionBlurPass)
+	{
+		pass.target = m_pView->targets.depthOfField.view;
+		pass.secondTarget = m_pView->targets.bloom[0].view;
+		pass.pipeline = m_motionBlurPipeline;
+		pass.set = kPostMotionBlur;
+	}
+	else
+	{
+		pass.target = m_pView->targets.sceneColourView;
+		pass.extent = m_pView->targets.extent;
+		pass.pipeline = m_motionBlurMixPipeline;
+		pass.set = kPostMotionBlurMix;
+		pass.load = true;
+		pass.stencil = true;
+	}
+	RecordFullscreen(frame, commandBuffer, pass);
+}
+
+
+void Renderer::RecordFlares(
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const
+{
+	if (m_pView->flares <= 0.0f)
+		return;
+	FullscreenPass pass;
+	pass.extent = m_pView->targets.bloomExtents[kFlareLevel];
+	if (passIndex == m_flareBrightPass)
+	{
+		pass.target = m_pView->targets.flareBright.view;
+		pass.pipeline = m_flareBrightPipeline;
+		pass.set = kPostFlareBright;
+	}
+	else if (passIndex == m_flareDiscsPass)
+	{
+		pass.target = m_pView->targets.flareDiscs.view;
+		pass.pipeline = m_flareDiscsPipeline;
+		pass.set = kPostFlareDiscs;
+	}
+	else if (passIndex == m_lensFlaresPass)
+	{
+		// Over the share of itself that the output pass lays over the frame (post.glsl's ApplyBloom).
+		pass.target = m_pView->targets.flares.view;
+		pass.pipeline = m_lensFlaresPipeline;
+		pass.set = kPostLensFlares;
+		pass.first.x = m_pView->flares * static_cast<float>(kBloomLevels) / m_bloom;
+	}
+	else
+	{
+		pass.first = {
+		    1.0f / static_cast<float>(pass.extent.width), 1.0f / static_cast<float>(pass.extent.height),
+		    0.0f, 0.0f};
+		pass.target = m_pView->targets.bloom[0].view;
+		pass.extent = m_pView->targets.bloomExtents[0];
+		pass.pipeline = m_bloomUpPipeline;
+		pass.set = kPostFlaresUp;
+		pass.load = true;
 	}
 	RecordFullscreen(frame, commandBuffer, pass);
 }

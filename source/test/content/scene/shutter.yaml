@@ -1,0 +1,67 @@
+# The bench of motion blur and lens flares (docs/rendering-effects.md, "Motion blur" and "Lens flares"), for
+# cinematics/shutter.sequence.yaml to be a camera in. The camera orbits the hall.
+#
+#   - A truss that turns once in two and a half seconds, whose ends sweep past the shot's camera at 2 m, and two posts
+#     that stand still before it.
+#   - A wall of plates and crates behind, which the camera sweeps along.
+#   - Two work lamps, one of which goes behind a pillar as the camera goes by, and a screen that post-processing leaves
+#     alone.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 5}
+  - id: hall
+    transform: {translation: [0, 1.6, -5]}
+  - id: floor
+    transform: {translation: [0, -0.1, -5], scale: [12, 0.1, 9]}
+    mesh: {shape: box, color: [0.5, 0.51, 0.54], material: materials/trims/deck.material.yaml}
+  - id: wall
+    transform: {translation: [0, 2.5, -12], scale: [12, 2.5, 0.2]}
+    mesh: {shape: box, color: [0.55, 0.56, 0.6], material: materials/trims/hull.material.yaml, emissiveScale: [1, 1, 1, 0.1]}
+  - id: hub
+    transform: {translation: [1.2, 1.5, -4.6]}
+    transformAnimation: {axis: [0, 1, 0], speed: 2.5}
+  - id: truss
+    parent: hub
+    transform: {translation: [2.4, 0, 0], rotation: [0, 0, 1.5707963], scale: [0.3, 0.3, 0.3]}
+    mesh: {model: models/station/station-truss.glb}
+  - id: post-red
+    transform: {translation: [-0.45, 1.5, -1.7], scale: [0.03, 1.5, 0.03]}
+    mesh: {shape: box, color: [0.8, 0.1, 0.06]}
+  - id: post-white
+    transform: {translation: [0.5, 1.5, -1.9], scale: [0.012, 1.5, 0.012]}
+    mesh: {shape: box, color: [0.85, 0.85, 0.85]}
+  - id: crate-1
+    transform: {translation: [-3.4, 0.5, -9], rotation: [0, 0.4, 0], scale: [0.5, 0.5, 0.5]}
+    mesh: {model: models/crate.glb}
+  - id: crate-2
+    transform: {translation: [3.6, 0.5, -9.4], rotation: [0, -0.3, 0], scale: [0.5, 0.5, 0.5]}
+    mesh: {model: models/crate.glb}
+  - id: pillar
+    transform: {translation: [-3.5, 2.5, -6], scale: [0.7, 2.5, 0.15]}
+    mesh: {shape: box, color: [0.3, 0.32, 0.36]}
+  - id: screen
+    transform: {translation: [3.2, 1.7, -7], rotation: [0, -0.35, 0], scale: [0.9, 0.5, 0.03]}
+    mesh: {shape: box, color: [0.02, 0.05, 0.06]}
+    mask: {unprocessed: true}
+  - id: lamp-1
+    transform: {translation: [-4, 2.7, -9], scale: [0.11, 0.11, 0.11]}
+    mesh: {shape: icosphere, color: [1, 0.85, 0.62], material: materials/effects/lamp.material.yaml, emissiveScale: [1, 1, 1, 1]}
+  - id: lamp-1-light
+    transform: {translation: [-4, 2.7, -8.8]}
+    light: {type: point, color: [1, 0.85, 0.62], lumens: 12000, range: 14}
+  - id: lamp-2
+    transform: {translation: [2.6, 3.6, -11.6], scale: [0.05, 0.05, 0.05]}
+    mesh: {shape: icosphere, color: [0.6, 0.8, 1], material: materials/effects/lamp.material.yaml, emissiveScale: [1, 1, 1, 1]}
+  - id: lamp-2-light
+    transform: {translation: [2.6, 3.6, -11.2]}
+    light: {type: point, color: [0.6, 0.8, 1], lumens: 6000, range: 10}
+  - id: key
+    transform: {translation: [2.5, 4.6, 0]}
+    light: {type: point, color: [1, 0.95, 0.88], lumens: 30000, range: 22}
+  - id: camera
+    camera:
+      fov: 50
+      near: 0.1
+      active: true
+      orbit: {target: hall, distance: 5, yaw: 0, pitch: 0, minDistance: 1}

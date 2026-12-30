@@ -307,7 +307,8 @@ pilot camera is runtime only: a game adds it, since what it follows is a proxy t
 Switching between its views is a transition, never a swing, since every rig follows the
 target all the time; with no transition set it is a cut. A cinematic places the camera last, over what the rigs left, in its
 player, which the camera is seen from while it plays ([animation](animation.md)). A camera has a near plane and no far one
-([depth](coordinates.md#depth-reversed-z-with-an-infinite-far-plane)).
+([depth](coordinates.md#depth-reversed-z-with-an-infinite-far-plane)). Its `flares`, from 0 to 1 and 0 unless given, is how strongly bright lights
+flare in its lens ([lens flares](rendering-effects.md#lens-flares)).
 
 ### The spatial index
 
