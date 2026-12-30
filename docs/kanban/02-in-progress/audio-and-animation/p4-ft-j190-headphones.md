@@ -30,6 +30,8 @@ With headphones on, a voice behind is behind.
 - **In the [sound lab](../../../sample-game.md#the-sound-lab)**: P, G for a sound that goes round you or stands to a side, J for what it plays; and on the panel the heads, the two numbers and a button for each place, all part of A and B.
 - **What it costs**, roughly, on a busy machine, for 10 ms of mix and 40 sounds, the least of 3,000: 229 µs still and 304 to 490 over six runs turning at every mix, where speakers take 29; in a room with eight sounds' reflections 311 and 381 to 574, where speakers take 93. With the machine busier still, that last was up to 638. The reflections by the ears are some 20 of it.
 
+**After the user's second try** (2026-12-30, with the above): "The audio positioning was vastly improved. It was probably good enough, though only thorough testing and knowing what I am doing would tell us that for sure."
+
 **Met by measure**, by the acoustics and audio suites:
 
 - Off, the mix is the same to the bit as before the change: 15 s of 24 moving sounds with a room and its walls, air, a door, a rule and a helmet, against the build before. Taken off again, it is the same as if they had never been on, once 20 ms have gone.
