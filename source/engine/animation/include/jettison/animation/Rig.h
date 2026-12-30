@@ -15,6 +15,7 @@
 #include <jettison/animation/Clip.h>
 #include <jettison/animation/Components.h>
 #include <jettison/animation/Pose.h>
+#include <jettison/geometry/Garment.h>
 #include <jettison/geometry/PoseDriver.h>
 
 namespace Jettison::Animation
@@ -72,6 +73,27 @@ struct RigBox
 	glm::mat4 transform{1.0f};
 };
 
+// An empty named capsule-<name> (Geometry::kCapsuleNodePrefix) under a bone, as a garment's skin poses
+// it: the joint among its mesh's, and the capsule's ends in the space that joint's matrix takes the
+// skin from.
+struct RigCapsule
+{
+	std::size_t joint{};
+	glm::vec3 from{0.0f};
+	glm::vec3 to{0.0f};
+	float radius{};
+};
+
+// A mesh node that is a garment (docs/characters.md, "Clothes"): its place in Rig::meshes, what of it
+// is simulated, and the body it lies on. The poses it is drawn by have a joint for each of its vertices
+// after its skin's own, which StepGarments writes.
+struct RigGarment
+{
+	std::size_t mesh{};
+	Geometry::Garment shape;
+	std::vector<RigCapsule> body;
+};
+
 // A node with a perspective camera, which looks along its -Z with its +Y up, and its vertical field of
 // view at rest, in radians.
 struct RigCamera
@@ -107,6 +129,9 @@ struct Rig
 	// rig's; a mesh past the last has none.
 	std::vector<std::vector<Geometry::PoseDriver>> poseDrivers;
 	std::vector<Clip> clips;
+
+	// In the order of meshes; none for most models.
+	std::vector<RigGarment> garments;
 
 	// In node order.
 	std::vector<RigSocket> sockets;

@@ -1,0 +1,45 @@
+# The bench of clothes (docs/characters.md, "Clothes"): the Blender-made person in a long coat
+# (scripts/make-coat.py), who stands, walks, runs, turns sharply, runs back, stops, turns about and sits, moved
+# along the floor by a clip (animations/coat-walk.clip.yaml) and played by the tags cinematics/coat.sequence.yaml
+# holds, whose camera goes with it: the console's sequence coat. A mirror on the wall shows it by rays, and the sun
+# throws its shadow on the floor.
+version: 3
+entities:
+  - id: sun
+    transform: {translation: [9.0e10, 1.0e11, 5.0e10]}
+    sun: {color: [1, 0.95, 0.88], lux: 3400}
+  - id: sky
+    sky:
+      seed: 175
+      stars: 0
+      starLux: 0
+      band: {normal: [0, 1, 0], width: 0.3, color: [260, 260, 235]}
+      nebula: {color: [120, 210, 380], scale: 0.001}
+  - id: floor
+    transform: {translation: [0, -0.1, 0], scale: [7, 0.1, 11]}
+    mesh: {shape: box, color: [0.5, 0.51, 0.54], material: materials/rooms/room-stone.material.yaml}
+  - id: wall
+    transform: {translation: [-4.2, 1.6, 0], scale: [0.1, 1.6, 11]}
+    mesh: {shape: box, color: [0.55, 0.56, 0.6], material: materials/rooms/room-cream.material.yaml}
+  - id: mirror
+    transform: {translation: [-4.08, 1.2, 0.3], scale: [0.03, 1.1, 2.4]}
+    mesh: {shape: box, color: [0.95, 0.95, 0.95], material: materials/debug/mirror.material.yaml}
+  - id: wearer
+    transform: {translation: [0, 0, -5.2]}
+    mesh: {model: models/person-in-coat.glb}
+    control: animations/coat.control.yaml
+    clip:
+      file: animations/coat-walk.clip.yaml
+      name: walk
+      loop: false
+      nodes:
+        - {node: wearer, entity: wearer}
+  - id: seat
+    transform: {translation: [-1.794, 0.19, -0.47], rotation: [0, 0.316, 0], scale: [0.22, 0.19, 0.2]}
+    mesh: {shape: box, color: [0.4, 0.42, 0.46], material: materials/rooms/room-wood.material.yaml}
+  - id: camera
+    camera:
+      fov: 40
+      near: 0.05
+      active: true
+      orbit: {target: wearer, distance: 4, yaw: 0.9, pitch: 0.1, minDistance: 0.2}

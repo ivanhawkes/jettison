@@ -10,6 +10,7 @@ jettison_add_module(geometry
 		serialise
 	HEADERS
 		include/jettison/geometry/Cook.h
+		include/jettison/geometry/Garment.h
 		include/jettison/geometry/GltfBuilder.h
 		include/jettison/geometry/GltfFile.h
 		include/jettison/geometry/Material.h
@@ -24,6 +25,7 @@ jettison_add_module(geometry
 	SOURCES
 		src/Cook.cpp
 		src/Extras.h
+		src/Garment.cpp
 		src/GeometryLog.h
 		src/GltfBuilder.cpp
 		src/GltfFile.cpp
@@ -42,6 +44,7 @@ jettison_add_module(geometry
 		src/Tree.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
+		tests/GarmentTests.cpp
 		tests/GeometryTests.cpp
 		tests/GltfBuilderTests.cpp
 		tests/MaterialTests.cpp

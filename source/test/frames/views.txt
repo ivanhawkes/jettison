@@ -474,3 +474,6 @@ panel --scene $CONTENT/scene/item.yaml --run screen_camera|-|item|item-camera|30
 # A lake by day (scene/lake.yaml, J136e): from its shore, what it mirrors read from the environment's cube; and from over it by rays.
 lake --scene $CONTENT/scene/lake.yaml --after-frames 20
 lake-rays --scene $CONTENT/scene/lake.yaml --ray-shadows --ray-reflections --after-frames 20 --run orbit|0.6|0.35|9|post-2
+# A long coat simulated on a running person (scene/coat.yaml, J204a), made in Blender: its front flung open by the
+# knee, its shadow on the floor and itself in the mirror, by rays.
+coat --scene $CONTENT/scene/coat.yaml --run sequence|coat --ray-shadows --ray-reflections --after-frames 283

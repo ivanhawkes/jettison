@@ -60,6 +60,7 @@ jettison_add_module(scene
 if(TARGET jettison_scene_tests)
 	target_compile_definitions(jettison_scene_tests PRIVATE
 		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content"
+		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets"
 		JETTISON_GROUND_ASSETS_DIR="${PROJECT_SOURCE_DIR}/source/samples/ground/assets")
 	target_include_directories(jettison_scene_tests PRIVATE
 		"${PROJECT_SOURCE_DIR}/source/engine/animation/tests")

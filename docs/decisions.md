@@ -2187,6 +2187,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   bodies, which cost as much and let a running leg through the coat, and would have tied what is seen to the physics. The
   way a garment is brought in counts as much as how it moves.
   [The trial](kanban/00-epics/characters/p0-ep-j204-cloth-on-characters.md#the-trial)
+- **A free vertex of a garment is a joint of its own** (2026-12-30, J204a). The deform pass, the depth, the shadows, the rays and the
+  motion vectors then draw cloth as they do skin. Rejected: a buffer of its own that each would have to read. It costs a
+  matrix a vertex, of the two million a frame may have. [Clothes](characters.md#clothes)
+- **A garment is a mesh's mark and one painted number a vertex, and its cloth a file by name** (2026-12-30, J204a), so one wool is tuned
+  for every coat of it, and a tuned number is no export from Blender. [Clothes](characters.md#clothes)
 
 ## Runtime: core and platform
 

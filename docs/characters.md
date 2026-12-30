@@ -925,6 +925,54 @@ cross-fade, a layer, a blend space, IK) has it as a clip's would.
 The `elbow` reference view shows it: one elbow bent by a cross-fade with its correctives, the same without, and
 one bent by IK. Not built: a driver of several joints together, and an add-on that reads the poses off a rig in Blender.
 
+### Clothes
+
+A garment is a mesh part of which hangs free: a coat's skirt, a cape. The skin holds the rest. It is simulated for the picture
+alone, by a solver of our own ([J204](kanban/00-epics/characters/p0-ep-j204-cloth-on-characters.md)): nothing of it is in
+the world, a save or a hash.
+
+**In the file** it is a skinned mesh of a model with its wearer, marked and painted in Blender (`addons/jettison_clothes.py`), and
+the cook carries all of it:
+
+| What | Where | Meaning |
+| --- | --- | --- |
+| The mark | The mesh's extras: `{"garment": {"cloth": "wool", "reach": 0.6}}` | Its cloth, by name, and how far its loosest vertex may go from where the skin has it, in metres |
+| How free each vertex is | The attribute `_FREE` | 0, held by the bones, to 1, free to the whole reach. In Blender it is the vertex group `Loose`, for Weight Paint |
+| The flat pattern | The attribute `_PATTERN`, if it has one | Where each corner was on the cloth as it was cut, in metres: every length at rest is from there. With none, they are the mesh's as drawn |
+| The body in its way | Empties named `capsule-<name>` under the bones | A round-ended rod each, along its own long axis (Blender's Z): its scale is its radius across, and half its whole length along |
+
+Vertices at one place are one, so a seam the exporter splits stays sewn. What cannot be simulated is refused with its place as
+Blender's cursor gives it: nothing free, a piece that nothing holds, a vertex with no weights, a pattern not in metres. So are the
+finished mesh that `follows` a simulated one, and the `layer` of an outfit, which are not built yet, and any other key.
+
+**A cloth** is a file of a few plain numbers, `cloths/<name>.cloth.yaml` (`Animation::Cloth` says what each is), read again as it is
+saved, so it is tuned on someone who is walking. The engine has wool, silk, leather and canvas in its own assets, and a game's
+file of the same name is taken in place of one.
+
+**A step** (`Animation::StepGarments`) runs once each wearer is placed, a wearer to a task on the workers, from the garment's last
+places to the frame's pose. It is position based, in steps of 1/240 s of one pass each: gravity and the air; the lengths of its edges,
+its squares' diagonals and its folds; no further from what holds it than along the cloth; no further from where the skin
+has it than it is free to go; and out of the body, whose rods move with it from step to step, so a fast leg pushes the cloth
+and does not pass it. Between two vertices the cloth is flat and dips towards a round leg, so it is kept that much further off,
+the more the coarser it is.
+
+A garment is first put on from the shape it was cut in, the body moved from there to its pose over 16 steps. Started where
+the skin has it, a leg already through the cloth stays through it: 7 cm deep for as long as he ran. A wearer moved faster than 15 m/s
+was put somewhere else, and takes the garment along as it hangs.
+
+**Drawn** it is skinned like any mesh. Each simulated vertex is one more joint after the skin's own, and the mesh's free vertices
+are bound to theirs alone, so the depth, the shadows, the rays and the motion vectors have it with no pass of its own. A model with
+no garment costs a flag read.
+
+What it does not do yet:
+
+- It lies on its wearer's body, and not on a seat, the ground or itself: a coat's tail goes into the chair.
+- Gravity is the scene's downward axis, not a planet's.
+- Where the thighs of someone seated meet the lap, a few edges are pulled to twice their length.
+- There is no wind, no second level and no setting ([J204c](kanban/01-to-do/characters/p0-ft-j204c-cloth-layers-wind-and-two-levels.md)).
+
+The bench is `scene/coat.yaml` of the test content, and `sequence coat` walks, runs, turns, stops and seats its wearer.
+
 ### Test content
 
 Generated at build time, as the dense test meshes are, so nothing large is committed and nothing carries another's licence:
@@ -935,7 +983,7 @@ Generated at build time, as the dense test meshes are, so nothing large is commi
 - an eye built as MetaHuman's is, an eyeball with a cornea, set back behind lids that have an inner wall, and its two blended overlays (`models/characters/eye.glb`, J58b), its iris and the overlays' alpha painted by `scripts/make-sample-textures.py` (`textures/characters/eye`);
 - hair-card strips.
 
-One fixture is made by Blender itself, headless, and committed, small as it is: a walker's hips and feet in place (`models/walker.glb`, `scripts/make-test-models.py`), a one-second Walk (J54) and a Run of two thirds of a second (J55) whose foot contacts and speeds are known, the walk's events and the run's its actions' custom property, and an Idle and a Sit with no stride (J55). The same script makes a whole person of boxes, 1.7 m tall, with legs, arms, a neck, a head and eyes, playing the same clips (`models/person.glb`, J60); the ground sample's content holds a copy, which it writes too, as its walker. And an arm of three bones whose elbow's two correctives its mesh's pose driver weighs, with a clip straight and one bent 130 degrees (`models/elbow.glb`, J78). Strafe clips are not made yet.
+One fixture is made by Blender itself, headless, and committed, small as it is: a walker's hips and feet in place (`models/walker.glb`, `scripts/make-test-models.py`), a one-second Walk (J54) and a Run of two thirds of a second (J55) whose foot contacts and speeds are known, the walk's events and the run's its actions' custom property, and an Idle and a Sit with no stride (J55). The same script makes a whole person of boxes, 1.7 m tall, with legs, arms, a neck, a head and eyes, playing the same clips (`models/person.glb`, J60); the ground sample's content holds a copy, which it writes too, as its walker. And an arm of three bones whose elbow's two correctives its mesh's pose driver weighs, with a clip straight and one bent 130 degrees (`models/elbow.glb`, J78). The same person in a long coat, marked and exported by the clothes add-on, is `scripts/make-coat.py`'s (`models/person-in-coat.glb`, J204a). Strafe clips are not made yet.
 
 The art team's assets serve Manifest's acceptance scenes. A MetaHuman is never committed: J76's check draws one from outside the repository.
 

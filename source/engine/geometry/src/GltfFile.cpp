@@ -12,6 +12,7 @@
 #include "GeometryLog.h"
 
 #include <fastgltf/core.hpp>
+#include <fastgltf/glm_element_traits.hpp>
 #include <fastgltf/tools.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -138,12 +139,15 @@ struct ParsedExtras
 	std::vector<std::pair<std::size_t, std::vector<std::string>>> targetNames;
 	std::vector<std::pair<std::size_t, std::vector<WrinkleRegion>>> wrinkleRegions;
 	std::vector<std::pair<std::size_t, std::vector<PoseDriver>>> poseDrivers;
+	std::vector<std::pair<std::size_t, GarmentMark>> garments;
 	std::vector<std::pair<std::size_t, MaterialSubsurface>> subsurfaces;
 	std::vector<std::pair<std::size_t, ClipMarks>> clipMarks;
 	std::string cookKey;
 	bool cooked{false};
 	bool malformed{false};
 	std::optional<std::size_t> malformedPoseDrivers;
+	// The mesh, and what is wrong with its garment.
+	std::optional<std::pair<std::size_t, std::string>> malformedGarment;
 	std::optional<std::size_t> malformedClip;
 	std::optional<std::size_t> malformedSubsurface;
 };
@@ -415,6 +419,42 @@ bool ReadPoseDrivers(simdjson::dom::element element, std::vector<PoseDriver> &dr
 }
 
 
+// What a mesh's extras say of it as a garment (Extras.h). Returns what is wrong with it, empty for
+// nothing.
+std::string ReadGarmentMark(simdjson::dom::element element, GarmentMark &mark)
+{
+	simdjson::dom::object fields;
+	if (element.get(fields) != simdjson::SUCCESS)
+		return "is not a map of what it is";
+	for (const auto field : fields)
+	{
+		if (field.key == kFollowsName)
+			return "follows a simulated mesh, which is not built yet (J204b)";
+		if (field.key == kLayerName)
+			return "is a layer of an outfit, which is not built yet (J204c)";
+		if (field.key == kClothName)
+		{
+			std::string_view cloth;
+			if (field.value.get(cloth) != simdjson::SUCCESS)
+				return "has a cloth that is not a name";
+			mark.cloth = cloth;
+		}
+		else if (field.key == kReachName)
+		{
+			if (!ReadFloat(field.value, mark.reach) || !(mark.reach > 0.0f))
+				return "has a reach that is not a distance above 0, in metres";
+		}
+		else
+			return std::format("has '{}', which is nothing a garment has", field.key);
+	}
+	if (mark.cloth.empty())
+		return "names no cloth";
+	if (!(mark.reach > 0.0f))
+		return "has no reach, how far what hangs free may go, in metres";
+	return {};
+}
+
+
 // A clip's events and velocity (Extras.h); false for either malformed.
 bool ReadClipMarks(simdjson::dom::object extras, ClipMarks &marks)
 {
@@ -522,6 +562,18 @@ void ReadExtras(
 			return;
 		}
 		parsed.poseDrivers.emplace_back(index, std::move(read));
+	}
+	simdjson::dom::element garment;
+	if (category == fastgltf::Category::Meshes &&
+	    (*pExtras)[kGarmentName].get(garment) == simdjson::SUCCESS)
+	{
+		GarmentMark mark;
+		if (std::string problem = ReadGarmentMark(garment, mark); !problem.empty())
+		{
+			parsed.malformedGarment.emplace(index, std::move(problem));
+			return;
+		}
+		parsed.garments.emplace_back(index, std::move(mark));
 	}
 	if (category == fastgltf::Category::Materials)
 	{
@@ -1522,6 +1574,159 @@ void ResolvePoseDrivers(
 }
 
 
+// A mesh's finest level as the file has it, for its garment (MakeGarment). Throws saying what it lacks,
+// and no file.
+GarmentSource ReadGarmentSource(
+    const fastgltf::Asset &asset, const fastgltf::Mesh &mesh, std::uint32_t primitives,
+    std::size_t skinJoints)
+{
+	GarmentSource source;
+	bool patterned = false;
+	for (std::uint32_t index = 0; index < primitives; ++index)
+	{
+		const fastgltf::Primitive &primitive = mesh.primitives[index];
+		if (primitive.type != fastgltf::PrimitiveType::Triangles)
+			throw std::runtime_error("is not of triangles");
+		const auto find = [&](std::string_view name) -> const fastgltf::Accessor *
+		{
+			const auto found = primitive.findAttribute(name);
+			return found != primitive.attributes.end() ? &asset.accessors[found->accessorIndex]
+			                                           : nullptr;
+		};
+		const auto need = [&](std::string_view name) -> const fastgltf::Accessor &
+		{
+			const fastgltf::Accessor *pFound = find(name);
+			if (pFound == nullptr)
+				throw std::runtime_error(std::format("has no {}", name));
+			return *pFound;
+		};
+		const std::size_t base = source.vertices.size();
+		const fastgltf::Accessor &positions = need("POSITION");
+		source.vertices.resize(base + positions.count);
+		fastgltf::iterateAccessorWithIndex<glm::vec3>(
+		    asset, positions, [&](glm::vec3 value, std::size_t vertex)
+		    { source.vertices[base + vertex].position = value; });
+		fastgltf::iterateAccessorWithIndex<float>(
+		    asset, need(kFreeAttribute),
+		    [&](float value, std::size_t vertex) { source.vertices[base + vertex].free = value; });
+		constexpr std::size_t kInfluencesASet = 4;
+		for (std::size_t set = 0; set < kGarmentInfluences / kInfluencesASet; ++set)
+		{
+			const fastgltf::Accessor *pJoints = find(std::format("JOINTS_{}", set));
+			const fastgltf::Accessor *pWeights = find(std::format("WEIGHTS_{}", set));
+			if (pJoints == nullptr || pWeights == nullptr)
+			{
+				if (set == 0)
+					throw std::runtime_error("has no weights to a skeleton's bones");
+				continue;
+			}
+			const std::size_t first = set * kInfluencesASet;
+			fastgltf::iterateAccessorWithIndex<glm::u16vec4>(
+			    asset, *pJoints,
+			    [&](glm::u16vec4 value, std::size_t vertex)
+			    {
+				    for (std::size_t influence = 0; influence < kInfluencesASet; ++influence)
+					    source.vertices[base + vertex].joints[first + influence] =
+					        value[static_cast<glm::length_t>(influence)];
+			    });
+			fastgltf::iterateAccessorWithIndex<glm::vec4>(
+			    asset, *pWeights,
+			    [&](glm::vec4 value, std::size_t vertex)
+			    {
+				    for (std::size_t influence = 0; influence < kInfluencesASet; ++influence)
+					    source.vertices[base + vertex].weights[first + influence] =
+					        std::max(value[static_cast<glm::length_t>(influence)], 0.0f);
+			    });
+		}
+		if (const fastgltf::Accessor *pPattern = find(kPatternAttribute); pPattern != nullptr)
+		{
+			patterned = true;
+			source.pattern.resize(source.vertices.size());
+			fastgltf::iterateAccessorWithIndex<glm::vec2>(
+			    asset, *pPattern,
+			    [&](glm::vec2 value, std::size_t vertex) { source.pattern[base + vertex] = value; });
+		}
+		if (patterned && source.pattern.size() != source.vertices.size())
+			throw std::runtime_error(
+			    std::format("has {} on some of its materials and not on others", kPatternAttribute));
+		std::vector<std::uint32_t> corners;
+		if (primitive.indicesAccessor)
+			fastgltf::iterateAccessor<std::uint32_t>(
+			    asset, asset.accessors[*primitive.indicesAccessor],
+			    [&](std::uint32_t corner) { corners.push_back(corner); });
+		else
+			for (std::uint32_t corner = 0; corner < positions.count; ++corner)
+				corners.push_back(corner);
+		if (std::ranges::any_of(
+		        corners, [&](std::uint32_t corner) { return corner >= positions.count; }))
+			throw std::runtime_error("has a triangle of a vertex it has not");
+		const auto at = [&](std::size_t corner)
+		{ return static_cast<std::uint32_t>(base + corners[corner]); };
+		for (std::size_t corner = 0; corner + kTriangleCorners <= corners.size();
+		     corner += kTriangleCorners)
+			source.triangles.push_back({at(corner), at(corner + 1), at(corner + 2)});
+	}
+	for (GarmentVertex &vertex : source.vertices)
+		for (std::size_t influence = 0; influence < kGarmentInfluences; ++influence)
+		{
+			if (!(vertex.weights[influence] > 0.0f))
+				vertex.joints[influence] = 0;
+			if (vertex.joints[influence] >= skinJoints)
+				throw std::runtime_error("has weights to a bone its skin has not");
+		}
+	return source;
+}
+
+
+// The garment a mesh is by its mark, of the one skinned node that draws it, whose joints its vertices
+// follow. Throws naming the mesh and the file.
+Garment ReadGarment(
+    const fastgltf::Asset &asset, std::size_t mesh, std::uint32_t primitives, GarmentMark mark,
+    const std::string &name)
+{
+	const auto refuse = [&](std::string_view what)
+	{
+		throw std::runtime_error(
+		    std::format("glTF model's garment '{}' {}: {}", asset.meshes[mesh].name, what, name));
+	};
+	const std::vector<bool> drawn = SceneNodes(asset);
+	std::optional<std::size_t> wearer;
+	for (std::size_t node = 0; node < asset.nodes.size(); ++node)
+		if (drawn[node] && asset.nodes[node].meshIndex == mesh)
+		{
+			if (wearer)
+				refuse("is drawn by two nodes, and one is simulated");
+			wearer = node;
+		}
+	if (!wearer || !asset.nodes[*wearer].skinIndex ||
+	    *asset.nodes[*wearer].skinIndex >= asset.skins.size())
+		refuse("has no skin, so nothing wears it");
+	const std::size_t joints = asset.skins[*asset.nodes[*wearer].skinIndex].joints.size();
+	GarmentSource source;
+	try
+	{
+		source = ReadGarmentSource(asset, asset.meshes[mesh], primitives, joints);
+	}
+	catch (const std::runtime_error &error)
+	{
+		refuse(error.what());
+	}
+	try
+	{
+		Garment garment = MakeGarment(std::move(mark), std::move(source));
+		garment.node = *wearer;
+		garment.skinJoints = joints;
+		return garment;
+	}
+	catch (const std::runtime_error &error)
+	{
+		throw std::runtime_error(
+		    std::format(
+		        "glTF model's garment '{}': {}: {}", asset.meshes[mesh].name, error.what(), name));
+	}
+}
+
+
 // An accessor's component type for a use, and whether it is normalised.
 struct Component
 {
@@ -1587,7 +1792,8 @@ void CheckUse(
 }
 
 
-// An attribute the engine does not know, as an application's own (_NAME), is any type.
+// An attribute the engine does not know, as an application's own (_NAME), is any type; a garment's two
+// are the engine's.
 void CheckAttribute(
     const fastgltf::Asset &asset, const fastgltf::Attribute &attribute, const std::string &name)
 {
@@ -1610,6 +1816,10 @@ void CheckAttribute(
 		check({Vec4}, kJoints);
 	else if (semantic.starts_with("WEIGHTS_"))
 		check({Vec4}, kUnitValues);
+	else if (semantic == kFreeAttribute)
+		check({Scalar}, kFloats);
+	else if (semantic == kPatternAttribute)
+		check({Vec2}, kFloats);
 }
 
 
@@ -2021,6 +2231,11 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 		        "length "
 		        "1, and its shapes' weights: {}",
 		        *extras.malformedPoseDrivers, kMaxDriverPoses, label));
+	if (extras.malformedGarment)
+		throw std::runtime_error(
+		    std::format(
+		        "glTF mesh {}'s extras make it a garment that {}: {}", extras.malformedGarment->first,
+		        extras.malformedGarment->second, label));
 	if (extras.malformedClip)
 		throw std::runtime_error(
 		    std::format(
@@ -2166,6 +2381,12 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 		if (mesh < meshes.size())
 			pFile->m_poseDrivers[mesh] = std::move(drivers);
 	ResolvePoseDrivers(*pFile->m_pAsset, pFile->m_targetNames, pFile->m_name, pFile->m_poseDrivers);
+	pFile->m_garments.resize(meshes.size());
+	for (auto &[mesh, mark] : extras.garments)
+		if (mesh < meshes.size())
+			pFile->m_garments[mesh] = ReadGarment(
+			    *pFile->m_pAsset, mesh, pFile->m_levels[mesh].front().primitiveCount, std::move(mark),
+			    pFile->m_name);
 
 	// The cook names every set a mesh has; a file that was not cooked has its first of each kind by
 	// its default role, the rest by none, and no more than a reader takes.

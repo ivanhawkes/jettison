@@ -269,6 +269,43 @@ void ReadBoxes(const fastgltf::Asset &asset, const std::vector<bool> &drawn, Rig
 } // namespace
 
 
+namespace
+{
+// The body a garment of that mesh node lies on: each capsule- empty that hangs from one of its skin's
+// joints, whatever is between, as it stands at rest.
+std::vector<RigCapsule> ReadBody(
+    const fastgltf::Asset &asset, const std::vector<bool> &drawn, const Rig &rig, const RigMesh &mesh)
+{
+	std::vector<RigCapsule> body;
+	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
+	{
+		if (!drawn[nodeIndex] ||
+		    !std::string_view{asset.nodes[nodeIndex].name}.starts_with(Geometry::kCapsuleNodePrefix))
+			continue;
+		auto joint = mesh.joints.end();
+		for (int above = rig.nodes[nodeIndex].parent; above >= 0 && joint == mesh.joints.end();
+		     above = rig.nodes[static_cast<std::size_t>(above)].parent)
+			joint =
+			    std::ranges::find(mesh.joints, static_cast<std::size_t>(above), &SkinJoint::nodeIndex);
+		if (joint == mesh.joints.end())
+			continue;
+		const glm::mat4 toSkin =
+		    glm::inverse(rig.RestTransform(joint->nodeIndex) * joint->inverseBindMatrix) *
+		    rig.RestTransform(nodeIndex);
+		const float radius = glm::length(glm::vec3{toSkin[0]});
+		const float half = glm::length(glm::vec3{toSkin[1]});
+		const glm::vec3 centre{toSkin[3]};
+		const glm::vec3 end =
+		    half > radius ? glm::vec3{toSkin[1]} * ((half - radius) / half) : glm::vec3{0.0f};
+		body.push_back(
+		    {static_cast<std::size_t>(joint - mesh.joints.begin()), centre - end, centre + end,
+		     radius});
+	}
+	return body;
+}
+} // namespace
+
+
 Rig ReadGltfRig(const Geometry::GltfFile &file)
 {
 	const std::string &label = file.Name();
@@ -376,6 +413,9 @@ Rig ReadGltfRig(const Geometry::GltfFile &file)
 			mesh.joints.push_back({skin.joints[index], inverseBindMatrices[index]});
 		}
 	}
+	for (std::size_t mesh = 0; mesh < rig.meshes.size(); ++mesh)
+		if (const Geometry::Garment *pGarment = file.GarmentOf(rig.meshes[mesh].meshIndex))
+			rig.garments.push_back({mesh, *pGarment, ReadBody(asset, drawn, rig, rig.meshes[mesh])});
 	if (rig.meshes.empty() && rig.cameras.empty())
 		throw std::runtime_error("glTF model has no mesh node, nor a camera's: " + label);
 

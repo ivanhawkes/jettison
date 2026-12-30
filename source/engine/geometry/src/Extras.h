@@ -87,6 +87,23 @@ inline constexpr std::string_view kRotationName = "rotation";
 
 inline constexpr std::string_view kShapesName = "shapes";
 
+// A mesh that is a garment (GltfFile::GarmentOf), beside its pose drivers and written as they are:
+// {"garment": {"cloth": "wool", "reach": 0.6}}, the cloth by the name of its file and how far a vertex
+// that hangs free may go from its place on the skin, in metres; its vertices say how free they are and
+// where they are on the flat pattern (Garment.h). The cook writes it back so. Two more are kept for
+// what is to come, and refused until it is built (J204): "follows", the name of the simulated mesh a
+// finished one follows, in place of the others; and "layer", which of an outfit's it is, from the skin
+// outwards.
+inline constexpr std::string_view kGarmentName = "garment";
+
+inline constexpr std::string_view kClothName = "cloth";
+
+inline constexpr std::string_view kReachName = "reach";
+
+inline constexpr std::string_view kFollowsName = "follows";
+
+inline constexpr std::string_view kLayerName = "layer";
+
 // A material's subsurface as Blender's Principled BSDF has it, at its extras' top level, where Blender
 // writes a material's custom properties when Custom Properties is on: its glTF exporter (5.4.23, read
 // 2026-12-01) writes none of the subsurface itself, in no extension. {"subsurfaceWeight": 1,

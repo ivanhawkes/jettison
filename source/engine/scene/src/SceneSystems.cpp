@@ -19,6 +19,7 @@
 
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/Components.h>
+#include <jettison/animation/Garments.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/core/Log.h>
 #include <jettison/jobs/WorkerPool.h>
@@ -538,6 +539,9 @@ void SceneUpdateSystem::Update(
 		Animation::AdvanceRotation(registry.get<RotationAnimationComponent>(entity), frameTime);
 	FadeLaidDecals(registry, frameTime);
 
+	// Whether any model posed wears a garment, which the workers find as they pass each.
+	std::atomic<bool> dressed{false};
+
 	// Each rig posed on the workers, which only read the resources and write their own entity's
 	// components, through storage found here, as finding a storage can add it. An entity whose rig is
 	// of a new revision or whose player has a new clip, which is checked then and a missing one
@@ -704,6 +708,8 @@ void SceneUpdateSystem::Update(
 			const Animation::Rig *rig = m_pResources->TryGet(rigComponent.rig);
 			if (rig == nullptr)
 				return true;
+			if (!rig->garments.empty())
+				dressed.store(true, std::memory_order_relaxed);
 			const std::uint32_t revision = m_pResources->RevisionOf(rigComponent.rig);
 			AnimationPlayerComponent *pPlayer =
 			    players.contains(entity) ? &players.get(entity) : nullptr;
@@ -933,7 +939,52 @@ void SceneUpdateSystem::Update(
 	for (const entt::entity entity : m_entities)
 		if (walk[static_cast<std::size_t>(entt::to_entity(entity))] != Walk::Composed)
 			ComputeWorldTransform(entity, registry, walk, m_locals);
+	if (dressed.load(std::memory_order_relaxed))
+		StepWorn(registry, frameTime);
 	ApplyLayerVisibility(registry);
+}
+
+
+void SceneUpdateSystem::StepWorn(entt::registry &registry, float frameTime) const
+{
+	// The components first and then where they are, as adding one may move the others.
+	std::vector<std::pair<entt::entity, const Animation::Rig *>> wearers;
+	for (const entt::entity entity : m_rigged)
+	{
+		const Animation::Rig *rig = m_pResources->TryGet(registry.get<RigComponent>(entity).rig);
+		if (rig == nullptr || rig->garments.empty() ||
+		    !registry.all_of<SkeletonComponent, WorldTransformComponent>(entity))
+			continue;
+		wearers.emplace_back(entity, rig);
+		if (!registry.all_of<Animation::GarmentsComponent>(entity))
+			registry.emplace<Animation::GarmentsComponent>(entity);
+		for (const Animation::RigGarment &garment : rig->garments)
+			if (const std::string &name = garment.shape.mark.cloth; !m_cloths.contains(name))
+				m_cloths.emplace(
+				    name, Resource::Held<Animation::Cloth>{*m_pResources, Animation::ClothPath(name)});
+	}
+	auto &skeletons = registry.storage<SkeletonComponent>();
+	auto &garments = registry.storage<Animation::GarmentsComponent>();
+	const auto &worlds = registry.storage<WorldTransformComponent>();
+	const auto step = [&](std::size_t begin, std::size_t end)
+	{
+		std::vector<const Animation::Cloth *> cloths;
+		for (std::size_t index = begin; index < end; ++index)
+		{
+			const auto &[entity, pRig] = wearers[index];
+			cloths.clear();
+			for (const Animation::RigGarment &garment : pRig->garments)
+				cloths.push_back(
+				    m_pResources->TryGet(m_cloths.find(garment.shape.mark.cloth)->second.Handle()));
+			Animation::StepGarments(
+			    *pRig, cloths, worlds.get(entity).matrix, frameTime, skeletons.get(entity),
+			    garments.get(entity));
+		}
+	};
+	if (m_pWorkers != nullptr)
+		m_pWorkers->ParallelFor(wearers.size(), kRigsAChunk, step);
+	else
+		step(0, wearers.size());
 }
 
 

@@ -885,12 +885,12 @@ std::size_t AddZeroTarget(fastgltf::Asset &out, std::size_t vertexCount)
 
 
 // The mesh's levels, the one rays are traced against and its sets, and its target names, wrinkle
-// regions and pose drivers (Extras.h).
+// regions, pose drivers and garment (Extras.h).
 std::string CookedMeshExtras(
     const std::vector<Level> &levels, std::uint32_t rayTracingLevel,
     const std::vector<TexCoordSet> &texCoords, const std::vector<std::string> &colors,
     const std::vector<std::string> &targetNames, const std::vector<WrinkleRegion> &regions,
-    const std::vector<PoseDriver> &drivers)
+    const std::vector<PoseDriver> &drivers, const Garment *pGarment)
 {
 	std::string json = std::format("\"{}\":{{\"{}\":[", kExtrasObject, kLevelsName);
 	for (std::size_t index = 0; index < levels.size(); ++index)
@@ -912,7 +912,8 @@ std::string CookedMeshExtras(
 	for (std::size_t index = 0; index < colors.size(); ++index)
 		json += std::format("{}{}", index == 0 ? "" : ",", Core::JsonQuote(colors[index]));
 	json += "]}";
-	return MeshExtras(targetNames, regions, json, drivers);
+	return MeshExtras(
+	    targetNames, regions, json, drivers, pGarment != nullptr ? &pGarment->mark : nullptr);
 }
 
 
@@ -1228,7 +1229,8 @@ fastgltf::Mesh CookMesh(
 		}
 	extras = CookedMeshExtras(
 	    levels, CoarsestWithin(levels, settings.rayTracingError * extent), texCoords, colorRoles,
-	    targetNames, source.WrinkleRegions(meshIndex), source.PoseDrivers(meshIndex));
+	    targetNames, source.WrinkleRegions(meshIndex), source.PoseDrivers(meshIndex),
+	    source.GarmentOf(meshIndex));
 	return cooked;
 }
 

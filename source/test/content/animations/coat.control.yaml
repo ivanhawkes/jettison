@@ -1,0 +1,17 @@
+# The person in a coat of scene/coat.yaml, played by the tags its sequence holds.
+version: 1
+layers:
+  - name: body
+rules:
+  - all: [body.seated]
+    layer: body
+    clip: Sit
+    fade: 0.4
+  - all: [body.running]
+    layer: body
+    clip: Run
+  - all: [body.walking]
+    layer: body
+    clip: Walk
+  - layer: body
+    clip: Idle

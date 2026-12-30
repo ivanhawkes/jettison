@@ -661,7 +661,8 @@ TEST_CASE("Game: no two of the shell's systems that conflict are left to registr
 TEST_CASE("Game: the engine's assets are the engine's, and none of the test content is in them")
 {
 	// What assets/CMakeLists.txt stages and packs: CMakeLists.txt itself is not staged.
-	constexpr std::array<std::string_view, 5> kEngine{"audio", "fonts", "shaders", "strings", "ui"};
+	constexpr std::array<std::string_view, 6> kEngine{"audio",   "cloths",  "fonts",
+	                                                  "shaders", "strings", "ui"};
 	const std::filesystem::path engine{JETTISON_ASSET_SOURCE_DIR};
 	const std::filesystem::path content{JETTISON_TEST_CONTENT_DIR};
 	std::size_t files = 0;

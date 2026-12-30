@@ -135,7 +135,7 @@ void SetBoundsOf(fastgltf::Accessor &accessor, std::span<const float> values, st
 
 std::string MeshExtras(
     std::span<const std::string> targetNames, std::span<const WrinkleRegion> regions,
-    std::string_view cooked, std::span<const PoseDriver> drivers)
+    std::string_view cooked, std::span<const PoseDriver> drivers, const GarmentMark *pGarment)
 {
 	std::string json{cooked};
 	if (!targetNames.empty())
@@ -188,6 +188,10 @@ std::string MeshExtras(
 		}
 		json += "]";
 	}
+	if (pGarment != nullptr)
+		json += std::format(
+		    "{}\"{}\":{{\"{}\":{},\"{}\":{}}}", json.empty() ? "" : ",", kGarmentName, kClothName,
+		    Core::JsonQuote(pGarment->cloth), kReachName, pGarment->reach);
 	return json.empty() ? json : "{" + json + "}";
 }
 

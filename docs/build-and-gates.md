@@ -505,6 +505,7 @@ cases of one name, and `render` those no part has. CTest also has:
 |---|---|
 | `sample-ground` | The ground sample's suite (`source/samples/ground`) |
 | `sample-sound-lab` | The [sound lab's](sample-game.md#the-sound-lab) suite (`source/samples/sound-lab`) |
+| `blender_clothes` | The [clothes add-on](characters.md#clothes) in Blender with no window; it skips where there is no Blender |
 | `blender_ground` | The [ground add-on](terrain.md#ground-made-in-blender) in Blender with no window; it skips where there is no Blender |
 | `neutral_words`, `devtools_alone` | [Separation checks](#separation-checks) |
 | `dependency_probe` | [The probe](#the-dependency-probe) |

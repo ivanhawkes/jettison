@@ -1,0 +1,9 @@
+# Canvas: it holds its weave square and folds sharply (Animation::Cloth says what each number is).
+version: 1
+weight: 500
+stretchStiffness: 1
+shearStiffness: 0.8
+bendStiffness: 0.45
+air: 0.6
+friction: 0.5
+thickness: 4

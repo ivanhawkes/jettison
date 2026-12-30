@@ -309,6 +309,43 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Model: what hangs free of a garment is posed by a joint of its own, and the rest by the skin")
+{
+	const auto file = Geometry::GltfFile::Parse(
+	    Core::ReadFile(
+	        std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/person-in-coat.glb"),
+	    "person-in-coat.glb");
+	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*file);
+	std::size_t garments = 0;
+	for (std::size_t mesh = 0; mesh < set->meshes.size(); ++mesh)
+	{
+		const Geometry::Garment *pGarment = file->GarmentOf(mesh);
+		const Model &model = *set->meshes[mesh];
+		const std::size_t skin = 18;
+		CHECK(model.m_skinJoints == skin + (pGarment != nullptr ? pGarment->vertices.size() : 0));
+		if (pGarment == nullptr)
+			continue;
+		++garments;
+		std::size_t own = 0;
+		for (const Vertex &vertex : model.Vertices())
+		{
+			const auto joint = pGarment->JointAt(vertex.pos);
+			if (joint)
+			{
+				++own;
+				CHECK(vertex.joints == glm::uvec4{*joint, 0, 0, 0});
+				CHECK(vertex.weights == glm::vec4{1.0f, 0.0f, 0.0f, 0.0f});
+			}
+			else
+				CHECK(glm::all(glm::lessThan(vertex.joints, glm::uvec4{skin})));
+		}
+		CHECK(own >= pGarment->freeVertices);
+	}
+	CHECK(garments == 1);
+}
+
+
 TEST_CASE("Model: a base colour through KHR_texture_basisu decodes as KTX 2, a PNG through stb_image")
 {
 	const auto image = ReadContent("textures/trims/panels/panels-emissive.ktx2");

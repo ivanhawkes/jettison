@@ -28,7 +28,7 @@ The user asked for it (2026-12-29). A person's clothes are skinned to the bones 
 
 ## Cards
 
-- [ ] [One coat the whole way](../../02-in-progress/characters/p0-ft-j204a-one-coat-the-whole-way.md)
+- [x] [One coat the whole way](../../03-done/characters/p0-ft-j204a-one-coat-the-whole-way.md)
 - [ ] [Garments brought in by Blender](../../01-to-do/characters/p0-ft-j204b-garments-brought-in-by-blender.md)
 - [ ] [Cloth: layers, wind and two levels](../../01-to-do/characters/p0-ft-j204c-cloth-layers-wind-and-two-levels.md)
 - [ ] [Cloth: what it costs](../../01-to-do/characters/p0-ft-j204d-cloth-what-it-costs.md)

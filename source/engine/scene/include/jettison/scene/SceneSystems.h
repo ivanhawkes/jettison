@@ -13,6 +13,7 @@
 
 #include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/ClipFile.h>
+#include <jettison/animation/ClothFile.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Rig.h>
@@ -61,8 +62,10 @@ struct ClipEventFired
 // entity's limbs and look its control file names are sent to its Animation::PoseTargetsComponent's. A
 // model's clip event named hold:<tag> holds the tag on the entity, and release:<tag> lets one hold go
 // (Animation::kHoldTagEvent), which its control reads the next frame. A still model
-// (StillThingsComponent) is posed at rest, once for each revision of its rig. Last, each entity of a
-// layer the scene hides is tagged HiddenComponent (Scene::SetLayerVisible).
+// (StillThingsComponent) is posed at rest, once for each revision of its rig. Once each entity is
+// placed, the garments its model has are stepped after it on the workers
+// (Animation::GarmentsComponent), each as the skin has it until its cloth's file is in. Last, each
+// entity of a layer the scene hides is tagged HiddenComponent (Scene::SetLayerVisible).
 class SceneUpdateSystem
 {
   public:
@@ -93,6 +96,9 @@ class SceneUpdateSystem
 	    Animation::AnimationControlComponent &control, const RigComponent &rig,
 	    const MeshComponent &mesh, const Animation::ValuesComponent *pValues) const;
 
+	// The garments of the entities m_rigged has, from where each stood to where it is placed now.
+	void StepWorn(entt::registry &registry, float frameTime) const;
+
 	Resource::ResourceManager *m_pResources;
 	Jobs::WorkerPool *m_pWorkers;
 
@@ -121,6 +127,9 @@ class SceneUpdateSystem
 
 	// Each blend space a player, a layer or a loaded control file's rule has named, held likewise.
 	mutable std::map<std::string, Resource::Held<Animation::BlendSpace>, std::less<>> m_blendSpaces;
+
+	// Each cloth a garment has named, held likewise.
+	mutable std::map<std::string, Resource::Held<Animation::Cloth>, std::less<>> m_cloths;
 
 	// A rigged model's control rigs: its body's and then its head's, those of the two beside it
 	// (Animation::kBodyRigExtension), none for most models; and the revision of the model's rig they

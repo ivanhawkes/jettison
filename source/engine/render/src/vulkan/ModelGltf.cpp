@@ -475,6 +475,7 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 	// Each set's values for every vertex, as the vertices are read; a primitive without one has zeros
 	// for a texture coordinate and white for a colour, as glTF reads a missing COLOR_0.
 	const auto &mesh = asset.meshes[meshIndex];
+	const Geometry::Garment *pGarment = file.GarmentOf(meshIndex);
 	const Geometry::MeshSets &sets = file.Sets(meshIndex);
 	m_texCoordSets = SetStreams(asset, mesh, sets.texCoords.size(), "TEXCOORD_", kTexCoordComponents);
 	m_colorSets = SetStreams(asset, mesh, sets.colors.size(), "COLOR_", kRgbComponents);
@@ -533,7 +534,18 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 		// Primitives that share their vertices, as a cooked file's levels do, read them once.
 		if (sharing[at] == at)
 		{
-			const std::vector<Vertex> vertices = ReadVertices(asset, primitive, skinJoints);
+			std::vector<Vertex> vertices = ReadVertices(asset, primitive, skinJoints);
+
+			// What hangs free of a garment is posed by a joint of its own (Animation::StepGarments).
+			if (pGarment != nullptr)
+				for (Vertex &vertex : vertices)
+					if (const auto joint = pGarment->JointAt(vertex.pos))
+					{
+						vertex.joints = glm::uvec4{*joint, 0, 0, 0};
+						vertex.weights = glm::vec4{1.0f, 0.0f, 0.0f, 0.0f};
+						vertex.joints1 = glm::uvec4{0};
+						vertex.weights1 = glm::vec4{0.0f};
+					}
 			for (std::size_t set = 0; set < m_texCoordSets.size(); ++set)
 				ReadSet(
 				    asset, primitive, std::format("TEXCOORD_{}", set), vertices.size(), 0.0f,

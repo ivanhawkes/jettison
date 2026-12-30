@@ -14,9 +14,11 @@ jettison_add_module(animation
 		include/jettison/animation/BlendSpace.h
 		include/jettison/animation/Clip.h
 		include/jettison/animation/ClipFile.h
+		include/jettison/animation/ClothFile.h
 		include/jettison/animation/Components.h
 		include/jettison/animation/ControlFile.h
 		include/jettison/animation/ControlRig.h
+		include/jettison/animation/Garments.h
 		include/jettison/animation/Playback.h
 		include/jettison/animation/Pose.h
 		include/jettison/animation/Rig.h
@@ -25,8 +27,10 @@ jettison_add_module(animation
 		src/BlendSpace.cpp
 		src/Clip.cpp
 		src/ClipFile.cpp
+		src/ClothFile.cpp
 		src/ControlFile.cpp
 		src/ControlRig.cpp
+		src/Garments.cpp
 		src/Playback.cpp
 		src/Pose.cpp
 		src/PoseTargets.cpp
@@ -39,6 +43,7 @@ jettison_add_module(animation
 		tests/ControlMachineTests.cpp
 		tests/ControlRigFixture.h
 		tests/ControlRigTests.cpp
+		tests/GarmentsTests.cpp
 		tests/PoseTargetsTests.cpp
 	PUBLIC_LIBRARIES
 		glm
@@ -51,6 +56,7 @@ jettison_add_module(animation
 # writes its DNA with Epic's DNA library.
 if(TARGET jettison_animation_tests)
 	target_compile_definitions(jettison_animation_tests PRIVATE
-		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content")
+		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content"
+		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets")
 	target_link_libraries(jettison_animation_tests PRIVATE openriglogic_dna)
 endif()

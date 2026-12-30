@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/geometry/Garment.h>
 #include <jettison/geometry/PoseDriver.h>
 
 namespace fastgltf
@@ -79,6 +80,11 @@ inline constexpr std::string_view kSocketNodePrefix = "socket-";
 inline constexpr std::string_view kRoomNodePrefix = "room-";
 
 inline constexpr std::string_view kDoorNodePrefix = "door-";
+
+// A capsule- node is an empty under a bone that stands for a part of the body, for a garment to lie on
+// (docs/characters.md, "Clothes"): a capsule along its Y, its X scale the radius and its Y scale half
+// its length, its round ends within it.
+inline constexpr std::string_view kCapsuleNodePrefix = "capsule-";
 
 // The most wrinkle regions a mesh has: four, a mask's channels, for each mask a wrinkle map reads, at
 // most twelve such (docs/characters.md, "Wrinkle maps"). A MetaHuman's head has eleven, ten masks of
@@ -307,6 +313,12 @@ class GltfFile
 		return m_poseDrivers.at(mesh);
 	}
 
+	// The garment a mesh is by its extras, its finest level simulated; null for a mesh that is none.
+	const Garment *GarmentOf(std::size_t mesh) const
+	{
+		return m_garments.at(mesh) ? &*m_garments.at(mesh) : nullptr;
+	}
+
 	// A material's subsurface, as its extras give it; none for a material whose extras give none.
 	const std::optional<MaterialSubsurface> &Subsurface(std::size_t material) const
 	{
@@ -354,6 +366,7 @@ class GltfFile
 	std::vector<std::vector<std::string>> m_targetNames;
 	std::vector<std::vector<WrinkleRegion>> m_wrinkleRegions;
 	std::vector<std::vector<PoseDriver>> m_poseDrivers;
+	std::vector<std::optional<Garment>> m_garments;
 	std::vector<std::string> m_libraryMaterials;
 	std::vector<std::optional<MaterialSubsurface>> m_subsurfaces;
 	std::vector<ClipMarks> m_clipMarks;

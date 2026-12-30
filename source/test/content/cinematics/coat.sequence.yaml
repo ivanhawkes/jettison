@@ -1,0 +1,26 @@
+# What the person of scene/coat.yaml does, by the tags it holds, and a camera that goes with it: beside it as it
+# walks and runs, before it as it turns, and round it as it stands, turns about and sits.
+version: 1
+shots:
+  - duration: 5.2
+    follow: wearer
+    rail: [[2.6, 1.1, 2.4], [3.2, 1.2, 0.3]]
+    easing: linear
+    look: wearer
+    lookAt: [0, 0.85, 0]
+    fov: 40
+  - duration: 2.6
+    rail: [[2.6, 1.3, 3.2], [2.2, 1.2, 1.6]]
+    look: wearer
+    lookAt: [0, 0.8, 0]
+    fov: 42
+  - duration: 6.2
+    rail: [[1, 1.2, -1.8], [1.3, 1.15, 0.8], [0, 1.05, 2.1]]
+    look: wearer
+    lookAt: [0, 0.75, 0]
+    fov: 40
+tags:
+  - {role: wearer, tag: body.walking, start: 1, end: 4.1}
+  - {role: wearer, tag: body.running, start: 4.1, end: 7.8}
+  - {role: wearer, tag: body.walking, start: 9.2, end: 10}
+  - {role: wearer, tag: body.seated, start: 10.4, end: 14}

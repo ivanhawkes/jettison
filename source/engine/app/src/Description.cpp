@@ -13,6 +13,7 @@
 
 #include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/ClipFile.h>
+#include <jettison/animation/ClothFile.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/core/Assert.h>
 #include <jettison/core/File.h>
@@ -66,6 +67,9 @@ constexpr std::array kFileKinds{
     FileKind{
         "clips blended by speed", "animations/<name>.blendspace.yaml", "Animation.BlendSpace",
         Animation::kBlendSpaceVersion},
+    FileKind{
+        "what a garment is made of", "cloths/<name>.cloth.yaml", "Animation.Cloth",
+        Animation::kClothFileVersion},
     FileKind{
         "clips on a scene's entities", "animations/<name>.clip.yaml", "Animation.ClipFile",
         Animation::kClipFileVersion}};

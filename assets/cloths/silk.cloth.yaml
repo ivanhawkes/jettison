@@ -1,0 +1,9 @@
+# Silk: it hangs limp in small folds, and floats (Animation::Cloth says what each number is).
+version: 1
+weight: 80
+stretchStiffness: 1
+shearStiffness: 0.15
+bendStiffness: 0
+air: 0.6
+friction: 0.1
+thickness: 2

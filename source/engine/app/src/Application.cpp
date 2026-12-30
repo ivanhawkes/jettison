@@ -37,6 +37,7 @@
 #include <jettison/ai/Walking.h>
 #include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/ClipFile.h>
+#include <jettison/animation/ClothFile.h>
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/ControlRig.h>
@@ -1888,6 +1889,7 @@ void Application::InitResources()
 	Animation::RegisterClipFileLoader(*m_pResources);
 	Animation::RegisterControlFileLoader(*m_pResources);
 	Animation::RegisterBlendSpaceLoader(*m_pResources);
+	Animation::RegisterClothLoader(*m_pResources);
 	Animation::RegisterControlRigLoader(*m_pResources);
 	Scene::RegisterSequenceLoader(*m_pResources);
 

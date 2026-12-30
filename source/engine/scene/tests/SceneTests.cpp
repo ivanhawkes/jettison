@@ -13,9 +13,11 @@
 #include <string>
 
 #include <jettison/animation/BlendSpace.h>
+#include <jettison/animation/ClothFile.h>
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/ControlRig.h>
+#include <jettison/animation/Garments.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/File.h>
@@ -1966,6 +1968,72 @@ TEST_CASE("Scene: figures reach and look at targets of their own, alike on the w
 		CHECK(glm::distance(place, handAt(figure)) < 1.0e-3f);
 		for (std::size_t node = 0; node < nodes.size(); ++node)
 			CHECK(nodes[node].rotation == shared[static_cast<std::size_t>(figure)][node].rotation);
+	}
+}
+
+
+TEST_CASE("Scene: coats swing by how their wearers are moved, alike on the workers and off")
+{
+	namespace Animation = Jettison::Animation;
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"base", JETTISON_ASSET_SOURCE_DIR});
+	assets.AddMount({"test", JETTISON_TEST_CONTENT_DIR});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Animation::RegisterClothLoader(resources);
+	const auto handle = resources.Load<Animation::Rig>("models/person-in-coat.glb");
+	constexpr int kWearers = 8;
+
+	// Each wearer's coat after a second, each going half a metre a second faster than the one before.
+	const auto run = [&](Jettison::Jobs::WorkerPool *pWorkers)
+	{
+		std::string text =
+		    "version: 3\nentities:\n  - id: bare\n    mesh: {model: models/person.glb}\n";
+		for (int wearer = 0; wearer < kWearers; ++wearer)
+			text += "  - id: w" + std::to_string(wearer) +
+			        "\n    mesh: {model: models/person-in-coat.glb}\n";
+		Scene scene{&resources};
+		scene.LoadText(text);
+		entt::registry &registry = scene.Registry();
+		const SceneUpdateSystem update{&resources, pWorkers};
+		for (int load = 0; load < 3; ++load)
+		{
+			update.Update(registry, 0.0f);
+			worker.WaitIdle();
+			resources.Update();
+		}
+		for (int frame = 0; frame < 60; ++frame)
+		{
+			for (int wearer = 0; wearer < kWearers; ++wearer)
+				registry.get<TransformComponent>(Find(registry, "w" + std::to_string(wearer)))
+				    .translation.z += wearer / 120.0;
+			update.Update(registry, 1.0f / 60.0f);
+		}
+
+		// Nobody else has any.
+		CHECK_FALSE(registry.all_of<Animation::GarmentsComponent>(Find(registry, "bare")));
+		std::vector<std::vector<glm::vec3>> coats;
+		for (int wearer = 0; wearer < kWearers; ++wearer)
+			coats.push_back(
+			    registry.get<Animation::GarmentsComponent>(Find(registry, "w" + std::to_string(wearer)))
+			        .garments.at(0)
+			        .positions);
+		return coats;
+	};
+	const std::vector<std::vector<glm::vec3>> alone = run(nullptr);
+	Jettison::Jobs::WorkerPool pool{4};
+	CHECK(run(&pool) == alone);
+	REQUIRE(alone[0].size() == resources.TryGet(handle)->garments.at(0).shape.freeVertices);
+
+	// It trails behind each who goes at a walk or faster.
+	const auto behind = [](const std::vector<glm::vec3> &coat)
+	{ return std::ranges::min_element(coat, {}, &glm::vec3::z)->z; };
+	for (std::size_t wearer = 2; wearer < alone.size(); ++wearer)
+	{
+		CAPTURE(wearer);
+		CHECK(behind(alone[wearer]) < behind(alone[0]) - 0.005f);
 	}
 }
 
