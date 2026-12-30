@@ -345,6 +345,37 @@ A console line can write files, so who may send one is held by:
 
 Any program of the same user's may use it, as it may already read and write that user's files.
 
+### A model at a game
+
+Claude or another model can work a game that listens, from any client of the [Model Context Protocol](https://modelcontextprotocol.io),
+such as Claude Code. The client starts a script of the game's, an MCP server, which sends console lines to the socket. What is any
+game's of it is `scripts/model_server.py`: both ways a client may speak, the checking and quoting of arguments, the asking, and the
+picture. The game's script finds that at its pin, as it does `kanban.py`, and gives the rest:
+
+```python
+def go(game, place):
+    game.ask("face", place)                # what a line printed; a refusal ends the tool, and the model reads the reason
+    return game.tell("tell", "now")        # the JSON on one line that a command printed, and not the log beside it
+
+TOOLS = {
+    "go": {
+        "description": "Goes to a place, by its number in tell now.",
+        "properties": {"place": {"type": "integer"}},
+        "required": ["place"],
+        "annotations": {"readOnlyHint": False},
+        "run": go,
+    },
+    "show_screen": model_server.SHOW_SCREEN,
+    "command": model_server.command_tool("The rest of what the player can do.", {"wave": "waves to the others"}),
+}
+model_server.main("small", INSTRUCTIONS, TOOLS, "the player is to start small with --listen")
+```
+
+- **The name** is the game's directory under the state directory, where its socket is; the script's one argument is another socket.
+- **Few tools, and not one a command.** `command_tool` sends those of a list by name, and nothing else. Nothing that quits, writes a
+  file by a path or deletes is to be on it.
+- **The list holds the model and nobody else,** as any program of the user's can reach the socket.
+
 ### Keys
 
 The shell's actions, their keys and how a game or its player changes them are in

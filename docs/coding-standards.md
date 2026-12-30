@@ -314,7 +314,8 @@ a key or a panel reaches is not finished.
 - **Safely:** a way in from outside the program is closed unless the run asks for it
   ([a way in to a running game](app-shell.md#a-way-in-to-a-running-game)), and what writes, deletes or sends says so in
   its help.
-- **An MCP server is a layer over the commands,** and holds no rules of the game's.
+- **An MCP server is a layer over the commands,** and holds no rules of the game's
+  ([a model at a game](app-shell.md#a-model-at-a-game)).
 
 ## Dependencies
 

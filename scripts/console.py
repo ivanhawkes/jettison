@@ -11,9 +11,10 @@ import socket
 import sys
 
 
-def ask(path, line):
-    """Whether the line ran with no error, and what it printed."""
+def ask(path, line, seconds=None):
+    """Whether the line ran with no error, and what it printed; a TimeoutError where nothing came for so long."""
     with socket.socket(socket.AF_UNIX) as game:
+        game.settimeout(seconds)
         game.connect(path)
         game.sendall(line.encode() + b"\n")
         with game.makefile(encoding="utf-8", errors="replace") as answer:
