@@ -175,6 +175,9 @@ struct AppArguments
 	// setting render.probeUpdates; empty for the setting's (Render::IRenderer::SetProbeUpdates).
 	std::optional<Render::ProbeUpdates> probeUpdates;
 
+	// The probes filled by the one program (--one-step-probes; Render::RendererOptions::oneStepProbes).
+	bool oneStepProbes{false};
+
 	// How well the light a haze scatters is drawn (--light-shafts), over the setting
 	// render.lightShafts; empty for the setting's (Render::IRenderer::SetLightShafts).
 	std::optional<Render::LightShafts> lightShafts;

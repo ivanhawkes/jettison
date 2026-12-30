@@ -174,7 +174,7 @@ void PrintUsage(const char *argv0)
 	             "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
 	             "[--[no-]fine-occlusion] [--[no-]cinematic-hair] [--[no-]fine-smoke] "
 	             "[--[no-]motion-blur] [--plants <off | on | high>] "
-	             "[--probe-updates <off | on | high>] "
+	             "[--probe-updates <off | on | high>] [--one-step-probes] "
 	             "[--light-shafts <off | on | high>] "
 	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
 	             " [--no-sound] [--jack] "
@@ -303,6 +303,8 @@ std::optional<AppArguments> ParseAppArguments(
 			}
 			arguments.plants = detail->second;
 		}
+		else if (argument == "--one-step-probes")
+			arguments.oneStepProbes = true;
 		else if (argument == "--probe-updates" && index + 1 < argc)
 		{
 			const auto level = std::ranges::find(

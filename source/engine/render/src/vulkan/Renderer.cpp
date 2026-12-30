@@ -516,7 +516,8 @@ void Renderer::Init()
 		    m_pDeviceContext, *m_pPipelines, *m_pMaterials, *m_pModels, m_frameSetLayout,
 		    m_textureSetLayout, kFramesInFlight, m_workers);
 	if (m_pRays)
-		m_pProbes->AskFill(*m_pPipelines, m_frameSetLayout, m_textureSetLayout, m_pRays->SetLayout());
+		m_pProbes->AskFill(
+		    *m_pPipelines, m_frameSetLayout, m_textureSetLayout, m_pRays->SetLayout(), m_oneStepProbes);
 	CreatePipelines();
 	m_pOverlayPrograms = std::make_shared<OverlayPrograms>(
 	    *m_pDeviceContext, *m_pPipelines, m_pSwapchain->GetImageFormat(), m_uiStencilFormat);

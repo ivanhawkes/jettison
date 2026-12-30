@@ -134,7 +134,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    the frame's deformed vertices, which every pass after it draws ([the deform pass](#the-deform-pass)).
    In a frame that traces rays, as every frame with a sun does where [its shadows are
    traced](#sun-shadows-by-rays), **`acceleration-structures`** (compute) then builds what they are traced against
-   ([ray tracing](#ray-tracing)). **`probes`** (compute, `probe_fill`), in a frame that fills the rooms' probes or keeps them up, gives them a share of their rays ([rooms lit by probes](#rooms-lit-by-probes)).
+   ([ray tracing](#ray-tracing)). **`probes`** (compute, `probe_ask` and `probe_gather`), in a frame that fills the rooms' probes or keeps them up, gives them a share of their rays ([rooms lit by probes](#rooms-lit-by-probes)).
 3. **`sun-shadows`** (graphics). Each cascade renders its casters, depth only, into one layer of the
    shadow map ([sun shadows](#sun-shadows)). A scene with no sun only clears them, and a frame that
    traces the sun's shadows draws and clears nothing.
@@ -567,7 +567,8 @@ The method is Majercik et al.'s, from "[Dynamic Diffuse Global Illumination with
 - **Ambient occlusion** counts for less there. The probes know what is about a place down to their spacing, and what is nearer sends on part of the light it hides, by the surface's
   own colour (`ProbeAccess`; Jimenez et al., "Practical Real-Time Strategies for Accurate Indirect Occlusion", 2016).
 
-**They are filled by rays** (`Render::ProbeField`, `probe_fill.comp`), 128 a probe in each of 48 steps. A ray is lit where it ends as a [reflection's](#reflections-by-rays) hit is: by the lamps with their shapes, the sun, what glows, and the last
+**They are filled by rays** (`Render::ProbeField`, `probe_fill.comp`), 128 a probe in each of 48 steps, by two programs: one traces them into a buffer of 4 MiB,
+the other works the probes' texels out of it. In one program they lost the device ([the faults of others](faults-of-others.md#drivers-and-tools-gone-round)); the second costs [about 0.1 ms a frame](decisions.md#rendering) at `on`. A ray is lit where it ends as a [reflection's](#reflections-by-rays) hit is: by the lamps with their shapes, the sun, what glows, and the last
 step's probes, which is a bounce more. The first twelve steps each replace the last, and the rest are averaged. What glows within 2 cm of a lamp's shape is its own fitting, and brings nothing, or
 it would count twice. What a ray meets is taken as rough at 0.6 or more: a lamp's highlight on something smooth is met by one ray in hundreds, and the probes were blotched by which. Its light is the same, spread wider.
 

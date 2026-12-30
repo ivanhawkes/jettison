@@ -146,20 +146,6 @@ ProbeFill::Part ProbeFill::Next(std::uint32_t probes)
 }
 
 
-ProbeUpkeep UpkeepOf(ProbeUpdates level)
-{
-	// Best guesses: the everyday level's come to under a millisecond on an RTX 5060 Ti, and the dear
-	// one's follow three times as fast and are asked anew four times as often.
-	switch (level)
-	{
-		case ProbeUpdates::Off: return {};
-		case ProbeUpdates::On: return {.rounds = 1, .probes = 896, .besides = 4};
-		case ProbeUpdates::High: return {.rounds = 3, .probes = 1280, .besides = 1};
-	}
-	return {};
-}
-
-
 namespace
 {
 // Of what a probe's rays bring otherwise than the last time, the share it takes on in a pass: few

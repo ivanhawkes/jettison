@@ -31,11 +31,11 @@ class ProbeField
 
 	ProbeField &operator=(const ProbeField &) = delete;
 
-	// The program that fills them, on a device that traces rays: against the frame's set, the texture
-	// table's and the rays'.
+	// The programs that fill them, on a device that traces rays: against the frame's set, the texture
+	// table's and the rays'; two, or the one of RendererOptions::oneStepProbes.
 	void AskFill(
 	    PipelineCache &pipelines, VkDescriptorSetLayout frame, VkDescriptorSetLayout textures,
-	    VkDescriptorSetLayout rays);
+	    VkDescriptorSetLayout rays, bool oneStep);
 
 	// The frame's volumes, those within the rays' range of the camera; and whether they are to be
 	// filled, as they are when one is new or another size, and when the scene is another. True where
@@ -121,9 +121,20 @@ class ProbeField
 
 	void WriteSet() const;
 
-	// So many probes given rays by what one layer holds, into another.
-	void RecordRays(
-	    VkCommandBuffer commandBuffer, const ProbeFillPush &push, std::uint32_t probes) const;
+	// Probes given rays by what one layer holds, into another.
+	struct Run
+	{
+		ProbeFillPush push;
+		std::uint32_t probes{0};
+	};
+
+	// Runs of probes, none of which reads what another writes.
+	void RecordRays(VkCommandBuffer commandBuffer, std::vector<Run> runs) const;
+
+	bool Made() const
+	{
+		return m_pipeline.Made() && (!m_gather || m_gather->Made());
+	}
 
 	// A round's probes, copied from the layer they were worked out in to the one that is read.
 	void RecordCopies(VkCommandBuffer commandBuffer, const std::vector<ProbeKeep::Part> &round) const;
@@ -133,7 +144,13 @@ class ProbeField
 	Owned<VkDescriptorSetLayout> m_setLayout;
 	Owned<VkDescriptorPool> m_pool;
 	Owned<VkPipelineLayout> m_layout;
+
+	// What fills them whole, or their rays alone, whose light the second works out.
 	PipelineRef m_pipeline;
+	std::optional<PipelineRef> m_gather;
+
+	// The light the rays brought, between the two.
+	Buffer m_brought;
 	VkDescriptorSet m_set{VK_NULL_HANDLE};
 	Atlas m_light;
 	Atlas m_distances;

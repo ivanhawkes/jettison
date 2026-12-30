@@ -33,7 +33,7 @@ namespace Glsl = Render::Tests::Glsl;
 class Room : public Render::Stage
 {
   public:
-	explicit Room(bool mirrors = false) : Stage{Options(mirrors), 0}
+	explicit Room(bool mirrors = false, bool oneStep = false) : Stage{Options(mirrors, oneStep), 0}
 	{
 		if (!pRenderer)
 			return;
@@ -113,13 +113,14 @@ class Room : public Render::Stage
 	entt::entity lamp{entt::null};
 
   private:
-	static Render::RendererOptions Options(bool mirrors)
+	static Render::RendererOptions Options(bool mirrors, bool oneStep)
 	{
 		Render::RendererOptions options = Render::StageOptions();
 		options.windowWidth = 320;
 		options.windowHeight = 180;
 		options.paths.rayShadows = true;
 		options.paths.rayReflections = mirrors;
+		options.oneStepProbes = oneStep;
 		return options;
 	}
 };
@@ -629,6 +630,36 @@ TEST_CASE("Probes: a lamp put out darkens its room within half a second, and the
 		CHECK(traced() == 0);
 		CHECK(std::abs(ceiling() - Render::Channel(lit, 160, 25, 1)) <= 1);
 	}
+}
+
+
+TEST_CASE("Probes: two programs fill and follow as the one does, to the byte")
+{
+	std::array<std::vector<Render::TextureData>, 2> shots;
+	for (const bool oneStep : {false, true})
+	{
+		Room room{false, oneStep};
+		if (!room.pRenderer)
+			return;
+		room.pRenderer->SetProbeUpdates(Render::ProbeUpdates::High);
+		room.Volume({-1.0, 0.0, 0.0}, {1.0, 1.5, 2.0});
+		room.Volume({1.0, 0.0, 0.0}, {1.0, 1.5, 2.0});
+		room.Frames(Room::kLoaded);
+		room.Fill();
+		std::vector<Render::TextureData> &seen = shots.at(oneStep ? 1 : 0);
+		seen.push_back(room.Shot());
+
+		// While both kinds of round go on, and as the mean settles.
+		room.scene.Registry().get<Scene::LightComponent>(room.lamp).lumens = 5000.0f;
+		room.Frames(5);
+		CHECK(room.pRenderer->GetFrameStats().probesTraced > 0);
+		seen.push_back(room.Shot());
+		room.Frames(60);
+		seen.push_back(room.Shot());
+	}
+	for (std::size_t shot = 0; shot < shots.front().size(); ++shot)
+		CHECK(shots.front().at(shot).bytes == shots.back().at(shot).bytes);
+	CHECK(shots.front().at(0).bytes != shots.front().at(1).bytes);
 }
 
 

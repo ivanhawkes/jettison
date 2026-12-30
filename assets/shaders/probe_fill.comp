@@ -24,6 +24,12 @@
 // probes"), a workgroup a probe: rays from it every way, each lit where it meets the scene as a reflection's hit is, and by
 // what the last step left in the probes, which is a bounce more; then the texels of its two tiles, each by the rays about
 // its way, mixed into the last step's.
+//
+// In two programs, but for --one-step-probes: PROBE_ASK's traces the rays into a buffer, and PROBE_GATHER's works the
+// texels out of it. In one, NVIDIA's driver 620.85.02 loses the device, oftener while another program draws on the card:
+// half of a group comes back from its rays and never reaches the barrier() the other half waits at. That went away in
+// two steps, and why it happens is not known, so a change to what a ray's hit runs may bring it back
+// (docs/faults-of-others.md). What traces has no barrier() and no shared memory.
 layout(local_size_x = 64) in;
 
 layout(set = 3, binding = 0, rgba16f) uniform writeonly image2DArray lightOut;
@@ -44,13 +50,24 @@ layout(push_constant) uniform Fill
 	float share;
 	// Of kProbeFills and its like.
 	uint does;
+	// Where the first of the probes' rays are in the buffer between the two programs, in probes.
+	uint place;
 } fill;
 
+#if defined(PROBE_ASK) || defined(PROBE_GATHER)
+layout(std430, set = 3, binding = 2) buffer ProbesAsked
+{
+	vec4 asked[];
+};
+#endif
+
+#ifndef PROBE_ASK
 // The light each ray brings, in whites, and how far off what it met is: under 0 for the back of something.
 shared vec4 brought[kProbeRays];
 
 // How many times over the rays behind each texel of its light were asked.
 shared float askings[kProbeGroup];
+#endif
 
 // How far off what a probe meets is held to be at the most, in steps between probes: past every place that reads it.
 const float kProbeFarthest = 2.0;
@@ -88,6 +105,7 @@ vec4 Bring(vec3 at, vec3 way, float farthest)
 	return vec4(min(light, vec3(kMostRadiance)), away);
 }
 
+#ifndef PROBE_ASK
 // Where the probe is better moved to, as a shift from its cell's middle in metres: out through the back it is behind, or off
 // a surface it all but touches; else where it is.
 vec3 BetterShift(vec3 shift, vec3 steps, bool inWall, vec4 turn)
@@ -110,6 +128,8 @@ vec3 BetterShift(vec3 shift, vec3 steps, bool inWall, vec4 turn)
 		better -= front.xyz * (clear - front.w);
 	return all(lessThanEqual(abs(better), kProbeMostShift * steps)) ? better : shift;
 }
+
+#endif
 
 // The nearest the atlases can hold, half floats of ten bits, so that it is the same when it is read again: a store may cut
 // what is over, and a mean taken in many small steps would dim by it.
@@ -155,8 +175,18 @@ void main()
 	for (int each = 0; each < kProbeRaysEach; ++each)
 	{
 		int ray = group * kProbeRaysEach + each;
-		brought[ray] = Bring(at, toRender * ProbeTurned(turn, ProbeRayWay(ray, kProbeRays)), farthest);
+#ifdef PROBE_GATHER
+		brought[ray] = asked[(fill.place + gl_WorkGroupID.x) * kProbeRays + ray];
+#else
+		vec4 brings = Bring(at, toRender * ProbeTurned(turn, ProbeRayWay(ray, kProbeRays)), farthest);
+#ifdef PROBE_ASK
+		asked[(fill.place + gl_WorkGroupID.x) * kProbeRays + ray] = brings;
+#else
+		brought[ray] = brings;
+#endif
+#endif
 	}
+#ifndef PROBE_ASK
 	int lightSide = kProbeLightSide + 2 * kProbeEdge;
 	ivec2 texel = ivec2(group % lightSide, group / lightSide);
 	ivec2 texelAt = texel + lightTile;
@@ -255,4 +285,5 @@ void main()
 		if (keeps)
 			imageStore(distancesOut, ivec3(texel, kProbeMeanLayer), vec4(taken, moments));
 	}
+#endif
 }

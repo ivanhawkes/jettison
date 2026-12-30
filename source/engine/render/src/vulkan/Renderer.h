@@ -484,6 +484,12 @@ class Renderer : private GradeTables
 		return m_probeUpdates;
 	}
 
+	// RendererOptions::oneStepProbes. Before Init.
+	void SetOneStepProbes(bool enabled)
+	{
+		m_oneStepProbes = enabled;
+	}
+
 	void SetPlants(PlantDetail detail)
 	{
 		m_plantDetail = detail;
@@ -1327,6 +1333,7 @@ class Renderer : private GradeTables
 	std::uint32_t m_probesStill{0};
 	std::uint32_t m_probesWaited{0};
 	ProbeUpdates m_probeUpdates{ProbeUpdates::On};
+	bool m_oneStepProbes{false};
 	ProbeWatch m_probeWatch;
 
 	// Which models' still things can be chosen by the GPU, asked once a frame each.

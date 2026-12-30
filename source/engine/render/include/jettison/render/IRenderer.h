@@ -239,6 +239,10 @@ struct RendererOptions
 	// IRenderer::SetProbeUpdates, as the renderer starts.
 	ProbeUpdates probeUpdates{ProbeUpdates::On};
 
+	// The probes filled by the one program that loses the device on some drivers, and not by two, to
+	// try a new driver with (docs/faults-of-others.md).
+	bool oneStepProbes{false};
+
 	// IRenderer::SetLightShafts, as the renderer starts.
 	LightShafts lightShafts{LightShafts::Off};
 

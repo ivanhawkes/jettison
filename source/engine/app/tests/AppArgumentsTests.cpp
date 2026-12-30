@@ -190,6 +190,8 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK_FALSE(Parse({"--plants", "some"}));
 
 	CHECK_FALSE(defaults->probeUpdates);
+	CHECK_FALSE(defaults->oneStepProbes);
+	CHECK(Parse({"--one-step-probes"})->oneStepProbes);
 	CHECK(Parse({"--probe-updates", "off"})->probeUpdates == Jettison::Render::ProbeUpdates::Off);
 	CHECK(Parse({"--probe-updates", "high"})->probeUpdates == Jettison::Render::ProbeUpdates::High);
 	CHECK_FALSE(Parse({"--probe-updates", "some"}));

@@ -90,8 +90,9 @@ struct ProbeFillPush
 	std::uint32_t target{0};
 	float share{1.0f};
 	ProbeTask does{ProbeTask::Fill};
+	std::uint32_t place{0};
 };
-static_assert(sizeof(ProbeFillPush) == 44);
+static_assert(sizeof(ProbeFillPush) == 48);
 
 // Whether the probes follow what changes once they are filled, and how well (docs/rendering.md, "Rooms
 // lit by probes"), with the names on the command line and in the settings (--probe-updates,
@@ -185,7 +186,18 @@ struct ProbeUpkeep
 	std::uint32_t besides{1};
 };
 
-ProbeUpkeep UpkeepOf(ProbeUpdates level);
+constexpr ProbeUpkeep UpkeepOf(ProbeUpdates level)
+{
+	// Best guesses: the everyday level's come to under a millisecond on an RTX 5060 Ti, and the dear
+	// one's follow three times as fast and are asked anew four times as often.
+	switch (level)
+	{
+		case ProbeUpdates::Off: return {};
+		case ProbeUpdates::On: return {.rounds = 1, .probes = 896, .besides = 4};
+		case ProbeUpdates::High: return {.rounds = 3, .probes = 1280, .besides = 1};
+	}
+	return {};
+}
 
 // Which of the filled probes the rounds of a frame give rays, once something they are lit by changes:
 // those of the volume the camera is in or nearest first, and the rest in turn. A volume's are asked the

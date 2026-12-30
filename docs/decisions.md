@@ -1324,6 +1324,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   `probe_fill` never ended on NVIDIA's driver 620.85.02, on an RTX 5060 Ti and a 5070 Ti, where a scene has a posed mesh and lamps with a shape that cast shadows, and the device
   was lost. No loop of ours ran on: it hung as well with each held to a constant number of turns. The two ways are the same sums in the same order, and the same pictures to the
   byte. Why it hangs, within the driver, is not known, so another change there may bring it back. [Light shapes](rendering.md#light-shapes)
+- **The probes' rays are traced by one program and gathered by another** (2026-12-30, J211). In one, on an RTX 5070 Ti, they lost the device, and why is not known; in two they have not. At `on` it costs 0.11 ms a
+  frame on an RTX 5070 Ti, 0.16 at 2500 x 1338, and 0.12 and 0.10 on an RTX 5060 Ti; at `high`, whose three rounds each wait, 0.32 on the first, and on the second less than its runs differ among themselves. All of a round's rays go before one wait, which is right as none of its runs reads what another writes; with a wait in each run the pass came to 1.6 to 1.8 ms. The
+  one program stays behind `--one-step-probes`, only to try a new driver by. Two steps stay the default though today's one step hangs seldom, since nothing known says the next
+  change to a hit's shading will not bring it back. [The probes in two steps](faults-of-others.md#the-probes-in-two-steps)
 - **A decal is a box and a material of the program `mesh`** (2026-12-29, J133d). No program or format of its own: what authors a surface authors a marking, and
   a ray's hit reads both alike. [Decals](rendering.md#decals)
 - **A decal's relief is added to the surface's and its colour covers it** (2026-12-29, J133d; open to change), as paint and soot lie on plates whose joints still show. Replacing

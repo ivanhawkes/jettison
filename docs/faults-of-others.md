@@ -50,6 +50,7 @@ None of these can be patched here, so the code goes round them. NVIDIA's driver 
 | Where, and the version | The fault | The way round | What would show it again |
 | --- | --- | --- | --- |
 | NVIDIA 620.85.02, both cards | `probe_fill` never ended and the device was lost, with a posed mesh and shaped lamps that cast shadows (2026-12-29, J201). Why is not known | One loop with one call for a hit's lamps (`AddHitLights`) | The smoke test: [every kind of hit](build-and-gates.md#every-kind-of-hit) |
+| NVIDIA 620.85.02, an RTX 5070 Ti and an RTX 5060 Ti. **Suspected** of the driver: the cause is not known | `probe_fill` loses the device, Xid 109, oftener beside another program that draws: half of a group comes back from its rays and never reaches the `barrier()` the other half waits at. How often varies widely between builds and sizes of window, and why is not known (2026-12-30, [J211](kanban/01-to-do/rendering/p2-is-j211-why-the-probes-lost-the-device.md)) | The rays in one program, with no `barrier()` and no shared memory, and what they come to in another. It **went away in two steps**, and is not mended: [the runs](#the-probes-in-two-steps) | Not made yet ([J211](kanban/01-to-do/rendering/p2-is-j211-why-the-probes-lost-the-device.md)): until it is, [by hand](#the-probes-in-two-steps), for a new driver and after a change to what a ray's hit runs |
 | NVIDIA, an RTX 5070 Ti | A fragment shader that indexed a constant array of 4,096 hung (2026-12-29, J133c) | The table is data in the program (`LightLobes.h`) | `scripts/driver-probe.sh`, [by hand](#a-probe-that-may-hang-a-card). It fails still by 620.85.02 (2026-12-30): one triangle reads outside its memory (Xid 13, MMU fault) and the driver stops it as hung (Xid 109), in half a minute. The card was sound straight after |
 | NVIDIA 615.78.08, the card with the monitor | Frames drawn back to back through a long load kept the compositor out until the context was killed, Xid 109 (2026-12-06, J106) | An offscreen frame pauses while it loads (`kOffscreenLoadingPause`) | **Open**: it was 20 runs of 20 by hand, and a test of it would stop the user's screen |
 | NVIDIA 620.85.02, `libnvidia-gpucomp` | The shader compiler gives SIGABRT a handler that does nothing, at the first program it compiles in a process, and keeps none of whose it was: an abort went unreported (2026-12-30, J210) | `Platform::ReportAndAbort` waits for no signal, and `Platform::KeepAbortSignal` takes it back | `platform`: "an end of the program's own is reported whoever has SIGABRT…" and "an abort is reported once SIGABRT is taken back…", which take it as the driver does |
@@ -58,6 +59,7 @@ None of these can be patched here, so the code goes round them. NVIDIA's driver 
 | Lavapipe, Mesa 26.2.5 | An instance with no structure, or a mask of 0, among others: a ray reads what was not written, and crashes (J192) | A mask no ray has (`kUnmet`) | **Open**: `render`'s still things and the views `ground` and `ground-wood` pass without it (2026-12-30). It stays, since what it guards against was seen |
 | Lavapipe, Mesa 26.2 | A pipeline that keeps one target by its write mask or blend loses its writes to the other (J25) | The outlined parts' IDs are a rendering of their own | The reference view `canopy`: with the normals kept by a write mask of none, and `independentBlend` on as that needs, neither outline goes round its glass (2026-12-30) |
 | Lavapipe, Mesa 26.2.5 | It crashes in `every-hit.yaml` ([J201](kanban/03-done/rendering/p3-ft-j201-a-ball-light-for-every-day.md)) | That scene is not drawn by it | By hand, [below](#a-scene-lavapipe-does-not-draw): it crashed still on 2026-12-30 |
+| Validation layers 1.4.363, on NVIDIA 620.85.02 and lavapipe, Mesa 26.2.5 | With GPU-assisted validation the sound lab and the two rooms lose the device, by a graphics program's bad read (Xid 13), and on lavapipe the lab crashes (2026-12-30, J211). Only programs the layer has rewritten make it, by two drivers; that does not prove our own reads sound | None. It runs on `every-hit`, and found nothing in the probes' two programs as they filled; their keeping and the one program of `--one-step-probes` it has not checked. The two rooms and the lab are lost in their first frames of drawing, by a read of 0 or of 2^40, and on lavapipe the lab by one through a null base | **Open** |
 | `glslc` 2026.1 | A constant made of specialisation constants is put after what is made of it, which is no valid module, and `glslc` says nothing | `DrawsFringe` is a function | The build: every module is held to `spirv-val`, which refuses `mesh.frag` with a constant in its place (2026-12-30) |
 
 ### A probe that may hang a card
@@ -70,6 +72,40 @@ scripts/driver-probe.sh
 It draws one triangle on the RTX 5070 Ti with a table of 4,096 in its fragment shader, and is stopped after a minute. A card that
 hangs takes what else runs on it along, so it is run by hand alone, when its user says so. It refuses a card with a monitor, and
 a driver it has tried (`build/driver-probe` keeps the last, and what came of it). The render suite draws the same on lavapipe.
+
+### The probes in two steps
+
+On driver 620.85.02 (2026-12-30). The two ways of each plan were run by one binary, and in turn but where a note says otherwise. Every run that ended had traced the probes:
+
+| | One step hung | Two steps hung |
+| --- | --- | --- |
+| The engine's own code on dfc9d928, at 2500 x 1338 beside another program that draws | 7 of 10 | 0 of 10 |
+| With none but the desktop's programs on the card, the one step with each loop held to 4,096 turns, a limit none met (1) | 10 of 10 | 0 of 6 |
+| The same, while another's program held the card open, and may have drawn | 10 of 10 | 0 of 10 |
+| Beside another program that draws, twice, at 320 x 180 | 7 of 8, 7 of 8 | 0 of 8, 0 of 8 |
+| The engine's own code again, at 320 x 180 (2) | 4 of 20 | 0 of 20 |
+| The engine's own code on an RTX 5060 Ti with the monitor, at 2500 x 1338 (3) | it did | 0 of 10 |
+
+All but the last are of an RTX 5070 Ti. The first settles it by itself (Fisher's exact test, two-sided p = 0.003). The three after it ran the hunt's own build, with its scratch code.
+
+1. Five of its hangs came in a plan that had no two steps in it.
+2. This does not settle it by itself (p = 0.11), as the one step hung too seldom.
+3. The one step hung twice in three runs and was then left out, as was set beforehand, so no rate is given for it. What the two steps cost there is in the [decisions](decisions.md#rendering).
+
+The program as it was hangs seldom alone: it has not in some 39,000 frames of keeping the probes up, and no more were tried. A cut-down program,
+every loop held to 2 turns, hung in two steps as well, for a reason not known. So any change to what a ray's hit runs may bring this back.
+
+**By hand**, as the first row was run. It is meant to hang the card, so its user says when, and it is never the card with the monitor. The two start together, for 25 s, with `render_test` begun anew each time it ends. Ten rounds, one with
+`--one-step-probes` and one without in each, after a round that is not counted:
+
+```bash
+gamescope --backend headless --expose-wayland --prefer-vk-device 10de:2c05 -W 2560 -H 1440 -w 2560 -h 1440 -r 0 -- \
+	build/clang-release/source/samples/sound-lab/sound-lab --no-sound --gpu 5070 --window 2500x1338 --one-step-probes --run "@25s quit"
+build/clang-release/source/test/render_test --offscreen --no-sound --gpu 5070 --window 2560x1440 --benchmark 1200 \
+	--scene build/clang-release/source/test/content/scene/two-rooms.yaml --frame-step 1/600 --run "sequence two-rooms 14"
+```
+
+The lab must present, by `gamescope` here: with `--offscreen` in its place, the module that hung ended 20 runs of 20. And a clean control says nothing: **if the one step does not hang, the two steps have not been tried**.
 
 ### A scene lavapipe does not draw
 

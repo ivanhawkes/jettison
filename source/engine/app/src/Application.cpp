@@ -1934,6 +1934,7 @@ void Application::InitRenderer()
 	options.clusterCheck = m_arguments.smokeTest;
 	options.meshletCheck = m_arguments.smokeTest;
 	options.rayCheck = m_arguments.smokeTest;
+	options.oneStepProbes = m_arguments.oneStepProbes;
 	options.ambientOcclusion = m_arguments.ambientOcclusion;
 	options.bloom = m_arguments.bloom;
 	options.gpu = m_arguments.gpu;

@@ -81,6 +81,7 @@ class VulkanRenderer final : public IRenderer
 		m_pRenderer->SetMotionBlur(m_options.motionBlur);
 		m_pRenderer->SetPlants(m_options.plants);
 		m_pRenderer->SetProbeUpdates(m_options.probeUpdates);
+		m_pRenderer->SetOneStepProbes(m_options.oneStepProbes);
 		m_pRenderer->SetLightShafts(m_options.lightShafts);
 		m_pRenderer->SetReduceFlashing(m_options.reduceFlashing);
 		m_pRenderer->SetBloom(m_options.bloom);

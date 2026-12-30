@@ -170,6 +170,11 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/shadow_depth.mesh DEFINES SHADOW_DEPTH)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/depth_prepass.mesh DEFINES DEPTH_PREPASS MOTION)
+# The probes' fill in its two steps: the rays, and what they come to.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/probe_fill.comp OUTPUT shaders/probe_ask.comp DEFINES PROBE_ASK)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/probe_fill.comp OUTPUT shaders/probe_gather.comp DEFINES PROBE_GATHER)
 # The particles' step for those that land on what the camera sees.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particles.comp OUTPUT shaders/particles_land.comp DEFINES LANDS)

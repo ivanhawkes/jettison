@@ -255,6 +255,7 @@ and ends the program with failure.
 | `--fine-smoke`, `--no-fine-smoke` | The light on [particles with pictures](rendering-effects.md#particles-with-pictures) worked out at each pixel, or once for each, over the setting `render.fineSmoke` |
 | `--motion-blur`, `--no-motion-blur` | What moves over the screen [blurred along its way](rendering-effects.md#motion-blur) in play, over the setting `render.motionBlur` |
 | `--probe-updates <off \| on \| high>` | How the light that bounces in a room [follows](rendering.md#probes-follow) its lamps and doors, over the setting `render.probeUpdates` |
+| `--one-step-probes` | The probes filled by the one program that lost the device, to [try a new driver](faults-of-others.md#the-probes-in-two-steps) with: for a run, with no setting |
 | `--plants <off \| on \| high>` | How much of the ground's [plants](rendering.md#plants) is drawn, and at `high` [pot plants](rendering.md#pot-plants) lit at their best, over the setting `render.plants` |
 | `--light-shafts <off \| on \| high>` | [Light shafts](rendering.md#light-shafts) in a scene's haze, over the setting `render.lightShafts` |
 | `--ui-stencil <s8 \| d24 \| d32>` | Forces the UI stencil's format (`S8_UINT`, `D24_UNORM_S8_UINT`, `D32_SFLOAT_S8_UINT`), so a run draws a fallback the device would not choose; fails if the device lacks it |

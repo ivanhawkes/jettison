@@ -42,6 +42,14 @@ constexpr VkDeviceSize kTexelBytes = 8;
 constexpr std::uint32_t kLightTile = Glsl::kProbeLightSide + 2 * Glsl::kProbeEdge;
 constexpr std::uint32_t kDistanceTile = Glsl::kProbeDistanceSide + 2 * Glsl::kProbeEdge;
 
+// The most probes between the two programs at once: a frame's of a filling, or a round's of the kept.
+constexpr std::uint32_t kMostAsked = ProbeFill::kProbesAFrame;
+static_assert(std::ranges::all_of(
+    kProbeUpdatesNames, [](const auto &level) { return UpkeepOf(level.second).probes <= kMostAsked; }));
+
+// probe_fill.comp's ProbesAsked.
+constexpr std::uint32_t kAskedBinding = 2;
+
 constexpr VkImageSubresourceRange kEveryLayer{
     VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, VK_REMAINING_ARRAY_LAYERS};
 
@@ -119,12 +127,13 @@ ProbeField::ProbeField(std::shared_ptr<DeviceContext> pDeviceContext, std::uint3
 
 void ProbeField::AskFill(
     PipelineCache &pipelines, VkDescriptorSetLayout frame, VkDescriptorSetLayout textures,
-    VkDescriptorSetLayout rays)
+    VkDescriptorSetLayout rays, bool oneStep)
 {
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	constexpr std::array<VkDescriptorSetLayoutBinding, 2> kBindings{{
+	constexpr std::array<VkDescriptorSetLayoutBinding, 3> kBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+	    {kAskedBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	}};
 	VkDescriptorSetLayoutCreateInfo setInfo{};
 	setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -136,13 +145,15 @@ void ProbeField::AskFill(
 	m_setLayout = {device, setLayout};
 	m_pDeviceContext->SetDebugName(m_setLayout, "probe-set-layout");
 
-	constexpr VkDescriptorPoolSize kSize{
-	    VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, static_cast<std::uint32_t>(kBindings.size())};
+	constexpr std::array<VkDescriptorPoolSize, 2> kSizes{{
+	    {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2},
+	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
+	}};
 	VkDescriptorPoolCreateInfo poolInfo{};
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 	poolInfo.maxSets = 1;
-	poolInfo.poolSizeCount = 1;
-	poolInfo.pPoolSizes = &kSize;
+	poolInfo.poolSizeCount = static_cast<std::uint32_t>(kSizes.size());
+	poolInfo.pPoolSizes = kSizes.data();
 	VkDescriptorPool pool = VK_NULL_HANDLE;
 	if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &pool) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the probes' descriptor pool");
@@ -158,6 +169,20 @@ void ProbeField::AskFill(
 	m_pDeviceContext->SetDebugName(m_set, "probe-set");
 	WriteSet();
 
+	// Named whichever way they are filled, so the set is whole.
+	m_brought = m_pDeviceContext->CreateBuffer(
+	    VkDeviceSize{oneStep ? 1 : kMostAsked} * Glsl::kProbeRays * sizeof(glm::vec4),
+	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Device, "probe-rays-asked");
+	const VkDescriptorBufferInfo asked{m_brought.handle, 0, m_brought.size};
+	VkWriteDescriptorSet write{};
+	write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+	write.dstSet = m_set;
+	write.dstBinding = kAskedBinding;
+	write.descriptorCount = 1;
+	write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	write.pBufferInfo = &asked;
+	vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+
 	const std::array<VkDescriptorSetLayout, 4> sets{frame, textures, rays, m_setLayout};
 	const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ProbeFillPush)};
 	VkPipelineLayoutCreateInfo layoutInfo{};
@@ -171,7 +196,9 @@ void ProbeField::AskFill(
 		throw std::runtime_error("failed to create the probes' pipeline layout");
 	m_layout = {device, layout};
 	m_pDeviceContext->SetDebugName(m_layout, "probe-pipeline-layout");
-	m_pipeline = pipelines.AskCompute("probe_fill", m_layout);
+	m_pipeline = pipelines.AskCompute(oneStep ? "probe_fill" : "probe_ask", m_layout);
+	if (!oneStep)
+		m_gather = pipelines.AskCompute("probe_gather", m_layout);
 }
 
 
@@ -291,7 +318,7 @@ glm::uvec2 ProbeField::Write(
 		for (const ProbeVolume &volume : listed)
 			volumes.push_back(PackProbes(volume, camera));
 	};
-	if (fills && m_pipeline.Made())
+	if (fills && Made())
 	{
 		const std::uint32_t probes = Count(m_coming);
 		m_part = m_fill.Next(probes);
@@ -316,7 +343,7 @@ glm::uvec2 ProbeField::Write(
 			        (1024.0 * 1024.0));
 		}
 	}
-	else if (m_pipeline.Made() && Keeping())
+	else if (Made() && Keeping())
 	{
 		for (std::uint32_t round = 0; round < upkeep.rounds; ++round)
 			if (std::vector<ProbeKeep::Part> parts =
@@ -368,11 +395,33 @@ void ProbeField::RecordNew(VkCommandBuffer commandBuffer)
 }
 
 
-void ProbeField::RecordRays(
-    VkCommandBuffer commandBuffer, const ProbeFillPush &push, std::uint32_t probes) const
+void ProbeField::RecordRays(VkCommandBuffer commandBuffer, std::vector<Run> runs) const
 {
-	vkCmdPushConstants(commandBuffer, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-	vkCmdDispatch(commandBuffer, probes, 1, 1);
+	if (runs.empty())
+		return;
+	std::uint32_t place = 0;
+	for (Run &run : runs)
+	{
+		run.push.place = place;
+		place += run.probes;
+	}
+	const auto dispatch = [&](VkPipeline pipeline)
+	{
+		vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+		for (const Run &run : runs)
+		{
+			vkCmdPushConstants(
+			    commandBuffer, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(run.push), &run.push);
+			vkCmdDispatch(commandBuffer, run.probes, 1, 1);
+		}
+	};
+	dispatch(m_pipeline);
+	if (!m_gather)
+		return;
+	Order(
+	    commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+	    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+	dispatch(*m_gather);
 }
 
 
@@ -435,14 +484,13 @@ void ProbeField::Record(
 		    commandBuffer, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
 		    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 	}
-	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
 	const std::array<VkDescriptorSet, 4> sets{frame, textures, rays, m_set};
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0,
 	    static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
 	if (m_part)
 	{
-		RecordRays(commandBuffer, m_part->push, m_part->probes);
+		RecordRays(commandBuffer, {{m_part->push, m_part->probes}});
 		Order(
 		    commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
 		    kReadBy, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -450,16 +498,20 @@ void ProbeField::Record(
 	}
 	for (const std::vector<ProbeKeep::Part> &round : m_rounds)
 	{
-		bool followed = false;
+		std::vector<Run> followed;
+		std::vector<Run> besides;
 		for (const ProbeKeep::Part &part : round)
+			(part.push.does == ProbeTask::AskBeside ? besides : followed)
+			    .push_back({part.push, part.probes});
+		RecordRays(commandBuffer, std::move(followed));
+		if (!besides.empty())
 		{
 			// Those asked besides go on from what those followed left of the mean.
-			if (part.push.does == ProbeTask::AskBeside && !std::exchange(followed, true))
-				Order(
-				    commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-				    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-				    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-			RecordRays(commandBuffer, part.push, part.probes);
+			Order(
+			    commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+			    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+			    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+			RecordRays(commandBuffer, std::move(besides));
 		}
 		Order(
 		    commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
