@@ -2198,6 +2198,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   matrix a vertex, of the two million a frame may have. [Clothes](characters.md#clothes)
 - **A garment is a mesh's mark and one painted number a vertex, and its cloth a file by name** (2026-12-30, J204a), so one wool is tuned
   for every coat of it, and a tuned number is no export from Blender. [Clothes](characters.md#clothes)
+- **Cloth has a damping of its own, along its links and folds** (2026-12-31, J204, the user's finding that a coat flapped), set to Blender's own cloth by the same motion. Rejected: more hold by the air, which also holds back what falls and
+  is carried; and a leg's push held to the leg's own speed, which measured no different. [Clothes](characters.md#clothes)
 
 ## Runtime: core and platform
 

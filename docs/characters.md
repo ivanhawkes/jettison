@@ -956,6 +956,17 @@ has it than it is free to go; and out of the body, whose rods move with it from 
 and does not pass it. Between two vertices the cloth is flat and dips towards a round leg, so it is kept that much further off,
 the more the coarser it is.
 
+**A swing dies by the cloth's own `damping`**: every two linked vertices go on more nearly alike, by what one does and the other does not, so
+falling and being carried cost it nothing. Without it nothing but the air took a swing's energy, and a wool coat flapped as in a stiff wind. The numbers are set
+by the same coat, body and motion in Blender's own cloth (2026-12-31), at the hem, whose mean speed is told from the wearer:
+
+| | Walking at 1.2 m/s | Running at 3.5 m/s | Under 0.2 m/s after the stop in |
+| --- | --- | --- | --- |
+| Wool with no damping | 0.86 m/s, 10 cm from the skin's place | 1.42, 12 cm | 1.15 s |
+| Wool | 0.44, 6 cm | 1.12, 9 cm | 0.68 s |
+| Blender's denim, the nearest it has to wool | 0.46, 6 cm | 1.03, 9 cm | 0.73 s |
+| Its leather | 0.36, 6 cm | 0.81, 8 cm | 0.62 s |
+
 A garment is first put on from the shape it was cut in, the body moved from there to its pose over 16 steps. Started where
 the skin has it, a leg already through the cloth stays through it: 7 cm deep for as long as he ran. A wearer moved faster than 15 m/s
 was put somewhere else, and takes the garment along as it hangs.

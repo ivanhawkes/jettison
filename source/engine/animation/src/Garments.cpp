@@ -37,6 +37,9 @@ constexpr float kNearMargin = 0.05f;
 // given at.
 constexpr float kFoldAcross = 0.08f;
 
+// How fast two vertices kFoldAcross apart come to move alike, a second, in a cloth whose damping is 1.
+constexpr float kSettling = 30.0f;
+
 // Shorter than this, in metres, two places are one and give no way between them.
 constexpr float kSamePlace = 1e-6f;
 
@@ -87,6 +90,7 @@ class Step
 		m_all.assign(skinned.begin(), skinned.end());
 		std::ranges::copy(m_state.positions, m_all.begin());
 		m_before.resize(m_free);
+		m_held.resize(m_all.size() - m_free);
 		const float hold = m_cloth.air * kAirHold / m_cloth.weight;
 		for (int index = 0; index < steps; ++index)
 		{
@@ -110,6 +114,9 @@ class Step
 			KeepOut(body, was, now);
 			for (std::size_t vertex = 0; vertex < m_free; ++vertex)
 				m_state.velocities[vertex] = (m_all[vertex] - m_before[vertex]) / step;
+			for (std::size_t vertex = m_free; vertex < m_all.size(); ++vertex)
+				m_held[vertex - m_free] = (skinned[vertex] - m_state.skinned[vertex]) / seconds;
+			Settle(step);
 		}
 		std::copy_n(m_all.begin(), m_free, m_state.positions.begin());
 	}
@@ -238,6 +245,32 @@ class Step
 		}
 	}
 
+	// What the cloth loses of a swing: each two vertices that are linked go on more nearly alike, by
+	// what one does and the other does not, so that falling and being carried cost it nothing.
+	void Settle(float step)
+	{
+		if (!(m_cloth.damping > 0.0f))
+			return;
+		const auto speed = [&](std::uint32_t vertex) -> const glm::vec3 &
+		{ return vertex < m_free ? m_state.velocities[vertex] : m_held[vertex - m_free]; };
+		for (const Geometry::GarmentLink &link : m_garment.links)
+		{
+			// Solved for, not stepped, so that no damping is too much.
+			const float narrower = kFoldAcross / std::max(link.length, kSamePlace);
+			const float settled = m_cloth.damping * kSettling * narrower * narrower * step;
+			const float share = settled / (1.0f + settled);
+			const bool freeA = link.a < m_free;
+			const bool freeB = link.b < m_free;
+			const glm::vec3 apart =
+			    (speed(link.b) - speed(link.a)) *
+			    (share / static_cast<float>(static_cast<int>(freeA) + static_cast<int>(freeB)));
+			if (freeA)
+				m_state.velocities[link.a] += apart;
+			if (freeB)
+				m_state.velocities[link.b] -= apart;
+		}
+	}
+
 	const Geometry::Garment &m_garment;
 	const Cloth &m_cloth;
 	GarmentState &m_state;
@@ -249,6 +282,9 @@ class Step
 	// Every vertex's place in the step, the free ones' first, and the free ones' as it began.
 	std::vector<glm::vec3> m_all;
 	std::vector<glm::vec3> m_before;
+
+	// How fast each held one goes.
+	std::vector<glm::vec3> m_held;
 	std::vector<std::pair<std::uint32_t, std::uint32_t>> m_near;
 };
 

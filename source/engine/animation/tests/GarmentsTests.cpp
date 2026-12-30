@@ -197,6 +197,49 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Garments: a wool coat swings once and hangs, and what carries it costs it nothing")
+{
+	// The mean speed of what hangs lowest, over a tenth of a second.
+	const auto hem = [](Wearer &wearer)
+	{
+		constexpr int kFrames = 6;
+		constexpr float kHem = 0.9f;
+		const std::vector<glm::vec3> before = wearer.Drawn();
+		wearer.Go("Idle", kFrames, 0.0);
+		const std::vector<glm::vec3> after = wearer.Drawn();
+		const Geometry::Garment &shape = wearer.rig.garments.at(0).shape;
+		float sum = 0.0f;
+		int count = 0;
+		for (std::size_t vertex = 0; vertex < shape.freeVertices; ++vertex)
+			if (shape.vertices[vertex].free > kHem)
+			{
+				sum += glm::distance(before[vertex], after[vertex]);
+				++count;
+			}
+		return sum / (static_cast<float>(count * kFrames) * kFrame);
+	};
+	Wearer runner;
+	runner.Go("Idle", 30, 0.0);
+	runner.Go("Run", 120, 3.5);
+	runner.Go("Idle", 60, 0.0);
+	CHECK(hem(runner) < 0.12f);
+
+	// Carried at one speed with no air to hold it, and nothing to stick to, it hangs as it does on
+	// someone who stands.
+	Wearer still;
+	Wearer carried;
+	for (Wearer *pWearer : {&still, &carried})
+	{
+		pWearer->cloth.damping = 1.0f;
+		pWearer->cloth.air = 0.0f;
+		pWearer->cloth.friction = 0.0f;
+	}
+	still.Go("Idle", 240, 0.0);
+	carried.Go("Idle", 240, 3.0);
+	CHECK(Moved(still.Drawn(), carried.Drawn()) < 0.01f);
+}
+
+
 TEST_CASE("Garments: a wearer put somewhere else takes the coat along as it hangs")
 {
 	Wearer wearer;
@@ -285,5 +328,6 @@ TEST_CASE("Cloth: its file is read in the units cloth is sold by, and refused na
 	refused("version: 1\n", "Cloth 'wool': its weight is 0, and is above 0");
 	refused("version: 1\nweight: 400\nair: 2\n", "its air is 2, and is from 0 to 1");
 	refused("version: 1\nweight: 400\nbendStiffness: -1\n", "its bendStiffness is -1");
+	refused("version: 1\nweight: 400\ndamping: 2\n", "its damping is 2, and is from 0 to 1");
 	refused("version: 1\nweight: 400\nbend: 1\n", "bend");
 }

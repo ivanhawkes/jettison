@@ -27,6 +27,7 @@ struct ClothRecord
 	float stretchStiffness{1.0f};
 	float shearStiffness{0.4f};
 	float bendStiffness{0.3f};
+	float damping{0.6f};
 	float air{0.5f};
 	float friction{0.3f};
 	float thickness{4.0f};
@@ -43,6 +44,7 @@ void RegisterTypes()
 		    .Field<&ClothRecord::stretchStiffness>("stretchStiffness", Attribute::Saved)
 		    .Field<&ClothRecord::shearStiffness>("shearStiffness", Attribute::Saved)
 		    .Field<&ClothRecord::bendStiffness>("bendStiffness", Attribute::Saved)
+		    .Field<&ClothRecord::damping>("damping", Attribute::Saved)
 		    .Field<&ClothRecord::air>("air", Attribute::Saved)
 		    .Field<&ClothRecord::friction>("friction", Attribute::Saved)
 		    .Field<&ClothRecord::thickness>("thickness", Attribute::Saved);
@@ -84,13 +86,14 @@ Cloth ReadCloth(std::string_view text, std::string_view name)
 	const auto gives = [&](std::string_view field, float stiffness, float limp)
 	{ return limp * std::pow(kStiffest, share(field, stiffness)); };
 	return {
-	    above("weight", record.weight) / kGramsAKilogram,
-	    gives("stretchStiffness", record.stretchStiffness, kLimpStretch),
-	    gives("shearStiffness", record.shearStiffness, kLimpShear),
-	    gives("bendStiffness", record.bendStiffness, kLimpBend),
-	    share("air", record.air),
-	    share("friction", record.friction),
-	    above("thickness", record.thickness) / kMillimetresAMetre};
+	    .weight = above("weight", record.weight) / kGramsAKilogram,
+	    .stretch = gives("stretchStiffness", record.stretchStiffness, kLimpStretch),
+	    .shear = gives("shearStiffness", record.shearStiffness, kLimpShear),
+	    .bend = gives("bendStiffness", record.bendStiffness, kLimpBend),
+	    .damping = share("damping", record.damping),
+	    .air = share("air", record.air),
+	    .friction = share("friction", record.friction),
+	    .thickness = above("thickness", record.thickness) / kMillimetresAMetre};
 }
 
 

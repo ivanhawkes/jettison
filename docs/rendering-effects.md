@@ -610,6 +610,13 @@ Accurate Indirect Occlusion", 2016). Within a sheet bent about a post, as a coat
 bounce, and this about 0.33 and 0.25 to 0.26. Taken straight off, as it was until 2026-12-31, the light there was 0.14 to 0.17 and a coat's lining black. Where
 [probes](rendering.md#rooms-lit-by-probes) light the surface it counts for less.
 
+It costs nothing to be measured. The whole frame at 2560x1440 before and since, medians of three on a machine in use, and the lounge on the RTX 5060 Ti within its spread:
+
+| Card | Red room, by rays | By samples | Lounge, by rays | By samples |
+| --- | --- | --- | --- | --- |
+| RTX 5070 Ti | 1.419, 1.417 ms | 1.406, 1.379 | 5.967, 5.952 | 5.909, 5.881 |
+| RTX 5060 Ti | 2.613, 2.606 ms | 2.522, 2.483 | 12.128, 12.067 | 12.273, 12.172 |
+
 | Setting | Value (`post.glsl`, `Renderer.h`) |
 | --- | --- |
 | Samples per pixel | 12, on a spiral of 7 turns |
