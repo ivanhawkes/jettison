@@ -62,6 +62,9 @@ const int kBedReads = 4;
 const float kSameDepth = 0.001;
 const float kLeastMissed = 0.5;
 
+// How near the bed is near enough, in metres.
+const float kFoundBed = 0.01;
+
 // How far beside the bed that something standing before the water hides, in metres, the bed is read in its place: to one
 // side and the other, and as many times further again. A post is no wider, and a wall is, where the view is kept straight.
 const float kBeside = 0.25;
@@ -237,6 +240,8 @@ void main()
 		if (found <= 0.0)
 			break;
 		float misses = deep - found;
+		if (abs(misses) < kFoundBed)
+			break;
 		if (abs(changed) > kSameDepth)
 			bySlope = max((misses - missed) / changed, kLeastMissed);
 		missed = misses;

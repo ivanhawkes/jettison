@@ -4,7 +4,10 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <limits>
 
 namespace Jettison::Render
 {
@@ -19,6 +22,11 @@ namespace
 {
 constexpr std::uint32_t kPhases{Glsl::kTemporalPhases};
 static_assert(kMostGone == Glsl::kMostGone);
+
+constexpr std::size_t kBoxCorners = 8;
+
+// How near the camera's own plane a box's edge is followed on its way behind it, in metres.
+constexpr float kLeastBoxDepth = 1.0e-3f;
 
 // No two samples are taken as nearer in time than this: two at one time turn by a rounding.
 constexpr double kLeastCutSeconds = 1.0e-4;
@@ -128,5 +136,43 @@ glm::vec4 ScreenBounds(
 		bounds[axis + 2] = static_cast<float>(std::clamp(most, 0.0, edge));
 	}
 	return bounds;
+}
+
+
+glm::vec4 ScreenBounds(
+    const glm::mat4 &toClip, const glm::vec3 &centre, const glm::vec3 &halfSize,
+    const glm::vec2 &viewport)
+{
+	std::array<glm::vec4, kBoxCorners> corners{};
+	for (std::size_t corner = 0; corner < corners.size(); ++corner)
+	{
+		const glm::vec3 side{
+		    (corner & 1u) != 0 ? 1.0f : -1.0f, (corner & 2u) != 0 ? 1.0f : -1.0f,
+		    (corner & 4u) != 0 ? 1.0f : -1.0f};
+		corners.at(corner) = toClip * glm::vec4{centre + side * halfSize, 1.0f};
+	}
+	glm::vec2 least{std::numeric_limits<float>::max()};
+	glm::vec2 most{std::numeric_limits<float>::lowest()};
+	const auto take = [&](const glm::vec4 &clip)
+	{
+		const glm::vec2 at = (glm::vec2{clip} / clip.w * 0.5f + 0.5f) * viewport;
+		least = glm::min(least, at);
+		most = glm::max(most, at);
+	};
+	for (std::size_t from = 0; from < corners.size(); ++from)
+	{
+		const glm::vec4 &corner = corners.at(from);
+		if (corner.w >= kLeastBoxDepth)
+			take(corner);
+
+		// And where the edges from it go behind the camera.
+		for (const std::size_t axis : {1u, 2u, 4u})
+			if (const glm::vec4 &other = corners.at(from ^ axis);
+			    corner.w >= kLeastBoxDepth && other.w < kLeastBoxDepth)
+				take(glm::mix(corner, other, (corner.w - kLeastBoxDepth) / (corner.w - other.w)));
+	}
+	if (least.x > most.x)
+		return glm::vec4{0.0f};
+	return {glm::clamp(least, glm::vec2{0.0f}, viewport), glm::clamp(most, glm::vec2{0.0f}, viewport)};
 }
 } // namespace Jettison::Render

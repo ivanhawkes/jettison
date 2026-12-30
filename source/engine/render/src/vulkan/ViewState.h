@@ -612,6 +612,11 @@ struct ViewState
 	// layout its readers sample (EnsureOpaqueCopy).
 	bool opaqueCopyFresh{false};
 
+	// The part of the frame this one's refractive draws read of the copy, in pixels, its least corner
+	// and its greatest; and whether one of them reads its smaller levels, as rough glass does.
+	glm::ivec4 opaqueCopyArea{0};
+	bool opaqueCopyLeveled{false};
+
 	// The scene's exposure as the last frame had it, and whether this frame's light is metered for the
 	// next's.
 	std::optional<Scene::ExposureComponent> sceneExposure;

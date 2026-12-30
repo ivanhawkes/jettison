@@ -429,8 +429,10 @@ class Model
 	std::vector<ModelLod> m_lods{};
 	ModelBounds m_bounds{};
 
-	// How high its highest vertex is, in its own space.
+	// How high its highest vertex is, in its own space, and half the size of the box about them all,
+	// whose middle is the bounds'.
 	float m_top{0.0f};
+	glm::vec3 m_halfSize{0.0f};
 
 	// The level rays are traced against, finest 0 (Geometry::GltfFile::RayTracingLevel).
 	std::uint32_t m_rayLod{0};

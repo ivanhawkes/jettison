@@ -3386,8 +3386,8 @@ copy of the opaque surfaces and their depth. It is made to be seen from above.
 - **Two levels**, where shadows are by rays. Everyday the rays, for what it mirrors, the sun's shadow and the lamps, are traced for one pixel in four (`laid-rays`, in the images that bloom and depth of field use later in the frame) and averaged over four by
   four of those, while the waves, the bed and the light are worked out at every pixel. At its best (`--fine-water`, `render.fineWater`, `--best`) every pixel has its own, averaged over two by two, and the waves are read a little clearer far off (at 16 to 1 for 4, seen edge on), which is all there is between the two without rays.
 - **Against the truth,** 32 rays a pixel with every wave whole, a tower takes 0.73 to 0.94 as much of the light from the water that mirrors it, and is as broad (2026-12-31, by the 14 waves it had then).
-- **What lies in it** is read where the view, bent into the water, meets the bed. That place is looked for in four reads of the depth, the first by how deep it is straight behind and the rest by how
-  far the last two missed, so that a post is as short under water as it should be and its shadow starts at its foot. Where the place is hidden by something before the water, the bed is read beside it, 0.25 or
+- **What lies in it** is read where the view, bent into the water, meets the bed. That place is looked for in four reads of the depth at most, the first by how deep it is straight behind and the rest by how
+  far the last two missed, until one is within a centimetre, so that a post is as short under water as it should be and its shadow starts at its foot. Where the place is hidden by something before the water, the bed is read beside it, 0.25 or
   0.75 m to a side; behind a thing wider than that the view is left straight. Past the frame's edge it is the edge that is read.
 - **Its colour** is the light left by colour over a distance (`volume`), by the way down for the sun and the way back for the view, with the water's own (`deep`) coming in as the bed goes.
 - **The shore** comes in over the first centimetres of depth (`shore`), with no hard line where the water meets the ground.
@@ -3398,15 +3398,15 @@ copy of the opaque surfaces and their depth. It is made to be seen from above.
 
 | View | Everyday | At its best |
 | --- | --- | --- |
-| From its shore, water over 55% of the frame | 0.46 | 0.84 |
-| The same, no rays traced | 0.30 | 0.31 |
-| Looking down, water over all of it | 0.59 | 0.99 |
-| The same, no rays traced | 0.39 | 0.39 |
-| Inland, the lake behind the camera (2026-12-30) | 0.08 | 0.08 |
+| From its shore, water over 55% of the frame | 0.40 | 0.78 |
+| The same, no rays traced | 0.23 | 0.25 |
+| Looking down, water over all of it | 0.54 | 0.92 |
+| The same, no rays traced | 0.34 | 0.34 |
+| Inland, the lake behind the camera, by its passes | 0.06 | 0.06 |
 | Inland, out of the ball round the lake (2026-12-30) | 0 | 0 |
 
-Of the first, the copy of the opaque surfaces is 0.07, the waves' tiles 0.04, the rays at half size 0.16 and the water itself 0.16. On the RTX 5060 Ti, before the levels were made (2026-12-30), it was 1.28 from
-the shore and 1.70 looking down; the levels are not measured there. What is not in view is known by a ball round the whole
+Of the first, the copy of the opaque surfaces is 0.02, the waves' tiles 0.04, the rays at half size 0.16 and the water itself 0.16. On the RTX 5060 Ti the four rows were 0.85, 0.55, 1.11 and 0.76 everyday and 1.61, 0.59, 1.90
+and 0.77 at its best, while all of the frame was still copied, with its smaller levels, for 0.15 of each. What is not in view is known by a ball round the whole
 mesh, and the copy is made for any lake that may be, so a large one is better in several pieces.
 
 The `lake`, `lake-rays` and `lake-fine-rays` reference views draw `scene/lake.yaml`, and the sequence `lake` goes over it. What it has still to do is in [J136e](kanban/01-to-do/rendering/p6-ft-j136e-water.md).

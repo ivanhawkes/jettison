@@ -435,6 +435,37 @@ TEST_CASE("Temporal: where a thing was on the screen holds all of it, and no mor
 }
 
 
+TEST_CASE("Temporal: where a box is on the screen is by its edges, those that go behind the camera too")
+{
+	const CameraView camera{.orientation = OrientationFromAngles(0.0, 0.0, 0.0), .nearPlane = 0.1f};
+	const glm::vec2 viewport{kViewport};
+	const glm::mat4 projection =
+	    ReversedInfinitePerspective(camera.verticalFov, viewport.x / viewport.y, camera.nearPlane);
+	const auto bounds = [&](const glm::vec3 &centre, const glm::vec3 &half)
+	{ return ScreenBounds(projection, centre, half, viewport); };
+
+	// One before the camera is between the pixels of its nearest corners.
+	const glm::vec4 before = bounds({0.0f, 0.0f, -6.0f}, {1.0f, 0.5f, 1.0f});
+	const glm::dvec2 corner = PixelOf(camera, {-1.0, -0.5, -5.0});
+	const glm::dvec2 opposite = PixelOf(camera, {1.0, 0.5, -5.0});
+	CHECK(before.x == doctest::Approx(std::min(corner.x, opposite.x)));
+	CHECK(before.y == doctest::Approx(std::min(corner.y, opposite.y)));
+	CHECK(before.z == doctest::Approx(std::max(corner.x, opposite.x)));
+	CHECK(before.w == doctest::Approx(std::max(corner.y, opposite.y)));
+
+	// A lake that the camera stands over goes to three of the screen's edges, and no further up than
+	// its far shore.
+	const glm::vec4 lake = bounds({0.0f, -2.0f, 0.0f}, {50.0f, 0.01f, 40.0f});
+	CHECK(lake.x == 0.0f);
+	CHECK(lake.z == viewport.x);
+	CHECK(lake.w == viewport.y);
+	CHECK(lake.y == doctest::Approx(PixelOf(camera, {0.0, -1.99, -40.0}).y));
+
+	// And one behind it is nowhere.
+	CHECK(bounds({0.0f, -2.0f, 60.0f}, {50.0f, 0.01f, 40.0f}) == glm::vec4{0.0f});
+}
+
+
 TEST_CASE("Temporal: a still scene's edges settle into steps between what they divide")
 {
 	Stage stage;

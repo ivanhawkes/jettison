@@ -145,7 +145,8 @@ plan of the pass list (`Renderer::CreatePassList`), with three passes the first 
 
 1. **`opaque`** draws the surfaces, the sky and the air.
 2. **`opaque-copy`** (transfer) copies the colour into an image of the frame's size with a
-   mip chain down to one texel, each level filtered from the one above.
+   mip chain down to one texel, each level filtered from the one above. Where [water](rendering.md#water) is all that refracts it copies
+   no more than the rectangle water is in (`ScreenBounds` of its mesh's box) and 64 pixels about it, and makes no smaller levels, which water does not read.
 3. **`laid-rays`** (graphics) traces at half size what [water](rendering.md#water) mirrors, where there is any and it is by rays.
 4. **`transparent`** loads what `opaque` left and draws the transparent draws, refractive or
    not, then the debug lines.

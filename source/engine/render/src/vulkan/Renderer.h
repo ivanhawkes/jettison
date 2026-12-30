@@ -1174,8 +1174,8 @@ class Renderer : private GradeTables
 	void RecordOverOpaque(
 	    const ViewFrame &frame, VkCommandBuffer commandBuffer, VkPipeline particlePipeline);
 
-	// The opaque surfaces' colour copied into the opaque copy, and its mips made, in a frame that
-	// refracts.
+	// The opaque surfaces' colour copied into the opaque copy, as much as is read of it, and its mips
+	// made where they are, in a frame that refracts.
 	void RecordOpaqueCopy(VkCommandBuffer commandBuffer) const;
 
 	// The transparent draws and the lines as a rendering of their own, in a frame that refracts or

@@ -73,6 +73,13 @@ glm::vec4 ScreenBounds(
     const CameraView &camera, const glm::mat4 &projection, const glm::dvec3 &centre, double radius,
     const glm::vec2 &viewport);
 
+// The same of a box, by its own edges: of one flat and wide, a lake, much less than a sphere about it.
+// By the matrix that takes the box's own space to the clip space of a perspective, its middle and half
+// its size.
+glm::vec4 ScreenBounds(
+    const glm::mat4 &toClip, const glm::vec3 &centre, const glm::vec3 &halfSize,
+    const glm::vec2 &viewport);
+
 // An opaque instance of the view as the last frame had it, beside its GpuInstance (motion.glsl's
 // InstanceMotion).
 struct GpuInstanceMotion

@@ -30,19 +30,20 @@ costs is in [rendering](../../../rendering.md#water).
 
 ## The budget
 
-At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **The levels are not measured there yet.** By their
-[times on the RTX 5070 Ti](../../../rendering.md#water), the faster card, neither level meets its marks. The opaque copy's smaller levels, which water never reads, are 0.04 ms of it, and a search for the bed that stops where it has met it saves 0.01 to 0.03.
+At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **Neither level meets them:** 1.11 and 1.90 over the whole view,
+and 0.85 and 1.61 from the shore (2026-12-31). Since then the opaque copy, 0.15 of each, is made only where water is and with no smaller levels, and the search for the bed stops where it has met it: 0.06 to 0.07 ms less on the
+[RTX 5070 Ti](../../../rendering.md#water).
 
 ## What remains
 
-- **The levels' timings on the RTX 5060 Ti.**
+- **The levels' timings on the RTX 5060 Ti** since the copy was cut down.
 - **Everyday, a soft mottling** under the far bank, some 8 pixels across and a few grey levels, from the rays at half size. Averaging far rays over twice as many up and down took it down by a quarter and cost 0.03 ms: left as it is.
 - **How much it reflects:** far off the tower's mirror is 6 to 27% paler than by 32 rays a pixel, which the engine's term for rough surfaces may be the cause of; not shown by a test.
 - **Waves that rise,** to a sea's swell: vertices moved, each one's place last frame given with it for the motion. A river's flow.
 - **The view into the water by a ray,** at its best. Now what is seen there is found by the depth on the screen, which has no bed behind a thing wider
   than 0.75 m, none past the frame's edge, and leaves a ragged edge by a post's sides.
 - **Seen from close to the surface** the edges of what is bent leave fine lines for a few frames, since temporal anti-aliasing does not know how they moved.
-- **A lake in pieces,** or bounds closer than a ball: beside one, with none in view, the copy still costs 0.08 ms.
+- **A lake in pieces,** or bounds closer than a ball: beside one, with none in view, its passes still take 0.06 ms, most of it the waves' tiles.
 - **The shore:** foam, and wet ground.
 - **In what else sees it:** no ray hits the water, so a mirror shows the bed without it.
 - **Below it** is [fog](../../00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md) of another colour, with the

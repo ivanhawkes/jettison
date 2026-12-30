@@ -220,6 +220,10 @@ constexpr std::uint32_t kLaidProbesBinding = 46;
 // And what the laid-rays pass leaves the refractive draws that read it (water.frag), two images.
 constexpr std::uint32_t kLaidRaysBinding = 51;
 
+// How many pixels past what water covers its copy of the opaque surfaces goes, for the jitter and for a
+// lake whose mesh ends short of its shore.
+constexpr int kCopiedBeside = 64;
+
 // Water's waves (WaterTiles).
 constexpr std::uint32_t kWaterTilesBinding = 53;
 
@@ -4936,11 +4940,42 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 	// A refractive draw among them puts the frame on the plan with the opaque copy.
 	m_pView->frameRefraction = false;
 	m_pView->frameLaidRays = false;
-	const auto count = [&](const MaterialBinding &material)
+	m_pView->opaqueCopyLeveled = false;
+	const glm::vec2 viewport{
+	    static_cast<float>(m_pView->targets.extent.width),
+	    static_cast<float>(m_pView->targets.extent.height)};
+	glm::vec4 area{viewport, 0.0f, 0.0f};
+	const auto count = [&](const MaterialBinding &material, const DrawBatch &batch)
 	{
-		m_pView->frameRefraction = m_pView->frameRefraction || material.refractive;
 		m_pView->frameLaidRays = m_pView->frameLaidRays ||
 		                         (!m_fineWater && VkPipeline{material.laidPipeline} != VK_NULL_HANDLE);
+		if (!material.refractive)
+			return;
+		m_pView->frameRefraction = true;
+		if (!material.waves)
+		{
+			m_pView->opaqueCopyLeveled = true;
+			area = {0.0f, 0.0f, viewport};
+			return;
+		}
+
+		// Water reads what is seen under it, sharp, and that is behind some of it.
+		const glm::mat4 toClip =
+		    m_pView->frameView.projection *
+		    glm::mat4_cast(glm::quat{glm::conjugate(m_pView->frameView.camera.orientation)});
+		for (std::uint32_t index = 0; index < batch.instanceCount; ++index)
+		{
+			const SceneDrawCommand &draw =
+			    draws[m_pView->instanceDraws[batch.firstInstance + index] & ~kOutgoingLevel];
+			const glm::vec4 on = ScreenBounds(
+			    toClip * draw.renderTransform, draw.model->m_bounds.center, draw.model->m_halfSize,
+			    viewport);
+			if (on.x >= on.z || on.y >= on.w)
+				continue;
+			area = {
+			    glm::min(glm::vec2{area}, glm::vec2{on}),
+			    glm::max(glm::vec2{area.z, area.w}, glm::vec2{on.z, on.w})};
+		}
 	};
 	for (const SortedBatch &sorted : m_pView->transparentBatches)
 	{
@@ -4949,14 +4984,20 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 		const BatchKey &key = sorted.batch.key;
 		if (key.material != nullptr)
 		{
-			count(*static_cast<const MaterialBinding *>(key.material));
+			count(*static_cast<const MaterialBinding *>(key.material), sorted.batch);
 			continue;
 		}
 		const ModelLod &lod = key.model->m_lods[key.lod];
 		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
-			count(m_pMaterials->Ensure(
-			    *key.model, key.model->MaterialPrimitive(lod.firstPrimitive + index)));
+			count(
+			    m_pMaterials->Ensure(
+			        *key.model, key.model->MaterialPrimitive(lod.firstPrimitive + index)),
+			    sorted.batch);
 	}
+	m_pView->opaqueCopyArea = {
+	    glm::max(glm::ivec2{glm::floor(glm::vec2{area})} - kCopiedBeside, glm::ivec2{0}),
+	    glm::min(
+	        glm::ivec2{glm::ceil(glm::vec2{area.z, area.w})} + kCopiedBeside, glm::ivec2{viewport})};
 	if (m_pView->frameRefraction)
 		EnsureOpaqueCopy(frame);
 
@@ -7916,13 +7957,21 @@ void Renderer::RecordOverOpaque(
 void Renderer::RecordOpaqueCopy(VkCommandBuffer commandBuffer) const
 {
 	const VkImage copy = m_pView->targets.opaqueCopy.handle;
-	VkImageCopy whole{};
-	whole.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-	whole.dstSubresource = whole.srcSubresource;
-	whole.extent = {m_pView->targets.extent.width, m_pView->targets.extent.height, 1};
+	const glm::ivec4 &area = m_pView->opaqueCopyArea;
+	if (area.x >= area.z || area.y >= area.w)
+		return;
+	VkImageCopy read{};
+	read.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	read.srcOffset = {area.x, area.y, 0};
+	read.dstSubresource = read.srcSubresource;
+	read.dstOffset = read.srcOffset;
+	read.extent = {
+	    static_cast<std::uint32_t>(area.z - area.x), static_cast<std::uint32_t>(area.w - area.y), 1};
 	vkCmdCopyImage(
 	    commandBuffer, m_pView->targets.sceneColour.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy,
-	    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
+	    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &read);
+	if (!m_pView->opaqueCopyLeveled)
+		return;
 
 	// Each level is filtered from the one above, which is read once it is written; then the levels
 	// read go back to the layout the pass list has the image in after a transfer write.
