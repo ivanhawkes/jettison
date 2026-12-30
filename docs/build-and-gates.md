@@ -647,7 +647,8 @@ fetched dependencies, most of the build, are cached too. A new worktree starts w
 - A tree with debug information also hashes its build directory (ccache's `hash_dir`), so each
   object's recorded source paths stay true to its tree: Debug trees share within a worktree, Release
   across them.
-- `CCACHE_MAXSIZE` is 10 GB; four trees' objects were about 1.2 GB before compression.
+- `CCACHE_DIR` is the engine's own, `~/.cache/ccache-jettison`, and `CCACHE_MAXSIZE` 50 GB. At 10 GB, shared with
+  the games, five lanes had 28% of their compiles from it (2026-12-30).
 
 `compile_commands.json` leaves the launcher out, so clang-tidy and clangd see the compiler's own
 command.
