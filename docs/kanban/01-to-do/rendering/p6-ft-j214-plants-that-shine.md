@@ -1,6 +1,6 @@
 ---
 title: 'Plants that shine'
-description: 'Sun and sky mirrored by leaves and grass, so that a wood has highlights to see'
+description: 'Highlights on leaves and grass'
 date: '2026-12-31'
 author: Ivan Hawkes
 params:
