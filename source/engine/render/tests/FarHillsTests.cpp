@@ -131,13 +131,17 @@ class PlainStage : public Stage
 		scene.Registry().get<Scene::CameraComponent>(camera).position = {0.0, kUp, 0.0};
 		PlaceBox(box, {0.0, -10.0, 0.0}, {6000.0, 10.0, 6000.0});
 		PlaceBox(scene.Registry().create(), {0.0, 200.0, -kTowerAway - 50.0}, {50.0, 200.0, 50.0});
-		const entt::entity sun = scene.Registry().create();
-		constexpr double kDistance = 1.0e11;
+		sun = scene.Registry().create();
 		scene.Registry().emplace<Scene::SunComponent>(sun);
 		scene.Registry().emplace<Scene::PlacementComponent>(
 		    sun, Scene::PlacementComponent{.radius = kDistance * kSunRadius});
-		scene.Registry().emplace<Scene::WorldTransformComponent>(sun).matrix =
-		    glm::translate(glm::dmat4{1.0}, TowardsSun(kTurn) * kDistance);
+		PlaceSun(kSunTangent);
+	}
+
+	void PlaceSun(double tangent)
+	{
+		scene.Registry().emplace_or_replace<Scene::WorldTransformComponent>(
+		    sun, glm::translate(glm::dmat4{1.0}, TowardsSun(kTurn, tangent) * kDistance));
 	}
 
 	void PlaceBox(entt::entity entity, const glm::dvec3 &at, const glm::dvec3 &half)
@@ -184,8 +188,10 @@ class PlainStage : public Stage
 
 	// Of 0.8 to the right and 0.6 behind.
 	static constexpr double kTurn = 0.6435;
+	static constexpr double kDistance = 1.0e11;
 
 	entt::entity ground{entt::null};
+	entt::entity sun{entt::null};
 };
 } // namespace
 
@@ -373,4 +379,30 @@ TEST_CASE(
 		CHECK(PlainStage::OnFloor(alone, 900.0) == (rays ? 0 : 255));
 		CHECK(PlainStage::OnFloor(alone, 3500.0) == 255);
 	}
+}
+
+
+TEST_CASE("Views: as the sun sinks, a far hill's shadow comes over a place evenly and not at once")
+{
+	PlainStage stage{true};
+	if (!stage.pRenderer)
+		return;
+	stage.Frames(4);
+	stage.Ridge(4800.0, 450.0f);
+	stage.PlaceSun(0.08);
+	CHECK(PlainStage::OnFloor(stage.Shot(), 3000.0) == 255);
+
+	// Some 200 m over the floor, once it has gone to the next map in 12 frames.
+	stage.PlaceSun(kSunTangent);
+	int between = 0;
+	int last = 255;
+	for (int frame = 0; frame < 40; ++frame)
+	{
+		const int lit = PlainStage::OnFloor(stage.Shot(), 3000.0);
+		CHECK(lit <= last);
+		between += lit > 0 && lit < 255;
+		last = lit;
+	}
+	CHECK(last == 0);
+	CHECK(between >= 10);
 }

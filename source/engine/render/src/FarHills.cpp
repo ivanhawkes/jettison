@@ -19,7 +19,7 @@ using namespace glm;
 
 namespace
 {
-// How many rows are made in a frame: a field of 8 km in 16, some 0.03 ms each.
+// How many rows are made in a frame: a field of 8 km in 16, some 0.1 ms each.
 constexpr std::uint32_t kRowsAFrame = 32;
 
 // How many squares off a hill is at least that shades one: the ground nearer is its own slope, which

@@ -9,18 +9,13 @@
 // Two turns of it, x: the height the shadow reaches, y: how far off its hill is, each a share of the most.
 layout(set = 0, binding = 50) uniform sampler2DArray farHillsMap;
 
-// All of it where there is no such hill, and where what is nearer has shadows of its own: rays meet all that
-// is about the camera and the cascades hold whatever is towards the sun of what they reach.
-float SunPastHills(vec3 renderPosition)
+// By one of the two, whose light is mixed and not its height: a place no hill shades has the height of the
+// ground beside it, just under its own, so a mean of that and a shadow's far above would be over the place
+// at once, and the shadow's edge would hurry and then wait.
+float SunPastHillsOf(vec3 renderPosition, vec2 uv, float layer)
 {
-	vec4 corner = frame.farHills[0];
-	if (corner.w == 0.0)
-		return 1.0;
 	vec4 map = frame.farHills[1];
-	vec2 uv = (renderPosition.xz - corner.xz) * corner.w;
-	vec2 shadow = textureLod(farHillsMap, vec3(uv, map.z), 0.0).rg;
-	if (map.w < 1.0)
-		shadow = mix(textureLod(farHillsMap, vec3(uv, 1.0 - map.z), 0.0).rg, shadow, map.w);
+	vec2 shadow = textureLod(farHillsMap, vec3(uv, layer), 0.0).rg;
 	float way = shadow.g * map.y;
 #ifdef RAY_QUERY
 	float reach = float(kShadowRayRange);
@@ -31,7 +26,23 @@ float SunPastHills(vec3 renderPosition)
 	// None of the cascades in a frame without them.
 	float share = FarHillsShare(length(renderPosition), max(frame.shadowSplits.w, 1.0));
 #endif
-	return mix(1.0, SunOverHill(renderPosition.y - corner.y - shadow.r * map.x, way, frame.sunDisc.y), share);
+	float above = renderPosition.y - frame.farHills[0].y - shadow.r * map.x;
+	return mix(1.0, SunOverHill(above, way, frame.sunDisc.y), share);
+}
+
+// All of it where there is no such hill, and where what is nearer has shadows of its own: rays meet all that
+// is about the camera and the cascades hold whatever is towards the sun of what they reach.
+float SunPastHills(vec3 renderPosition)
+{
+	vec4 corner = frame.farHills[0];
+	if (corner.w == 0.0)
+		return 1.0;
+	vec4 map = frame.farHills[1];
+	vec2 uv = (renderPosition.xz - corner.xz) * corner.w;
+	float light = SunPastHillsOf(renderPosition, uv, map.z);
+	if (map.w < 1.0)
+		light = mix(SunPastHillsOf(renderPosition, uv, 1.0 - map.z), light, map.w);
+	return light;
 }
 
 #endif

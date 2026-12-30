@@ -867,7 +867,7 @@ in shadow and how far off the hill is that throws it, as The Witcher 3 and Red D
   letting it fall as the sun is high. So a square costs the same however low the sun is, where marching from each would cost by the length of the shadows,
   and nothing blurs on its way, as it would if each square asked the one before it.
 - **As the sun moves** 32 rows are made a frame on the CPU, some 0.1 ms, so a field of 8 km is made anew in 16 frames, and what is drawn goes evenly from the last whole
-  map to the next, over as many again. Each is made for where the sun will be when it is drawn alone, so the shadow keeps with the sun and does not
+  map to the next, over as many again: from the light by one to the light by the other, for between their heights a shadow's edge hurries and then waits. Each is made for where the sun will be when it is drawn alone, so the shadow keeps with the sun and does not
   step. A sun that turns by three degrees at once has the whole map in that frame; one that stands still costs nothing, nor does one that has moved by less
   than a hundredth of its disc.
 - **Nothing is looked up,** and the frame is the same to the byte, in a scene with no terrain; under a sun high enough that no hill shades another; and where all of the terrain is
