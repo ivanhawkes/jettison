@@ -17,11 +17,13 @@
 #include <vector>
 
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/profile/FrameEvents.h>
 #include <jettison/render/FontFile.h>
 #include <jettison/render/Overlay.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "DocumentElements.h"
 #include "UiLog.h"
 #include "UiState.h"
 
@@ -167,6 +169,37 @@ void LayOut(Detail::Surface &surface)
 	surface.pContext->Update();
 	surface.overlay.Clear();
 	surface.pContext->Render();
+}
+
+
+// As UiSystem::ShownDocuments names it.
+std::string NameOf(const std::vector<Detail::DocumentSlot> &documents, const Detail::DocumentSlot &slot)
+{
+	std::size_t place = 1;
+	for (const Detail::DocumentSlot &before : documents)
+	{
+		if (&before == &slot)
+			break;
+		place += before.path == slot.path ? 1 : 0;
+	}
+	return place == 1 ? slot.path : std::format("{}#{}", slot.path, place);
+}
+
+
+Rml::ElementDocument &Shown(const std::vector<Detail::DocumentSlot> &documents, std::string_view name)
+{
+	std::vector<std::string> shown;
+	for (const Detail::DocumentSlot &slot : documents)
+	{
+		if (slot.pDocument == nullptr || !slot.pDocument->IsVisible())
+			continue;
+		shown.push_back(NameOf(documents, slot));
+		if (shown.back() == name)
+			return *slot.pDocument;
+	}
+	throw std::invalid_argument{std::format(
+	    "the document '{}' is not shown: {}", name,
+	    shown.empty() ? "none is" : "there is " + Core::Join(shown, ", "))};
 }
 } // namespace
 
@@ -554,6 +587,32 @@ std::size_t UiSystem::OpenDocuments() const
 	for (const Detail::DocumentSlot &slot : m_pState->documents)
 		open += slot.pDocument != nullptr ? 1 : 0;
 	return open;
+}
+
+
+std::vector<std::string> UiSystem::ShownDocuments() const
+{
+	std::vector<std::string> shown;
+	for (const Detail::DocumentSlot &slot : m_pState->documents)
+		if (slot.pDocument != nullptr && slot.pDocument->IsVisible())
+			shown.push_back(NameOf(m_pState->documents, slot));
+	return shown;
+}
+
+
+std::vector<ElementInfo> UiSystem::Elements(std::string_view document) const
+{
+	return Detail::TellElements(Shown(m_pState->documents, document));
+}
+
+
+ElementInfo UiSystem::Press(std::string_view document, std::string_view element)
+{
+	Rml::ElementDocument &shown = Shown(m_pState->documents, document);
+	if (shown.GetContext() != m_pState->frame.pContext)
+		throw std::invalid_argument{
+		    std::format("'{}' is on a screen in the world, which no mouse reaches", document)};
+	return Detail::PressElement(shown, element);
 }
 
 

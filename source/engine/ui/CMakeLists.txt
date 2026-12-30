@@ -21,6 +21,8 @@ jettison_add_module(ui
 		include/jettison/ui/UiSystem.h
 	SOURCES
 		src/DataModel.cpp
+		src/DocumentElements.cpp
+		src/DocumentElements.h
 		src/InputNames.cpp
 		src/KeyElement.cpp
 		src/KeyElement.h
@@ -34,6 +36,7 @@ jettison_add_module(ui
 		src/UiSystem.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
+		tests/ElementsTests.cpp
 		tests/InputNamesTests.cpp
 		tests/ScreenTests.cpp
 		tests/StringTableTests.cpp

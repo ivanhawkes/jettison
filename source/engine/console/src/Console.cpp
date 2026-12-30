@@ -340,6 +340,15 @@ std::vector<ConsoleLine> Console::Lines() const
 }
 
 
+NumberedLines Console::LinesFrom(std::uint64_t number) const
+{
+	const std::scoped_lock lock{m_linesMutex};
+	const std::uint64_t oldest = m_linesAdded - m_lines.size();
+	const std::uint64_t first = std::clamp(number, oldest, m_linesAdded);
+	return {first, {m_lines.begin() + static_cast<std::ptrdiff_t>(first - oldest), m_lines.end()}};
+}
+
+
 std::uint64_t Console::ErrorsPrinted() const
 {
 	const std::scoped_lock lock{m_linesMutex};
@@ -365,9 +374,7 @@ std::vector<ConsoleLine> Console::Ask(std::string_view line)
 	// Past the echo, which is the first line it adds.
 	const std::uint64_t before = added() + 1;
 	Execute(line);
-	const std::scoped_lock lock{m_linesMutex};
-	const std::uint64_t since = std::min<std::uint64_t>(m_linesAdded - before, m_lines.size());
-	return {m_lines.end() - static_cast<std::ptrdiff_t>(since), m_lines.end()};
+	return LinesFrom(before).lines;
 }
 
 

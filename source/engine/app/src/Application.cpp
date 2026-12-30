@@ -77,6 +77,7 @@
 
 #include "RunLog.h"
 #include "Saves.h"
+#include "TellCommands.h"
 #include <jettison/app/Fonts.h>
 #include <jettison/app/Footing.h>
 #include <jettison/app/Game.h>
@@ -1036,6 +1037,18 @@ Application::Application(
 	    "Sends a limb its control file names, of the scene's entity of that id, to a point in its "
 	    "model's space, in metres, or lets it go: reach <entity> <limb> <x> <y> <z> | off",
 	    [this](Console::Console &, std::span<const std::string> arguments) { SetReach(arguments); });
+
+	AddTellCommands(
+	    m_console,
+	    [this]
+	    {
+		    return Now{
+		        .scene = SceneName(),
+		        .step = World().Clock().Step(),
+		        .paused = Paused(),
+		        .documents = m_pUi ? m_pUi->ShownDocuments() : std::vector<std::string>{}};
+	    },
+	    [this] { return m_pUi.get(); });
 
 	DevTools::RegisterThemeTypes();
 
@@ -2239,9 +2252,15 @@ void Application::DeliverCues(const entt::registry &registry)
 
 PadLevels Application::ShakePads(double seconds, bool focused)
 {
-	if (!focused || m_stoodSeconds > kPausedSeconds)
+	if (!focused || Paused())
 		m_rumble->Stop();
 	return m_rumble->Update(seconds, m_display ? m_display->Rumble() : 1.0f);
+}
+
+
+bool Application::Paused() const
+{
+	return m_stoodSeconds > kPausedSeconds;
 }
 
 
@@ -2944,10 +2963,8 @@ void Application::ReportBenchmark() const
 	    "Rays: {} instances, {} left out for the budget; {} structures built, {} refitted; the models' "
 	    "{} bytes, the deformed draws' {} bytes, the top level's {} bytes\n"
 	    "Textures {} bytes of a budget of {}",
-	    m_arguments.scenePath.empty() ? std::string{m_pGame->DefaultScene()}
-	                                  : m_arguments.scenePath.filename().string(),
-	    m_deviceName, m_frameWidth, m_frameHeight, m_arguments.benchmarkFrames, kBenchmarkWarmUp,
-	    m_measuredFrames,
+	    SceneName(), m_deviceName, m_frameWidth, m_frameHeight, m_arguments.benchmarkFrames,
+	    kBenchmarkWarmUp, m_measuredFrames,
 	    !m_benchmarkAmbientOcclusion ? "off"
 	    : stats.rayOcclusion         ? "by rays"
 	                                 : "by the screen's depth",
@@ -3054,6 +3071,13 @@ void Application::PollInput()
 			RequestClose();
 	}
 	SyncContexts();
+}
+
+
+std::string Application::SceneName() const
+{
+	return m_arguments.scenePath.empty() ? std::string{m_pGame->DefaultScene()}
+	                                     : m_arguments.scenePath.filename().string();
 }
 
 

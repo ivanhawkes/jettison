@@ -377,6 +377,36 @@ model_server.main("small", INSTRUCTIONS, TOOLS, "the player is to start small wi
 - **Few tools, and not one a command.** `command_tool` sends those of a list by name, and nothing else. Nothing that quits, writes a
   file by a path or deletes is to be on it.
 - **The list holds the model and nobody else,** as any program of the user's can reach the socket.
+- **Any game's panels are had by four commands** that are there already, below, so a game's own tools are for what is its own.
+
+### What every game can tell
+
+`app.now`, `ui.elements`, `ui.press` and `console.log` are the shell's (`app/src/TellCommands.cpp`), so a model knows where any game is
+and works its panels with no picture. Each prints one object of JSON on one line, for `Game.tell`:
+
+```
+app.now                              {"scene": "scene/main.yaml", "step": 59, "paused": false, "documents": ["ui/settings.rml"]}
+ui.elements ui/settings.rml          {"document": "ui/settings.rml", "elements": [{"name": "latte", "kind": "button", "text": "Latte", "enabled": true}, ...
+ui.press ui/settings.rml latte       {"name": "latte", "kind": "button", "text": "Latte", "enabled": true}
+console.log 56                       {"next": 61, "dropped": 0, "lines": [{"number": 58, "severity": "warning", "category": "ui", "text": "...
+```
+
+- **An element is told** if it has words, or is there to be pressed or set: its tag or an input's type, all the text in it, a control's
+  `value`, whether it is `enabled` if a press does something to it, and `chosen` where it is marked so. What is hidden is left out, and
+  what is scrolled out of sight is not. A password's value is never told.
+- **Its name is its id.** One with no id, as in most repeated rows, is named by the way to it from the nearest it is in that has one:
+  `rows/div[3]/button[1]` is the first button of the third row of `rows`. A number in the list told would be shorter, and would move
+  whenever anything before it in the document came or went; this moves only with its own rows. It is a place, as a game's own
+  `buy-2` is, and not what is in it, so a model asks again once the rows change, and `ui.press` tells the text of what it pressed.
+- **A press is a click,** and is refused, with the reason, for what is hidden or disabled, or does nothing when it is pressed. A
+  select opens at one, and its options are told from the next frame on. A field is not typed into nor a slider moved. What a panel
+  in front covers is pressed all the same.
+- **A press does whatever the button does,** quitting, spending and deleting too, so a game that gives a model `ui.press` gives it
+  every panel that can be shown.
+- **A document on a [screen in the world](rendering.md#a-screen-in-the-world)** is told as the frame's are, and not pressed, as no
+  mouse reaches it.
+- **The log is told from a line on,** by the number that the answer before gave as `next`. `dropped` is how many of the console's lines
+  since then it keeps no more, of its last 2,000: the log's and what commands printed, which has numbers too and is not told.
 
 ### Keys
 
@@ -386,11 +416,17 @@ The shell's actions, their keys and how a game or its player changes them are in
 ### The console
 
 The [console](ui.md#the-console) captures the log from the shell's construction, so start-up's
-messages are in it. A game adds its own commands in `Game::AddCommands`. The shell's own:
+messages are in it. A game adds its own commands in `Game::AddCommands`, by plain names. A name taken
+twice stops the game as it starts, so a new command of the engine's has its module's name before a
+dot, as `ui.press` has. The shell's own:
 
 | Command | What it does |
 | --- | --- |
 | `quit` | Ends the run |
+| `app.now` | Tells the scene, the world's step, whether it is paused and the UI documents shown ([what every game can tell](#what-every-game-can-tell)) |
+| `ui.elements <document>` | Tells what there is to read and to use in a document that is shown |
+| `ui.press <document> <element>` | Clicks an element, by the name `ui.elements` gives it |
+| `console.log [number]` | Tells the log from a line on, or all that is kept of it |
 | `save [name]`, `load [name]` | Saves or loads by name, `quicksave` by default ([persistence](persistence.md#saving-in-the-shell)) |
 | `saves [on or off]` | Lists the saves, or shows or hides their screen |
 | `hash` | Logs the world's [state hash](glossary.md#state-hash) and its step: two runs of one command stream compare, as one-thread and `--parallel-systems` runs do |
@@ -638,7 +674,7 @@ be is in [history](history.md).
 
 | Module or tool | Key files |
 | --- | --- |
-| `app` (`source/engine/app`) | `app/RenderApplication.h` (the entry point), `app/Game.h` (`Game`, `Shell`, `kLocalPlayer`, `PickSpace`, `OrbitTarget`), `app/AppArguments.h`, `app/Mounts.h`, `app/SmokeSequence.h`; `app/DisplaySettings.h`; private `src/Application.h`, `src/DisplayControl.h`, `src/FramePacer.h`, `src/PadMotors.h`, `src/Settings.h`, `src/Saves.h` |
+| `app` (`source/engine/app`) | `app/RenderApplication.h` (the entry point), `app/Game.h` (`Game`, `Shell`, `kLocalPlayer`, `PickSpace`, `OrbitTarget`), `app/AppArguments.h`, `app/Mounts.h`, `app/SmokeSequence.h`; `app/DisplaySettings.h`; private `src/Application.h`, `src/DisplayControl.h`, `src/FramePacer.h`, `src/PadMotors.h`, `src/Settings.h`, `src/Saves.h`, `src/TellCommands.h` |
 | The packer | `source/tools/pack/main.cpp`, `vfs/Pack.h` ([files, packs and mods](files-and-mods.md#packs)) |
 | The render test | `source/test/main.cpp`, `source/test/CMakeLists.txt`, `scripts/smoke-test.sh`, `scripts/capture.sh` |
 | Build functions | `source/CMakeLists.txt`: `jettison_use_shared_assets`, `jettison_add_assets`, `jettison_use_content`, `jettison_add_pack`, `jettison_add_script` |

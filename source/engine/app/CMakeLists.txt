@@ -23,6 +23,7 @@ jettison_add_module(app
 		resource
 		scene
 		script
+		serialise
 		sim
 		time
 		ui
@@ -77,6 +78,8 @@ jettison_add_module(app
 		src/StepThread.h
 		src/SubtitlesScreen.cpp
 		src/SubtitlesScreen.h
+		src/TellCommands.cpp
+		src/TellCommands.h
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AppArgumentsTests.cpp
@@ -97,6 +100,7 @@ jettison_add_module(app
 		tests/SettingsTests.cpp
 		tests/SmokeSequenceTests.cpp
 		tests/SubtitlesScreenTests.cpp
+		tests/TellCommandsTests.cpp
 	PRIVATE_LIBRARIES
 		glfw
 )

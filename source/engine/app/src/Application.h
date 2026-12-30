@@ -175,6 +175,9 @@ class Application final : private Shell
 	// Loads the scene, then the game's hook (Game::SceneLoaded).
 	void LoadScene();
 
+	// The scene the run has: the content's by its path, or the name of --scene's file.
+	std::string SceneName() const;
+
 	// The scene's set of sound ranks is the level's, and what was asked for over the last one's goes.
 	void TakeLevelRanks();
 
@@ -207,6 +210,9 @@ class Application final : private Shell
 	// What the gamepads' motors are to do this frame, of so many seconds: nothing, and every shake
 	// over, while the window has not the focus or the world stands still.
 	PadLevels ShakePads(double seconds, bool focused);
+
+	// Whether the world has stood still for longer than a frame may wait for it.
+	bool Paused() const;
 
 	// Has each cue a scene's emitters burst on listened for, from the first frame one names it.
 	void HearForEmitters(const entt::registry &registry);

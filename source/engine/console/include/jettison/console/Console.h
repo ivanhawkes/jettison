@@ -35,6 +35,14 @@ struct ConsoleLine
 	std::string text;
 };
 
+// Lines in the order they were added, each numbered from 0 as it was.
+struct NumberedLines
+{
+	// The first's number, or the next to be added's where there are none.
+	std::uint64_t first{0};
+	std::vector<ConsoleLine> lines;
+};
+
 // Where Up and Down have got to in a console's history.
 struct HistoryWalk
 {
@@ -98,6 +106,10 @@ class Console
 
 	// A copy, since the log capture may be adding to them.
 	std::vector<ConsoleLine> Lines() const;
+
+	// The lines from that number on. They begin at a greater one where some were dropped or cleared,
+	// and at a lesser only where that line is yet to come.
+	NumberedLines LinesFrom(std::uint64_t number) const;
 
 	// Every error printed, those since dropped or cleared included, and the newest one's text: what
 	// a line printed is told by these, however many lines it printed after its error.

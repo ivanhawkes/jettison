@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,6 +44,31 @@ namespace Detail
 {
 class UiState;
 }
+
+// An element of a document that a person could read or use, for a program with no picture of it
+// (UiSystem::Elements).
+struct ElementInfo
+{
+	// Its id. For one with none, or with one that an element before it has, the way to it from the
+	// nearest it is in that has a name of its own, counted from 1 among those of its tag:
+	// rows/tr[3]/td[2]/button[1].
+	std::string name;
+
+	// Its tag, or an input's type.
+	std::string kind;
+
+	// All that is written in it, with a space between its parts.
+	std::string text;
+
+	// A control's, on or off for a box to tick. A password's is never told.
+	std::optional<std::string> value;
+
+	// Whether a press does something now, for what is made to be pressed.
+	std::optional<bool> enabled;
+
+	// Set where it is marked as the one in use of several (base.rcss's button.chosen).
+	std::optional<bool> chosen;
+};
 
 // The desktop's clipboard, which a focused text field's Ctrl+V reads and Ctrl+C and Ctrl+X write, so a
 // player pastes a key or a token from elsewhere. Called on the main thread.
@@ -160,6 +186,22 @@ class UiSystem
 	bool IsShown(DocumentHandle document) const;
 
 	std::size_t OpenDocuments() const;
+
+	// The documents shown, on the frame and on the screens, by their paths; where others opened at the
+	// same path are before it, one has #2, #3 and so on after its own.
+	std::vector<std::string> ShownDocuments() const;
+
+	// What a person could read or use of a shown document, by its name in ShownDocuments, as the last
+	// Update left it; what is reached by scrolling too. Text in one that is told is told with it, and
+	// apart only where it has an id or is pressed or set by itself. Throws std::invalid_argument for a
+	// document that is not shown.
+	std::vector<ElementInfo> Elements(std::string_view document) const;
+
+	// Clicks an element of a document of the frame's by those names, as the mouse would, and gives what
+	// it was. Throws std::invalid_argument, saying why, for one a player could not press: there is
+	// none, it is hidden or disabled, the mouse passes through it, or no RML has it or one it is in do
+	// something (data-event-click, onclick, a button or a box to tick).
+	ElementInfo Press(std::string_view document, std::string_view element);
 
 	// The frame's size in pixels, and how many pixels a density-independent pixel (dp) is.
 	void SetSize(int width, int height, float pixelsPerDp = 1.0f);

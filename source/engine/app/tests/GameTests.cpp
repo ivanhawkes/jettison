@@ -112,6 +112,13 @@ struct ApplicationProbe
 	}
 
 
+	// The last thing the console says to the line.
+	static std::string Ask(Application &shell, std::string_view line)
+	{
+		return shell.m_console.Ask(line).back().text;
+	}
+
+
 	// The run's end, as the frame loop ends it.
 	static void FinishRun(Application &shell)
 	{
@@ -2165,6 +2172,8 @@ TEST_CASE(
 		paced = 0.0;
 		App::ApplicationProbe::SimulationFrame(shell, 0.25);
 		CHECK(App::ApplicationProbe::FinishedWorld(shell).Clock().Step() == 6);
+		const std::string now = App::ApplicationProbe::Ask(shell, "app.now");
+		CHECK(now.ends_with(R"("step": 6, "paused": true, "documents": []})"));
 		paced = 1.5;
 		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
 		paced = 0.0;
@@ -2172,6 +2181,9 @@ TEST_CASE(
 		CHECK(App::ApplicationProbe::Stepper(shell).Current().step == 7);
 		CHECK(App::ApplicationProbe::Stepper(shell).Alpha() == doctest::Approx(0.5));
 		CHECK(stepped == 7);
+		CHECK(
+		    App::ApplicationProbe::Ask(shell, "app.now").find(R"("paused": false)") !=
+		    std::string::npos);
 
 		// Given back, the session's world steps on from where it was at the shell's pace, and the
 		// predicted world is let go, its steps kept by its predictor to go back to.

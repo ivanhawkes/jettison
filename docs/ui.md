@@ -632,7 +632,8 @@ arguments as RmlUi's own values (`Rml::VariantList`), read with `Rml::Variant::G
 `UiSystem::Update` runs once a frame in the presentation phase: it applies the models' changes,
 lays the documents out, and draws them into the overlay, which it clears first.
 `UiSystem::ElementText` and `UiSystem::Click` read and press an element by id, which is how the
-tests and the smoke sequence drive a screen.
+tests and the smoke sequence drive a screen. `UiSystem::Elements` and `UiSystem::Press` are for a program that knows
+nothing of the document ([what every game can tell](app-shell.md#what-every-game-can-tell)).
 
 ### Reloading and the debugger
 

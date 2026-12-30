@@ -357,3 +357,23 @@ TEST_CASE("Console: a line asked gives what it printed and no more, dropped line
 	CHECK(asked("nonsense").size() == 1);
 	CHECK(asked("").empty());
 }
+
+
+TEST_CASE("Console: a line keeps its number, and those from one on are given past a drop or a clear")
+{
+	Console console{3};
+	for (const char *text : {"zero", "one", "two", "three"})
+		console.Print(text);
+	CHECK(console.LinesFrom(2).first == 2);
+	CHECK(console.LinesFrom(2).lines.front().text == "two");
+	CHECK(console.LinesFrom(0).first == 1);
+	CHECK(console.LinesFrom(0).lines.size() == 3);
+	CHECK(console.LinesFrom(4).first == 4);
+	CHECK(console.LinesFrom(4).lines.empty());
+	CHECK(console.LinesFrom(9).first == 4);
+
+	console.Clear();
+	console.Print("four");
+	CHECK(console.LinesFrom(2).first == 4);
+	CHECK(console.LinesFrom(2).lines.front().text == "four");
+}
