@@ -3129,7 +3129,7 @@ layers:
 	    [&](const Cues::Cue &cue)
 	    {
 		    CHECK(cue.entity == tube);
-		    const double *const pAge = cue.Get<double>(Scene::kCueAge);
+		    const auto *const pAge = cue.Get<double>(Scene::kCueAge);
 		    REQUIRE(pAge != nullptr);
 		    strikes.push_back(*pAge);
 	    });

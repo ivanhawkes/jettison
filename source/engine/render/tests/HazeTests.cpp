@@ -535,10 +535,6 @@ TEST_CASE(
 	constexpr float kLux = 10'000.0f;
 	const glm::dvec3 toSun = glm::normalize(glm::dvec3{0.5, 1.0, 0.6});
 	const entt::entity sun = stage.Sun(toSun, kLux);
-	const std::string pane = stage.Material(
-	    "pane", "mesh\nparameters:\n  - {name: baseColor, value: [0, 0, 0, 0.5]}\n"
-	            "  - {name: alphaBlend, value: [1, 0, 0, 0]}\n"
-	            "  - {name: metallicRoughness, value: [0, 1, 0, 0]}\n");
 	const std::string clear = stage.Material(
 	    "clear", "mesh\nparameters:\n  - {name: baseColor, value: [1, 1, 1, 1]}\n"
 	             "  - {name: metallicRoughness, value: [0, 0, 0, 0]}\n"
@@ -575,8 +571,8 @@ TEST_CASE(
 		const glm::vec3 sent =
 		    mist.color +
 		    mist.albedo * (kLux * Glsl::HazePhase(float(glm::dot(glm::normalize(way), toSun))));
-		const float near = float(std::exp(-0.05 * glm::length(way) * ahead));
-		const float far = float(std::exp(-0.05 * glm::length(way) * wallAhead));
+		const auto near = float(std::exp(-0.05 * glm::length(way) * ahead));
+		const auto far = float(std::exp(-0.05 * glm::length(way) * wallAhead));
 		const glm::vec3 behind = sent * (1.0f - far) + 300.0f * far;
 		return (near * float(light) + sent * ((1.0f - near) * float(1.0 - share)) +
 		        behind * float(share)) /
@@ -857,7 +853,7 @@ TEST_CASE("Fog: its billows are as thick along a way as at each place of it, and
 		{
 			const float along =
 			    span.enters + (span.leaves - span.enters) * (float(step) + 0.5f) / kSteps;
-			const double here = double{Glsl::FogBillows(billows, at, goes, along, along)};
+			const auto here = double{Glsl::FogBillows(billows, at, goes, along, along)};
 			least = std::min(least, here);
 			most = std::max(most, here);
 			thickness += here * double{span.leaves - span.enters} / kSteps;

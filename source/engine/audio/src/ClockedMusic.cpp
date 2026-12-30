@@ -274,7 +274,7 @@ void ClockedMusic::Resample(double step, std::span<float> out)
 // From where the music will be when the first of what it now makes is heard.
 void ClockedMusic::StartStretching()
 {
-	const double heard = static_cast<double>(m_frame + m_behind.made);
+	const auto heard = static_cast<double>(m_frame + m_behind.made);
 	const MusicLine *pLine = LineAt(heard);
 	m_stretches = true;
 	m_ahead = pLine != nullptr ? pLine->At(heard) : m_at;
@@ -310,7 +310,7 @@ void ClockedMusic::HearStretched(std::span<float> out)
 void ClockedMusic::Stretch(std::span<float> out)
 {
 	const auto frames = static_cast<double>(out.size() / kMixChannels);
-	const double heard = static_cast<double>(m_frame + m_behind.made);
+	const auto heard = static_cast<double>(m_frame + m_behind.made);
 	const MusicLine *pLine = LineAt(heard);
 	const double off = pLine != nullptr ? pLine->At(heard) - m_ahead : 0.0;
 	const double hurried = std::clamp(off / (kTakenUpStretched * kRate), -kMostHurried, kMostHurried);
@@ -347,7 +347,7 @@ void ClockedMusic::Take(std::int64_t from, std::span<float> into)
 {
 	while (!into.empty())
 	{
-		std::int64_t frames = static_cast<std::int64_t>(into.size() / kMixChannels);
+		auto frames = static_cast<std::int64_t>(into.size() / kMixChannels);
 		const std::int64_t at = from >= 0 && m_loops ? from % m_length : from;
 		const bool within = at >= 0 && at < m_length;
 		if (at < 0)

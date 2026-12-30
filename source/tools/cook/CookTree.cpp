@@ -2824,6 +2824,7 @@ class TreeCook
 			        "and {}",
 			        name, laid.size(), landform.rules.size(), kMostTileMaterials, kMostLandformRules));
 		std::vector<GroundLayer> own;
+		own.reserve(laid.size());
 		for (const std::uint8_t material : laid)
 			own.push_back(layers[material]);
 		std::vector<std::string> weights;
@@ -3172,6 +3173,7 @@ class TreeCook
 		if (ground.materials.size() > kMostTileMaterials)
 		{
 			std::vector<std::string> names;
+			names.reserve(ground.materials.size());
 			for (const std::uint8_t material : ground.materials)
 				names.push_back(terrain.materials[material].material);
 			throw std::runtime_error(
@@ -3236,6 +3238,7 @@ class TreeCook
 		field->Open(ReadHoles(terrain, images));
 
 		std::vector<std::string> names;
+		names.reserve(terrain.materials.size());
 		for (const TerrainMaterial &material : terrain.materials)
 			names.push_back(material.material);
 		const auto paint = std::make_shared<const TerrainPaint>(
@@ -3565,6 +3568,7 @@ class TreeCook
 	    std::function<TileWeights()> cover, std::function<TextureLevel()> heights) const
 	{
 		std::vector<GroundLayer> own;
+		own.reserve(ground.materials.size());
 		for (const std::uint8_t layer : ground.materials)
 			own.push_back(layers[layer]);
 

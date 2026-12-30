@@ -40,7 +40,7 @@ bool Modes::Process(std::span<const float> in, std::span<float> out)
 	double loudest = 0.0;
 	for (std::size_t at = 0; at < out.size(); ++at)
 	{
-		const double heard = double{in[at]};
+		const auto heard = double{in[at]};
 		m_passed[0] += m_pass * (heard - m_passed[0]);
 		m_passed[1] += m_pass * (m_passed[0] - m_passed[1]);
 		const double change = heard - m_heard[1];

@@ -38,7 +38,6 @@
 #include <jettison/sim/Snapshot.h>
 #include <jettison/vfs/FileSystem.h>
 
-#include "Vehicles.h"
 #include "Wood.h"
 
 using namespace Jettison;

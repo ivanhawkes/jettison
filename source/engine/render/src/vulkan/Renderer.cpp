@@ -6554,6 +6554,7 @@ void Renderer::PrepareScreens(const Overlay &overlay)
 		    std::ranges::find(overlay.Draws(), id, &OverlayDraw::texture) != overlay.Draws().end())
 			m_seenScreens.push_back(m_pScreens->Element(texture.screen));
 	std::vector<const ViewState *> unseen;
+	unseen.reserve(m_otherViews.size());
 	for (const std::unique_ptr<ViewState> &pView : m_otherViews)
 		unseen.push_back(pView.get());
 	for (bool found = true; std::exchange(found, false);)

@@ -179,7 +179,7 @@ class Step
 			                   : link.kind == Geometry::GarmentLinkKind::Shear
 			                       ? m_shear
 			                       : m_bend * link.length * link.length;
-			const float moving = static_cast<float>(static_cast<int>(freeA) + static_cast<int>(freeB));
+			const auto moving = static_cast<float>(static_cast<int>(freeA) + static_cast<int>(freeB));
 			const glm::vec3 pull = along * ((length - link.length) / (length * (moving + give)));
 			if (freeA)
 				m_all[link.a] += pull;
@@ -380,6 +380,7 @@ void StepGarments(
 		for (std::size_t vertex = 0; vertex < skinned.size(); ++vertex)
 			skinned[vertex] = Point(matrices[vertex], shape.vertices[vertex].position);
 		std::vector<Capsule> body;
+		body.reserve(garment.body.size());
 		for (const RigCapsule &capsule : garment.body)
 			body.push_back(
 			    {Point(joints[capsule.joint], capsule.from), Point(joints[capsule.joint], capsule.to),

@@ -164,8 +164,8 @@ std::vector<CoursePiece> MakePieces()
 	     {0.0f, 0.0f, kBankSlope},
 	     kBankColour,
 	     true});
-	const double tower = double{ShapeNamed(kTower).size.y};
-	const double hall = double{ShapeNamed(kHall).size.y};
+	const auto tower = double{ShapeNamed(kTower).size.y};
+	const auto hall = double{ShapeNamed(kHall).size.y};
 	pieces.push_back({kTower, {-60.0, tower, -185.0}, {}, kRed});
 	pieces.push_back({kHall, {55.0, hall, -190.0}, {}, kBlue});
 	pieces.push_back({kTower, {185.0, tower, -80.0}, {}, kYellow});

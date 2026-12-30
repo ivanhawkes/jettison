@@ -83,7 +83,7 @@ glm::dmat4 PlaceOf(const Scene::StillPlace &place)
 // their box, and each part so again, down to groups.
 void Gather(std::span<Scene::StillPlace> places)
 {
-	const std::size_t groups = Math::DivideUp<std::size_t>(places.size(), StillRenderer::kGroupThings);
+	const auto groups = Math::DivideUp<std::size_t>(places.size(), StillRenderer::kGroupThings);
 	if (groups < 2)
 		return;
 	glm::vec3 least{std::numeric_limits<float>::infinity()};

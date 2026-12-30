@@ -147,7 +147,7 @@ class Reader
 {
   public:
 	Reader(const Vfs::FileSystem &files, std::string path, Vfs::FileInfo info)
-	    : m_files{files}, m_path{std::move(path)}, m_info{std::move(info)}
+	    : m_files{files}, m_path{std::move(path)}, m_info{info}
 	{
 	}
 
@@ -334,7 +334,7 @@ struct Format
 
 Format Check(nestegg *pContext, const FilmLimits &limits)
 {
-	const auto refuse = [](std::string why) -> Format { throw std::runtime_error(std::move(why)); };
+	const auto refuse = [](std::string why) -> Format { throw std::runtime_error(why); };
 	Format format;
 	std::uint64_t duration = 0;
 	if (nestegg_duration(pContext, &duration) != 0 || duration == 0)
@@ -594,7 +594,7 @@ struct Film::Playback
 {
 	Playback(
 	    const Vfs::FileSystem &files, std::string path, Vfs::FileInfo info, const FilmOptions &options)
-	    : path{path}, options{options}, demuxer{Reader{files, std::move(path), std::move(info)}}
+	    : path{path}, options{options}, demuxer{Reader{files, std::move(path), info}}
 	{
 	}
 

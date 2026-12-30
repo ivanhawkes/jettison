@@ -4740,6 +4740,7 @@ void Application::SayDisplaySetting(Console::Console &console, std::span<const s
 			continue;
 		found = true;
 		std::vector<std::string> choices;
+		choices.reserve(setting.choices.size());
 		for (const DisplayChoice &choice : setting.choices)
 			choices.push_back(
 			    choice.why.empty() ? choice.value : std::format("{} ({})", choice.value, choice.why));

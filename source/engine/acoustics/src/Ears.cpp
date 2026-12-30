@@ -190,7 +190,7 @@ void Ears::Fit(const EarFit &fit)
 	std::ranges::transform(
 	    m_heard, times.begin(),
 	    [](const Heard &heard) { return heard.rough.delay + LateBy(heard.taps); });
-	float soonest = float{kMostDelay};
+	auto soonest = float{kMostDelay};
 	for (std::size_t at = 0; at < m_heard.size(); ++at)
 	{
 		Heard &heard = m_heard[at];

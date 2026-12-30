@@ -206,7 +206,7 @@ double DecayAt(const std::vector<float> &samples, double hertz)
 	std::array<double, 4> past{};
 	for (std::size_t at = 0; at < left.size(); ++at)
 	{
-		const double in = double{samples[2 * at]};
+		const auto in = double{samples[2 * at]};
 		const double out =
 		    (width * (in - past[1]) + 2.0 * std::cos(turn) * past[2] - (1.0 - width) * past[3]) /
 		    (1.0 + width);
@@ -2018,7 +2018,7 @@ TEST_CASE("Walls: a click comes back from each to the sample, from its side and 
 			     frame < static_cast<std::size_t>(due) + 9; ++frame)
 				for (std::size_t channel = 0; channel < 2; ++channel)
 				{
-					const double sample = double{back[2 * frame + channel]};
+					const auto sample = double{back[2 * frame + channel]};
 					if (std::abs(sample) < 0.02 * double{Loudest(back)})
 						continue;
 					middle += sample * static_cast<double>(frame);

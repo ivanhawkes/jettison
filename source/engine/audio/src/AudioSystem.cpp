@@ -1407,8 +1407,8 @@ class AudioState
 		for (Source &source : m_sources)
 			LetGo(source);
 		m_pNext.reset();
-		for (auto group = m_groups.rbegin(); group != m_groups.rend(); ++group)
-			ma_sound_group_uninit(*group);
+		for (ma_sound_group *pGroup : std::views::reverse(m_groups))
+			ma_sound_group_uninit(pGroup);
 		for (Muffle &pMuffle : m_busMuffles)
 			pMuffle.reset();
 		m_pHelmetNode.reset();

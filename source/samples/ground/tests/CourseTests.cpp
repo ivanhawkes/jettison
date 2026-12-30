@@ -172,12 +172,12 @@ TEST_CASE("Course: every piece is drawn where it is met, and the start is clear 
 	}
 	CHECK(pieces == Sample::CoursePieces().size());
 	REQUIRE(cones.size() == 7);
-	for (std::size_t cone = 0; cone < cones.size(); ++cone)
+	for (const entt::entity cone : cones)
 	{
-		const entt::entity body = scene.get<Scene::SimProxyComponent>(cones[cone]).simEntity;
+		const entt::entity body = scene.get<Scene::SimProxyComponent>(cone).simEntity;
 		REQUIRE(drive.world.Registry().valid(body));
 		CHECK(
 		    drive.world.Registry().get<Sim::Transform>(body).position.z ==
-		    doctest::Approx(scene.get<Scene::TransformComponent>(cones[cone]).translation.z));
+		    doctest::Approx(scene.get<Scene::TransformComponent>(cone).translation.z));
 	}
 }

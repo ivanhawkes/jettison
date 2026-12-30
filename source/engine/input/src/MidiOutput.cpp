@@ -510,6 +510,7 @@ void MidiOutput::Plan(Port &port, const Time::MusicClock &music, bool changed) c
 				last[{bytes[0], kind == 0xB0 ? bytes[1] : std::uint8_t{0}}] = index;
 		}
 		std::vector<std::size_t> set;
+		set.reserve(last.size());
 		for (const auto &[what, index] : last)
 			set.push_back(index);
 		std::ranges::sort(set);

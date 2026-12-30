@@ -464,7 +464,7 @@ void WheeledVehicles::StepVehicle(
 	auto &velocity = registry.get<Velocity>(vehicle);
 	const auto *flown = registry.try_get<FlightControls>(vehicle);
 	const FlightControls controls = flown != nullptr ? *flown : FlightControls{};
-	const double mass = double{registry.get<Body>(vehicle).mass};
+	const auto mass = double{registry.get<Body>(vehicle).mass};
 	const glm::dvec3 chassis{kind.chassis};
 	const glm::dquat orientation = glm::normalize(transform.orientation);
 

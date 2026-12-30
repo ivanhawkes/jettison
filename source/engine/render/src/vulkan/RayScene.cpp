@@ -626,7 +626,7 @@ void RayScene::Write(
 	// The top level takes what it does for one instance, and so much more for each other.
 	std::uint64_t first = m_structures.MeasureTop(1);
 	const std::uint32_t others = std::max<std::uint32_t>(traced, 2) - 1;
-	const std::uint64_t each =
+	const auto each =
 	    Math::DivideUp<std::uint64_t>(m_structures.MeasureTop(others + 1) - first, others);
 	for (const auto &[use, bytes] : micromapped)
 		first += bytes;

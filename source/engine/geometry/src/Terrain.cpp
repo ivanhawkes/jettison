@@ -458,7 +458,7 @@ std::string ReliefText(std::span<const std::uint16_t> heights, std::uint32_t sam
 			for (std::size_t z = edge(row); z <= edge(row + 1); ++z)
 				for (std::size_t x = edge(column); x <= edge(column + 1); ++x)
 					sum += heights[(z * samples) + x];
-			const double count = static_cast<double>(
+			const auto count = static_cast<double>(
 			    (edge(row + 1) - edge(row) + 1) * (edge(column + 1) - edge(column) + 1));
 			const double share = ((sum / count) - lowest) / range;
 			std::format_to(
@@ -596,6 +596,7 @@ std::vector<std::byte> TerrainFarModel(const TerrainPatch &patch, std::string_vi
 	const std::vector<std::uint32_t> kept = FarEdge(patch.squares);
 	const std::size_t last = kept.size() - 1;
 	std::vector<glm::u32vec2> round;
+	round.reserve(4 * last);
 	for (std::size_t index = 0; index < last; ++index)
 		round.emplace_back(0, index);
 	for (std::size_t index = 0; index < last; ++index)

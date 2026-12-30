@@ -2139,7 +2139,7 @@ void Scene::Check(
 	const Serialise::Check reading = checking.Reading();
 	try
 	{
-		SceneDocument document = Serialise::YamlArchive::ReadLayered<SceneDocument>(
+		auto document = Serialise::YamlArchive::ReadLayered<SceneDocument>(
 		    layers, Serialise::FormatVersion{kFormatVersion}, &reading);
 		GroupFiles groups;
 		Complete(document, &files, groups, false, &checking);

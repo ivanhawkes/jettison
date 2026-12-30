@@ -147,6 +147,7 @@ const ShapeEntry &Pieces::Need(Piece &piece)
 std::vector<double> Pieces::Need(const std::vector<Piece *> &pieces, Jobs::WorkerPool &workers)
 {
 	std::vector<std::shared_ptr<Load>> loads;
+	loads.reserve(pieces.size());
 	for (Piece *piece : pieces)
 		loads.push_back(Begin(*piece));
 

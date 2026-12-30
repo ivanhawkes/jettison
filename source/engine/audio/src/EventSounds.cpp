@@ -72,6 +72,7 @@ std::string ProblemOf(const EventSound &sound)
 std::vector<Core::StringId> Ids(const std::vector<std::string> &tags)
 {
 	std::vector<Core::StringId> ids;
+	ids.reserve(tags.size());
 	for (const std::string &tag : tags)
 		ids.emplace_back(tag);
 	return ids;
@@ -217,6 +218,7 @@ EventSounds::EventSounds(const Sim::DefinitionRegistry &definitions)
 std::vector<std::string> EventSounds::CueNames() const
 {
 	std::vector<std::string> names;
+	names.reserve(m_byCue.size());
 	for (const auto &[cue, sounds] : m_byCue)
 		names.push_back(cue);
 	return names;

@@ -313,7 +313,7 @@ struct PlainStretcher final : Audio::MusicStretcher
 			const double at =
 			    static_cast<double>(kLeadIn - delay.given) + speed * static_cast<double>(frame);
 			const auto whole = static_cast<std::size_t>(at);
-			const float share = static_cast<float>(at - static_cast<double>(whole));
+			const auto share = static_cast<float>(at - static_cast<double>(whole));
 			late[(next + delay.made) % late.size()] =
 			    0.5f * std::lerp(had[whole * 2], had[whole * 2 + 2], share);
 			made[frame * 2] = made[frame * 2 + 1] = late[next];

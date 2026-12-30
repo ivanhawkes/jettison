@@ -246,6 +246,7 @@ void MakeGround(
 std::vector<Sim::AuthoredThing> WalkerSteps()
 {
 	std::vector<Sim::AuthoredThing> steps;
+	steps.reserve(std::size(kTreads));
 	for (const Tread &tread : kTreads)
 		steps.push_back(
 		    {std::string{tread.shape}, true, [&tread](entt::registry &registry, entt::entity entity)

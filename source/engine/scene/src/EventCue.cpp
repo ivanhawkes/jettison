@@ -45,7 +45,7 @@ void SendEvent(Cues::CueQueue &cues, const Sim::SimEvent &event)
 
 void PulseEmitters(entt::registry &registry, std::string_view listened, const Cues::Cue &cue)
 {
-	const double *pAge = cue.Get<double>(kCueAge);
+	const auto *pAge = cue.Get<double>(kCueAge);
 	for (const auto [entity, emitter] : registry.view<ParticleEmitterComponent>().each())
 	{
 		if (emitter.burstOn != listened)

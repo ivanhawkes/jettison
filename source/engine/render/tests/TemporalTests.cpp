@@ -59,7 +59,7 @@ glm::dvec2 PixelOf(const CameraView &camera, const glm::dvec3 &point)
 glm::vec4 Motion(
     const CameraView &last, const CameraView &now, const glm::dvec3 &lastPoint, const glm::dvec3 &point)
 {
-	const float aspect = static_cast<float>(kViewport.x / kViewport.y);
+	const auto aspect = static_cast<float>(kViewport.x / kViewport.y);
 	const glm::mat4 projection = ReversedInfinitePerspective(now.verticalFov, aspect, now.nearPlane);
 	const double depth = -(glm::conjugate(now.orientation) * (point - now.position)).z;
 	return Glsl::MotionOf(
@@ -209,7 +209,7 @@ TEST_CASE(
 	CameraView now = last;
 	now.position += glm::dvec3{0.05, 0.01, -0.03};
 	now.orientation = OrientationFromAngles(-0.497, 0.0, 0.104);
-	const float aspect = static_cast<float>(kViewport.x / kViewport.y);
+	const auto aspect = static_cast<float>(kViewport.x / kViewport.y);
 	const glm::mat4 projection = ReversedInfinitePerspective(now.verticalFov, aspect, now.nearPlane);
 	for (const glm::dvec3 image :
 	     {glm::dvec3{0.2, -1.1, -4.0}, glm::dvec3{-1.0, -0.2, -3.0}, glm::dvec3{8.0, -40.0, -90.0}})

@@ -21,7 +21,7 @@ template <typename Visit> void ForEachLevel(std::string_view tag, Visit &&visit)
 void Send(
     const entt::registry &registry, std::string_view prefix, std::string_view tag, entt::entity entity)
 {
-	CueQueue *const *ppQueue = registry.ctx().find<CueQueue *>();
+	auto *const *ppQueue = registry.ctx().find<CueQueue *>();
 	if (ppQueue != nullptr && *ppQueue != nullptr)
 		(*ppQueue)->Send({.name = tag, .entity = entity}, prefix);
 }

@@ -452,6 +452,7 @@ std::uint64_t HashOf(std::uint64_t hash, std::string_view text)
 std::vector<std::string> SurfacesOf(const Ai::WalkerDefinition &walker)
 {
 	std::vector<std::string> surfaces;
+	surfaces.reserve(walker.costs.size());
 	for (const auto &[surface, cost] : walker.costs)
 		surfaces.push_back(surface);
 	return surfaces;

@@ -267,7 +267,7 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 		                          glm::vec2 dither, float stray, bool inView)
 		{
 			const GpuInstance &one = got.at(at);
-			const float scale = static_cast<float>(MaxScale(relative));
+			const auto scale = static_cast<float>(MaxScale(relative));
 			const bool same = std::abs(one.meshlet.x - scale) < 1.0e-5f * scale &&
 			                  one.meshlet.y == (inView ? MeshletCones(relative) : kMeshletsAhead) &&
 			                  std::abs(one.meshlet.w - stray) < 1.0e-4f &&

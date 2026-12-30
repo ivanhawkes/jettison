@@ -526,6 +526,7 @@ void NavigationPart::AddTile(const NavigationTile &tile, std::string_view name)
 		    tile.corners.begin() + static_cast<std::ptrdiff_t>(firstCorner),
 		    tile.corners.begin() + static_cast<std::ptrdiff_t>(firstCorner + sides)};
 		std::vector<glm::dvec3> corners;
+		corners.reserve(around.size());
 		for (const std::uint16_t at : around)
 			corners.push_back(vertex(at));
 		if (TwiceArea(corners) < 0.0)

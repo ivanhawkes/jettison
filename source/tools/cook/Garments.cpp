@@ -302,17 +302,17 @@ class Check
 		const Animation::RigCapsule *pNearest = nullptr;
 		float furthest = kPastRods;
 		glm::vec3 place{0.0f};
-		for (std::size_t mesh = 0; mesh < m_rig.meshes.size(); ++mesh)
+		for (const auto &mesh : m_rig.meshes)
 		{
-			const std::size_t index = m_rig.meshes[mesh].meshIndex;
-			if (m_rig.meshes[mesh].joints.empty() || m_file.GarmentMarkOf(index))
+			const std::size_t index = mesh.meshIndex;
+			if (mesh.joints.empty() || m_file.GarmentMarkOf(index))
 				continue;
 			const std::vector<glm::vec3> positions = Positions(m_file, index);
 			const std::vector<std::size_t> followed = Followed(m_file, index);
 			for (std::size_t vertex = 0; vertex < positions.size(); ++vertex)
 			{
 				const glm::vec3 &position = positions[vertex];
-				if (worn[m_rig.meshes[mesh].joints[followed[vertex]].nodeIndex] <= kFollowed * free)
+				if (worn[mesh.joints[followed[vertex]].nodeIndex] <= kFollowed * free)
 					continue;
 				if (const auto [pRod, outside] = NearestRod(m_garment.body, position);
 				    outside > furthest && IsBeneath(position))

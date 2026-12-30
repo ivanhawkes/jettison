@@ -505,7 +505,7 @@ Deck Swept(
 
 BridgeSource ReadBridge(std::string_view text, const std::string &path)
 {
-	BridgeSource bridge = Read<BridgeSource>(text, path, "a bridge");
+	auto bridge = Read<BridgeSource>(text, path, "a bridge");
 	const bool built = !bridge.material.empty() && bridge.outline.size() >= 2;
 	const bool modelled = bridge.material.empty() && bridge.outline.empty();
 	if (bridge.model.empty() ? !built : !modelled)
@@ -524,7 +524,7 @@ BridgeSource ReadBridge(std::string_view text, const std::string &path)
 
 TunnelSource ReadTunnel(std::string_view text, const std::string &path)
 {
-	TunnelSource tunnel = Read<TunnelSource>(text, path, "a tunnel");
+	auto tunnel = Read<TunnelSource>(text, path, "a tunnel");
 	if (tunnel.material.empty() || tunnel.outline.size() < 2 || !(tunnel.parapet >= 0.0) ||
 	    !Within(tunnel.parapet))
 		throw std::runtime_error(
@@ -545,7 +545,7 @@ TunnelSource ReadTunnel(std::string_view text, const std::string &path)
 
 RowSource ReadRow(std::string_view text, const std::string &path)
 {
-	RowSource row = Read<RowSource>(text, path, "what stands beside a road");
+	auto row = Read<RowSource>(text, path, "what stands beside a road");
 	if (row.model.empty() || !Within(row.out) || !(row.every >= kNearest) || !std::isfinite(row.every))
 		throw std::runtime_error(
 		    std::format(
