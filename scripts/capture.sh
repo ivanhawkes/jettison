@@ -38,6 +38,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=lib/headless.sh
 source scripts/lib/headless.sh
+# shellcheck source=lib/memory.sh
+source scripts/lib/memory.sh
 
 preset="clang-headless"
 build=1
@@ -191,8 +193,10 @@ if [ -z "$gpu" ] && ! flock -n 8; then
 	flock 8
 fi
 jobs="${CTEST_PARALLEL_LEVEL:-$(nproc)}"
-free="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
+free="$(free_kib)"
+each_kib="$view_kib"
 if [ -n "$gpu" ]; then
+	each_kib="$card_view_kib"
 	room=$((free / card_view_kib))
 	[ "$room" -le "$CARD_VIEWS" ] || room="$CARD_VIEWS"
 else
@@ -211,7 +215,9 @@ others=1
 [ -z "$gpu" ] || others=0
 pids=()
 for name in "${names[@]}"; do
-	while [ "$(jobs -rp | wc -l)" -ge $((jobs + others)) ]; do sleep 0.1; done
+	# Nor is another begun while there is no room for it, what else runs having grown since; one always goes on.
+	while running="$(jobs -rp | wc -l)"; [ "$running" -ge $((jobs + others)) ] ||
+		{ [ "$running" -gt "$others" ] && [ "$(free_kib)" -lt "$each_kib" ]; }; do sleep 0.1; done
 	[ -z "$gpu" ] || [ ! -e "$out_dir/failed" ] || break
 	# The arguments are words, with $CONTENT standing for the cooked test content, $PWD for the
 	# repository and | for a space within one (a console line given to --run).
