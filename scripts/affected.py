@@ -39,7 +39,9 @@ from pathlib import Path
 
 # What can reach every target without a target of its own. A directory's CMakeLists.txt has its targets.
 EVERYTHING = ["/CMakeLists.txt", "*.cmake", "cmake/*", "CMakePresets.json", "CMakeUserPresets.json",
-              "devenv.lock", "devenv.yaml", ".envrc", "nix/*", ".clang-format"]
+              "devenv.lock", "devenv.yaml", ".envrc", "nix/*", ".clang-format",
+              # The libraries' versions, and a game's of the engine.
+              "source/external/*"]
 # What the document checks cover, the Markdown, the cards and the scripts' tests, which run on every gate; and
 # what no build reads: the shell's packages are devenv.lock's, and clang-tidy is not the gate's.
 DOCUMENTS = ["*.md", "docs/*", "scripts/*", ".*/*", "devenv.nix", ".clang-tidy"]

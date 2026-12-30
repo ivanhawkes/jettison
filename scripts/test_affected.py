@@ -66,10 +66,10 @@ def suite(model, name, executable, directory):
 
 
 def test_the_patterns_decide_what_reaches_everything_and_what_is_documents():
-    everything, documents = affected.EVERYTHING + ["source/external/*"], affected.DOCUMENTS
+    everything, documents = affected.EVERYTHING, affected.DOCUMENTS
     assert affected.scope(["CMakeLists.txt", "docs/a.md"], everything, documents).startswith("everything")
     assert affected.scope(["src/a/CMakeLists.txt", "docs/a.md"], everything, documents) == "some"
-    assert affected.scope(["source/external/x/y.c"], everything, documents).startswith("everything")
+    assert affected.scope(["source/external/CMakeLists.txt"], everything, documents).startswith("everything")
     assert affected.scope(["docs/a.md", "README.md", "scripts/ci.sh", "devenv.nix"], everything, documents) == "documents"
     assert affected.scope(["docs/a.md", "src/a/a.cpp"], everything, documents) == "some"
 

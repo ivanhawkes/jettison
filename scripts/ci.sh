@@ -217,7 +217,7 @@ fi
 # repository's.
 affected() {
 	python3 scripts/affected.py --root "$PWD" --base "$base" --head "$head" \
-		--everything 'source/external/*' --everything scripts/smoke-test.sh --everything scripts/capture.sh "$@"
+		--everything scripts/smoke-test.sh --everything scripts/capture.sh "$@"
 }
 stage "scope (scripts/affected.py)"
 everything=1
