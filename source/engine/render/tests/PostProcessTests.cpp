@@ -245,6 +245,13 @@ TEST_CASE("Post: by rays a wall darkens the floor before it as the screen's samp
 	CHECK(Glsl::AoRayObscurance(0.0f, radius) == 1.0f);
 	CHECK(Glsl::AoRayObscurance(radius * Glsl::kAoNearEnough, radius) >= 0.95f);
 	CHECK(Glsl::AmbientAccessByRays(float(Glsl::kAoRays), 1.0f) == 0.0f);
+
+	// A place shut in on most sides keeps some: Cycles has 0.23 to 0.26 of the open sky's light where
+	// 0.54 is kept out by rays, within a sheet bent about a post, and 0.11 to 0.13 where 0.62 is.
+	CHECK(
+	    Glsl::AmbientAccessByRays(0.54f * float(Glsl::kAoRays), 1.0f) ==
+	    doctest::Approx(0.25f).epsilon(0.03));
+	CHECK(Glsl::AmbientAccessByRays(0.62f * float(Glsl::kAoRays), 1.0f) > 0.1f);
 }
 
 

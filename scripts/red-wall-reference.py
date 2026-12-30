@@ -46,6 +46,14 @@ PARTS = {
     'floor': (380, 480, 100, 40),
     "floor, in the tall box's shadow": (260, 430, 60, 20),
     'far corner': (306, 130, 16, 200),
+    # Where surfaces meet, which the parts above miss.
+    'edge: far wall, top': (440, 127, 80, 3),
+    'edge: far wall, a little down': (440, 137, 80, 4),
+    'edge: far wall, foot': (460, 393, 60, 3),
+    'edge: far wall by the right one': (655, 240, 5, 40),
+    'edge: right wall, foot': (760, 470, 20, 20),
+    'edge: low box, foot': (560, 515, 60, 4),
+    'edge: top right corner': (648, 128, 8, 8),
 }
 
 # The engine's Y is up and Blender's Z.

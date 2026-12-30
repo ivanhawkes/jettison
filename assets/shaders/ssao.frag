@@ -106,7 +106,9 @@ float ScreenObscurance(ivec2 pixel, ivec2 place, float depth, vec3 n, float radi
 	for (int index = 0; index < kAoSamples; ++index)
 	{
 		vec3 spiral = AoSpiralSample(index, angle);
-		ivec2 at = clamp(pixel + ivec2(spiral.xy * (spiral.z * screenRadius)), ivec2(0), last);
+		ivec2 at = pixel + ivec2(spiral.xy * (spiral.z * screenRadius));
+		if (any(lessThan(at, ivec2(0))) || any(greaterThan(at, last)))
+			continue;
 		float sampleDepth = texelFetch(sceneDepth, at, 0).r;
 		if (sampleDepth <= 0.0)
 			continue;

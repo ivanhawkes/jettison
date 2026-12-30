@@ -83,13 +83,26 @@ float ObscuranceSample(vec3 p, vec3 n, vec3 q, float radius)
 	return falloff * falloff * falloff * max(above / (vv + kAoEpsilon), 0.0f);
 }
 
+// How much more a ray that is met keeps out than its share of the light: with the falloff's fifth power
+// (AoRayObscurance), what makes a floor before a wall as dark as the screen's samples do, over the
+// directions it may be seen from, to 0.022 of the light at the root mean square.
+const float kAoRayStrength = 1.7f;
+
+// The share of the light that is left where so much of it is kept out. A little counts in full, and none is
+// left only where every ray is met at once, by the same number: taken straight off, it was gone with two
+// thirds of them met, and the inside of a coat was black.
+float AccessLeft(float keptOut)
+{
+	return pow(max(1.0f - keptOut / kAoRayStrength, 0.0f), kAoRayStrength);
+}
+
 // The share of the ambient light that reaches P, from the sum of its samples' obscurance: 1 with
 // nothing about it, towards 0 deep in a corner. Intensity scales how dark the corners go.
 float AmbientAccess(float sum, float samples, float radius, float intensity)
 {
 	float r2 = radius * radius;
 	float r6 = r2 * r2 * r2;
-	return max(1.0f - sum * intensity * 5.0f / (r6 * samples), 0.0f);
+	return AccessLeft(sum * intensity * 5.0f / (r6 * samples));
 }
 
 // The same share by rays (docs/rendering-effects.md, "Ambient occlusion by rays"), on a device that
@@ -147,16 +160,11 @@ float AoRayObscurance(float distance, float radius)
 // nearer need be looked for.
 const float kAoNearEnough = 0.1f;
 
-// How much darker the rays' corners are drawn than they are: with the falloff's fifth power, what makes a
-// floor before a wall as dark as the screen's samples do, over the directions it may be seen from, to a
-// seventieth of the light at the root mean square. A third power is out by nearly three times that.
-const float kAoRayStrength = 1.55f;
-
 // The share of the ambient light that reaches the surface, from the sum of its rays' obscurance, at the
 // intensity AmbientAccess takes.
 float AmbientAccessByRays(float sum, float intensity)
 {
-	return max(1.0f - sum * intensity * kAoRayStrength / float(kAoRays), 0.0f);
+	return AccessLeft(sum * intensity * kAoRayStrength / float(kAoRays));
 }
 
 // The share of the environment's specular light that reaches a surface with an ambient access, by

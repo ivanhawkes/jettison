@@ -4,6 +4,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -18,6 +19,7 @@
 #include <jettison/render/Texture.h>
 
 #include "DeviceFixture.h"
+#include "Stage.h"
 #include "vulkan/Model.h"
 #include "vulkan/RayScene.h"
 #include "vulkan/SceneDraws.h"
@@ -647,6 +649,62 @@ TEST_CASE("Ray query: a micromap answers for what is cut out, and still does as 
 	CHECK(structures.Measure(sources[0], false).micromaps > 0);
 	structures.Release();
 	ReleaseModel(*device.context, *square);
+}
+
+
+TEST_CASE(
+    "Ambient occlusion: a box near the camera that the frame's edge cuts is as open by samples as by "
+    "rays")
+{
+	// The low box of scene/red-wall.yaml from where that is seen: the floor before its left foot is in
+	// the frame, and before its right foot is not.
+	std::array<TextureData, 2> shots;
+	for (const bool rays : {false, true})
+	{
+		RendererOptions options = StageOptions();
+		options.windowWidth = 480;
+		options.windowHeight = 270;
+		options.paths.rayOcclusion = rays;
+		Stage stage{options, 0};
+		if (!stage.pRenderer)
+			return;
+		entt::registry &registry = stage.scene.Registry();
+		auto &camera = registry.get<Scene::CameraComponent>(stage.camera);
+		camera.position = {0.0, 1.4, 2.45};
+		camera.verticalFovDegrees = 62.0f;
+		registry.get<Scene::WorldTransformComponent>(stage.box).matrix = glm::scale(
+		    glm::rotate(
+		        glm::translate(glm::dmat4{1.0}, {0.8, 0.35, -0.3}), -0.3, glm::dvec3{0.0, 1.0, 0.0}),
+		    glm::dvec3{0.4, 0.35, 0.4});
+		registry.get<Scene::MeshComponent>(stage.box).material.clear();
+		const entt::entity floor = registry.create();
+		registry.emplace<Scene::MeshComponent>(floor).shape = Scene::Shape::Box;
+		registry.emplace<Scene::WorldTransformComponent>(floor).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, {0.0, -0.05, 0.0}), glm::dvec3{2.1, 0.05, 2.6});
+		stage.pRenderer->SetAmbientOcclusion(true);
+		stage.pRenderer->SetDebugView(DebugView::AmbientAccess);
+		stage.Frames(Stage::kLoaded);
+		shots.at(rays ? 1 : 0) = stage.Shot();
+		if (stage.pRenderer->GetFrameStats().rayOcclusion != rays)
+			return;
+	}
+
+	// The foot of its face at the left and at the right.
+	const auto mean = [](const TextureData &shot, std::uint32_t left)
+	{
+		int sum = 0;
+		for (std::uint32_t y = 246; y < 254; ++y)
+			for (std::uint32_t x = left; x < left + 16; ++x)
+				sum += Channel(shot, x, y, 0);
+		return sum / (8 * 16);
+	};
+	const auto &[samples, rays] = shots;
+	CHECK(std::abs(mean(samples, 274) - mean(samples, 324)) <= 12);
+	for (const std::uint32_t left : {274u, 324u})
+	{
+		CAPTURE(left);
+		CHECK(std::abs(mean(samples, left) - mean(rays, left)) <= 60);
+	}
 }
 
 

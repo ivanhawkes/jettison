@@ -564,8 +564,8 @@ The method is Majercik et al.'s, from "[Dynamic Diffuse Global Illumination with
   reflection's ray hits. The probes know nothing sharper than what falls on a surface, so any lobe of a surface has the light on one that faces where its base mirrors.
 - **Between two volumes** the one a place is deeper in has it, and both share it where they are as deep to within the margin. Past a box's edge its light gives way to the sky's over the margin.
   A margin wider than the wall between two rooms has the floor and ceiling by that wall lit a little by both, so give thin walls a small one.
-- **Ambient occlusion** counts for less there. The probes know what is about a place down to their spacing, and what is nearer sends on part of the light it hides, by the surface's
-  own colour (`ProbeAccess`; Jimenez et al., "Practical Real-Time Strategies for Accurate Indirect Occlusion", 2016).
+- **Ambient occlusion** counts for less there. The probes' light has most of the darkness of an edge or a corner in it already, so what is left of the light is raised to the power 0.4
+  (`AccessPastProbes`), fitted at the edges of the room below. A cup on a table keeps its contact, as near to a thing there is little left to raise.
 
 **They are filled by rays** (`Render::ProbeField`, `probe_fill.comp`), 128 a probe in each of 48 steps, by two programs: one traces them into a buffer of 4 MiB,
 the other works the probes' texels out of it. In one program they lost the device ([the faults of others](faults-of-others.md#drivers-and-tools-gone-round)); the second costs [about 0.1 ms a frame](decisions.md#rendering) at `on`. A ray is lit where it ends as a [reflection's](#reflections-by-rays) hit is: by the lamps with their shapes, the sun, what glows, and the last
@@ -598,16 +598,23 @@ A device with no ray queries has the sky, as if there were no volumes. The code 
 **Against a path tracer.** `scene/red-wall.yaml` is a white room with one red wall and one lamp. `scripts/red-wall-reference.py` builds the same room from that file in Blender, renders it with Cycles, and compares the engine's frame
 with it by parts:
 
-| Part, mean of the three colours | Of Cycles' light | Without ambient occlusion |
-| --- | --- | --- |
-| The red wall, the right wall, the middle of the far one | 1.01 to 1.02 | 1.02 |
-| The ceiling | 1.03 to 1.04 | 1.07 to 1.09 |
-| The far wall by the red one, and by the white one | 0.96, 0.98 | 1.06, 1.05 |
-| The front of the low box | 0.90 | 1.00 |
-| The floor in the tall box's shadow | 0.92 | 1.12 |
-| The far corner | 0.87 | 1.08 |
+| Part, mean of the three colours, of Cycles' light | By rays, before | By rays | By the screen's samples, before | By samples | Without occlusion |
+| --- | --- | --- | --- | --- | --- |
+| The red wall, the right wall, the middle of the far one | 1.01 | 1.01 to 1.02 | 1.01 to 1.02 | 1.01 to 1.02 | 1.01 to 1.02 |
+| The ceiling | 1.03, 1.04 | 1.05, 1.07 | 1.02, 1.03 | 1.05, 1.07 | 1.07, 1.09 |
+| The far wall by the red one, and by the white one | 0.96, 0.98 | 1.02, 1.02 | 0.97, 0.97 | 1.02, 1.02 | 1.06, 1.05 |
+| The front of the low box | 0.90 | 0.95 | 0.90 | 0.99 | 1.00 |
+| The floor in the tall box's shadow | 0.92 | 1.04 | 0.97 | 1.06 | 1.12 |
+| The far corner | 0.87 | 1.01 | 0.87 | 1.01 | 1.08 |
+| At the edges: the far wall's top | 0.73 | 1.04 | 0.71 | 1.03 | 1.16 |
+| its foot | 0.74 | 0.93 | 0.79 | 0.94 | 1.02 |
+| its edge by the right wall | 0.76 | 0.98 | 0.67 | 0.97 | 1.07 |
+| the right wall's foot | 0.77 | 0.94 | 0.61 | 0.92 | 1.01 |
+| the low box's foot | 0.71 | 0.92 | 0.27 | 1.01 | 1.03 |
+| the top right corner | 0.34 | 1.09 | 0.57 | 1.15 | 1.34 |
+| A pixel is off by, in the mean | 6.8% | 4.4% | 9.2% | 4.3% | 5.0% |
 
-A pixel is off by 6.9% in the mean, 5.1% without occlusion. The largest difference to the eye is the lamp's shadow, which a panel throws soft in Cycles and which here has a hard edge unless
+"Before" is until 2026-12-31, when occlusion took the light [straight off](rendering-effects.md#ambient-occlusion) and whole. All on lavapipe. The largest difference to the eye is the lamp's shadow, which a panel throws soft in Cycles and which here has a hard edge unless
 [soft shadows](#soft-shadows-by-a-lamp) are on.
 
 **What it costs**, at 2560 x 1440 in the [two rooms](#two-rooms), rough figures taken beside other work (2026-12-29):

@@ -1212,7 +1212,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   shadows. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
 - **Its rays are the samples' length and are fitted to the samples' darkness** (2026-12-24, J46), so a scene tuned
   by one looks as it did by the other where both see the same things. The plain cosine-weighted answer, or a fall-off
-  by the third power, is lighter or out by nearly three times as much. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
+  by the third power, is lighter or out by twice as much. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
 - **Four rays a pixel, the same ones every frame** (2026-12-24, J46). They stay, and the pass's budget on the
   RTX 5060 Ti becomes 1.1 ms in place of 0.75: it takes 1.03 ms in the interior and 0.93 with the eye close up, and at most
   0.36 in the other scenes. The interior's whole frame is still under 3 ms, of which the sun's shadows by rays would
@@ -1353,8 +1353,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **What changes is told by the scene, not by the rays** (2026-12-29, J135b): lamps, the sun and what is drawn near a volume are compared from frame to frame, so a room at rest casts no ray at all. What is not watched, a screen's picture and a level of
   detail, does not wake it, nor does a pose that takes no joint 0.1 m, or a swaying plant would keep its room awake. [Rooms lit by probes](rendering.md#probes-follow)
 - **What a probe's ray meets is at least as rough as 0.6** (2026-12-29, J135b; a best guess). A lamp's highlight on polished metal, found by one ray in hundreds, was most of the probes' noise. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
-- **Occlusion counts by the surface's own colour where probes light it** (2026-12-29, J135a). Whole, it darkened a white room's corners a second time, to two thirds of a path tracer's; left out, small things lose the
-  shade the probes are too far apart to hold. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
+- **Occlusion leaves some light wherever a place is not wholly shut, and what is near sends on its share by the surface's own colour** (2026-12-31, J204; before that only by the colour, and only where probes were, J135a). Taken straight
+  off, the light was gone with two thirds of the ways shut: a coat's lining was black. Rejected: the colour alone, everywhere, which hardly helps where nothing is left to send on. The curve and the strength of the rays are one
+  number, 1.7, which fits the rays to the screen's samples closer than two did. [Ambient occlusion](rendering-effects.md#ambient-occlusion)
+- **Where probes light a surface, occlusion's access is raised to the power 0.4** (2026-12-31, J204). The probes have most of a corner's darkness already, so whole it was taken twice: a white room's edges were 23 to 29% darker than a path
+  tracer's, and its top corner 66%. Left out, they are up to 16% too light and the corner 34%, and small things lose the shade the probes are too far apart to hold. A half is as near but at the foot of a wall, which it leaves 11% dark by samples.
+  Not tried: rays of a shorter reach there, which would need the volumes in the occlusion's pass and leave the edge itself as dark. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
+- **Occlusion takes no sample past the frame's edge** (2026-12-31, J204). Each was taken at the edge's own pixel, so a box near the camera had a black blot at one foot, where the edge showed the floor close before it, and none at the other.
+  Rejected: counting the samples that are left for the missing ones, which made a wall's foot too dark by the edge. [Ambient occlusion](rendering-effects.md#ambient-occlusion)
 - **Opaque surfaces take the probes' light, and the sky's with it, from a pass at half size** (2026-12-29, J135b). Light by probes varies over metres, and it is the reading that cost: 0.4 to 1.1 ms in the lit programs at 1440p on an RTX 5060 Ti, and under
   nothing so, for the sky's irradiance goes from them too. Which of the two a program reads is fixed when it is built, since a branch between them cost as much as both: so the pass goes on for a scene with no volume that is loaded after one that had some. [Rooms lit by probes](rendering.md#rooms-lit-by-probes)
 - **Reading probes is compiled in only once a scene has a volume, and has one level** (2026-12-29, J135a); the two levels are how they follow. Behind a branch it cost a room without any 0.3 ms at 1440p on an RTX 5060 Ti; so it is a bit of the constant that light shapes have.

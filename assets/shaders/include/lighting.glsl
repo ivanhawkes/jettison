@@ -241,9 +241,9 @@ vec3 EnvironmentLighting(
 			lobes.dielectricF0 = mix(lobes.dielectricF0, thinLobes.dielectricF0, around.probes.share);
 			lobes.dielectricF90 = mix(lobes.dielectricF90, thinLobes.dielectricF90, around.probes.share);
 		}
-		float colour = dot(surface.baseColor, vec3(1.0 / 3.0)) * (1.0 - surface.metallic);
-		access = mix(access, ProbeAccess(access, colour), around.probes.share);
 	}
+	float colour = dot(surface.baseColor, vec3(1.0 / 3.0)) * (1.0 - surface.metallic);
+	access = BouncedAccess(AccessPastProbes(access, around.probes.share), colour);
 	vec2 scaleBias = textureLod(brdfLut, vec2(nDotV, surface.roughness), 0.0).rg;
 	vec3 mirrored = SurroundingRadiance(around, reflected, surface.roughness);
 	float mirroredAccess = SpecularAccess(nDotV, access, surface.roughness);

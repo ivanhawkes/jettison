@@ -97,10 +97,19 @@ vec3 ProbeTurned(vec4 turn, vec3 way)
 	return way + 2.0f * cross(axis, cross(axis, way) + turn.w * way);
 }
 
-// The access left to a surface of so light a colour, for what lights it by probes: they know what is about it down to their
-// spacing, and what is nearer sends on a part of what it hides, by the surface's own colour (Jimenez et al., "Practical
-// Real-Time Strategies for Accurate Indirect Occlusion", 2016, equation 10).
-float ProbeAccess(float access, float colour)
+// The power that ambient occlusion's access is raised to where probes light a surface: their light has the most of an edge's or
+// a corner's darkness in it already, and what they are too far apart to know is the rest. Fitted to a path tracer at the
+// edges of a white room (docs/rendering.md, "Rooms lit by probes"): whole, a corner lost as much again.
+const float kPastProbes = 0.4f;
+
+float AccessPastProbes(float access, float share)
+{
+	return mix(access, pow(access, kPastProbes), share);
+}
+
+// The access left to a surface of so light a colour: what is near it sends on a part of the light it hides, by the surface's own
+// colour (Jimenez et al., "Practical Real-Time Strategies for Accurate Indirect Occlusion", 2016, equation 10).
+float BouncedAccess(float access, float colour)
 {
 	float cubed = 2.0404f * colour - 0.3324f;
 	float squared = -4.7951f * colour + 0.6417f;

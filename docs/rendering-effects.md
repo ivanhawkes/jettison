@@ -604,10 +604,16 @@ fit (2014), so a smooth surface seen face on still mirrors its surroundings.
 The estimator is Scalable Ambient Obscurance (McGuire, Mara and Luebke, 2012). It reads the depth
 prepass's depth and view-space normals.
 
+**What is left of the light** (`AccessLeft`, `post.glsl`) falls as fast as what is kept out for a little of it, and comes to nothing only where every way is shut.
+What is near also sends on a part of what it hides, by the surface's own colour (`BouncedAccess`, `probe.glsl`; Jimenez et al., "Practical Real-Time Strategies for
+Accurate Indirect Occlusion", 2016). Within a sheet bent about a post, as a coat is about a leg, Cycles has 0.38 to 0.41 of the open sky's light, 0.23 to 0.26 of it with no
+bounce, and this about 0.33 and 0.25 to 0.26. Taken straight off, as it was until 2026-12-31, the light there was 0.14 to 0.17 and a coat's lining black. Where
+[probes](rendering.md#rooms-lit-by-probes) light the surface it counts for less.
+
 | Setting | Value (`post.glsl`, `Renderer.h`) |
 | --- | --- |
 | Samples per pixel | 12, on a spiral of 7 turns |
-| Reach | 2 m (`kAoRadius`), falling off to nothing there |
+| Reach | 2 m (`kAoRadius`), falling off to nothing there. A sample past the frame's edge is not taken: what is there is not known |
 | Per-pixel turn | One of 16, in a 4 × 4 pattern the blur averages out |
 | Blur | Neighbours weighted by how near their depth is, so it keeps to a surface; at half size, by how near they lie to its plane |
 | Cut-off | No occlusion where 2 m spans under three pixels, or past 1 km (`kAoDistance`), fading over the last fifth |
@@ -665,7 +671,8 @@ same image (J46). `ssao.frag` is built a second time with `RAY_QUERY`, as `ssao_
   `FrameStats::rayOcclusion`, the Renderer panel and the benchmark's report say it too.
 - **Its look is the samples'.** The rays are as long as the samples reach, 2 m, with the same cut-offs. What
   one hits counts by `(1 - d²/r²)⁵`, times `kAoRayStrength`, fitted so that a floor before a wall is as
-  dark as the samples make it, over the directions it may be seen from (a render suite test holds it).
+  dark as the samples make it, over the directions it may be seen from (a render suite test holds it). The
+  same number is the power of what is left, so one is enough.
 - **Where it differs.** What is off the screen or behind something occludes. Nothing in front of a surface and
   far from it does, so there are no haloes, and no black patches where a surface turns away from the camera.
   Contacts and narrow gaps are darker, and thin things occlude by what they are. A flat face whose vertices'
