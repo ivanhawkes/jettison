@@ -718,12 +718,16 @@ Application::Application(
 		    console.Print(WhatIsAt({*across, *down}));
 	    });
 	m_console.RegisterCommand(
-	    "screenshot", "Writes the next frame to a PNG, with the UI over it: screenshot <file.png>",
+	    "screenshot",
+	    "Writes the next frame to a PNG, with the UI over it, brought down to a width in pixels if one "
+	    "is given: screenshot <file.png> [width]",
 	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
-		    if (arguments.size() != 1)
-			    throw std::invalid_argument{"takes the file to write"};
-		    m_pRenderer->RequestScreenshot(std::filesystem::absolute(arguments[0]));
+		    const std::uint32_t width =
+		        arguments.size() == 2 ? Core::ParseNumber<std::uint32_t>(arguments[1]).value_or(0) : 0;
+		    if (arguments.empty() || arguments.size() > 2 || (arguments.size() == 2 && width == 0))
+			    throw std::invalid_argument{"takes the file to write, and how many pixels wide"};
+		    m_pRenderer->RequestScreenshot(std::filesystem::absolute(arguments[0]), width);
 	    });
 	m_console.RegisterCommand(
 	    "view",

@@ -439,12 +439,14 @@ TEST_CASE("Screenshots: every file asked for is of the next frame, and one with 
 	const std::filesystem::path second = stage.Path("second.png");
 	stage.pRenderer->RequestScreenshot(first);
 	stage.pRenderer->RequestScreenshot(second);
+	stage.pRenderer->RequestScreenshot(stage.Path("small.png"), 16);
 	stage.Frame();
 	CHECK_FALSE(stage.pRenderer->ScreenshotRequested());
 	stage.pRenderer->Finish();
 	REQUIRE(std::filesystem::exists(first));
 	REQUIRE(std::filesystem::exists(second));
 	CHECK(Core::ReadFile(first) == Core::ReadFile(second));
+	CHECK(Core::ReadFile(stage.Path("small.png")).size() < Core::ReadFile(first).size());
 	CHECK(stage.pRenderer->ScreenshotsFailed() == 0);
 
 	stage.pRenderer->RequestScreenshot(stage.Path("never.png"));

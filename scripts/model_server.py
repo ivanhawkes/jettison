@@ -19,6 +19,12 @@ MODERN = "2026-07-28"
 LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 META = "io.modelcontextprotocol/"
 
+# The widest picture a model is given. The ground sample in a window of 2560 x 1440 is a PNG of 4.5 MB, which a client may
+# refuse, and 1.2 MB at this, half as wide, where its panels' 15 pixel text is still read. A window of 16 to 9 is 1196
+# tokens so, and no Claude model scales down a picture of up to 1568 pixels and 1568 tokens (its documents, 2026-12-30),
+# so a point that a model names is a point of the picture.
+PICTURE_WIDTH = 1280
+
 # The whole of a PNG ends with this, its last chunk's name and check.
 PNG_END = b"IEND\xaeB`\x82"
 
@@ -72,7 +78,7 @@ class Game:
         """What the player sees, as a tool's content."""
         with tempfile.TemporaryDirectory(prefix="model-server-") as directory:
             path = pathlib.Path(directory, "screen.png")
-            self.ask("screenshot", path)
+            self.ask("screenshot", path, PICTURE_WIDTH)
             until = time.monotonic() + 10
             while time.monotonic() < until:
                 # It is written after the next frame.

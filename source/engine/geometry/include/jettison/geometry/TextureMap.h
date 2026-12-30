@@ -26,4 +26,10 @@ bool IsColourMap(std::string_view word);
 template <typename Sample>
 std::vector<Sample> HalveImage(
     std::span<const Sample> pixels, std::uint32_t width, std::uint32_t height, int channels, bool srgb);
+
+// An sRGB image of three 8-bit channels brought down to a size no greater either way: each pixel the
+// mean, in linear light, of the part of the image it covers.
+std::vector<std::uint8_t> ShrinkImage(
+    std::span<const std::uint8_t> pixels, std::uint32_t width, std::uint32_t height,
+    std::uint32_t toWidth, std::uint32_t toHeight);
 } // namespace Jettison::Geometry

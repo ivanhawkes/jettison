@@ -483,9 +483,9 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
-	void RequestScreenshot(const std::filesystem::path &path) override
+	void RequestScreenshot(const std::filesystem::path &path, std::uint32_t width) override
 	{
-		m_pRenderer->RequestScreenshot(path);
+		m_pRenderer->RequestScreenshot({path, width});
 	}
 
 

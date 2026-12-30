@@ -3732,3 +3732,25 @@ TEST_CASE("Geometry: a mip level weighs every pixel above it once, an odd side's
 	    HalveImage<std::uint8_t>(pair, 2, 1, 4, false) ==
 	    std::vector<std::uint8_t>{128, 128, 128, 128});
 }
+
+
+TEST_CASE(
+    "Geometry: an image brought down to any size has each pixel's mean in light, by what it covers")
+{
+	using Jettison::Geometry::ShrinkImage;
+
+	// Three by one to two: each takes a whole pixel and half of the middle one, which is white.
+	const std::vector<std::uint8_t> row{0, 0, 0, 255, 255, 255, 0, 0, 0};
+	const std::vector<std::uint8_t> third(6, 156);
+	CHECK(ShrinkImage(row, 3, 1, 2, 1) == third);
+	CHECK(ShrinkImage(row, 1, 3, 1, 2) == third);
+
+	// The channels stay apart, a flat colour is what it was, and the same size is the same image.
+	const std::vector<std::uint8_t> flat{10,  100, 250, 10,  100, 250, 10,  100, 250, 10,
+	                                     100, 250, 10,  100, 250, 10,  100, 250, 10,  100,
+	                                     250, 10,  100, 250, 10,  100, 250, 10,  100, 250};
+	CHECK(
+	    ShrinkImage(flat, 5, 2, 3, 1) ==
+	    std::vector<std::uint8_t>{10, 100, 250, 10, 100, 250, 10, 100, 250});
+	CHECK(ShrinkImage(row, 3, 1, 3, 1) == row);
+}

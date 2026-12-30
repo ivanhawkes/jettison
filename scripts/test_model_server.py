@@ -197,6 +197,7 @@ def test_the_screen_is_a_picture_whose_file_is_gone(server, game):
     failed, content = call(server, "show_screen", {})
     assert not failed
     assert base64.b64decode(content["data"]) == PICTURE
+    assert game.lines[0].endswith(f' "{model_server.PICTURE_WIDTH}"')
     assert not pathlib.Path(game.lines[0].split('"')[1]).exists()
 
 

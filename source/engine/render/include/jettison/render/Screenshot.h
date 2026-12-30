@@ -26,8 +26,18 @@ struct Screenshot
 	std::vector<std::uint8_t> pixels;
 };
 
+// A file the next frame is to be written to, and the width it is brought down to, its height by the
+// frame's shape: 0, or one no less than the frame's, for the frame as it is.
+struct ScreenshotRequest
+{
+	std::filesystem::path path;
+	std::uint32_t width{0};
+
+	bool operator==(const ScreenshotRequest &) const = default;
+};
+
 // Writes the frame as an 8-bit RGB PNG, through stb. False, having logged why, when the file
 // cannot be written or the frame's size does not match its bytes. A directory in the path is
 // made if it is missing.
-bool WriteScreenshot(const std::filesystem::path &path, const Screenshot &frame);
+bool WriteScreenshot(const ScreenshotRequest &request, const Screenshot &frame);
 } // namespace Jettison::Render

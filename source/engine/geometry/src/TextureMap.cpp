@@ -51,6 +51,15 @@ std::pair<std::uint32_t, std::uint32_t> Footprint(
 	const std::uint32_t count = (index + 1 == destination && source % 2 == 1) ? 3 : 2;
 	return {index * 2, count};
 }
+
+
+// The length along one axis that a pixel of an image shares with a pixel of the smaller one made of it,
+// in parts so fine that each is a whole number of them, toSize long and size long: so they add up.
+std::uint64_t Covered(
+    std::uint64_t above, std::uint64_t below, std::uint64_t size, std::uint64_t toSize)
+{
+	return std::min((above + 1) * toSize, (below + 1) * size) - std::max(above * toSize, below * size);
+}
 } // namespace
 
 
@@ -132,4 +141,35 @@ template std::vector<std::uint8_t> HalveImage(
 
 template std::vector<std::uint16_t> HalveImage(
     std::span<const std::uint16_t>, std::uint32_t, std::uint32_t, int, bool);
+
+
+std::vector<std::uint8_t> ShrinkImage(
+    std::span<const std::uint8_t> pixels, std::uint32_t width, std::uint32_t height,
+    std::uint32_t toWidth, std::uint32_t toHeight)
+{
+	constexpr std::size_t kChannels = 3;
+	std::vector<std::uint8_t> shrunk;
+	shrunk.reserve(std::size_t{toWidth} * toHeight * kChannels);
+	const auto &table = SrgbTable();
+	const double area = static_cast<double>(width) * height;
+	for (std::uint64_t y = 0; y < toHeight; ++y)
+		for (std::uint64_t x = 0; x < toWidth; ++x)
+		{
+			std::array<double, kChannels> sum{};
+			for (std::uint64_t row = y * height / toHeight; row * toHeight < (y + 1) * height; ++row)
+				for (std::uint64_t column = x * width / toWidth; column * toWidth < (x + 1) * width;
+				     ++column)
+				{
+					const auto weight = static_cast<double>(
+					    Covered(row, y, height, toHeight) * Covered(column, x, width, toWidth));
+					for (std::size_t channel = 0; channel < kChannels; ++channel)
+						sum[channel] +=
+						    weight * table[pixels[(row * width + column) * kChannels + channel]];
+				}
+			for (const double channel : sum)
+				shrunk.push_back(
+				    Math::UnitToByte(Math::LinearToSrgb(static_cast<float>(channel / area))));
+		}
+	return shrunk;
+}
 } // namespace Jettison::Geometry

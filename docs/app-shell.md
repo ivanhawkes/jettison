@@ -374,6 +374,8 @@ model_server.main("small", INSTRUCTIONS, TOOLS, "the player is to start small wi
 
 - **The name** is the game's directory under the state directory, where its socket is; the script's one argument is another socket.
 - **What a command tells** is a reflected struct by `Serialise::ToJson` ([persistence](persistence.md#describing-a-type)): `console.Print(Serialise::ToJson(now))`.
+- **The picture** is at most `PICTURE_WIDTH` pixels wide, 1280, by `screenshot <file> [width]`: a window's own may be more than a client takes,
+  and small text is still read in this one.
 - **Few tools, and not one a command.** `command_tool` sends those of a list by name, and nothing else. Nothing that quits, writes a
   file by a path or deletes is to be on it.
 - **The list holds the model and nobody else,** as any program of the user's can reach the socket.
@@ -437,7 +439,7 @@ dot, as `ui.press` has. The shell's own:
 | `setting [key] [value]` | Sets one of the [display settings](#display-settings) and keeps it, as `setting render.vsync off`, or says one, or all, with what this run can have and why not the rest |
 | `music [on or off]` | Fades the music in or out ([audio](audio.md#in-the-shell)) |
 | `language [tag]` | Reads the screens in another language and keeps it in the settings, or lists the languages |
-| `screenshot <file.png>` | Writes the next frame, UI and all, without ending the run |
+| `screenshot <file.png> [width]` | Writes the next frame, UI and all, without ending the run, brought down to that many pixels wide if it is wider |
 | `view <name>` | Shows the shaded scene or a debug view by name, the names F3 steps through ([the views](rendering.md#the-debug-views)) |
 | `lod_threshold [pixels]` | Sets the pixels a level of detail's error may cover where it is drawn, or says it ([rendering](rendering.md#collecting-and-culling)) |
 | `occlusion_culling [on or off]` | Leaves out the meshlets hidden behind what the view draws, as by default, or draws them, or says which; the frame is the same ([occlusion culling](rendering.md#occlusion-culling)) |

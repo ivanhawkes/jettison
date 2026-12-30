@@ -539,11 +539,11 @@ void Renderer::Finish()
 	check_vk_result(m_pDeviceContext->WaitIdle());
 	for (std::uint32_t offset = 0; offset < kFramesInFlight; ++offset)
 		ReadSlot((m_currentFrame + offset) % kFramesInFlight);
-	for (const std::filesystem::path &path : std::exchange(m_screenshotRequests, {}))
+	for (const ScreenshotRequest &request : std::exchange(m_screenshotRequests, {}))
 	{
 		Core::Log(
 		    Core::Severity::Error, kRender, "screenshot {}: no frame was drawn after it was asked for",
-		    path.string());
+		    request.path.string());
 		++m_screenshotsFailed;
 	}
 }
@@ -577,7 +577,7 @@ void Renderer::ReadSlot(std::uint32_t slot)
 	if (m_pRays)
 		m_pRays->ReadCheck(slot);
 	ReadDebris(frame);
-	if (std::exchange(frame.screenshotPending, false) && !frame.screenshotPaths.empty())
+	if (std::exchange(frame.screenshotPending, false) && !frame.screenshotRequests.empty())
 		SaveScreenshot(frame);
 }
 
@@ -6382,7 +6382,7 @@ bool Renderer::Render(
 			    bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
 			    "screenshot-readback-" + std::to_string(m_currentFrame));
 		}
-		frame.screenshotPaths = std::exchange(m_screenshotRequests, {});
+		frame.screenshotRequests = std::exchange(m_screenshotRequests, {});
 		frame.screenshotExtent = extent;
 		frame.screenshotFormat = m_pSwapchain->GetImageFormat();
 	}
@@ -7551,20 +7551,20 @@ void Renderer::RecordClusterReadback(ViewFrame &frame, VkCommandBuffer commandBu
 }
 
 
-void Renderer::RequestScreenshot(std::filesystem::path path)
+void Renderer::RequestScreenshot(ScreenshotRequest request)
 {
 	const VkFormat format = m_pSwapchain->GetImageFormat();
 	if (m_screenshotPass == kNoPass || !ScreenshotOrder(format))
 	{
 		Core::Log(
 		    Core::Severity::Error, kRender,
-		    "screenshot {}: the swapchain ({}) cannot be read back as 8-bit RGB", path.string(),
+		    "screenshot {}: the swapchain ({}) cannot be read back as 8-bit RGB", request.path.string(),
 		    m_screenshotPass == kNoPass ? "no transfer source" : "format " + std::to_string(format));
 		++m_screenshotsFailed;
 		return;
 	}
-	if (std::ranges::find(m_screenshotRequests, path) == m_screenshotRequests.end())
-		m_screenshotRequests.push_back(std::move(path));
+	if (std::ranges::find(m_screenshotRequests, request) == m_screenshotRequests.end())
+		m_screenshotRequests.push_back(std::move(request));
 }
 
 
@@ -7588,10 +7588,10 @@ void Renderer::SaveScreenshot(FrameData &frame)
 {
 	Screenshot shot;
 	ReadScreenshot(frame, shot);
-	for (const std::filesystem::path &path : frame.screenshotPaths)
-		if (!WriteScreenshot(path, shot))
+	for (const ScreenshotRequest &request : frame.screenshotRequests)
+		if (!WriteScreenshot(request, shot))
 			++m_screenshotsFailed;
-	frame.screenshotPaths.clear();
+	frame.screenshotRequests.clear();
 }
 
 

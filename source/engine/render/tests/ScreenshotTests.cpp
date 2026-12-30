@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <jettison/test/Scratch.h>
@@ -46,7 +47,7 @@ TEST_CASE("a screenshot is written as the RGB of its pixels, top row first, in e
 
 		// In a directory that is not there yet, which is made.
 		const std::filesystem::path path = scratch.Directory() / "shots" / "frame.png";
-		REQUIRE(WriteScreenshot(path, Frame(order)));
+		REQUIRE(WriteScreenshot({path}, Frame(order)));
 
 		int width = 0;
 		int height = 0;
@@ -65,15 +66,38 @@ TEST_CASE("a screenshot is written as the RGB of its pixels, top row first, in e
 }
 
 
+TEST_CASE("a screenshot is brought down to a width in the frame's shape, and never up")
+{
+	const Jettison::Test::Scratch scratch{"screenshot"};
+	const std::filesystem::path path = scratch.Directory() / "small.png";
+	const auto size = [&path](std::uint32_t asked)
+	{
+		REQUIRE(WriteScreenshot(
+		    {path, asked}, {40, 22, PixelOrder::Rgba, std::vector<std::uint8_t>(3520)}));
+		int width = 0;
+		int height = 0;
+		int channels = 0;
+		REQUIRE(stbi_info(path.string().c_str(), &width, &height, &channels) != 0);
+		return std::pair{width, height};
+	};
+	CHECK(size(20) == std::pair{20, 11});
+	CHECK(size(30) == std::pair{30, 17});
+	CHECK(size(1) == std::pair{1, 1});
+	CHECK(size(40) == std::pair{40, 22});
+	CHECK(size(80) == std::pair{40, 22});
+	CHECK(size(0) == std::pair{40, 22});
+}
+
+
 TEST_CASE("a screenshot whose bytes do not fill its size is refused")
 {
 	const Jettison::Test::Scratch scratch{"screenshot"};
 	Screenshot frame = Frame(PixelOrder::Rgba);
 	frame.pixels.pop_back();
-	CHECK_FALSE(WriteScreenshot(scratch.Directory() / "short.png", frame));
+	CHECK_FALSE(WriteScreenshot({scratch.Directory() / "short.png"}, frame));
 	CHECK_FALSE(std::filesystem::exists(scratch.Directory() / "short.png"));
-	CHECK_FALSE(WriteScreenshot(scratch.Directory() / "empty.png", Screenshot{}));
+	CHECK_FALSE(WriteScreenshot({scratch.Directory() / "empty.png"}, Screenshot{}));
 
 	// A path that names a directory cannot be written, and says so.
-	CHECK_FALSE(WriteScreenshot(scratch.Directory(), Frame(PixelOrder::Rgba)));
+	CHECK_FALSE(WriteScreenshot({scratch.Directory()}, Frame(PixelOrder::Rgba)));
 }

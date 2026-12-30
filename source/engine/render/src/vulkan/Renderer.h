@@ -56,6 +56,7 @@
 #include <jettison/render/Plants.h>
 #include <jettison/render/PostProcess.h>
 #include <jettison/render/SceneView.h>
+#include <jettison/render/Screenshot.h>
 #include <jettison/render/Shadows.h>
 #include <jettison/render/Temporal.h>
 #include <jettison/render/Texture.h>
@@ -593,7 +594,7 @@ class Renderer : private GradeTables
 	// may end on the frame after it asks. Every file asked for before that frame is written of it.
 	// Refused, having logged why, on a swapchain that cannot be copied from or is not of 8-bit
 	// channels.
-	void RequestScreenshot(std::filesystem::path path);
+	void RequestScreenshot(ScreenshotRequest request);
 
 	bool ScreenshotRequested() const
 	{
@@ -654,7 +655,7 @@ class Renderer : private GradeTables
 		// A screenshot: the swapchain image as this slot's frame left it, copied out to be written
 		// to its files once the slot's fence is next waited on (or as the renderer is destroyed).
 		Buffer screenshotReadback{};
-		std::vector<std::filesystem::path> screenshotPaths;
+		std::vector<ScreenshotRequest> screenshotRequests;
 
 		// Copied out, for those files or for a recording.
 		bool reads{false};
@@ -1936,7 +1937,7 @@ class Renderer : private GradeTables
 	uint32_t m_raysViewPass{kNoPass};
 
 	// The files the next frame is to be written to.
-	std::vector<std::filesystem::path> m_screenshotRequests;
+	std::vector<ScreenshotRequest> m_screenshotRequests;
 	std::size_t m_screenshotsFailed{0};
 
 	// What the frame is to a recording, from the first told of on, and the last kept that was read

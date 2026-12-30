@@ -330,7 +330,7 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
-	void RequestScreenshot(const std::filesystem::path & /*path*/) override
+	void RequestScreenshot(const std::filesystem::path & /*path*/, std::uint32_t /*width*/) override
 	{
 	}
 

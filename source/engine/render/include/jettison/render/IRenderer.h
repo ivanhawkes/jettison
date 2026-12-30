@@ -503,9 +503,9 @@ class IRenderer
 
 	// The next frame, as the output pass leaves it with the UI over it, written to a PNG once the GPU
 	// has drawn it (render/Screenshot.h); a run that ends on the frame after asking still writes it.
-	// Every file asked for before that frame is written of it.
-	// Logged and dropped where the swapchain cannot be read back.
-	virtual void RequestScreenshot(const std::filesystem::path &path) = 0;
+	// Every file asked for before that frame is written of it, brought down to its width where that is
+	// less than the frame's and not 0. Logged and dropped where the swapchain cannot be read back.
+	virtual void RequestScreenshot(const std::filesystem::path &path, std::uint32_t width = 0) = 0;
 
 	// Whether a request is still waiting for a frame to draw it: a frame whose acquire found the
 	// swapchain out of date twice draws nothing, and the request stays for the next.
