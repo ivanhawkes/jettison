@@ -129,10 +129,9 @@
     # The directory is the parent of the checkout, where the worktrees are. Debug-info builds still
     # hash their build directory (ccache's hash_dir), which keeps every object's recorded source
     # paths true to the tree it is in; those share within a tree, Release across them too. Five
-    # lanes of four trees threw most of 10 GB away before it was read again. The directory is
-    # the engine's own, as the games beside it hold the shared one to 10 GB.
+    # lanes of four trees threw most of 10 GB away before it was read again. The games beside it
+    # share the cache, and the smallest limit any shell sets is what it is trimmed to.
     CCACHE_BASEDIR = builtins.dirOf config.devenv.root;
-    CCACHE_DIR = "${builtins.getEnv "HOME"}/.cache/ccache-jettison";
     CCACHE_MAXSIZE = "50G";
   };
 
