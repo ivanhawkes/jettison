@@ -50,7 +50,7 @@ None of these can be patched here, so the code goes round them. NVIDIA's driver 
 | Where, and the version | The fault | The way round | What would show it again |
 | --- | --- | --- | --- |
 | NVIDIA 620.85.02, both cards | `probe_fill` never ended and the device was lost, with a posed mesh and shaped lamps that cast shadows (2026-12-29, J201). Why is not known | One loop with one call for a hit's lamps (`AddHitLights`) | The smoke test: [every kind of hit](build-and-gates.md#every-kind-of-hit) |
-| NVIDIA 620.85.02, an RTX 5070 Ti and an RTX 5060 Ti. **Suspected** of the driver: the cause is not known | `probe_fill` loses the device, Xid 109, oftener beside another program that draws: half of a group comes back from its rays and never reaches the `barrier()` the other half waits at. How often varies widely between builds and sizes of window, and why is not known (2026-12-30, [J211](kanban/01-to-do/rendering/p2-is-j211-why-the-probes-lost-the-device.md)) | The rays in one program, with no `barrier()` and no shared memory, and what they come to in another. It **went away in two steps**, and is not mended: [the runs](#the-probes-in-two-steps) | Not made yet ([J211](kanban/01-to-do/rendering/p2-is-j211-why-the-probes-lost-the-device.md)): until it is, [by hand](#the-probes-in-two-steps), for a new driver and after a change to what a ray's hit runs |
+| NVIDIA 620.85.02, an RTX 5070 Ti and an RTX 5060 Ti. **Suspected** of the driver: the cause is not known | `probe_fill` loses the device, Xid 109, oftener beside another program that draws: half of a group comes back from its rays and never reaches the `barrier()` the other half waits at. How often varies widely between builds and sizes of window, and why is not known (2026-12-30, [J211](kanban/01-to-do/rendering/p2-is-j211-why-the-probes-lost-the-device.md)) | The rays in one program, with no `barrier()` and no shared memory, and what they come to in another. It **went away in two steps**, and is not mended: [the runs](#the-probes-in-two-steps) | `scripts/driver-probe.sh one-step` for a new driver, [by hand](#a-probe-that-may-hang-a-card); after a change to what a ray's hit runs, the [older way](#the-probes-in-two-steps) |
 | NVIDIA, an RTX 5070 Ti | A fragment shader that indexed a constant array of 4,096 hung (2026-12-29, J133c) | The table is data in the program (`LightLobes.h`) | `scripts/driver-probe.sh`, [by hand](#a-probe-that-may-hang-a-card). It fails still by 620.85.02 (2026-12-30): one triangle reads outside its memory (Xid 13, MMU fault) and the driver stops it as hung (Xid 109), in half a minute. The card was sound straight after |
 | NVIDIA 615.78.08, the card with the monitor | Frames drawn back to back through a long load kept the compositor out until the context was killed, Xid 109 (2026-12-06, J106) | An offscreen frame pauses while it loads (`kOffscreenLoadingPause`) | **Open**: it was 20 runs of 20 by hand, and a test of it would stop the user's screen |
 | NVIDIA 620.85.02, `libnvidia-gpucomp` | The shader compiler gives SIGABRT a handler that does nothing, at the first program it compiles in a process, and keeps none of whose it was: an abort went unreported (2026-12-30, J210) | `Platform::ReportAndAbort` waits for no signal, and `Platform::KeepAbortSignal` takes it back | `platform`: "an end of the program's own is reported whoever has SIGABRT…" and "an abort is reported once SIGABRT is taken back…", which take it as the driver does |
@@ -67,11 +67,18 @@ None of these can be patched here, so the code goes round them. NVIDIA's driver 
 ```bash
 cmake --build --preset clang-debug --target jettison_render_tests
 scripts/driver-probe.sh
+cmake --build --preset clang-release --target sound-lab
+scripts/driver-probe.sh one-step
+scripts/driver-probe.sh two-steps
 ```
 
-It draws one triangle on the RTX 5070 Ti with a table of 4,096 in its fragment shader, and is stopped after a minute. A card that
+The first draws one triangle on the RTX 5070 Ti with a table of 4,096 in its fragment shader, and is stopped after a minute. A card that
 hangs takes what else runs on it along, so it is run by hand alone, when its user says so. It refuses a card with a monitor, and
-a driver it has tried (`build/driver-probe` keeps the last, and what came of it). The render suite draws the same on lavapipe.
+a driver it has tried (`build/driver-probe` keeps the last, and what came of it), but for `two-steps`, which is not meant to hang. The render suite draws the same on lavapipe.
+
+`one-step` fills the sound lab's probes by one program, up to six times, and `two-steps` by two. Both are of dfc9d928 with each loop held to 4,096 turns, kept as compiled (`source/test/driver-probe`), as the one step then hung in every run it was given, with
+no other program beside it. On 620.85.02 the one hung in its first run, 21 s after its start (2026-12-30), and the other ended six times of six. When a new driver ends `one-step`, try the hand's way below before the two steps are taken out. They tell
+of the driver alone, and nothing of a later change to what a ray's hit runs. If the lab's scene or the frame's block has changed so that they no longer hang on 620.85.02, or it is no longer at hand to tell, they are tried at 535ce4f4.
 
 ### The probes in two steps
 
@@ -83,21 +90,23 @@ On driver 620.85.02 (2026-12-30). The two ways of each plan were run by one bina
 | The same as it ships, at 535ce4f4, the far hills in it (1) | 4 of 10 | 0 of 10 |
 | With none but the desktop's programs on the card, the one step with each loop held to 4,096 turns, a limit none met (2) | 10 of 10 | 0 of 6 |
 | The same, while another's program held the card open, and may have drawn | 10 of 10 | 0 of 10 |
+| The engine's own build of 535ce4f4, alone, by dfc9d928's programs with each loop held as above and no other change (5) | 5 of 5 | 0 of 6 |
 | Beside another program that draws, twice, at 320 x 180 | 7 of 8, 7 of 8 | 0 of 8, 0 of 8 |
 | The engine's own code on dfc9d928 again, at 320 x 180 (3) | 4 of 20 | 0 of 20 |
 | The engine's own code on dfc9d928, on an RTX 5060 Ti with the monitor, at 2500 x 1338 (4) | it did | 0 of 10 |
 
-All but the last are of an RTX 5070 Ti. The first settles it by itself (Fisher's exact test, two-sided p = 0.003). The third, fourth and fifth ran the hunt's own build, with its scratch code.
+All but the last are of an RTX 5070 Ti. The first settles it by itself (Fisher's exact test, two-sided p = 0.003). The third, the fourth and the sixth ran the hunt's own build, with its scratch code.
 
 1. This does not settle it by itself (p = 0.087). Its four hangs all fell in the last five of its ten rounds.
 2. Five of its hangs came in a plan that had no two steps in it.
 3. Nor does this (p = 0.11), as the one step hung too seldom.
 4. The one step hung twice in three runs and was then left out, as was set beforehand, so no rate is given for it. What the two steps cost there is in the [decisions](decisions.md#rendering).
+5. Its two ways were not run in turn: the one step in a plan of its own and once by the script, the two by the script alone, on a machine whose load had risen to 40, which [may hide a hang](kanban/01-to-do/rendering/p2-is-j211-why-the-probes-lost-the-device.md#what-remains).
 
 The program as it was hangs seldom alone: it has not in some 39,000 frames of keeping the probes up, and no more were tried. A cut-down program,
 every loop held to 2 turns, hung in two steps as well, for a reason not known. So any change to what a ray's hit runs may bring this back.
 
-**By hand**, as the first row was run. It is meant to hang the card, so its user says when, and it is never the card with the monitor. The two start together, for 25 s, with `render_test` begun anew each time it ends. Ten rounds, one with
+**By hand**, as the first row was run, and on a machine that does nothing else. It is meant to hang the card, so its user says when, and it is never the card with the monitor. The two start together, for 25 s, with `render_test` begun anew each time it ends. Ten rounds, one with
 `--one-step-probes` and one without in each, after a round that is not counted:
 
 ```bash

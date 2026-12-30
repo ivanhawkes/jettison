@@ -53,6 +53,8 @@ CMakeLists.txt text
 *.bin binary
 # Save games and their fixtures (the binary archive's layout).
 *.save binary
+# Compiled shaders kept as they were (source/test/driver-probe).
+*.spv binary
 
 # Large media goes through Git LFS, and each rule also asserts -text so the content is
 # never touched by the line-ending machinery above. History was migrated explicitly with:

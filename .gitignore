@@ -13,6 +13,7 @@
 
 # Compiled shaders, produced by glslc during the build
 *.spv
+!/source/test/driver-probe/*.spv
 
 # Dear ImGui's window layout, which programs built before 2026-12-30 write wherever they are started
 imgui.ini

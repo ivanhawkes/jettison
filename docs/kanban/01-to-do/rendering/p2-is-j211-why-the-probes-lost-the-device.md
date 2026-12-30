@@ -36,22 +36,21 @@ binary's hash, the build's changes and one run's account are in `~/projects/jett
 
 ## What remains
 
-1. **A small program for NVIDIA** made of that module: no engine, one dispatch. Nothing has been sent. To try first: the same loops held with nothing told (`loops-4096-nothing-told`, beside the reproduction), which the engine's own
-   build can load. If it hangs as surely, the hunt's scratch code is out of the case. It is built and has never been run.
+1. **A small program for NVIDIA**: no engine, one dispatch. Nothing has been sent. Make it of the module with the loops held and nothing told (`loops-4096-nothing-told`, beside the reproduction, and in `source/test/driver-probe`):
+   the engine's own build loaded it and hung in 5 of 5, alone and offscreen, 1.7 to 2.0 s in once its programs were compiled. So the hunt's scratch code is out of the case.
 2. **The same with every loop held to 2 turns.** It hung in all 14 runs, without the `barrier()` and in two steps too, so it is perhaps another fault. In the one run that wrote it down no thread was in a ray or turning in a
    loop: nearly all had just left one at its cut. First to ask: do the cut loops lead it to an index out of range? If not, it is a better thing to send.
 3. **Why the odds differ so between builds and sizes of window.** The hunt's own build, with checkpoints and its other scratch code, hung in 7 runs of 8, and the same source without them in 4 of 20; that at 2500 x 1338, in 7 of 10. Whether the scratch code does it, or the machine
-   had changed, was not tried.
+   had changed, was not tried. A lead, found after the fact: **a loaded machine may hide it.** In the plan of what ships, the rounds at a load of 28 to 54 were clean, and the hangs came at 21 to 27. Over all the one-step runs beside another program 0 of 6
+   hung above 30 and 26 of 39 below 5, in plans that differ in much else. So a check for a new driver is run on a quiet machine, or a clean control says nothing; the script gives the load with what it found.
+   The first script made failed so: the module that hung on dfc9d928, offscreen beside another program, ended 20 runs of 20, and it said that the fault was gone.
 4. **What the two steps cost at `high`:** 0.32 ms a frame on an RTX 5070 Ti, 1.18 against 0.86, as each of its three rounds waits. Another order of the rounds may cost less, and would need runs of its own, since those above are of this one.
    A driver that ends the one step for good lets the two out altogether.
 5. **Whether a program from the driver's disk cache differs from one just compiled.** The one try is void: its cold runs ended before they traced.
 6. **A lead, not checked:** NVIDIA's forum, thread 385129, has reports that drivers since 615 let a task program read another stage's descriptor set, and that the disk cache's key leaves out the task and mesh stages.
-7. **A check for a new driver**, as a mode of `scripts/driver-probe.sh`. The first one made said that the fault was gone when it was not: the module that hung, in the build of that day, offscreen beside another program, ended 20 runs of 20. The best lead is
-   that it did not present: on the same evening that day's own one step hung in 4 of 10, by `gamescope`. The two differ in the module too, the kept one of dfc9d928 and that day's, so it is no more than a lead. Every hang beside another
-   program came in a lab that presented; the loops held to 4,096 turns hung offscreen. So its module must be one seen to hang in it, the held loops for a start. Until then it is run [by hand](../../../faults-of-others.md#the-probes-in-two-steps).
-8. **Apart from the hang: why GPU-assisted validation loses the two rooms and the lab** and not `every-hit` ([the row](../../../faults-of-others.md#drivers-and-tools-gone-round)). Take the two rooms apart towards `every-hit` until they run, on lavapipe, where a loss costs no card.
+7. **Apart from the hang: why GPU-assisted validation loses the two rooms and the lab** and not `every-hit` ([the row](../../../faults-of-others.md#drivers-and-tools-gone-round)). Take the two rooms apart towards `every-hit` until they run, on lavapipe, where a loss costs no card.
    The two rooms have not been tried there with the layer yet, only the lab.
 
-**Done when** NVIDIA has the small program, or a check that is known to hang on 620.85.02 ends on a newer driver, and the two steps are kept or taken out by that.
+**Done when** NVIDIA has the small program, or `scripts/driver-probe.sh one-step` ends on a newer driver, and the two steps are kept or taken out by that.
 
 **Feature doc:** [rooms lit by probes](../../../rendering.md#rooms-lit-by-probes).
