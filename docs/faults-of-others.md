@@ -80,17 +80,19 @@ On driver 620.85.02 (2026-12-30). The two ways of each plan were run by one bina
 | | One step hung | Two steps hung |
 | --- | --- | --- |
 | The engine's own code on dfc9d928, at 2500 x 1338 beside another program that draws | 7 of 10 | 0 of 10 |
-| With none but the desktop's programs on the card, the one step with each loop held to 4,096 turns, a limit none met (1) | 10 of 10 | 0 of 6 |
+| The same as it ships, at 535ce4f4, the far hills in it (1) | 4 of 10 | 0 of 10 |
+| With none but the desktop's programs on the card, the one step with each loop held to 4,096 turns, a limit none met (2) | 10 of 10 | 0 of 6 |
 | The same, while another's program held the card open, and may have drawn | 10 of 10 | 0 of 10 |
 | Beside another program that draws, twice, at 320 x 180 | 7 of 8, 7 of 8 | 0 of 8, 0 of 8 |
-| The engine's own code again, at 320 x 180 (2) | 4 of 20 | 0 of 20 |
-| The engine's own code on an RTX 5060 Ti with the monitor, at 2500 x 1338 (3) | it did | 0 of 10 |
+| The engine's own code on dfc9d928 again, at 320 x 180 (3) | 4 of 20 | 0 of 20 |
+| The engine's own code on dfc9d928, on an RTX 5060 Ti with the monitor, at 2500 x 1338 (4) | it did | 0 of 10 |
 
-All but the last are of an RTX 5070 Ti. The first settles it by itself (Fisher's exact test, two-sided p = 0.003). The three after it ran the hunt's own build, with its scratch code.
+All but the last are of an RTX 5070 Ti. The first settles it by itself (Fisher's exact test, two-sided p = 0.003). The third, fourth and fifth ran the hunt's own build, with its scratch code.
 
-1. Five of its hangs came in a plan that had no two steps in it.
-2. This does not settle it by itself (p = 0.11), as the one step hung too seldom.
-3. The one step hung twice in three runs and was then left out, as was set beforehand, so no rate is given for it. What the two steps cost there is in the [decisions](decisions.md#rendering).
+1. This does not settle it by itself (p = 0.087). Its four hangs all fell in the last five of its ten rounds.
+2. Five of its hangs came in a plan that had no two steps in it.
+3. Nor does this (p = 0.11), as the one step hung too seldom.
+4. The one step hung twice in three runs and was then left out, as was set beforehand, so no rate is given for it. What the two steps cost there is in the [decisions](decisions.md#rendering).
 
 The program as it was hangs seldom alone: it has not in some 39,000 frames of keeping the probes up, and no more were tried. A cut-down program,
 every loop held to 2 turns, hung in two steps as well, for a reason not known. So any change to what a ray's hit runs may bring this back.
@@ -105,7 +107,7 @@ build/clang-release/source/test/render_test --offscreen --no-sound --gpu 5070 --
 	--scene build/clang-release/source/test/content/scene/two-rooms.yaml --frame-step 1/600 --run "sequence two-rooms 14"
 ```
 
-The lab must present, by `gamescope` here: with `--offscreen` in its place, the module that hung ended 20 runs of 20. And a clean control says nothing: **if the one step does not hang, the two steps have not been tried**.
+The lab must present, by `gamescope` here: a try with `--offscreen` in its place, by the module that hung on dfc9d928, ended 20 runs of 20. And a clean control says nothing: **if the one step does not hang, the two steps have not been tried**.
 
 ### A scene lavapipe does not draw
 

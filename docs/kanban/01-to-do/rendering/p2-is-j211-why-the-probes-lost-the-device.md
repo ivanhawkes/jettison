@@ -46,8 +46,9 @@ binary's hash, the build's changes and one run's account are in `~/projects/jett
    A driver that ends the one step for good lets the two out altogether.
 5. **Whether a program from the driver's disk cache differs from one just compiled.** The one try is void: its cold runs ended before they traced.
 6. **A lead, not checked:** NVIDIA's forum, thread 385129, has reports that drivers since 615 let a task program read another stage's descriptor set, and that the disk cache's key leaves out the task and mesh stages.
-7. **A check for a new driver**, as a mode of `scripts/driver-probe.sh`. The first one made said that the fault was gone when it was not: the module that hung, in the build of that day, offscreen beside another program, ended 20 runs of 20. Every hang
-   beside another program came in a lab that presented, by `gamescope`; the loops held to 4,096 turns hung offscreen. So its module must be one seen to hang in it, the held loops for a start. Until then it is run [by hand](../../../faults-of-others.md#the-probes-in-two-steps).
+7. **A check for a new driver**, as a mode of `scripts/driver-probe.sh`. The first one made said that the fault was gone when it was not: the module that hung, in the build of that day, offscreen beside another program, ended 20 runs of 20. The best lead is
+   that it did not present: on the same evening that day's own one step hung in 4 of 10, by `gamescope`. The two differ in the module too, the kept one of dfc9d928 and that day's, so it is no more than a lead. Every hang beside another
+   program came in a lab that presented; the loops held to 4,096 turns hung offscreen. So its module must be one seen to hang in it, the held loops for a start. Until then it is run [by hand](../../../faults-of-others.md#the-probes-in-two-steps).
 8. **Apart from the hang: why GPU-assisted validation loses the two rooms and the lab** and not `every-hit` ([the row](../../../faults-of-others.md#drivers-and-tools-gone-round)). Take the two rooms apart towards `every-hit` until they run, on lavapipe, where a loss costs no card.
    The two rooms have not been tried there with the layer yet, only the lab.
 
