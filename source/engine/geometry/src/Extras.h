@@ -90,10 +90,10 @@ inline constexpr std::string_view kShapesName = "shapes";
 // A mesh that is a garment (GltfFile::GarmentOf), beside its pose drivers and written as they are:
 // {"garment": {"cloth": "wool", "reach": 0.6}}, the cloth by the name of its file and how far a vertex
 // that hangs free may go from its place on the skin, in metres; its vertices say how free they are and
-// where they are on the flat pattern (Garment.h). The cook writes it back so. Two more are kept for
-// what is to come, and refused until it is built (J204): "follows", the name of the simulated mesh a
-// finished one follows, in place of the others; and "layer", which of an outfit's it is, from the skin
-// outwards.
+// where they are on the flat pattern (Garment.h). The finished mesh of a garment has
+// {"garment": {"follows": "Coat-cloth"}} alone, the name of the mesh that is simulated for it, which is
+// then not drawn. The cook writes both back so. One more is kept for what is to come, and refused until
+// it is built (J204): "layer", which of an outfit's it is, from the skin outwards.
 inline constexpr std::string_view kGarmentName = "garment";
 
 inline constexpr std::string_view kClothName = "cloth";

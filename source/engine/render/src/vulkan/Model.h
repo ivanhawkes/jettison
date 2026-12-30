@@ -495,7 +495,8 @@ class Model
 	// (FromGltf), so a pose of fewer is not its rig's.
 	std::size_t m_skinJoints{0};
 
-	// Of those, the last: one for each vertex of a garment that is simulated (Geometry::Garment); and
+	// Of those, the last: one for each vertex of a garment that is simulated (Geometry::Garment), this
+	// mesh or the one it follows; and
 	// how far any of them may hang from where the skin has it, which its draws' bounds are widened by.
 	std::size_t m_clothJoints{0};
 	float m_clothReach{0.0f};
@@ -635,7 +636,8 @@ MeshletGeometry PackMeshlets(
     const ModelMeshlets &meshlets, const Geometry::GltfFile &glb, std::size_t mesh);
 
 // A model file's geometry: a Model for each of its meshes that a node draws, or that is a part of the
-// tree it is, by the mesh's index in the file, and null for any other. A rig's mesh nodes
+// tree it is, by the mesh's index in the file, and null for any other, and for a garment that is only
+// simulated, for a finished mesh to follow. A rig's mesh nodes
 // (Animation::RigMesh) name their meshes by the same index, and every node drawing one mesh shares its
 // Model. The node hierarchy, skins and clips are the animation module's to read from the same parse
 // (Animation::ReadGltfRig), so the file is read once for both. A procedural shape is a set of one.

@@ -92,6 +92,9 @@ struct RigGarment
 	std::size_t mesh{};
 	Geometry::Garment shape;
 	std::vector<RigCapsule> body;
+
+	// The finished meshes that follow it, by their places in Rig::meshes, which have its joints too.
+	std::vector<std::size_t> followers;
 };
 
 // A node with a perspective camera, which looks along its -Z with its +Y up, and its vertical field of

@@ -285,7 +285,7 @@ std::unique_ptr<Model> Model::FromGltf(
 {
 	auto pModel = std::make_unique<Model>();
 	pModel->m_name = name;
-	const Geometry::Garment *pGarment = file.GarmentOf(meshIndex);
+	const Geometry::Garment *pGarment = file.GarmentOf(file.Follows(meshIndex).value_or(meshIndex));
 	if (pGarment != nullptr)
 	{
 		pModel->m_clothJoints = pGarment->vertices.size();

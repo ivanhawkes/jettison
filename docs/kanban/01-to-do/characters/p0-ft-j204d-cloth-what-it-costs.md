@@ -18,6 +18,6 @@ What cloth costs, measured on a quiet machine.
 
 ## What remains
 
-One garment close up against its mark of 0.5 ms, a best guess; twenty about on the worker pool; the deform pass's share on a card; and a scene with no garment, which pays nothing.
+One garment close up against its mark of 0.5 ms, a best guess; twenty about on the worker pool; the damping's own share of a step ([a pass over the links](../../../characters.md#clothes) more, not measured when it was built); the deform pass's share on a card; and a scene with no garment, which pays nothing.
 
 **Done when** the figures are in [characters](../../../characters.md), with the machine and the run that gave them.

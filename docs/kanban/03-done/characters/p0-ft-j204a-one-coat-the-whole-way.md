@@ -37,7 +37,7 @@ One garment, from the file Blender wrote to the walking figure in the frame, to 
 - **A flat triangle dips into a round leg** by its diagonal squared over eight times the radius, 6 mm on this coat, more than wool's
   thickness. The solver adds that itself: the deepest any cloth goes into a rod, in a walk, a run and a sharp turn, went from 10 mm to 4.
 - **The rods must hold the body.** The trial's thighs were 1 cm thinner than the leg's corners, and the hips 12 mm short of
-  theirs, which showed as blue through the coat. Nothing says so yet: the import does ([J204b](../../01-to-do/characters/p0-ft-j204b-garments-brought-in-by-blender.md)).
+  theirs, which showed as blue through the coat. Nothing says so yet: the import does ([J204b](p0-ft-j204b-garments-brought-in-by-blender.md)).
 
 ## The exit criterion, as met
 

@@ -415,6 +415,8 @@ void StepGarments(
 			PoseFree(shape, state.positions, skinned, matrices);
 		}
 		joints.insert(joints.end(), matrices.begin(), matrices.end());
+		for (const std::size_t follower : garment.followers)
+			skeleton.meshes[follower].jointMatrices = joints;
 	}
 }
 } // namespace Jettison::Animation

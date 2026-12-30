@@ -929,7 +929,7 @@ one bent by IK. Not built: a driver of several joints together, and an add-on th
 
 A garment is a mesh part of which hangs free: a coat's skirt, a cape. The skin holds the rest. It is simulated for the picture
 alone, by a solver of our own ([J204](kanban/00-epics/characters/p0-ep-j204-cloth-on-characters.md)): nothing of it is in
-the world, a save or a hash.
+the world, a save or a hash. How one is made and brought in is [the artists' guide](clothes.md).
 
 **In the file** it is a skinned mesh of a model with its wearer, marked and painted in Blender (`addons/jettison_clothes.py`), and
 the cook carries all of it:
@@ -943,7 +943,16 @@ the cook carries all of it:
 
 Vertices at one place are one, so a seam the exporter splits stays sewn. What cannot be simulated is refused with its place as
 Blender's cursor gives it: nothing free, a piece that nothing holds, a vertex with no weights, a pattern not in metres. So are the
-finished mesh that `follows` a simulated one, and the `layer` of an outfit, which are not built yet, and any other key.
+`layer` of an outfit, which is not built yet, and any other key.
+
+**A finished mesh follows a coarse one.** Its extras are `{"garment": {"follows": "Coat-cloth"}}`, the name of the mesh that is simulated for it, which is then not
+drawn; both are on one skin. Each vertex is bound, as the model is read, to the nearest place on the cloth at rest (`Geometry::GarmentSurface`): the joints of
+that triangle's three corners, in their shares, and so it turns with the cloth and keeps its distance from it. One nearest to what is held keeps its own weights.
+
+**The cook looks a garment over** (`Cook::CheckGarments`), as the add-on does before it exports, for what the reader does not refuse. It refuses a size no
+garment has, a finished mesh more than 20 cm from the one it follows, and cloth that starts more than 10 cm inside a rod. It warns of a seam left
+open, cloth a little inside a rod, a body with no rods, and one that stands out past them on a part the garment is worn on. Each says where, and what to do. The skin a
+garment covers is left out by the exporter, so neither the cook nor the engine knows of it.
 
 **A cloth** is a file of a few plain numbers, `cloths/<name>.cloth.yaml` (`Animation::Cloth` says what each is), read again as it is
 saved, so it is tuned on someone who is walking. The engine has wool, silk, leather and canvas in its own assets, and a game's

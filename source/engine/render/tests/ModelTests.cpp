@@ -19,6 +19,7 @@
 #include <jettison/vfs/FileSystem.h>
 
 #include <jettison/test/Checks.h>
+#include <jettison/test/Glb.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/test/TreeSource.h>
 
@@ -1669,4 +1670,40 @@ TEST_CASE(
 
 	// Two triangles of half a square metre and one of two.
 	CHECK(far.m_grain == doctest::Approx(std::sqrt(2.0f)));
+}
+
+
+TEST_CASE("Model: a finished mesh is bound to the cloth it follows, which is itself not drawn")
+{
+	const std::vector<std::byte> bytes = Test::GlbWith(
+	    Core::ReadFile(
+	        std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "person-in-coat.glb"),
+	    R"("name":"Person","primitives")",
+	    R"("extras":{"garment":{"follows":"Coat"}},"name":"Person","primitives")");
+	const auto file = Geometry::GltfFile::Parse(bytes, "coat.glb");
+	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*file);
+	CHECK(set->Mesh(0) == nullptr);
+	const Model *pPerson = set->Mesh(1);
+	REQUIRE(pPerson != nullptr);
+	const Geometry::Garment &coat = *file->GarmentOf(0);
+	CHECK(pPerson->m_clothJoints == coat.vertices.size());
+	CHECK(pPerson->m_clothReach == coat.mark.reach);
+	CHECK(pPerson->m_skinJoints == coat.skinJoints + coat.vertices.size());
+
+	// The knees, under the skirt, go with the cloth, and the head, over the held collar, with its bone.
+	std::size_t cloth = 0;
+	for (const Vertex &vertex : pPerson->Vertices())
+	{
+		const bool isCloth = vertex.joints.x >= coat.skinJoints;
+		if (vertex.pos.y > 1.45f)
+			CHECK_FALSE(isCloth);
+		if (vertex.pos.y > 0.45f && vertex.pos.y < 0.6f)
+			CHECK(isCloth);
+		if (!isCloth)
+			continue;
+		++cloth;
+		CHECK(vertex.weights.x + vertex.weights.y + vertex.weights.z == doctest::Approx(1.0f));
+		CHECK(std::max({vertex.joints.x, vertex.joints.y, vertex.joints.z}) < pPerson->m_skinJoints);
+	}
+	CHECK(cloth > 0);
 }

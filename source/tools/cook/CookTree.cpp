@@ -28,6 +28,7 @@
 #include "Bake.h"
 #include "CookLog.h"
 #include "FarGround.h"
+#include "Garments.h"
 #include "GroundMaps.h"
 #include "Landform.h"
 #include "MaterialValues.h"
@@ -1427,6 +1428,8 @@ class TreeCook
 		if (settings.tree)
 			pFile = Geometry::GltfFile::Parse(
 			    Geometry::WriteTree(*pFile), source.outputs.front(), directory);
+		for (const std::string &warning : CheckGarments(*pFile))
+			Core::Log(Core::Severity::Warning, kCook, "{}", warning);
 		const fastgltf::Asset &asset = pFile->Asset();
 		RefuseMaterialExtensions(asset, modelPath);
 		const std::vector<ColourSpace> spaces = ImageColourSpaces(asset, modelPath);

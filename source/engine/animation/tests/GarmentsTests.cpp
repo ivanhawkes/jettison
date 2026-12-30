@@ -21,6 +21,7 @@
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/serialise/Archive.h>
+#include <jettison/test/Glb.h>
 
 using namespace Jettison;
 using namespace Jettison::Animation;
@@ -237,6 +238,29 @@ TEST_CASE("Garments: a wool coat swings once and hangs, and what carries it cost
 	still.Go("Idle", 240, 0.0);
 	carried.Go("Idle", 240, 3.0);
 	CHECK(Moved(still.Drawn(), carried.Drawn()) < 0.01f);
+}
+
+
+TEST_CASE("Garments: a finished mesh that follows a coat is posed by its joints, whichever comes first")
+{
+	const std::vector<std::byte> bytes = Test::GlbWith(
+	    Core::ReadFile(
+	        std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "person-in-coat.glb"),
+	    R"("name":"Person","primitives")",
+	    R"("extras":{"garment":{"follows":"Coat"}},"name":"Person","primitives")");
+	const Rig rig = ReadGltfRig(*Geometry::GltfFile::Parse(bytes, "coat.glb"));
+	REQUIRE(rig.garments.size() == 1);
+	const std::size_t coat = rig.garments.front().mesh;
+	REQUIRE(rig.garments.front().followers == std::vector<std::size_t>{1 - coat});
+
+	Wearer wearer{.rig = rig};
+	for (int frame = 0; frame < 3; ++frame)
+	{
+		wearer.Go("Walk", 10, 1.2);
+		const std::vector<glm::mat4> &joints = wearer.skeleton.meshes[coat].jointMatrices;
+		CHECK(wearer.skeleton.meshes[1 - coat].jointMatrices == joints);
+		CHECK(joints.size() > rig.garments.front().shape.skinJoints);
+	}
 }
 
 

@@ -114,8 +114,9 @@ void CheckVertices(std::span<GarmentVertex> vertices)
 }
 
 
-// The cloth's triangles that have a free corner, and their vertices, the free ones first.
-Welded Simulated(Welded whole, std::size_t &freeVertices)
+// The cloth's triangles that have a free corner, and their vertices, the free ones first; and where the
+// others are.
+Welded Simulated(Welded whole, std::size_t &freeVertices, std::vector<std::array<glm::vec3, 3>> &held)
 {
 	std::vector<std::uint8_t> used(whole.vertices.size(), 0);
 	Welded kept;
@@ -124,7 +125,12 @@ Welded Simulated(Welded whole, std::size_t &freeVertices)
 		const Triangle &triangle = whole.triangles[index];
 		if (std::ranges::none_of(
 		        triangle, [&](std::uint32_t corner) { return whole.vertices[corner].free > 0.0f; }))
+		{
+			held.push_back(
+			    {whole.vertices[triangle[0]].position, whole.vertices[triangle[1]].position,
+			     whole.vertices[triangle[2]].position});
 			continue;
+		}
 		for (const std::uint32_t corner : triangle)
 			used[corner] = 1;
 		kept.triangles.push_back(triangle);
@@ -381,7 +387,100 @@ float AddNormals(Welded &cloth)
 			vertex.normal /= length;
 	return area;
 }
+
+
+// The shares of a triangle's corners in the point of it nearest to a place (Ericson, "Real-Time
+// Collision Detection", 5.1.5).
+glm::vec3 NearestShares(const std::array<glm::vec3, 3> &corners, const glm::vec3 &place)
+{
+	const auto &[a, b, c] = corners;
+	const glm::vec3 ab = b - a;
+	const glm::vec3 ac = c - a;
+	const float d1 = glm::dot(ab, place - a);
+	const float d2 = glm::dot(ac, place - a);
+	if (d1 <= 0.0f && d2 <= 0.0f)
+		return {1.0f, 0.0f, 0.0f};
+	const float d3 = glm::dot(ab, place - b);
+	const float d4 = glm::dot(ac, place - b);
+	if (d3 >= 0.0f && d4 <= d3)
+		return {0.0f, 1.0f, 0.0f};
+	const float vc = d1 * d4 - d3 * d2;
+	if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+		return {1.0f - d1 / (d1 - d3), d1 / (d1 - d3), 0.0f};
+	const float d5 = glm::dot(ab, place - c);
+	const float d6 = glm::dot(ac, place - c);
+	if (d6 >= 0.0f && d5 <= d6)
+		return {0.0f, 0.0f, 1.0f};
+	const float vb = d5 * d2 - d1 * d6;
+	if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+		return {1.0f - d2 / (d2 - d6), 0.0f, d2 / (d2 - d6)};
+	const float va = d3 * d6 - d5 * d4;
+	const float along = d4 - d3;
+	const float other = d5 - d6;
+	if (va <= 0.0f && along >= 0.0f && other >= 0.0f)
+		return {0.0f, other / (along + other), along / (along + other)};
+	const float sum = va + vb + vc;
+	return {va / sum, vb / sum, vc / sum};
+}
 } // namespace
+
+
+GarmentSurface::GarmentSurface(const Garment &garment) : m_garment{garment}
+{
+	const auto add = [&](const std::array<glm::vec3, 3> &corners, std::size_t triangle)
+	{
+		const glm::vec3 centre = (corners[0] + corners[1] + corners[2]) / 3.0f;
+		float radius = 0.0f;
+		for (const glm::vec3 &corner : corners)
+			radius = std::max(radius, glm::distance(centre, corner));
+		m_pieces.push_back({corners, centre, radius, triangle});
+		m_largest = std::max(m_largest, radius);
+	};
+	for (std::size_t triangle = 0; triangle < garment.triangles.size(); ++triangle)
+	{
+		const Triangle &corners = garment.triangles[triangle];
+		add({garment.vertices[corners[0]].position, garment.vertices[corners[1]].position,
+		     garment.vertices[corners[2]].position},
+		    triangle);
+	}
+	for (const std::array<glm::vec3, 3> &corners : garment.held)
+		add(corners, garment.triangles.size());
+	std::ranges::stable_sort(m_pieces, {}, [](const Piece &piece) { return piece.centre.y; });
+}
+
+
+GarmentHold GarmentSurface::At(const glm::vec3 &position) const
+{
+	GarmentHold hold{.away = std::numeric_limits<float>::infinity()};
+	const auto look = [&](const Piece &piece)
+	{
+		if (glm::distance(piece.centre, position) - piece.radius >= hold.away)
+			return;
+		const glm::vec3 shares = NearestShares(piece.corners, position);
+		const float away = glm::distance(
+		    position,
+		    shares.x * piece.corners[0] + shares.y * piece.corners[1] + shares.z * piece.corners[2]);
+		if (!(away < hold.away))
+			return;
+		hold = {.shares = {shares.x, shares.y, shares.z}, .away = away};
+		hold.free = piece.triangle < m_garment.triangles.size();
+		if (hold.free)
+			for (std::size_t corner = 0; corner < hold.joints.size(); ++corner)
+				hold.joints[corner] = static_cast<std::uint32_t>(
+				    m_garment.skinJoints + m_garment.triangles[piece.triangle][corner]);
+	};
+
+	// Up and down from the place's own height, until what is left is further off than what was found.
+	const auto middle = std::ranges::lower_bound(
+	    m_pieces, position.y, {}, [](const Piece &piece) { return piece.centre.y; });
+	const auto near = [&](const Piece &piece)
+	{ return std::abs(piece.centre.y - position.y) - m_largest < hold.away; };
+	for (auto piece = middle; piece != m_pieces.end() && near(*piece); ++piece)
+		look(*piece);
+	for (auto piece = middle; piece != m_pieces.begin() && near(*std::prev(piece)); --piece)
+		look(*std::prev(piece));
+	return hold;
+}
 
 
 std::optional<std::uint32_t> Garment::JointAt(const glm::vec3 &position) const
@@ -401,7 +500,7 @@ Garment MakeGarment(GarmentMark mark, GarmentSource source)
 	CheckVertices(source.vertices);
 	Welded whole = Weld(std::move(source));
 	garment.area = AddNormals(whole);
-	Welded cloth = Simulated(std::move(whole), garment.freeVertices);
+	Welded cloth = Simulated(std::move(whole), garment.freeVertices, garment.held);
 	if (garment.freeVertices == 0)
 		Refuse("nothing of it is free, so there is nothing to simulate: paint its looseness above 0");
 	if (garment.freeVertices > kMaxFreeVertices)

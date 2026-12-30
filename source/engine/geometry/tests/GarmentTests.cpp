@@ -18,6 +18,7 @@
 #include <jettison/core/File.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/test/Glb.h>
 
 using namespace Jettison;
 using namespace Jettison::Geometry;
@@ -85,7 +86,7 @@ std::vector<std::byte> With(std::vector<std::byte> bytes, std::string_view from,
 TEST_CASE(
     "Garment: a sheet is sewn where its vertices meet, and hangs by its lengths from what is held")
 {
-	Garment garment = MakeGarment({"wool", 0.5f}, Sheet());
+	Garment garment = MakeGarment({"wool", 0.5f, {}}, Sheet());
 	garment.skinJoints = 7;
 	CHECK(garment.freeVertices == kColumns * (kRows - 1));
 	REQUIRE(garment.vertices.size() == kColumns * kRows);
@@ -127,7 +128,7 @@ TEST_CASE("Garment: what its neighbours do to a vertex is the turn and the stret
 	GarmentSource source = Sheet();
 	for (GarmentVertex &vertex : source.vertices)
 		vertex.position.z = 4.0f * vertex.position.x * vertex.position.y;
-	const Garment garment = MakeGarment({"wool", 0.5f}, std::move(source));
+	const Garment garment = MakeGarment({"wool", 0.5f, {}}, std::move(source));
 	const glm::mat3 turn = glm::mat3_cast(glm::angleAxis(0.7f, glm::normalize(glm::vec3{1, 2, 3})));
 	const glm::mat3 stretch = turn * glm::mat3{1.4f, 0, 0, 0.2f, 0.9f, 0, 0, 0, 1};
 	for (const glm::mat3 &made : {glm::mat3{1.0f}, turn, stretch})
@@ -153,7 +154,7 @@ TEST_CASE("Garment: a pattern gives the lengths at rest, whatever shape the clot
 		source.pattern.emplace_back(1.5f * vertex.position.x, vertex.position.y);
 	for (GarmentVertex &vertex : source.vertices)
 		vertex.position.z = vertex.position.y < -0.05f && vertex.position.y > -0.15f ? 0.03f : 0.0f;
-	const Garment garment = MakeGarment({"wool", 0.5f}, std::move(source));
+	const Garment garment = MakeGarment({"wool", 0.5f, {}}, std::move(source));
 	for (const GarmentLink &link : garment.links)
 	{
 		const glm::vec3 way = garment.vertices[link.b].position - garment.vertices[link.a].position;
@@ -165,6 +166,33 @@ TEST_CASE("Garment: a pattern gives the lengths at rest, whatever shape the clot
 }
 
 
+TEST_CASE("Garment: a finished mesh is held by the joints of what is nearest to it, in their shares")
+{
+	// A row more is held, so that its first squares are none that hang.
+	GarmentSource source = Sheet();
+	for (GarmentVertex &vertex : source.vertices)
+		vertex.free = std::max(vertex.free - 0.25f, 0.0f);
+	Garment garment = MakeGarment({"wool", 0.5f, {}}, std::move(source));
+	garment.skinJoints = 7;
+	CHECK(garment.held.size() == 4);
+	const GarmentSurface surface{garment};
+	for (const glm::vec3 &place :
+	     {glm::vec3{0.03f, -0.22f, 0.01f}, glm::vec3{0.17f, -0.13f, -0.01f}, glm::vec3{0.1f, -0.2f, 0},
+	      glm::vec3{0.25f, -0.35f, 0.0f}})
+	{
+		const GarmentHold hold = surface.At(place);
+		REQUIRE(hold.free);
+		glm::vec3 on{0.0f};
+		for (std::size_t corner = 0; corner < 3; ++corner)
+			on += hold.shares[corner] * garment.vertices[hold.joints[corner] - 7].position;
+		const glm::vec3 nearest = glm::clamp(place, {0.0f, -0.3f, 0.0f}, {0.2f, 0.0f, 0.0f});
+		CHECK(glm::distance(on, nearest) < 1e-5f);
+		CHECK(hold.away == doctest::Approx(glm::distance(place, nearest)));
+	}
+	CHECK_FALSE(surface.At({0.05f, -0.04f, 0.01f}).free);
+}
+
+
 TEST_CASE("Garment: what cannot be simulated is refused, with where it is as Blender has it")
 {
 	const auto refused = [](const std::function<void(GarmentSource &)> &spoil, const char *says)
@@ -172,7 +200,7 @@ TEST_CASE("Garment: what cannot be simulated is refused, with where it is as Ble
 		GarmentSource source = Sheet();
 		spoil(source);
 		CHECK_THROWS_WITH_AS(
-		    MakeGarment({"wool", 0.5f}, std::move(source)), doctest::Contains(says),
+		    MakeGarment({"wool", 0.5f, {}}, std::move(source)), doctest::Contains(says),
 		    std::runtime_error);
 	};
 	refused(
@@ -233,6 +261,34 @@ TEST_CASE("Garment: a coat made in Blender is the same garment once it is cooked
 }
 
 
+TEST_CASE("Garment: a finished mesh follows the simulated one by its name, cooked or not")
+{
+	const std::vector<std::byte> bytes = Test::GlbWith(
+	    ReadCoat(), R"("name":"Person","primitives")",
+	    R"("extras":{"garment":{"follows":"Coat"}},"name":"Person","primitives")");
+	const auto source = GltfFile::Parse(bytes, "coat.glb");
+	const auto cooked = GltfFile::Parse(CookModel(*source, {}, "key"), "coat.glb");
+	for (const GltfFile *pFile : {source.get(), cooked.get()})
+	{
+		CHECK(pFile->GarmentOf(0) != nullptr);
+		CHECK(pFile->IsFollowed(0));
+		CHECK_FALSE(pFile->Follows(0).has_value());
+		CHECK(pFile->GarmentOf(1) == nullptr);
+		CHECK_FALSE(pFile->IsFollowed(1));
+		CHECK(pFile->Follows(1) == 0);
+		CHECK(pFile->GarmentMarkOf(1)->follows == "Coat");
+	}
+
+	// On a skin of its own, though it is of the same bones.
+	const std::vector<std::byte> apart = Test::GlbWith(
+	    Test::GlbWith(bytes, R"("name":"Person","skin":0)", R"("name":"Person","skin":1)"),
+	    R"("skins":[)", R"("skins":[{"joints":[23,10,3,2,0,1,6,5,4,9,8,7,15,13,11,20,18,16]},)");
+	CHECK_THROWS_WITH_AS(
+	    GltfFile::Parse(apart, "coat.glb"), doctest::Contains("on another skeleton"),
+	    std::runtime_error);
+}
+
+
 TEST_CASE("Garment: a file's mark that is wrong, or asks for what is not built, is refused with why")
 {
 	const std::vector<std::byte> bytes = ReadCoat();
@@ -248,7 +304,10 @@ TEST_CASE("Garment: a file's mark that is wrong, or asks for what is not built, 
 	refused(R"("garment":{"reach":0.6})", "names no cloth");
 	refused(R"("garment":{"cloth":"wool","reach":0})", "a distance above 0");
 	refused(R"("garment":{"cloth":"wool","reech":1})", "has 'reech', which is nothing a garment has");
-	refused(R"("garment":{"follows":"Coat"})", "follows a simulated mesh, which is not built yet");
+	refused(R"("garment":{"follows":"Coat"})", "'Coat' follows 'Coat', and no garment of that name");
+	refused(
+	    R"("garment":{"follows":"C","reach":1})", "follows 'C', whose cloth it is of, and gives more");
+	refused(R"("garment":{"follows":""})", "follows what is not a mesh's name");
 	refused(
 	    R"("garment":{"cloth":"wool","layer":1})", "is a layer of an outfit, which is not built yet");
 	CHECK_THROWS_WITH_AS(

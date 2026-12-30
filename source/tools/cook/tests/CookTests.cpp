@@ -42,6 +42,7 @@
 #include "CookLog.h"
 #include "CookTree.h"
 #include "FarGround.h"
+#include "Garments.h"
 #include "GroundMaps.h"
 #include "MetaHuman.h"
 #include "Pictures.h"
@@ -72,6 +73,7 @@
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 #include <jettison/test/Checks.h>
+#include <jettison/test/Glb.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/TreeSource.h>
 #include <jettison/vfs/FileSystem.h>
@@ -6227,4 +6229,82 @@ TEST_CASE("A far tree is seen by the three pictures round the way it is seen fro
 	    glm::distance(
 	        Frames::PicturePlace(glm::normalize(glm::vec3{1.0f, -0.5f, 0.0f}), kAcross),
 	        Frames::PicturePlace(glm::vec3{1.0f, 0.0f, 0.0f}, kAcross)) < 1e-4f);
+}
+
+
+TEST_CASE(
+    "Cook: a garment that would burst is refused with what to do, and one that looks wrong told of")
+{
+	const std::vector<std::byte> coat = Core::ReadFile(
+	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "person-in-coat.glb");
+	const auto check = [](const std::vector<std::byte> &bytes)
+	{ return Cook::CheckGarments(*Geometry::GltfFile::Parse(bytes, "coat.glb")); };
+
+	// The coat's vertices moved where they are in the file, its own buffer view.
+	const auto moved = [&](const std::function<void(glm::vec3 &)> &move)
+	{
+		std::vector<std::byte> bytes = coat;
+		const auto file = Geometry::GltfFile::Parse(bytes, "coat.glb");
+		const fastgltf::Asset &asset = file->Asset();
+		const fastgltf::Accessor &positions =
+		    asset.accessors[asset.meshes[0].primitives[0].findAttribute("POSITION")->accessorIndex];
+		std::uint32_t json = 0;
+		std::memcpy(&json, bytes.data() + 12, sizeof json);
+		const std::size_t first = 28 + json + asset.bufferViews[*positions.bufferViewIndex].byteOffset;
+		for (std::size_t vertex = 0; vertex < positions.count; ++vertex)
+		{
+			glm::vec3 position{};
+			std::byte *pAt = bytes.data() + first + vertex * sizeof position;
+			std::memcpy(&position, pAt, sizeof position);
+			move(position);
+			std::memcpy(pAt, &position, sizeof position);
+		}
+		return bytes;
+	};
+	const std::vector<std::string> plain = check(coat);
+	CHECK_MESSAGE(plain.empty(), plain.front());
+
+	const auto refused = [&](const std::vector<std::byte> &bytes, const char *says)
+	{ CHECK_THROWS_WITH_AS(check(bytes), doctest::Contains(says), std::runtime_error); };
+	refused(
+	    moved([](glm::vec3 &position) { position *= 100.0f; }),
+	    "coat.glb: the garment 'Coat' is 100 m at its longest, and a garment is from 0.05 to 10 m");
+	refused(
+	    moved(
+	        [](glm::vec3 &position)
+	        {
+		        if (position.y > 0.85f && position.y < 0.95f)
+			        position = {0.1f * position.x, position.y, 0.1f * position.z};
+	        }),
+	    "cm inside the rod on");
+	refused(
+	    Test::GlbWith(
+	        coat, R"("name":"Person","primitives")",
+	        R"("extras":{"garment":{"follows":"Coat"}},"name":"Person","primitives")"),
+	    "is followed by 'Person', which is 0.3");
+
+	const auto told = [&](const std::vector<std::byte> &bytes, const char *says)
+	{
+		const std::vector<std::string> warnings = check(bytes);
+		CAPTURE(warnings.size());
+		CHECK(Test::Contains(warnings, says));
+	};
+	told(
+	    Test::GlbWith(
+	        Test::GlbWith(coat, "capsule-thigh.L", "empty-thigh.L"), "capsule-shin.L", "empty-shin.L"),
+	    "cm out past its rods at");
+	std::vector<std::byte> bare = coat;
+	for (int rod = 0; rod < 6; ++rod)
+		bare = Test::GlbWith(bare, "capsule-", "empty-");
+	told(bare, "has no body to lie on");
+
+	// The front's two edges brought together, all but a millimetre.
+	told(
+	    moved(
+	        [](glm::vec3 &position)
+	        {
+		        if (std::abs(position.x) < 0.012f && position.z > 0.0f)
+			        position.x = position.x < 0.0f ? -0.0005f : 0.0005f;
+	        }),
+	    "has a seam left open at");
 }

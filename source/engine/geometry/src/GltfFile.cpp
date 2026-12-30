@@ -429,7 +429,16 @@ std::string ReadGarmentMark(simdjson::dom::element element, GarmentMark &mark)
 	for (const auto field : fields)
 	{
 		if (field.key == kFollowsName)
-			return "follows a simulated mesh, which is not built yet (J204b)";
+		{
+			std::string_view follows;
+			if (field.value.get(follows) != simdjson::SUCCESS || follows.empty())
+				return "follows what is not a mesh's name";
+			if (fields.size() != 1)
+				return std::format(
+				    "follows '{}', whose cloth it is of, and gives more of its own", follows);
+			mark.follows = follows;
+			return {};
+		}
 		if (field.key == kLayerName)
 			return "is a layer of an outfit, which is not built yet (J204c)";
 		if (field.key == kClothName)
@@ -1727,6 +1736,35 @@ Garment ReadGarment(
 }
 
 
+// The simulated mesh of that name, for a finished one to follow: one with its own skeleton, as the
+// joints that pose its vertices are the other's. Throws naming the mesh and the file.
+std::size_t FindFollowed(
+    const fastgltf::Asset &asset, std::span<const std::optional<Garment>> garments, std::size_t mesh,
+    std::string_view follows, const std::string &name)
+{
+	const auto refuse = [&](std::string_view what)
+	{
+		throw std::runtime_error(
+		    std::format(
+		        "glTF model's garment '{}' follows '{}', {}: {}", asset.meshes[mesh].name, follows,
+		        what, name));
+	};
+	std::size_t followed = 0;
+	while (followed < garments.size() &&
+	       !(garments[followed] && std::string_view{asset.meshes[followed].name} == follows))
+		++followed;
+	if (followed == garments.size())
+		refuse("and no garment of that name is simulated here: was it left out of the export?");
+	const std::optional<std::size_t> skin{*asset.nodes[garments[followed]->node].skinIndex};
+	const std::vector<bool> drawn = SceneNodes(asset);
+	for (std::size_t node = 0; node < asset.nodes.size(); ++node)
+		if (drawn[node] && asset.nodes[node].meshIndex == mesh &&
+		    (!asset.nodes[node].skinIndex || *asset.nodes[node].skinIndex != *skin))
+			refuse("which is on another skeleton: give both the one armature");
+	return followed;
+}
+
+
 // An accessor's component type for a use, and whether it is normalised.
 struct Component
 {
@@ -2382,11 +2420,16 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 			pFile->m_poseDrivers[mesh] = std::move(drivers);
 	ResolvePoseDrivers(*pFile->m_pAsset, pFile->m_targetNames, pFile->m_name, pFile->m_poseDrivers);
 	pFile->m_garments.resize(meshes.size());
-	for (auto &[mesh, mark] : extras.garments)
-		if (mesh < meshes.size())
+	for (const auto &[mesh, mark] : extras.garments)
+		if (mesh < meshes.size() && mark.follows.empty())
 			pFile->m_garments[mesh] = ReadGarment(
-			    *pFile->m_pAsset, mesh, pFile->m_levels[mesh].front().primitiveCount, std::move(mark),
+			    *pFile->m_pAsset, mesh, pFile->m_levels[mesh].front().primitiveCount, mark,
 			    pFile->m_name);
+	pFile->m_follows.resize(meshes.size());
+	for (const auto &[mesh, mark] : extras.garments)
+		if (mesh < meshes.size() && !mark.follows.empty())
+			pFile->m_follows[mesh] =
+			    FindFollowed(*pFile->m_pAsset, pFile->m_garments, mesh, mark.follows, pFile->m_name);
 
 	// The cook names every set a mesh has; a file that was not cooked has its first of each kind by
 	// its default role, the rest by none, and no more than a reader takes.
@@ -2448,4 +2491,17 @@ GltfFile::GltfFile(std::unique_ptr<fastgltf::Asset> pAsset, std::string name)
 
 
 GltfFile::~GltfFile() = default;
+
+
+std::optional<GarmentMark> GltfFile::GarmentMarkOf(std::size_t mesh) const
+{
+	if (const Garment *pGarment = GarmentOf(mesh))
+		return pGarment->mark;
+	const std::optional<std::size_t> followed = Follows(mesh);
+	if (!followed)
+		return std::nullopt;
+	GarmentMark mark;
+	mark.follows = m_pAsset->meshes[*followed].name;
+	return mark;
+}
 } // namespace Jettison::Geometry

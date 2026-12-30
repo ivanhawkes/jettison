@@ -415,7 +415,15 @@ Rig ReadGltfRig(const Geometry::GltfFile &file)
 	}
 	for (std::size_t mesh = 0; mesh < rig.meshes.size(); ++mesh)
 		if (const Geometry::Garment *pGarment = file.GarmentOf(rig.meshes[mesh].meshIndex))
-			rig.garments.push_back({mesh, *pGarment, ReadBody(asset, drawn, rig, rig.meshes[mesh])});
+		{
+			RigGarment &garment = rig.garments.emplace_back();
+			garment.mesh = mesh;
+			garment.shape = *pGarment;
+			garment.body = ReadBody(asset, drawn, rig, rig.meshes[mesh]);
+			for (std::size_t other = 0; other < rig.meshes.size(); ++other)
+				if (file.Follows(rig.meshes[other].meshIndex) == rig.meshes[mesh].meshIndex)
+					garment.followers.push_back(other);
+		}
 	if (rig.meshes.empty() && rig.cameras.empty())
 		throw std::runtime_error("glTF model has no mesh node, nor a camera's: " + label);
 

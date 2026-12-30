@@ -2,6 +2,7 @@
 
 #include <fastgltf/parser.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -319,6 +320,22 @@ class GltfFile
 		return m_garments.at(mesh) ? &*m_garments.at(mesh) : nullptr;
 	}
 
+	// The mesh a finished one follows by its extras, a garment that is simulated for it; none for any
+	// other mesh.
+	std::optional<std::size_t> Follows(std::size_t mesh) const
+	{
+		return m_follows.at(mesh);
+	}
+
+	// Whether some mesh follows this one, which then is simulated and not drawn.
+	bool IsFollowed(std::size_t mesh) const
+	{
+		return std::ranges::find(m_follows, std::optional{mesh}) != m_follows.end();
+	}
+
+	// What a mesh's extras make it as a garment, simulated or finished; none for one that is neither.
+	std::optional<GarmentMark> GarmentMarkOf(std::size_t mesh) const;
+
 	// A material's subsurface, as its extras give it; none for a material whose extras give none.
 	const std::optional<MaterialSubsurface> &Subsurface(std::size_t material) const
 	{
@@ -367,6 +384,7 @@ class GltfFile
 	std::vector<std::vector<WrinkleRegion>> m_wrinkleRegions;
 	std::vector<std::vector<PoseDriver>> m_poseDrivers;
 	std::vector<std::optional<Garment>> m_garments;
+	std::vector<std::optional<std::size_t>> m_follows;
 	std::vector<std::string> m_libraryMaterials;
 	std::vector<std::optional<MaterialSubsurface>> m_subsurfaces;
 	std::vector<ClipMarks> m_clipMarks;

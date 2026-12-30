@@ -14,11 +14,12 @@ namespace Jettison::Geometry
 {
 // What a mesh's extras say of it as a garment (Extras.h, "garment"): the cloth it is of, by the name of
 // cloths/<name>.cloth.yaml, and how far a vertex that hangs free may go from where the skin has it, in
-// metres.
+// metres; or, for the finished mesh of a garment simulated by another, that one's name and no more.
 struct GarmentMark
 {
 	std::string cloth;
 	float reach{};
+	std::string follows;
 };
 
 // How free a garment's vertex is, a number a vertex: 0 held where the bones put it, to 1, which may go
@@ -104,6 +105,9 @@ struct Garment
 	std::size_t freeVertices{};
 	std::vector<std::array<std::uint32_t, 3>> triangles;
 
+	// The mesh's other triangles, all held, which a finished mesh is held by too (GarmentSurface).
+	std::vector<std::array<glm::vec3, 3>> held;
+
 	// From what is held outwards, so that one pass carries a pull all the way down.
 	std::vector<GarmentLink> links;
 	std::vector<GarmentTether> tethers;
@@ -114,6 +118,43 @@ struct Garment
 
 	// The joint that poses the mesh's vertex at that place, none for one held, which its skin's do.
 	std::optional<std::uint32_t> JointAt(const glm::vec3 &position) const;
+};
+
+// Where a place is on a garment's surface: the joints of the nearest triangle's corners, each one's
+// share, and how far off it is. A place nearest to what is held has no joints, and is its own skin's.
+struct GarmentHold
+{
+	std::array<std::uint32_t, 3> joints{};
+	std::array<float, 3> shares{};
+	float away{};
+	bool free{};
+};
+
+// The surface of a garment at rest, for a finished mesh to follow, vertex by vertex. It is good for as
+// long as the garment is.
+class GarmentSurface
+{
+  public:
+	explicit GarmentSurface(const Garment &garment);
+
+	GarmentHold At(const glm::vec3 &position) const;
+
+  private:
+	struct Piece
+	{
+		std::array<glm::vec3, 3> corners{};
+		glm::vec3 centre{0.0f};
+		float radius{};
+
+		// Its place in the garment's triangles, past them for one that is held.
+		std::size_t triangle{};
+	};
+
+	const Garment &m_garment;
+
+	// By the height of their centres.
+	std::vector<Piece> m_pieces;
+	float m_largest{};
 };
 
 // A mesh as a garment is made of it: its finest level's vertices and triangles as the file has them.

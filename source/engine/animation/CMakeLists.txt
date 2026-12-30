@@ -38,6 +38,7 @@ jettison_add_module(animation
 		src/Rig.cpp
 		src/RigLoader.cpp
 		src/Sync.h
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AnimationTests.cpp
 		tests/ControlMachineTests.cpp

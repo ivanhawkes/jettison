@@ -2213,6 +2213,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   for every coat of it, and a tuned number is no export from Blender. [Clothes](characters.md#clothes)
 - **Cloth has a damping of its own, along its links and folds** (2026-12-31, J204, the user's finding that a coat flapped), set to Blender's own cloth by the same motion. Rejected: more hold by the air, which also holds back what falls and
   is carried; and a leg's push held to the leg's own speed, which measured no different. [Clothes](characters.md#clothes)
+- **A finished garment is bound to the simulated one as the model is read**, not by the cook (2026-12-31, J204b): it takes no format of its own, and a file that was not
+  cooked draws the same. Rejected: only garments coarse enough to simulate, as a coat with pockets and a lining is far finer. [Clothes](characters.md#clothes)
+- **Make a Garment fills in what is missing and never puts anything in place of what is there** (2026-12-31, J204b), so that an artist may press it again over his own
+  paint; each part's own button is the one that starts it anew. [The guide](clothes.md#what-make-a-garment-does)
+- **What the cook would refuse stops the export in Blender** (2026-12-31, J204b), where it can be put right. [The guide](clothes.md#what-can-be-wrong)
 
 ## Runtime: core and platform
 

@@ -188,7 +188,11 @@ std::string MeshExtras(
 		}
 		json += "]";
 	}
-	if (pGarment != nullptr)
+	if (pGarment != nullptr && !pGarment->follows.empty())
+		json += std::format(
+		    "{}\"{}\":{{\"{}\":{}}}", json.empty() ? "" : ",", kGarmentName, kFollowsName,
+		    Core::JsonQuote(pGarment->follows));
+	else if (pGarment != nullptr)
 		json += std::format(
 		    "{}\"{}\":{{\"{}\":{},\"{}\":{}}}", json.empty() ? "" : ",", kGarmentName, kClothName,
 		    Core::JsonQuote(pGarment->cloth), kReachName, pGarment->reach);

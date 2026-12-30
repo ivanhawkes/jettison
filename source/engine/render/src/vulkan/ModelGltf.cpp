@@ -385,7 +385,7 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 	pSet->source = file.Stamp();
 	pSet->meshes.resize(asset.meshes.size());
 	for (std::size_t mesh = 0; mesh < asset.meshes.size(); ++mesh)
-		if (skinJoints[mesh])
+		if (skinJoints[mesh] && !file.IsFollowed(mesh))
 			pSet->meshes[mesh] = Model::FromGltf(
 			    file, mesh, *skinJoints[mesh],
 			    asset.meshes.size() == 1 ? path : std::format("{}#{}", path, mesh));
@@ -476,6 +476,9 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 	// for a texture coordinate and white for a colour, as glTF reads a missing COLOR_0.
 	const auto &mesh = asset.meshes[meshIndex];
 	const Geometry::Garment *pGarment = file.GarmentOf(meshIndex);
+	std::optional<Geometry::GarmentSurface> followed;
+	if (const auto other = file.Follows(meshIndex))
+		followed.emplace(*file.GarmentOf(*other));
 	const Geometry::MeshSets &sets = file.Sets(meshIndex);
 	m_texCoordSets = SetStreams(asset, mesh, sets.texCoords.size(), "TEXCOORD_", kTexCoordComponents);
 	m_colorSets = SetStreams(asset, mesh, sets.colors.size(), "COLOR_", kRgbComponents);
@@ -543,6 +546,19 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 					{
 						vertex.joints = glm::uvec4{*joint, 0, 0, 0};
 						vertex.weights = glm::vec4{1.0f, 0.0f, 0.0f, 0.0f};
+						vertex.joints1 = glm::uvec4{0};
+						vertex.weights1 = glm::vec4{0.0f};
+					}
+
+			// A finished mesh goes with the cloth's surface where that hangs free, by its vertices'
+			// joints.
+			if (followed)
+				for (Vertex &vertex : vertices)
+					if (const Geometry::GarmentHold hold = followed->At(vertex.pos); hold.free)
+					{
+						vertex.joints = glm::uvec4{hold.joints[0], hold.joints[1], hold.joints[2], 0};
+						vertex.weights =
+						    glm::vec4{hold.shares[0], hold.shares[1], hold.shares[2], 0.0f};
 						vertex.joints1 = glm::uvec4{0};
 						vertex.weights1 = glm::vec4{0.0f};
 					}
