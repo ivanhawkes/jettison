@@ -2183,6 +2183,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   non-opaque ray-query geometry. [Characters](characters.md)
 - **The character controller is the engine's** (2026-11-25, the user's), in physics over Jolt's
   `CharacterVirtual`, neutral of genre. [Characters](characters.md)
+- **Cloth is a solver of our own, for the picture alone** (2026-12-30, the user's, on J204's trial). Rejected: Jolt's soft
+  bodies, which cost as much and let a running leg through the coat, and would have tied what is seen to the physics. The
+  way a garment is brought in counts as much as how it moves.
+  [The trial](kanban/00-epics/characters/p0-ep-j204-cloth-on-characters.md#the-trial)
 
 ## Runtime: core and platform
 
