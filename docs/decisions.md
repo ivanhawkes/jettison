@@ -666,7 +666,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   the highest shadow it has met, so a square costs the same at noon and at sunset, and all of 8 km is some 3 ms of one core, spread over 16 frames; it needs no pass that marches and
   no new program on a card. The heights are the cook's, in the terrain's index, since nothing on the CPU has the ground's once it is loaded. By their mean and not their highest: by the highest, a slope that leans across
   the sun's way shades itself. The map comes in before the rays and the cascades begin to fade, and says how far off its hill is, so near the camera it speaks only of hills no ray meets. What is drawn goes
-  between two whole maps, made for where the sun will be, since a shadow 5 km long steps by 200 m for an eighth of a degree at sunset. Rejected: a march on the GPU, whose cost grows as the sun sinks; making it from the far models, which
+  between the light by two whole maps, not between their heights, by which an edge hurries and then waits; each is made for where the sun will be, since a shadow 5 km long steps by 200 m for an eighth of a degree at sunset. Rejected: a march on the GPU, whose cost grows as the sun sinks; making it from the far models, which
   are simplified, skirted and come in one by one; handing each square to the next, which blurs a hill 200 m wide away within 5 km. No setting: it costs nothing where no hill shades another.
   [Rendering](rendering.md#shadows-of-far-hills)
 - **Haze is a closed form asked for by whatever is seen through it, and one pass over the opaque surfaces** (2026-12-29, J134a). Its density falls off by
