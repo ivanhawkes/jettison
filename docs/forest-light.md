@@ -147,6 +147,8 @@ On 2026-12-28, [as it works now](rendering.md#light-under-trees). The mean light
 | Cycles, real leaves | 3.7 | 4.6 | 1.3 | 1.3 |
 
 - **At the corner** it is 7.4 for the paths' 4.8: too light, by the leaves near the camera. The paths were taken before the hills had their colour laid over them, so the ground is a little another.
+  Since occlusion leaves light where a place is not wholly shut (2026-12-31, J204) it is lighter still by 2.6%, and its darkest half by 12%;
+  within the wood and at its edge the mean moves by 1.3% and 0.1%.
 - **From above** it is within a tenth of the paths in every strip of the picture, from 30 m up at the edge and over the wood, hollows between crowns too, and in the mean a hundredth or two below them.
 - **From outside, across the ground,** the crowns' lower halves are a fifth to a quarter darker than the paths', and greener. The trunks are alike. This is what is furthest out.
 - **The formula is not the trial's.** The trial read the leaves of every 2 m cell, and this has them from five places and two heights. It took a term the trial had not: what the camera sees from the open is open to the sky
