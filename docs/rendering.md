@@ -3409,7 +3409,7 @@ Of the first, the copy of the opaque surfaces is 0.02, the waves' tiles 0.04, th
 and 0.77 at its best, while all of the frame was still copied, with its smaller levels, for 0.15 of each. What is not in view is known by a ball round the whole
 mesh, and the copy is made for any lake that may be, so a large one is better in several pieces.
 
-The `lake`, `lake-rays` and `lake-fine-rays` reference views draw `scene/lake.yaml`, and the sequence `lake` goes over it. What it has still to do is in [J136e](kanban/01-to-do/rendering/p6-ft-j136e-water.md).
+The `lake`, `lake-rays` and `lake-fine-rays` reference views draw `scene/lake.yaml`, `lake-stained` and `lake-stained-fine` the same lake with panes of [coloured glass](#coloured-shadows) standing in it, and the sequence `lake` goes over it. What it has still to do is in [J136e](kanban/01-to-do/rendering/p6-ft-j136e-water.md).
 
 ### Cameras
 

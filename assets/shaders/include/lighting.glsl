@@ -1022,7 +1022,7 @@ vec3 ShadeSurfaceSunlit(
 	local += traced.local;
 #endif
 #ifdef TRACED_ALONE
-	laidSun = traced.sun.tint * (traced.sun.lit * pastHills);
+	laidSun = traced.sun.colours * traced.sun.tint * pastHills;
 	return local;
 #endif
 	if (sunShines)

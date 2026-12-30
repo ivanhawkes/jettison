@@ -480,6 +480,9 @@ lake --scene $CONTENT/scene/lake.yaml --after-frames 20
 lake-rays --scene $CONTENT/scene/lake.yaml --ray-shadows --ray-reflections --after-frames 20 --run orbit|0.6|0.35|9|post-2
 # And with a ray at each pixel.
 lake-fine-rays --scene $CONTENT/scene/lake.yaml --ray-shadows --ray-reflections --fine-water --after-frames 20 --run orbit|0.6|0.35|9|post-2
+# And under panes of red and blue glass that stand in it (scene/lake-stained.yaml): the glitter and the bed take their colour, at both levels.
+lake-stained --scene $CONTENT/scene/lake-stained.yaml --ray-shadows --ray-reflections --after-frames 20 --run orbit|0.55|0.5|8|post-1
+lake-stained-fine --scene $CONTENT/scene/lake-stained.yaml --ray-shadows --ray-reflections --fine-water --after-frames 20 --run orbit|0.55|0.5|8|post-1
 # A long coat simulated on a running person (scene/coat.yaml, J204a), made in Blender: its front flung open by the
 # knee, its shadow on the floor and itself in the mirror, by rays.
 coat --scene $CONTENT/scene/coat.yaml --run sequence|coat --ray-shadows --ray-reflections --after-frames 283
