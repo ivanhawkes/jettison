@@ -3336,6 +3336,7 @@ class TreeCook
 			const auto [lowest, highest] = std::ranges::minmax(heights.heights);
 			cluster.lowest = Physics::HeightOf(heights, lowest);
 			cluster.highest = Physics::HeightOf(heights, highest);
+			cluster.relief = Geometry::ReliefText(heights.heights, heights.samples);
 			if (const std::string group = std::format(
 			        "{}/{}{}/{}{}", kGroupsDirectory, kTerrainSourceDirectory, name, NameOf(place),
 			        kSettingsExtension);

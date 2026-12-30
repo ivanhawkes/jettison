@@ -596,3 +596,70 @@ TEST_CASE("A far model of a cluster of any size has its corners")
 	narrow.ring = 0;
 	CHECK_THROWS_AS((void)Geometry::TerrainFarModel(narrow, "far.glb"), std::runtime_error);
 }
+
+
+TEST_CASE("A terrain's relief is the mean of its heights, square by square over the whole field")
+{
+	// Two clusters of 128 squares of 2 m that meet along x = 0, up from west to east, half a metre a
+	// square.
+	constexpr std::uint32_t kSamples = 129;
+	Geometry::TerrainIndex index;
+	index.spacing = 2.0f;
+	index.squares = 64;
+	index.tiles = 2;
+	for (const std::int32_t column : {-1, 0})
+	{
+		std::vector<std::uint16_t> heights;
+		for (std::uint32_t row = 0; row < kSamples; ++row)
+			for (std::uint32_t sample = 0; sample < kSamples; ++sample)
+				heights.push_back(static_cast<std::uint16_t>(1'000 + sample * 5));
+		Geometry::TerrainCluster cluster;
+		cluster.row = 3;
+		cluster.column = column;
+		cluster.lowest = static_cast<float>(column) * 64.0f;
+		cluster.highest = cluster.lowest + 64.0f;
+		cluster.relief = Geometry::ReliefText(heights, kSamples);
+		index.clusters.push_back(cluster);
+	}
+	const auto relief = Geometry::ReliefOf(index);
+	REQUIRE(relief);
+	CHECK(relief->start == glm::dvec2{-256.0, 768.0});
+	CHECK(relief->cell == 4.0);
+	CHECK(relief->rows == Geometry::kReliefSide);
+	REQUIRE(relief->columns == 2 * Geometry::kReliefSide);
+	CHECK(relief->lowest == -64.0f);
+	CHECK(relief->highest == 64.0f);
+	for (std::uint32_t row = 0; row < relief->rows; row += 21)
+		for (std::uint32_t column = 0; column < relief->columns; ++column)
+			CHECK(
+			    relief->heights[(row * relief->columns) + column] ==
+			    doctest::Approx(static_cast<float>(column) + 0.5f - 64.0f).epsilon(0.001));
+
+	// Wider than the most there is, two squares are one, and where there is no cluster it is the
+	// lowest.
+	index.clusters.back().column = 8;
+	const auto wide = Geometry::ReliefOf(index);
+	REQUIRE(wide);
+	CHECK(wide->cell == 8.0);
+	CHECK(wide->columns == 10 * Geometry::kReliefSide / 2);
+	CHECK(wide->heights[0] == doctest::Approx(-63.0f).epsilon(0.001));
+	CHECK(wide->heights[40] == -64.0f);
+	index.clusters.back().column = 1'000'000;
+	CHECK(!Geometry::ReliefOf(index));
+	index.clusters.back().column = 0;
+
+	// None for ground cooked before there was any, and one that is not its text is refused.
+	const std::string whole = index.clusters.back().relief;
+	index.clusters.back().relief.clear();
+	CHECK(!Geometry::ReliefOf(index));
+	index.clusters.back().relief = whole.substr(1);
+	CHECK_THROWS_AS((void)Geometry::ReliefOf(index), std::runtime_error);
+	index.clusters.back().relief = "00-1" + whole.substr(4);
+	CHECK_THROWS_AS((void)Geometry::ReliefOf(index), std::runtime_error);
+	CHECK(!Geometry::ReliefOf({}));
+
+	// Level ground is its lowest.
+	index.clusters.back().relief =
+	    Geometry::ReliefText(std::vector<std::uint16_t>(std::size_t{kSamples} * kSamples, 7), kSamples);
+	CHECK(Geometry::ReliefOf(index)->heights.back() == 0.0f);
+}

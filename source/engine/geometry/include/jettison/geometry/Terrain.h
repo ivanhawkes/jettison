@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -45,6 +46,10 @@ struct TerrainCluster
 	// Its height field and what is solid of its roads' bridges and of what stands beside them
 	// (Physics::ReadCollisionFile), from the cluster's corner of least X and Z.
 	std::string collision;
+
+	// Its mean height in each of kReliefSide squares a side (ReliefText), for the shadows of far hills;
+	// empty for one cooked before there were any.
+	std::string relief;
 
 	// The box of all that is solid there, from that corner: a bridge or a cave may reach past the
 	// cluster's own edge.
@@ -153,6 +158,40 @@ void RegisterTerrainTypes();
 // Where a tile's or a cluster's corner is from the terrain's origin.
 glm::dvec3 PlaceOf(const TerrainIndex &index, const TerrainTile &tile);
 glm::dvec3 PlaceOf(const TerrainIndex &index, const TerrainCluster &cluster);
+
+// The squares of a cluster's relief along its side: 16 m each of a cluster of 1,024.
+inline constexpr std::uint32_t kReliefSide = 64;
+
+// A cluster's relief as the index has it: the mean of the samples in and round each square, row after
+// row, from 0 at the lowest of them all to 65,535 at the highest, four hexadecimal digits each. One
+// text and not a list, which would be a quarter of a million values to parse for 8 km. The samples are
+// a square of so many along a side.
+std::string ReliefText(std::span<const std::uint16_t> heights, std::uint32_t samples);
+
+// The whole field's mean heights, coarse and in metres, row after row along +Z, each along +X.
+struct TerrainRelief
+{
+	// The corner of the first, from the terrain's origin.
+	glm::dvec2 start{0.0};
+
+	// A square's side.
+	double cell{1.0};
+	std::uint32_t columns{0};
+	std::uint32_t rows{0};
+	float lowest{0.0f};
+	float highest{0.0f};
+
+	// The lowest where there is no cluster.
+	std::vector<float> heights;
+};
+
+// The most squares along a relief's side: 8 km of 16 m. A wider terrain's are twice as broad, or four
+// times.
+inline constexpr std::uint32_t kMostReliefSide = 512;
+
+// Null where a cluster has none, or the terrain is more than kMostReliefSide clusters across. Throws
+// std::runtime_error naming the cluster for one that is not as ReliefText writes it.
+std::shared_ptr<const TerrainRelief> ReliefOf(const TerrainIndex &index);
 
 // A tile's ground, for TerrainTileModel.
 struct TerrainPatch

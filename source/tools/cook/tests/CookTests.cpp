@@ -3421,6 +3421,20 @@ TEST_CASE("The cook makes a terrain's tiles, its clusters' collision and an inde
 	    index.clusters[0].highest ==
 	    Physics::HeightOf(range, Hills::Height(kTerrainCluster, -kTerrainCluster)));
 	CHECK(index.clusters[0].least == glm::vec3{0.0f, index.clusters[0].lowest, 0.0f});
+	const auto relief = Geometry::ReliefOf(index);
+	REQUIRE(relief);
+	CHECK(relief->start == index.start);
+	CHECK(relief->cell == 0.5);
+	const auto heightAt = [&](int x, int z) { return Physics::HeightOf(range, Hills::Height(x, z)); };
+	CHECK(relief->heights.front() == doctest::Approx(heightAt(0, -kTerrainCluster)).epsilon(0.001));
+	CHECK(
+	    relief->heights.back() == doctest::Approx(
+	                                  (heightAt(kTerrainCluster, kTerrainCluster) +
+	                                   heightAt(kTerrainCluster - 1, kTerrainCluster) +
+	                                   heightAt(kTerrainCluster, kTerrainCluster - 1) +
+	                                   heightAt(kTerrainCluster - 1, kTerrainCluster - 1)) /
+	                                  4.0f)
+	                                  .epsilon(0.001));
 	CHECK(index.clusters[0].greatest == glm::vec3{32.0f, index.clusters[0].highest, 32.0f});
 	for (const Geometry::TerrainCluster &cluster : index.clusters)
 	{
@@ -3499,13 +3513,13 @@ TEST_CASE("A change to a terrain cooks the tiles it touches and their cluster's 
 	const Hills hills{"hills-change"};
 	REQUIRE(hills.fixture.Run().refusals.empty());
 
-	// Inside one tile.
+	// Inside one tile. The index has the ground's coarse heights.
 	hills.Write(4, 4);
 	const std::vector<std::string> inside = hills.fixture.Run().cooked;
 	CHECK(
-	    Near(inside) ==
-	    std::vector<std::string>{
-	        "collision/terrain/hills/r0-c0.collision", "models/terrain/hills/r0-c0.glb"});
+	    Near(inside) == std::vector<std::string>{
+	                        "collision/terrain/hills/r0-c0.collision", "defs/terrain/hills.yaml",
+	                        "models/terrain/hills/r0-c0.glb"});
 
 	// But it may hide the sky from those beside it, and not from the one two rows off.
 	CHECK(
@@ -3517,8 +3531,7 @@ TEST_CASE("A change to a terrain cooks the tiles it touches and their cluster's 
 	        "textures/terrain/hills/r0-c0-far.ktx2", "textures/terrain/hills/r0-c1-far.ktx2",
 	        "textures/terrain/hills/r1-c0-far.ktx2", "textures/terrain/hills/r1-c1-far.ktx2"});
 
-	// Beside another's edge, whose slope there it changes: back to how the first was, too. Higher than
-	// the cluster was, which the index says.
+	// Beside another's edge, whose slope there it changes: back to how the first was, too.
 	hills.Write(7, 12);
 	CHECK(
 	    Near(hills.fixture.Run().cooked) ==

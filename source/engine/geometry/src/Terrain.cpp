@@ -7,8 +7,10 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -45,6 +47,10 @@ constexpr float kFarError = 1.0f;
 // How deep a far model's skirt is, in its errors: one for each side of a join, and as much again for
 // the coarser cuts of both.
 constexpr float kSkirtErrors = 4.0f;
+
+// A height in a relief's text: the greatest there is, and its digits.
+constexpr float kMostHeight = 65'535.0f;
+constexpr std::size_t kReliefDigits = 4;
 
 
 glm::dvec3 CornerOf(
@@ -385,6 +391,7 @@ void RegisterTerrainTypes()
 		    .Field<&TerrainCluster::far>("far", Attribute::Saved)
 		    .Field<&TerrainCluster::groups>("groups", Attribute::Saved)
 		    .Field<&TerrainCluster::collision>("collision", Attribute::Saved)
+		    .Field<&TerrainCluster::relief>("relief", Attribute::Saved)
 		    .Field<&TerrainCluster::least>("least", Attribute::Saved)
 		    .Field<&TerrainCluster::greatest>("greatest", Attribute::Saved)
 		    .Field<&TerrainCluster::tiles>("tiles", Attribute::Saved);
@@ -430,6 +437,100 @@ glm::dvec3 PlaceOf(const TerrainIndex &index, const TerrainTile &tile)
 glm::dvec3 PlaceOf(const TerrainIndex &index, const TerrainCluster &cluster)
 {
 	return CornerOf(index, cluster.row, cluster.column, index.squares * index.tiles);
+}
+
+
+std::string ReliefText(std::span<const std::uint16_t> heights, std::uint32_t samples)
+{
+	const auto [lowest, highest] = std::ranges::minmax(heights);
+	const double range = std::max(highest - lowest, 1);
+	std::string text;
+	text.reserve(std::size_t{kReliefSide} * kReliefSide * kReliefDigits);
+
+	// The samples on a square's edges are its own and its neighbour's, so a slope's mean is its
+	// middle's height.
+	const auto edge = [&](std::uint32_t square)
+	{ return std::size_t{square} * (samples - 1) / kReliefSide; };
+	for (std::uint32_t row = 0; row < kReliefSide; ++row)
+		for (std::uint32_t column = 0; column < kReliefSide; ++column)
+		{
+			double sum = 0.0;
+			for (std::size_t z = edge(row); z <= edge(row + 1); ++z)
+				for (std::size_t x = edge(column); x <= edge(column + 1); ++x)
+					sum += heights[(z * samples) + x];
+			const double count = static_cast<double>(
+			    (edge(row + 1) - edge(row) + 1) * (edge(column + 1) - edge(column) + 1));
+			const double share = ((sum / count) - lowest) / range;
+			std::format_to(
+			    std::back_inserter(text), "{:04x}",
+			    static_cast<std::uint32_t>(std::lround(share * kMostHeight)));
+		}
+	return text;
+}
+
+
+std::shared_ptr<const TerrainRelief> ReliefOf(const TerrainIndex &index)
+{
+	const auto bare = [](const TerrainCluster &cluster) { return cluster.relief.empty(); };
+	if (index.clusters.empty() || std::ranges::any_of(index.clusters, bare))
+		return nullptr;
+	const auto rows = std::ranges::minmax(index.clusters, {}, &TerrainCluster::row);
+	const auto columns = std::ranges::minmax(index.clusters, {}, &TerrainCluster::column);
+	const std::int64_t down = std::int64_t{rows.max.row} - rows.min.row + 1;
+	const std::int64_t across = std::int64_t{columns.max.column} - columns.min.column + 1;
+	if (std::max(down, across) > kMostReliefSide)
+		return nullptr;
+
+	// So many of the clusters' own squares, each way, to one.
+	std::uint32_t joined = 1;
+	while (std::max(down, across) * (kReliefSide / joined) > kMostReliefSide)
+		joined *= 2;
+	const std::uint32_t side = kReliefSide / joined;
+	auto relief = std::make_shared<TerrainRelief>();
+	relief->cell = double{index.spacing} * index.squares * index.tiles / side;
+	const glm::dvec3 corner =
+	    CornerOf(index, rows.min.row, columns.min.column, index.squares * index.tiles);
+	relief->start = {corner.x, corner.z};
+	relief->rows = static_cast<std::uint32_t>(down) * side;
+	relief->columns = static_cast<std::uint32_t>(across) * side;
+	relief->lowest = std::ranges::min(index.clusters, {}, &TerrainCluster::lowest).lowest;
+	relief->highest = std::ranges::max(index.clusters, {}, &TerrainCluster::highest).highest;
+	relief->heights.assign(std::size_t{relief->rows} * relief->columns, relief->lowest);
+	for (const TerrainCluster &cluster : index.clusters)
+	{
+		const auto refuse = [&]
+		{
+			throw std::runtime_error(
+			    std::format(
+			        "the terrain's cluster r{}-c{}: its relief is not one", cluster.row,
+			        cluster.column));
+		};
+		if (cluster.relief.size() != std::size_t{kReliefSide} * kReliefSide * kReliefDigits)
+			refuse();
+		const auto heightAt = [&](std::uint32_t row, std::uint32_t column)
+		{
+			const char *const first =
+			    cluster.relief.data() + ((std::size_t{row} * kReliefSide + column) * kReliefDigits);
+			std::uint16_t height = 0;
+			const auto [last, error] = std::from_chars(first, first + kReliefDigits, height, 16);
+			if (error != std::errc{} || last != first + kReliefDigits)
+				refuse();
+			return cluster.lowest + (cluster.highest - cluster.lowest) * (height / kMostHeight);
+		};
+		const auto top = static_cast<std::size_t>(cluster.row - rows.min.row) * side;
+		const auto left = static_cast<std::size_t>(cluster.column - columns.min.column) * side;
+		for (std::uint32_t row = 0; row < side; ++row)
+			for (std::uint32_t column = 0; column < side; ++column)
+			{
+				float sum = 0.0f;
+				for (std::uint32_t z = 0; z < joined; ++z)
+					for (std::uint32_t x = 0; x < joined; ++x)
+						sum += heightAt((row * joined) + z, (column * joined) + x);
+				relief->heights[((top + row) * relief->columns) + left + column] =
+				    sum / static_cast<float>(joined * joined);
+			}
+	}
+	return relief;
 }
 
 
