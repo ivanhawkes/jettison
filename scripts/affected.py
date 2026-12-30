@@ -11,6 +11,7 @@ query file before the configure), so no list kept by hand can fall behind the bu
   data or a script module's source, say. A directory whose CMakeLists.txt this tree did not add (a
   module a CPU-only tree leaves out, the consumer check) holds nothing of this tree's, and nor does the
   top-level directory, whose files the patterns below decide.
+- A directory's CMakeLists.txt reaches the targets of that directory and those beneath it.
 - A target compiled with a definition naming a path is told where it reads: a file under a source path
   is that target's as well, and a path in the build tree makes it depend on the custom targets of the
   directory that holds the path, which write it (a suite reading the test content, or what the cook
@@ -20,8 +21,9 @@ query file before the configure), so no list kept by hand can fall behind the bu
   reached; a suite with neither (a script of its own) runs whenever anything is reached. Its
   directory's targets are built with it: a suite may read what they make without depending on them.
 
-Some changes reach everything, with no owning target to follow (the build's files, the toolchain, the
-gate itself): --print scope says "everything" and why. A change of documents alone says "documents".
+Some changes reach everything, with no owning target to follow (the top CMakeLists.txt, the presets, the
+toolchain): --print scope says "everything" and why. A change of documents alone says "documents", and of a
+build file's comments nothing. --print views names the reference views to draw for the change.
 
 --root and --build-dir name the repository and its configured tree, as tidy.py takes them; --everything
 and --documents add patterns to the defaults. A pattern without a slash matches a file's name, one with
@@ -32,19 +34,53 @@ import fnmatch
 import json
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
-# What can reach every target without a target of its own.
-EVERYTHING = ["CMakeLists.txt", "*.cmake", "cmake/*", "CMakePresets.json", "CMakeUserPresets.json",
-              "devenv.nix", "devenv.lock", "devenv.yaml", ".envrc", "nix/*", ".clang-tidy", ".clang-format",
-              "scripts/ci.sh", "scripts/lib/*", "scripts/affected.py"]
-# What the document checks cover: the Markdown, the cards and the scripts' tests, which run on every gate.
-DOCUMENTS = ["*.md", "docs/*", "scripts/*", ".*/*"]
+# What can reach every target without a target of its own. A directory's CMakeLists.txt has its targets.
+EVERYTHING = ["/CMakeLists.txt", "*.cmake", "cmake/*", "CMakePresets.json", "CMakeUserPresets.json",
+              "devenv.lock", "devenv.yaml", ".envrc", "nix/*", ".clang-format"]
+# What the document checks cover, the Markdown, the cards and the scripts' tests, which run on every gate; and
+# what no build reads: the shell's packages are devenv.lock's, and clang-tidy is not the gate's.
+DOCUMENTS = ["*.md", "docs/*", "scripts/*", ".*/*", "devenv.nix", ".clang-tidy"]
+# Where a line of # alone says nothing to the build.
+COMMENTED = ["CMakeLists.txt", "*.cmake", "*.nix"]
+# The reference views, and one in how many of those a change does not touch is drawn all the same.
+VIEWS = "source/test/frames/views.txt"
+VIEWS_SHARE = 5
 
 
 def matches(path, patterns):
     name = path.rsplit("/", 1)[-1]
-    return any(fnmatch.fnmatchcase(path if "/" in pattern else name, pattern) for pattern in patterns)
+    return any(fnmatch.fnmatchcase("/" + path if pattern.startswith("/") else path if "/" in pattern else name, pattern)
+               for pattern in patterns)
+
+
+def text_at(root, tree, path):
+    """A file as a tree has it, empty where it has none."""
+    return subprocess.run(["git", "-C", str(root), "show", f"{tree}:{path}"],
+                          capture_output=True, text=True, errors="replace").stdout
+
+
+def words_alone(path, before, after):
+    """Whether a build file differs in its comments and blank lines alone."""
+    def said(text):
+        return [line.rstrip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    return matches(path, COMMENTED) and said(before) == said(after)
+
+
+def views_due(now, before, changed, turn):
+    """The reference views to draw for a change: those whose line or picture is new or whose line names a
+    changed file, and every VIEWS_SHAREth of the rest, by turn."""
+    def lines(text):
+        return dict((line.split(None, 1) + [""])[:2] for line in text.splitlines()
+                    if line.strip() and not line.startswith("#"))
+    past = lines(before)
+    pictures = {path.rsplit("/", 1)[-1] for path in changed if path.startswith(VIEWS.rsplit("/", 1)[0] + "/")}
+    names = {path.rsplit("/", 1)[-1] for path in changed if path.endswith(".yaml")}
+    return [name for index, (name, rest) in enumerate(lines(now).items())
+            if past.get(name) != rest or f"{name}.png" in pictures or any("/" + each in rest for each in names)
+            or index % VIEWS_SHARE == turn % VIEWS_SHARE]
 
 
 def changed_files(root, base, head):
@@ -125,6 +161,11 @@ class Codemodel:
         return readers | self.owned(path)
 
     def owned(self, path):
+        if path.endswith("/CMakeLists.txt"):
+            # It makes its directory's targets and brings in the directories beneath.
+            top = path.rsplit("/", 1)[0]
+            return {name for directory, held in self.directories.items()
+                    if directory == top or directory.startswith(top + "/") for name in held}
         if path in self.owners:
             return self.owners[path]
         directory = Path(path).parent
@@ -182,14 +223,18 @@ def main():
     parser.add_argument("--build-dir", help="a configured tree, from the root; needed for targets and tests")
     parser.add_argument("--everything", action="append", default=[], help="a pattern that reaches everything")
     parser.add_argument("--documents", action="append", default=[], help="a pattern of documents")
-    parser.add_argument("--print", nargs="+", required=True, choices=["scope", "changed", "targets", "tests"],
+    parser.add_argument("--print", nargs="+", required=True, choices=["scope", "changed", "targets", "tests", "views"],
                         help="a line each, the names space-separated")
     arguments = parser.parse_args()
 
     root = Path(arguments.root).resolve()
-    changed = changed_files(root, arguments.base, arguments.head)
+    changed = [path for path in changed_files(root, arguments.base, arguments.head)
+               if not matches(path, COMMENTED) or not words_alone(
+                   path, text_at(root, arguments.base, path), text_at(root, arguments.head, path))]
     lines = {"scope": scope(changed, EVERYTHING + arguments.everything, DOCUMENTS + arguments.documents),
-             "changed": " ".join(changed)}
+             "changed": " ".join(changed),
+             "views": " ".join(views_due(text_at(root, arguments.head, VIEWS), text_at(root, arguments.base, VIEWS),
+                                         changed, zlib.crc32(arguments.head.encode())))}
     if {"targets", "tests"} & set(arguments.print):
         if not arguments.build_dir:
             parser.error("targets and tests need --build-dir")

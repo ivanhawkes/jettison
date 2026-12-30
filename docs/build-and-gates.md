@@ -258,11 +258,12 @@ runtime dependency of a release.
 ## The gate
 
 The [gate](glossary.md#gate-ci) is `scripts/ci.sh`: every check a commit must pass, in one local
-command. It runs with `--werror` on `feature-base` when a large section of work is finished, not for
-each batch or push, and with `--werror --full` at the end of a card or a stage ([batches](#batches), [coding
-standards](coding-standards.md#commits)). Every gate builds every tree with `-Werror`, runs the format and
-link checks and the Debug suites the change reaches, and holds Release, the build a server runs, to Debug's
-state hashes by its [fingerprint and smoke suites](#release-and-cpu-trees) alone. The sanitisers, the full
+command. It runs with `--werror` on `feature-base` before a push ([batches](#batches), [coding
+standards](coding-standards.md#commits)): the format and link checks, the Debug tree with `-Werror` and the suites the
+change reaches, and where something drawn is reached the smoke test on one card and [some of the reference
+views](#a-gate-runs-what-the-change-reaches). `--full`, with the weekly review, goes through everything: every reference view,
+the views on the cards, and the Release and CPU trees, which hold Release, the build a server runs, to Debug's state
+hashes by its [fingerprint and smoke suites](#release-and-cpu-trees) alone. A full one took 61 minutes on 2026-12-30. The sanitisers, the full
 Release and CPU suites and clang-tidy are the weekly review's (`--weekly`, `--tidy`; the user's, 2026-12-13): they
 were the slowest parts of a gate, and a week finds what they find. It holds the [lanes](#lanes)' lock while it
 runs, so a gate or build started in another worktree waits for it. Hooks run parts of it:
@@ -275,7 +276,7 @@ runs, so a gate or build started in another worktree waits for it. Hooks run par
 
 ```bash
 ./scripts/ci.sh --werror --log build/gate.log          # the gate, quiet
-./scripts/ci.sh --werror --full --log build/gate.log   # at a card's or stage's end
+./scripts/ci.sh --werror --full --log build/gate.log   # everything
 ./scripts/ci.sh --werror --weekly --tidy --log build/gate.log   # the weekly review's run
 ./scripts/ci.sh --skip-smoke                           # no display or driver: no smoke test or
                                                        # reference frames
@@ -352,7 +353,7 @@ flowchart TD
 
 ### Release and CPU trees
 
-A gate builds both trees, but runs only the suites that carry a CTest label (`LABELS` of
+A gate builds both trees with `--full`, but runs only the suites that carry a CTest label (`LABELS` of
 `jettison_add_module`, `cmake/JettisonModule.cmake`), and that the change reaches:
 
 | Label | Suites | Run in |
@@ -413,6 +414,8 @@ codemodel, asked for before each configure), so no list kept by hand falls behin
   script module's source, the test content or the reference views (`source/test`), a shader
   (`assets`). A directory the tree did not add (`render` in `clang-cpu`, the consumer check) holds
   nothing of that tree's.
+- A directory's `CMakeLists.txt` is that directory's targets' and those of the directories beneath it. Until 2026-12-30 one
+  of them anywhere reached everything, so nearly every batch, which adds a file somewhere, did.
 - A target compiled with a definition naming a path (`JETTISON_TEST_CONTENT_DIR`, say) reads there: a
   file under a source path is its as well, and a path in the build tree makes it depend on the custom
   targets of the directory holding it, which write it (the render suite on the cooked test content,
@@ -422,18 +425,19 @@ codemodel, asked for before each configure), so no list kept by hand falls behin
 - A suite runs when its executable's target or a target of the directory that registered it is
   reached, and a suite that is a script of its own (`neutral_words`) whenever anything is.
 - The smoke tests and the reference frames run when `render_test` or `ground` is reached in the Debug
-  tree: the engine's assets and the test content are their dependencies. The sanitised suites are
+  tree: the engine's assets and the test content are their dependencies. The frames are the views whose line or picture
+  changed or whose line names a changed file, and a fifth of the rest (`VIEWS_SHARE`), another fifth for another tree. The sanitised suites are
   those of `scripts/lib/asan.sh`'s list that the Debug tree's change reaches.
 - The format check runs as before; clang-tidy, when `--tidy` asks for it, checks only the units that
   changed, through its cache.
 
-Everything runs, as before this, with `--full`, with no recorded pass for these options and
-toolchain (or one `git gc` has pruned, after two weeks), when that pass drew by other drivers, and
-when a file changes that reaches every target without one of its own: a `CMakeLists.txt`, `cmake/`, a preset, `source/external`, the
-devenv and Nix files, `.clang-tidy` or `.clang-format`, or the gate's own scripts (`ci.sh`,
-`scripts/lib`, `affected.py`, the smoke, capture, tidy, format and lock scripts). A change of
-documents alone (`*.md`, `docs/`, the other scripts, whose tests the first stage runs, and the
-dot-directories' settings) runs the document checks and records the pass.
+Everything runs with `--full`, with no recorded pass for these options and
+toolchain (or one `git gc` has pruned, after two weeks), and when that pass drew by other drivers. Every Debug target and
+suite, but no more, when a file changes that reaches every target without one of its own: the top `CMakeLists.txt`,
+`cmake/`, a preset, `source/external`, `devenv.lock` and the like, `.clang-format`, or the smoke and capture scripts. A
+change of documents alone (`*.md`, `docs/`, the other scripts, whose tests the first stage runs, `devenv.nix`, and the
+dot-directories' settings) runs the document checks and records the pass, and one of a `CMakeLists.txt`'s comments alone
+is no change.
 
 The summary's first line after the documents says which (`scope: what changed since the gate passed on
 tree 1a2b3c4d5e6f reaches (3 files)`, or `scope: everything: CMakeLists.txt changed`), and each stage
@@ -466,7 +470,7 @@ file API before each configure, reads `gate_base` and passes `--base` and `--hea
 | `--preset NAME` | The Debug preset (default `clang-debug`) |
 | `--log FILE` | Full output to the file; stages, summary and a failure's errors to the terminal |
 | `--force` | Run even when the inputs are those of a passed gate |
-| `--full` | Build and run everything the gate runs, not what the change since the last pass reaches ([above](#a-gate-runs-what-the-change-reaches)), and not the sanitisers or the full Release and CPU suites, which are `--weekly`'s; with `--force` on inputs that passed |
+| `--full` | Build and run everything the gate runs, not what the change since the last pass reaches ([above](#a-gate-runs-what-the-change-reaches)), and not the sanitisers or the full Release and CPU suites, which are `--weekly`'s; on inputs that passed too |
 
 Environment: `CTEST_PARALLEL_LEVEL` overrides the suites' parallelism (default `nproc`);
 `JETTISON_CI_HEADLESS_PRESET` overrides the smoke test's preset (default `clang-headless`).
@@ -986,8 +990,8 @@ still given to the driver once a run. It does so where there is cause, on lythir
 | A shader changed, or the shell's `glslc` (`devenv.lock`) | The first: the driver is one for both |
 
 Where only the monitor's card is free they are not tried, and the gate ends by saying so (`NOT TRIED on a card`). It is kept beside
-the pass (`build/gate-passed/base-*-views`), and the next gate with another card free draws them, with the smoke test, even on the
-same inputs or a change of documents alone.
+the pass (`build/gate-passed/base-*-views`), and the next `--full` gate with another card free draws them, with the smoke test, even on the
+same inputs or a change of documents alone. A gate without `--full` tries none, and leaves them owed in the same way.
 
 ## Fuzzing
 

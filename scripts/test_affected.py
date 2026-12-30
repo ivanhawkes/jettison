@@ -67,10 +67,10 @@ def suite(model, name, executable, directory):
 
 def test_the_patterns_decide_what_reaches_everything_and_what_is_documents():
     everything, documents = affected.EVERYTHING + ["source/external/*"], affected.DOCUMENTS
-    assert affected.scope(["src/a/CMakeLists.txt", "docs/a.md"], everything, documents).startswith("everything")
+    assert affected.scope(["CMakeLists.txt", "docs/a.md"], everything, documents).startswith("everything")
+    assert affected.scope(["src/a/CMakeLists.txt", "docs/a.md"], everything, documents) == "some"
     assert affected.scope(["source/external/x/y.c"], everything, documents).startswith("everything")
-    assert affected.scope(["scripts/lib/gate.sh"], everything, documents).startswith("everything")
-    assert affected.scope(["docs/a.md", "README.md", "scripts/kanban.py"], everything, documents) == "documents"
+    assert affected.scope(["docs/a.md", "README.md", "scripts/ci.sh", "devenv.nix"], everything, documents) == "documents"
     assert affected.scope(["docs/a.md", "src/a/a.cpp"], everything, documents) == "some"
 
 
@@ -89,6 +89,28 @@ def test_a_file_no_target_lists_is_its_directorys(tmp_path):
     assert model.targets_of("src/c/c.cpp") == set()
     assert model.targets_of("README.txt") == set()
     assert model.reached(["src/c/c.cpp", "docs/a.md"]) == set()
+
+
+def test_a_directorys_build_file_reaches_its_targets_and_those_beneath(tmp_path):
+    model = engine(tmp_path)
+    assert model.reached(["src/b/CMakeLists.txt"]) == {"b", "b_tests", "b_modules"}
+    assert model.reached(["src/a/CMakeLists.txt"]) == {"a", "a_tests", "b", "b_tests"}
+    assert model.reached(["src/CMakeLists.txt"]) == set(model.targets) - {"warnings"}
+
+
+def test_a_build_files_comments_reach_nothing():
+    assert affected.words_alone("src/a/CMakeLists.txt", "# one\nadd(a)\n", "# two\n\nadd(a)\n")
+    assert not affected.words_alone("src/a/CMakeLists.txt", "# one\nadd(a)\n", "# one\nadd(b)\n")
+    assert not affected.words_alone("src/a/a.cpp", "# if 0\n", "# if 1\n")
+
+
+def test_the_views_a_change_touches_are_drawn_and_a_share_of_the_rest():
+    before = "# words\n" + "".join(f"v{i} --scene $CONTENT/scene/s{i}.yaml\n" for i in range(10))
+    now = before.replace("s3.yaml", "s3.yaml --more") + "new --scene $CONTENT/scene/new.yaml\n"
+    changed = ["source/test/content/scene/s6.yaml", "source/test/frames/v8.png", "src/a.cpp"]
+    assert affected.views_due(now, before, changed, 0) == ["v0", "v3", "v5", "v6", "v8", "new"]
+    drawn = set().union(*(affected.views_due(now, now, [], turn) for turn in range(affected.VIEWS_SHARE)))
+    assert len(drawn) == 11, "every view has its turn"
 
 
 def test_a_path_a_target_is_told_of_is_what_it_reads(tmp_path):

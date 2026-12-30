@@ -129,7 +129,7 @@ stage() {
 
 # What a pass leaves to a later gate.
 say_owed() {
-	say "NOT TRIED on a card: the reference views, by these drivers; the next gate with one free besides the monitor's tries them"
+	say "NOT TRIED on a card: the reference views, by these drivers; the next --full gate with one free besides the monitor's tries them"
 }
 
 # A stage not run, and why.
@@ -202,10 +202,10 @@ owed="$(cat "$owed_file" 2>/dev/null || true)"
 gpus=()
 [ "$smoke" -eq 0 ] || [ ${#software[@]} -gt 0 ] || mapfile -t gpus < <(usable_gpus)
 paying=0
-[ -z "$owed" ] || [ ${#gpus[@]} -lt 2 ] || paying=1
+[ -z "$owed" ] || [ ${#gpus[@]} -lt 2 ] || [ "$full" -eq 0 ] || paying=1
 head="$(gate_tree)" && key="$(gate_key_of "$head" "$(options)")" ||
 	{ echo "gate FAILED: the inputs have no key" >&2; exit 1; }
-if [ "$force" -eq 0 ] && [ "$paying" -eq 0 ] && message="$(gate_passed_before "$key")"; then
+if [ "$force" -eq 0 ] && [ "$full" -eq 0 ] && message="$(gate_passed_before "$key")"; then
 	say "$message"
 	[ -z "$owed" ] || say_owed
 	trap - EXIT
@@ -217,21 +217,29 @@ fi
 # repository's.
 affected() {
 	python3 scripts/affected.py --root "$PWD" --base "$base" --head "$head" \
-		--everything 'source/external/*' --everything scripts/smoke-test.sh --everything scripts/capture.sh \
-		--everything 'scripts/tidy.*' --everything scripts/format-check.sh --everything scripts/heavy.sh "$@"
+		--everything 'source/external/*' --everything scripts/smoke-test.sh --everything scripts/capture.sh "$@"
 }
 stage "scope (scripts/affected.py)"
 everything=1
+# Whether what is reached is gone through whole: the Release and CPU trees, every reference view, and those on the
+# cards. With --full, and where there is no pass to measure a change from.
+whole="$full"
+views_due=()
 # The cards the reference views are to be tried on: all of them by a driver no gate has passed with, and
 # weekly; the first, whose driver is the others', for a program that changed, or the compiler that makes
 # them (devenv.lock).
 if ! base="$(gate_base "$(options)")"; then
 	reach="everything: $base"
 	to_try=all
+	whole=1
 else
-	found="$(affected --print scope changed)"
-	reach="${found%%$'\n'*}"
-	read -ra changed <<<"${found#*$'\n'}"
+	found="$(affected --print scope changed views)"
+	{
+		read -r reach
+		read -ra changed || true
+		read -ra views_due || true
+	} <<<"$found"
+	[ "$whole" -eq 0 ] || views_due=()
 	case " ${changed[*]}" in *" assets/shaders/"* | *" devenv.lock"*) to_try=first ;; esac
 	[ "$weekly" -eq 0 ] || to_try=all
 	if [ "$full" -eq 1 ]; then
@@ -327,7 +335,9 @@ debug_targets=" ${targets[*]-} "
 debug_suites=" ${suites[*]-} "
 build_and_test "$preset" '' run_tidy
 
-if [ "$release" -eq 1 ]; then
+if [ "$whole" -eq 0 ]; then
+	skip "clang-release and clang-cpu, builds and tests" "off unless --full"
+elif [ "$release" -eq 1 ]; then
 	# The simulation's state hashes are pinned in the suites, and have to be the same in every
 	# build: this is where Release, the build a server runs, is held to the Debug build's values. Its
 	# build, the fingerprint suites that pin them and the smoke suites only; --weekly runs the rest.
@@ -341,9 +351,11 @@ fi
 # The CPU engine a game's server builds (Manifest's H03): no presentation, and Vulkan refused to
 # find_package, so a configure that looks for it fails here. Its build and smoke suites only, as for
 # Release; --weekly runs the CPU modules' suites.
-stage "configure: clang-cpu (no presentation, no Vulkan)"
-configure clang-cpu
-build_and_test clang-cpu "$cpu_only" :
+if [ "$whole" -eq 1 ]; then
+	stage "configure: clang-cpu (no presentation, no Vulkan)"
+	configure clang-cpu
+	build_and_test clang-cpu "$cpu_only" :
+fi
 
 # What the smoke tests and the reference frames run is render_test and the two samples, whose
 # targets depend on the engine's assets and the test content, the frames' views among them.
@@ -376,6 +388,8 @@ elif [ "$smoke" -eq 1 ]; then
 		elif [ "$to_try" = first ]; then
 			trying=("${gpus[0]}")
 		fi
+		# One card's smoke test, and no views on a card, which stay owed.
+		[ "$whole" -eq 1 ] || { trying=(); gpus=("${gpus[0]}"); }
 		for gpu in "${gpus[@]}"; do
 			stage "smoke test: $headless_preset (offscreen, ${gpu:-GPU}, packed)"
 			./scripts/smoke-test.sh --preset "$headless_preset" "$build_smoke" --offscreen --packed \
@@ -389,8 +403,8 @@ elif [ "$smoke" -eq 1 ]; then
 	# The frames phase 10 is judged by, against the references kept beside views.txt; always on
 	# lavapipe, which the references were taken on (scripts/capture.sh).
 	if [ ${#trying[@]} -eq 0 ]; then
-		stage "reference frames: $headless_preset (lavapipe, virtual display)"
-		./scripts/capture.sh --preset "$headless_preset" --no-build --references
+		stage "reference frames: $headless_preset (lavapipe, virtual display${views_due[*]:+, ${#views_due[@]} views})"
+		./scripts/capture.sh --preset "$headless_preset" --no-build --references ${views_due[@]+"${views_due[@]}"}
 	else
 		# Beside them, the same views on the cards, one card after another: lavapipe has the cores, and a card's
 		# views take two. Both are heard out, and the summary has how each went.

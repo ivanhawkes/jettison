@@ -176,12 +176,16 @@ def test_the_views_are_tried_on_the_cards_that_have_cause_and_owed_while_only_th
     assert cards((manifest, '{"library_path": "/mesa-1/lvp.so"}\n')) == both
     assert cards((root / "b.txt", "a file\n")) == []
     assert cards((shader, "2\n")) == both[:1]
+    normal = gate((root / "devenv.lock", "another compiler\n"), options=())
+    assert normal.returncode == 0 and drawn.read_text() == "", normal.stdout + normal.stderr
+    assert "NOT TRIED" in normal.stdout and "off unless --full" in normal.stdout
+    assert cards() == both[:1], "what a gate without --full owed, on the same inputs"
 
     busy.write_text("")
     assert cards((manifest, '{"library_path": "/mesa-2/lvp.so"}\n')) == []
     assert cards((root / "a.md", "other words\n"), options=()) == []
     busy.unlink()
-    assert cards(options=()) == both, "the same inputs, with the card free"
+    assert cards() == both, "the same inputs, with the card free"
     assert cards(options=()) == [], "nothing owed, and the same inputs"
 
     for run, passed in (("--gpu", "lavapipe passed"), ("--beside-card", "RTX 5070 Ti passed")):
