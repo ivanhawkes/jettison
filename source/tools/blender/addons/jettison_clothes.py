@@ -2,6 +2,7 @@
 # welds their seams, takes their weights from the wearer's body, makes the mesh that is simulated, has their looseness as a
 # vertex group to paint, stands rods on the bones for them to lie on, hides the skin beneath, says what is wrong, and
 # writes all of it into what the glTF exporter exports, for the cook (Geometry::Garment says what is in the file).
+import itertools
 import math
 import os
 
@@ -32,6 +33,8 @@ COVERED = 'Covered '
 # last, which the exporter's hook takes out again.
 FREE, PATTERN, HIDDEN = '_FREE', '_PATTERN', '_COVERED'
 CAPSULE = 'capsule-'
+# What a rod is beyond a round limb, on its empty, as the file has it (Geometry::RodMark).
+ROD = 'rod'
 
 # The cloths the engine has; a game may have more (cloths/<name>.cloth.yaml).
 CLOTHS = ('wool', 'silk', 'leather', 'canvas')
@@ -42,10 +45,16 @@ MOST_FREE = 4096
 FULLNESS = 2.0
 SMALLEST, LARGEST = 0.05, 10.0
 FURTHEST_FOLLOWED = 0.2
-INSIDE, DEEP_INSIDE = 0.01, 0.1
+INSIDE, DEEP_INSIDE = 0.01, 0.07
 PAST_RODS, BENEATH = 0.03, 0.15
 # How much of the body a fitted rod holds, in hundredths: what little stands out further would have it too wide elsewhere.
-WITHIN = 95
+WITHIN = 99
+# How far apart the places on the body are that it is fitted to, how long the slices, how large a part has a rod of its own,
+# the thinnest of one, and how near two bones meet, all in metres; and how many places are enough.
+DENSE, SLICE, SMALL, THIN, MEETS = 0.005, 0.03, 0.06, 0.005, 0.01
+PLACES = 1500
+# What is tried of it: how far it is turned, how much wider it is at its far end, and how round its corners are.
+TURN, TAPERS, ROUNDS = math.radians(5), np.linspace(-0.6, 0.6, 25), (1.0, 0.8, 0.6, 0.4, 0.25, 0.1)
 OPEN_SEAM = 0.002
 # The share of what is free of a garment that follows a bone, from which it lies on that part of the body.
 FOLLOWED = 0.01
@@ -484,109 +493,207 @@ def pattern_scale(thing, name):
     return scale, float(ratios[worst]), places[corners[worst[0], worst[1]]]
 
 
-def add_capsule(rig, bone, start, end, radius, name=None):
-    # A round-ended rod from start to end, in the armature's space, that the bone carries: an empty along its own Z, scaled
-    # to the radius across and to half its whole length along.
+def add_capsule(rig, bone, start, end, radius, name=None, deep=None, across=None, rod=None):
+    # A rod from start to end, in the armature's space, that the bone carries: an empty along its own Z, scaled to half its
+    # width and depth across, as round where it is as deep as it is wide, and to half its whole length along. Its core goes
+    # from start to end, and what else it is (Rod) is in rod.
     start, end = Vector(start), Vector(end)
-    along = end - start
+    deep = deep or radius
+    rod = rod or {}
+    ends = [min(radius, deep) * rod.get('round', 1.0) * (1 + way * rod.get('taper', 0.0)) for way in (-1, 1)]
+    along = (end - start).normalized() if (end - start).length > 0 else Vector((0, 0, 1))
+    start, end = start - ends[0] * along, end + ends[1] * along
     empty = bpy.data.objects.new(CAPSULE + (name or bone), None)
-    empty.empty_display_type = 'SPHERE'
+    empty.empty_display_type = 'SPHERE' if rod.get('round', 1.0) > 0.5 else 'CUBE'
     empty.empty_display_size = 1.0
     rig.users_collection[0].objects.link(empty)
     empty.parent, empty.parent_type, empty.parent_bone = rig, 'BONE', bone
-    turn = Vector((0, 0, 1)).rotation_difference(along) if along.length > 0 else Matrix.Identity(3).to_quaternion()
-    size = Matrix.Diagonal((radius, radius, along.length / 2 + radius, 1))
-    stands = Matrix.Translation((start + end) / 2) @ turn.to_matrix().to_4x4() @ size
+    if across is None:
+        turn = Vector((0, 0, 1)).rotation_difference(along).to_matrix()
+    else:
+        across = (Vector(across) - Vector(across).dot(along) * along).normalized()
+        turn = Matrix((across, along.cross(across), along)).transposed()
+    stands = (Matrix.Translation((start + end) / 2) @ turn.to_4x4() @
+              Matrix.Diagonal((radius, deep, (end - start).length / 2, 1)))
 
     # From the bone at rest, and not as a clip has it now: what a bone carries hangs from its tail.
     held = rig.data.bones[bone]
     empty.matrix_basis = (held.matrix_local @ Matrix.Translation((0, held.length, 0))).inverted() @ stands
+    if rod:
+        empty[ROD] = rod
     return empty
 
 
+class Standing:
+    # A rod as the game has it (Animation::Rod), in the world, the body at rest.
+    def __init__(self, bone, stands, rod):
+        self.bone, self.over = bone, bool(rod.get('over', False))
+        turn = np.array(stands.to_3x3())
+        sizes = np.maximum(np.linalg.norm(turn, axis=0), 1e-9)
+        self.ways = turn / sizes
+        sections = np.outer(1 + np.array((-1, 1)) * rod.get('taper', 0.0), sizes[:2])
+        self.radii = sections.min(1) * rod.get('round', 1.0)
+        self.sections = sections - self.radii[:, None]
+        halves = np.maximum(sizes[2] - self.radii, 0)
+        middle = np.array(stands.translation)
+        self.start, self.end = middle - halves[0] * self.ways[:, 2], middle + halves[1] * self.ways[:, 2]
+
+    def outside(self, places):
+        # How far outside it each place is, less than 0 within it.
+        local = (places - self.start) @ self.ways
+        length = max(np.linalg.norm(self.end - self.start), 1e-9)
+        along = np.clip(local[:, 2], 0, length)
+        share = (along / length)[:, None]
+        past = np.abs(local[:, :2]) - ((1 - share) * self.sections[0] + share * self.sections[1])
+        beyond = np.abs(local[:, 2] - along)
+        inside = (past <= 0).all(1) & (beyond <= 0)
+        away = np.sqrt((np.maximum(past, 0) ** 2).sum(1) + beyond ** 2)
+        return np.where(inside, past.max(1), away) - ((1 - share) * self.radii[0] + share * self.radii[1])[:, 0]
+
+
 def rods_of(rig):
-    # Each rod on the skeleton: the bone, its two ends and its radius, in the world, the body at rest.
+    # Each rod on the skeleton.
     rods = []
     for empty in bpy.data.objects:
         if not empty.name.startswith(CAPSULE) or empty.parent != rig or empty.parent_type != 'BONE' or empty.type != 'EMPTY':
             continue
         bone = rig.data.bones.get(empty.parent_bone)
-        if bone is None:
-            continue
-        stands = (rig.matrix_world @ bone.matrix_local @ Matrix.Translation((0, bone.length, 0)) @
-                  empty.matrix_parent_inverse @ empty.matrix_basis)
-        radius, half = stands.col[0].xyz.length, stands.col[2].xyz.length
-        way = stands.col[2].xyz * (max(half - radius, 0) / max(half, 1e-9))
-        rods.append((bone.name, stands.translation - way, stands.translation + way, radius))
+        if bone is not None:
+            stands = (rig.matrix_world @ bone.matrix_local @ Matrix.Translation((0, bone.length, 0)) @
+                      empty.matrix_parent_inverse @ empty.matrix_basis)
+            rods.append(Standing(bone.name, stands, empty.get(ROD, {})))
     return rods
 
 
 def outside(rods, places):
     # How far outside the nearest rod each place is, less than 0 within one, and which that is.
-    away = np.full((len(rods), len(places)), np.inf)
-    for index, (_, start, end, radius) in enumerate(rods):
-        start, way = np.array(start), np.array(end - start)
-        share = np.clip((places - start) @ way / max(way @ way, 1e-12), 0, 1)
-        away[index] = np.linalg.norm(places - start - share[:, None] * way, axis=1) - radius
+    away = np.array([rod.outside(places) for rod in rods])
     return away.min(0), away.argmin(0)
 
 
-def fit_rods(body, bone):
-    # The rods that stand for what of the body follows the bone most: one along it, or up to three side by side where it is
-    # wider than it is deep, as a chest is.
+def parts_of(body):
+    # Places all over each bone's part of the body, in the armature's space: what follows it the most, and the small parts
+    # that hang from it, as a hand has its fingers.
     rig = rig_of(body)
     bones = bones_of(rig)
     weights = weights_of(body, bones)
-    mine = (weights.argmax(1) == bones.index(bone)) & (weights.max(1) > 0)
-    if mine.sum() < 4:
-        raise ClothesError(f"'{body.name}' has too little on the bone '{bone}' to fit a rod to")
     into = np.array(rig.matrix_world.inverted())
-    places = places_of(body)[mine] @ into[:3, :3].T + into[:3, 3]
+    places = places_of(body) @ into[:3, :3].T + into[:3, 3]
+    _, corners = tree_of(body)
+    most = np.where(weights.any(1), weights.argmax(1), -1)[corners]
+    parts = {}
+    for index, bone in enumerate(bones):
+        ends = places[corners[(most == index).sum(1) >= 2]]
+        if len(ends):
+            across = max(np.linalg.norm(np.ptp(ends.reshape(-1, 3), axis=0)) / 40, DENSE)
+            found = []
+            for one, two, three in ends:
+                count = max(math.ceil(max(np.linalg.norm(two - one), np.linalg.norm(three - one)) / across), 1)
+                shares = np.array([(a, b) for a in range(count + 1) for b in range(count + 1 - a)]) / count
+                found.append(one + shares @ np.array((two - one, three - one)))
+            parts[bone] = np.concatenate(found)
+    for bone in reversed([each.name for each in rig.data.bones]):
+        above = rig.data.bones[bone].parent
+        if bone in parts and above is not None and above.name in parts and np.ptp(parts[bone], axis=0).max() < SMALL:
+            parts[above.name] = np.concatenate((parts[above.name], parts.pop(bone)))
+    return parts
+
+
+def fit_rod(rig, bone, part, over=False):
+    # The rod that is most nearly a bone's part of the body and has all of it but a little inside: turned about the bone, as
+    # much wider at one end and as round as makes it the smallest.
     held = rig.data.bones[bone]
-    along = np.array((held.tail_local - held.head_local).normalized())
-    head = np.array(held.head_local)
-    heights = (places - head) @ along
-    flat = places - head - heights[:, None] * along
-    middle = (flat.min(0) + flat.max(0)) / 2
-    _, _, ways = np.linalg.svd(flat - flat.mean(0), full_matrices=False)
-    halves = [(np.ptp(flat @ way)) / 2 for way in ways[:2]]
-    count = min(max(math.ceil(halves[0] / max(halves[1], 1e-4) - 0.25), 1), 3)
-    side = max(halves[0] - halves[1], 0)
-    offsets = np.linspace(-side, side, count) if count > 1 else [0.0]
-    off = np.min([np.linalg.norm(flat - middle - offset * ways[0], axis=1) for offset in offsets], 0)
-    radius = max(halves[1], float(np.percentile(off, WITHIN)))
-    # A body goes on past a bone's ends, so the round of the rod's stands half out there.
-    low, high = heights.min() + radius / 2, heights.max() - radius / 2
-    if low > high:
-        low = high = (low + high) / 2
-    base = head + middle
-    return [
-        add_capsule(rig, bone, base + offset * ways[0] + low * along, base + offset * ways[0] + high * along, radius,
-                    bone if count == 1 else f'{bone}-{index + 1}')
-        for index, offset in enumerate(offsets)]
+    along = held.tail_local - held.head_local
+    length, way = along.length, np.array(along.normalized())
+    aside = np.array(held.matrix_local.col[0].xyz.normalized())
+    head, other = np.array(held.head_local), np.cross(way, aside)
+    part = part[::max(len(part) // PLACES, 1)]
+    heights = (part - head) @ way
+    low, high = np.percentile(heights, (100 - WITHIN, WITHIN))
+    middles = np.clip(2 * (heights - low) / max(high - low, 1e-6) - 1, -1, 1)
+    slices = min(max(round((high - low) / SLICE), 1), 8)
+    which = np.minimum(((middles + 1) / 2 * slices).astype(int), slices - 1)
+    best = None
+    for angle in np.arange(0, math.pi / 2, TURN):
+        ways = np.array((math.cos(angle) * aside + math.sin(angle) * other, math.cos(angle) * other - math.sin(angle) * aside))
+        flat = (part - head) @ ways.T
+
+        # The line its middle goes along, straight for a part of one slice.
+        found = [(middles[which == each].mean(), np.percentile(flat[which == each], (100 - WITHIN, WITHIN), axis=0).mean(0))
+                 for each in range(slices) if (which == each).sum() > 2]
+        at, centres = np.array([each[0] for each in found]), np.array([each[1] for each in found])
+        lean, base = np.polyfit(at, centres, 1) if len(found) > 1 else (np.zeros(2), centres[0])
+        flat = np.abs(flat - base - middles[:, None] * lean)
+        for taper in TAPERS:
+            wider = 1 + taper * middles
+            size = np.percentile(flat / wider[:, None], WITHIN, axis=0)
+            for corners in ROUNDS:
+                radius = corners * size.min()
+                past = flat / wider[:, None] - size + radius
+                out = np.linalg.norm(np.maximum(past, 0), axis=1) + np.minimum(past.max(1), 0) - radius
+                grown = size + max(np.percentile(out, WITHIN), 0)
+                area = (4 * grown.prod() - (4 - math.pi) * (corners * grown.min()) ** 2) * (1 + taper * taper / 3)
+                if best is None or area < best[0]:
+                    best = area, ways, base, lean, float(taper), float(corners), np.maximum(grown, THIN)
+    _, ways, base, lean, taper, corners, size = best
+
+    def places(at):
+        # On the line its middle goes along, by the way along the bone.
+        return head + at * way + (base + (2 * (at - low) / max(high - low, 1e-6) - 1) * lean) @ ways
+
+    # Where the part above or below goes on from the bone's end, both rods go to it, and cover what is between the two.
+    nearby = [each.head_local for each in held.children]
+    nearby += [held.parent.head_local, held.parent.tail_local] if held.parent is not None else []
+    joined = any((each - held.head_local).length < MEETS for each in nearby)
+    goes_on = any((each.head_local - held.tail_local).length < MEETS for each in held.children)
+    ends = [size.min() * corners * (1 + each * taper) for each in (-1, 1)]
+    start, end = low + ends[0], high - ends[1]
+    start = min(start, 0.0) if joined and low < length / 2 else start
+    end = max(end, length) if goes_on and high > length / 2 else end
+    if start > end:
+        start = end = (start + end) / 2
+    rod = {name: value for name, value, usual in (
+        ('round', round(corners, 3), 1.0), ('taper', round(taper, 3), 0.0), ('over', over, False)) if value != usual}
+    return add_capsule(rig, bone, places(start), places(end), float(size[0]), None, float(size[1]), ways[0], rod)
 
 
 def beneath(held, bones):
-    # Which of the bones what hangs free of a garment follows, whose parts of the body it so lies on. An arm in a sleeve that
-    # is held needs no rod, and one would push the skirt it swings against.
+    # Which of the bones what hangs free of a garment follows, whose parts of the body it so lies on.
     free = np.array(loose_of(held))
     return free @ weights_of(held, bones) > FOLLOWED * free.sum()
 
 
 def add_rods(thing, body):
-    # A rod for each bone beneath the garment that has none.
+    # A rod for each bone that has none whose part of the body the cloth lies on or may come to, and one that goes over it for
+    # each that comes down beside it from above, as a hand does and the arm above it. Returns what to say of them.
     rig = rig_of(body)
     bones = bones_of(rig)
-    worn = beneath(simulated_of(thing), bones)
-    have = {bone for bone, *_ in rods_of(rig)}
-    made = []
-    for bone, is_worn in zip(bones, worn):
-        if is_worn and bone not in have:
-            try:
-                made += fit_rods(body, bone)
-            except ClothesError:
-                continue
-    return made
+    held = simulated_of(thing)
+    worn = {bone for bone, is_worn in zip(bones, beneath(held, bones)) if is_worn}
+    heights = places_of(held)[np.array(loose_of(held)) > 0][:, 2]
+    have = {rod.bone for rod in rods_of(rig)}
+    made, parts = [], parts_of(body)
+    for bone, part in parts.items():
+        above = [each.name for each in (rig.data.bones[bone], *rig.data.bones[bone].parent_recursive)]
+        chain = list(itertools.takewhile(lambda each: each not in worn, above))
+        tall = (part @ np.array(rig.matrix_world.to_3x3()).T + np.array(rig.matrix_world.translation))[:, 2]
+        if bone in have or not len(heights) or tall.min() > heights.max() or tall.max() < heights.min():
+            continue
+        starts = max(((rig.matrix_world @ rig.data.bones[each].head_local).z for each in chain), default=-math.inf)
+        made.append(fit_rod(rig, bone, part, bool(starts > heights.max())))
+    return say_rods(rig, made, parts)
+
+
+def say_rods(rig, made, parts):
+    # And how far what they are fitted to stands out past all there are.
+    if not made:
+        return ['no rods added']
+    rods = rods_of(rig)
+    turn = np.array(rig.matrix_world)
+    past = {empty.parent_bone: np.percentile(
+        outside(rods, parts[empty.parent_bone] @ turn[:3, :3].T + turn[:3, 3])[0], WITHIN) for empty in made}
+    bone = max(past, key=past.get)
+    return [f"{len(made)} rods added; the body stands out past them by {max(1000 * past[bone], 0):.0f} mm at most, on '{bone}'"]
 
 
 def cover(thing, body):
@@ -644,8 +751,8 @@ def make(thing, body=None, given=None, spacing=SPACING, pattern=''):
     if LOOSE not in held.vertex_groups:
         start_loose(held)
         said.append('its looseness started, to be painted')
-    if not rods_of(rig_of(body)) and (rods := add_rods(thing, body)):
-        said.append(f'{len(rods)} rods stood on the bones')
+    if not rods_of(rig_of(body)):
+        said += add_rods(thing, body)
     if COVERED + thing.name not in body.vertex_groups:
         said.append(f'{cover(thing, body)} vertices of the skin covered')
     return said
@@ -758,12 +865,16 @@ def problems_of(thing):
     if not rods:
         say(False, f'{name} has no body to lie on, so it will hang through its wearer: Add the Rods')
         return found
+    # What goes over it is left out: a coat is often cut around the hands.
+    rods = [rod for rod in rods if not rod.over]
+    if not rods:
+        return found
     deep, which = outside(rods, places)
     deep[free <= 0] = np.inf
     worst = deep.argmin()
     if deep[worst] < -INSIDE:
         burst = deep[worst] < -DEEP_INSIDE
-        say(burst, f"{name} starts {-100 * deep[worst]:.0f} cm inside the rod on '{rods[which[worst]][0]}' at "
+        say(burst, f"{name} starts {-100 * deep[worst]:.0f} cm inside the rod on '{rods[which[worst]].bone}' at "
                    f"{at(places[worst])}, and {'would burst' if burst else 'will be pushed'} out of it: move the cloth off "
                    'the body there, or make the rod narrower', places[worst])
     body = body_of(thing)
@@ -781,7 +892,7 @@ def problems_of(thing):
             on, normal, face, _ = tree.find_nearest(Vector(stands[index]), BENEATH)
             if on is not None and free[corners[face]].max() > 0 and (Vector(stands[index]) - on).dot(normal) < 0:
                 say(False, f"{name} is over a body that stands {100 * past[index]:.0f} cm out past its rods at "
-                           f"{at(stands[index])}, where it will sink in: widen the rod on '{rods[which[index]][0]}', or add "
+                           f"{at(stands[index])}, where it will sink in: widen the rod on '{rods[which[index]].bone}', or add "
                            'one', stands[index])
                 break
     return found
@@ -1075,7 +1186,7 @@ class CLOTHES_OT_rods(ClothesOperator, bpy.types.Operator):
 
     def run(self, context):
         thing = self.finished(context)
-        return [f'{len(add_rods(thing, self.body(thing)))} rods added']
+        return add_rods(thing, self.body(thing))
 
 
 class CLOTHES_OT_rod(ClothesOperator, bpy.types.Operator):
@@ -1084,6 +1195,7 @@ class CLOTHES_OT_rod(ClothesOperator, bpy.types.Operator):
     bl_description = 'Stands a rod, fitted to the body, on one bone'
 
     bone: bpy.props.StringProperty(name='Bone')
+    over: bpy.props.BoolProperty(name='Over the Cloth', description='It hangs outside, as an arm beside a coat, and pushes it in')
 
     @classmethod
     def poll(cls, context):
@@ -1104,9 +1216,10 @@ class CLOTHES_OT_rod(ClothesOperator, bpy.types.Operator):
                 raise ClothesError(f"nothing is worn by '{thing.name}' to fit a rod to")
         else:
             body = self.body(self.finished(context))
-        if self.bone not in bones_of(rig_of(body)):
-            raise ClothesError(f"there is no bone '{self.bone}' that carries the body")
-        return [f"{len(fit_rods(body, self.bone))} rods on '{self.bone}'"]
+        rig, parts = rig_of(body), parts_of(body)
+        if self.bone not in parts:
+            raise ClothesError(f"there is no bone '{self.bone}' with a part of the body to itself")
+        return say_rods(rig, [fit_rod(rig, self.bone, parts[self.bone], self.over)], parts)
 
 
 class CLOTHES_OT_cover(ClothesOperator, bpy.types.Operator):
@@ -1241,6 +1354,12 @@ class glTF2ExportUserExtension:
         self.others = export_settings['gltf_attributes']
         if self.mine:
             export_settings['gltf_attributes'] = True
+
+    def gather_node_hook(self, gltf2_node, blender_object, export_settings):
+        # Whether or not the artist asked for custom properties.
+        if blender_object is not None and blender_object.name.startswith(CAPSULE) and ROD in blender_object:
+            extras = dict(gltf2_node.extras) if isinstance(gltf2_node.extras, dict) else {}
+            gltf2_node.extras = extras | {ROD: blender_object[ROD].to_dict()}
 
     def gather_attribute_keep(self, attribute, export_settings):
         # An artist who did not ask for attributes gets a garment's alone.

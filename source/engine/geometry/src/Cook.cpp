@@ -58,6 +58,9 @@ constexpr std::size_t kMaxShortIndexVertices = std::numeric_limits<std::uint16_t
 
 constexpr float kMaxByteJoint = 255.0f;
 
+// The radius of the tightest bend a garment's levels are judged by, in metres: that of a person's limb.
+constexpr float kTightestBend = 0.06f;
+
 // A morph target's POSITION, NORMAL and TANGENT are each three: a tangent's sign does not morph.
 constexpr std::uint32_t kTargetComponents = 3;
 
@@ -540,12 +543,34 @@ Surface SurfaceOf(const std::vector<Primitive> &primitives, const Level &level)
 }
 
 
+float LongestSide(const Surface &surface)
+{
+	double longest = 0.0;
+	for (const auto &triangle : surface.triangles)
+		for (std::size_t corner = 0; corner < 3; ++corner)
+			longest = std::max(
+			    longest, glm::distance(
+			                 surface.positions[triangle[corner]],
+			                 surface.positions[triangle[(corner + 1) % 3]]));
+	return static_cast<float>(longest);
+}
+
+
+// How far a triangle that long is from cloth that bends about it as tightly as cloth is taken to.
+float Sag(float longest)
+{
+	return longest * longest / (8.0f * kTightestBend);
+}
+
+
 // Each level simplified from the finest, so its error is measured against the finest, with every
 // primitive's border locked, so primitives that meet stay joined at every level. A mesh whose shapes
 // move its vertices keeps its finest alone: the simplifier and the error measure the rest positions,
-// so a level could drop the triangles a shape moves while the renderer judged it close enough.
+// so a level could drop the triangles a shape moves while the renderer judged it close enough. Cloth,
+// flat as it may be at rest, is worn bent: its levels are of triangles much of a size, and as far off
+// as the largest is from the bend.
 std::vector<Level> BuildLevels(
-    const std::vector<Primitive> &primitives, const LodSettings &settings, float extent)
+    const std::vector<Primitive> &primitives, const LodSettings &settings, float extent, bool isCloth)
 {
 	const float targetError = settings.maxError * extent;
 
@@ -589,7 +614,9 @@ std::vector<Level> BuildLevels(
 			    primitive.streams.front().values.data(), primitive.vertexCount, sizeof(float) * 3,
 			    normals.values.data(), sizeof(kNormalWeights), kNormalWeights.data(),
 			    kNormalWeights.size(), nullptr, target, targetError,
-			    meshopt_SimplifyLockBorder | meshopt_SimplifyErrorAbsolute, &error));
+			    meshopt_SimplifyLockBorder | meshopt_SimplifyErrorAbsolute |
+			        (isCloth ? meshopt_SimplifyRegularize : 0u),
+			    &error));
 
 			// A primitive simplified away would leave its material with no triangles, so it keeps the
 			// last level's.
@@ -607,8 +634,14 @@ std::vector<Level> BuildLevels(
 		if (static_cast<double>(triangles(level)) >
 		    kLeastReduction * static_cast<double>(triangles(previous)))
 			break;
-		level.stray =
-		    SurfaceDistance(SurfaceOf(primitives, levels.front()), SurfaceOf(primitives, level));
+		const Surface surface = SurfaceOf(primitives, level);
+		level.stray = SurfaceDistance(SurfaceOf(primitives, levels.front()), surface);
+		if (isCloth)
+		{
+			const float sag = Sag(LongestSide(surface));
+			level.error = std::max(level.error, sag);
+			level.stray = std::max(level.stray, sag);
+		}
 		levels.push_back(std::move(level));
 	}
 	return levels;
@@ -621,6 +654,7 @@ struct WrittenExtras
 	std::vector<std::string> meshes;
 	std::vector<std::string> materials;
 	std::vector<std::string> animations;
+	std::vector<std::string> nodes;
 	std::size_t scene{};
 	std::string sceneExtras;
 };
@@ -636,6 +670,9 @@ std::optional<std::string> WriteExtras(std::size_t index, fastgltf::Category cat
 	if (category == fastgltf::Category::Animations && index < extras.animations.size() &&
 	    !extras.animations[index].empty())
 		return extras.animations[index];
+	if (category == fastgltf::Category::Nodes && index < extras.nodes.size() &&
+	    !extras.nodes[index].empty())
+		return extras.nodes[index];
 	if (category == fastgltf::Category::Scenes && index == extras.scene)
 		return extras.sceneExtras;
 	return std::nullopt;
@@ -972,6 +1009,20 @@ std::string ClipExtras(const ClipMarks &marks)
 }
 
 
+// What a node's extras say of its rod (Extras.h); empty for one that is a round limb.
+std::string RodExtras(const RodMark &mark)
+{
+	std::string json;
+	if (mark.round != RodMark{}.round)
+		json += std::format("\"{}\":{}", kRoundName, mark.round);
+	if (mark.taper != RodMark{}.taper)
+		json += std::format("{}\"{}\":{}", json.empty() ? "" : ",", kTaperName, mark.taper);
+	if (mark.over)
+		json += std::format("{}\"{}\":true", json.empty() ? "" : ",", kOverName);
+	return json.empty() ? json : std::format("{{\"{}\":{{{}}}}}", kRodName, json);
+}
+
+
 // The roles a mesh's sets of a kind play, as many as it has: its settings' first ones, or the default
 // role for its only set when they name none.
 std::vector<std::string> MeshRoles(
@@ -1181,7 +1232,8 @@ fastgltf::Mesh CookMesh(
 		Optimise(read);
 	}
 	const float extent = Extent(primitives);
-	const std::vector<Level> levels = BuildLevels(primitives, settings, extent);
+	const std::vector<Level> levels =
+	    BuildLevels(primitives, settings, extent, source.GarmentMarkOf(meshIndex).has_value());
 	const std::vector<TexCoordSet> texCoords = TexCoordRanges(source, mesh, primitives, texCoordRoles);
 
 	std::vector<std::vector<fastgltf::Attribute>> attributes;
@@ -1432,6 +1484,8 @@ std::vector<std::byte> CookModel(
 			found->second = CopyAccessor(source, out, writer, index);
 		return found->second;
 	};
+	for (std::size_t index = 0; index < asset.nodes.size(); ++index)
+		extras.nodes.push_back(RodExtras(source.RodMarkOf(index)));
 	for (fastgltf::Node &node : out.nodes)
 		for (fastgltf::Attribute &attribute : node.instancingAttributes)
 			attribute.accessorIndex = copy(attribute.accessorIndex);

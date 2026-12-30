@@ -273,10 +273,11 @@ namespace
 {
 // The body a garment of that mesh node lies on: each capsule- empty that hangs from one of its skin's
 // joints, whatever is between, as it stands at rest.
-std::vector<RigCapsule> ReadBody(
-    const fastgltf::Asset &asset, const std::vector<bool> &drawn, const Rig &rig, const RigMesh &mesh)
+std::vector<RigRod> ReadBody(
+    const Geometry::GltfFile &file, const std::vector<bool> &drawn, const Rig &rig, const RigMesh &mesh)
 {
-	std::vector<RigCapsule> body;
+	const fastgltf::Asset &asset = file.Asset();
+	std::vector<RigRod> body;
 	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
 	{
 		if (!drawn[nodeIndex] ||
@@ -292,15 +293,26 @@ std::vector<RigCapsule> ReadBody(
 		const glm::mat4 toSkin =
 		    glm::inverse(rig.RestTransform(joint->nodeIndex) * joint->inverseBindMatrix) *
 		    rig.RestTransform(nodeIndex);
-		const float radius = glm::length(glm::vec3{toSkin[0]});
+		const Geometry::RodMark mark = file.RodMarkOf(nodeIndex);
+		const glm::vec2 size{glm::length(glm::vec3{toSkin[0]}), glm::length(glm::vec3{toSkin[2]})};
 		const float half = glm::length(glm::vec3{toSkin[1]});
-		const glm::vec3 centre{toSkin[3]};
-		const glm::vec3 end =
-		    half > radius ? glm::vec3{toSkin[1]} * ((half - radius) / half) : glm::vec3{0.0f};
-		body.push_back(
-		    {static_cast<std::size_t>(joint - mesh.joints.begin()), centre - end, centre + end,
-		     radius});
+		Rod rod{
+		    .across = glm::normalize(glm::vec3{toSkin[0]}),
+		    .deep = glm::normalize(glm::vec3{toSkin[2]}),
+		    .over = mark.over};
+		for (const std::size_t end : {0u, 1u})
+		{
+			const float way = end == 0 ? -1.0f : 1.0f;
+			const glm::vec2 section = size * (1.0f + way * mark.taper);
+			rod.radius[end] = mark.round * std::min(section.x, section.y);
+			rod.section[end] = section - rod.radius[end];
+			(end == 0 ? rod.from : rod.to) = glm::vec3{
+			    toSkin *
+			    glm::vec4{0.0f, way * std::max(1.0f - rod.radius[end] / half, 0.0f), 0.0f, 1.0f}};
+		}
+		body.push_back({static_cast<std::size_t>(joint - mesh.joints.begin()), rod});
 	}
+	std::ranges::stable_partition(body, [](const RigRod &each) { return each.rod.over; });
 	return body;
 }
 } // namespace
@@ -419,7 +431,7 @@ Rig ReadGltfRig(const Geometry::GltfFile &file)
 			RigGarment &garment = rig.garments.emplace_back();
 			garment.mesh = mesh;
 			garment.shape = *pGarment;
-			garment.body = ReadBody(asset, drawn, rig, rig.meshes[mesh]);
+			garment.body = ReadBody(file, drawn, rig, rig.meshes[mesh]);
 			for (std::size_t other = 0; other < rig.meshes.size(); ++other)
 				if (file.Follows(rig.meshes[other].meshIndex) == rig.meshes[mesh].meshIndex)
 					garment.followers.push_back(other);

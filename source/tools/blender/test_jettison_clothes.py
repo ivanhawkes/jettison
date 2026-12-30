@@ -24,7 +24,7 @@ def cape(bpy, clothes):
     from mathutils import Vector
     bpy.ops.object.armature_add()
     rig = bpy.context.object
-    clothes.add_capsule(rig, 'Bone', Vector((0, 0, 0)), Vector((0, 0, 1)), 0.1)
+    clothes.add_capsule(rig, 'Bone', Vector((0, 0, 0)), Vector((0, 0, 1)), 0.06)
     bpy.ops.mesh.primitive_grid_add(x_subdivisions=2, y_subdivisions=2, size=1, rotation=(1.5707963, 0, 0))
     sheet = bpy.context.object
     bpy.ops.object.transform_apply()
@@ -215,7 +215,7 @@ def blender_make(path):
 
 
 def blender_hand(path):
-    # A hand that hangs inside the skirt at rest gives it no weights, and gets no rod for it to be thrown off by.
+    # A hand that hangs inside the skirt at rest gives it no weights, and it and its arm go over the skirt.
     bpy, clothes = start()
     body = person(bpy, clothes)
     rig = clothes.rig_of(body)
@@ -240,7 +240,15 @@ def blender_hand(path):
     for each in (thing, thing.jettison_garment.simulated):
         given = clothes.weights_of(each, ['hand', 'leg', 'trunk'])
         assert given[:, 0].max() == 0 and given.sum(1).min() > 0.99
-    assert {bone for bone, *_ in clothes.rods_of(rig)} == {'leg', 'trunk'}
+
+    # Each as what it is of is: the hand a box 4 cm across, the leg round and 30.
+    rods = {rod.bone: rod for rod in clothes.rods_of(rig)}
+    assert {bone: rod.over for bone, rod in rods.items()} == {'leg': False, 'trunk': False, 'hand': True}
+    for bone, across, most_round in (('hand', 0.02, 0.3), ('leg', 0.15, 1.0)):
+        sizes = rods[bone].sections + rods[bone].radii[:, None]
+        assert (abs(sizes - across) < 0.1 * across).all(), (bone, sizes)
+        assert rods[bone].radii.max() <= most_round * sizes.max() * 1.01, (bone, rods[bone].radii)
+    assert rods['leg'].radii.min() > 0.9 * 0.15
     assert not clothes.check(), [each[1] for each in clothes.check()]
     export(bpy, path)
 
@@ -498,9 +506,9 @@ def test_a_garment_is_marked_with_how_free_it_is_and_the_body_it_lies_on(tmp_pat
     for (free,), (_, height, _) in zip(values('_FREE', 1), values('POSITION', 3), strict=True):
         assert abs(free - (0.5 - height)) < 1.0e-6
 
-    # A rod a metre long and 10 cm round, its ends as round: half of it is 60 cm, and its middle the bone's.
+    # A rod a metre long and 6 cm round, its ends as round: half of it is 56 cm, and its middle the bone's.
     rod, = (node for node in file['nodes'] if node['name'] == 'capsule-Bone')
-    assert [round(size, 5) for size in rod['scale']] == [0.1, 0.6, 0.1]
+    assert [round(size, 5) for size in rod['scale']] == [0.06, 0.56, 0.06]
     assert [round(place, 5) for place in rod['translation']] == [0, 0.5, 0]
     bone, = (node for node in file['nodes'] if node['name'] == 'Bone')
     assert file['nodes'].index(rod) in bone['children']

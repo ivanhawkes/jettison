@@ -6294,8 +6294,8 @@ TEST_CASE(
 	        Test::GlbWith(coat, "capsule-thigh.L", "empty-thigh.L"), "capsule-shin.L", "empty-shin.L"),
 	    "cm out past its rods at");
 	std::vector<std::byte> bare = coat;
-	for (int rod = 0; rod < 6; ++rod)
-		bare = Test::GlbWith(bare, "capsule-", "empty-");
+	for (const char *pBone : {"hips", "thigh.L", "shin.L", "thigh.R", "shin.R"})
+		bare = Test::GlbWith(bare, std::format("capsule-{}", pBone), std::format("empty-{}", pBone));
 	told(bare, "has no body to lie on");
 
 	// The front's two edges brought together, all but a millimetre.

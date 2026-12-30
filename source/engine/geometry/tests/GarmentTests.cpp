@@ -314,3 +314,54 @@ TEST_CASE("Garment: a file's mark that is wrong, or asks for what is not built, 
 	    GltfFile::Parse(With(bytes, "\"_FREE\"", "\"_FREX\""), "coat.glb"),
 	    doctest::Contains("garment 'Coat' has no _FREE: coat.glb"), std::runtime_error);
 }
+
+
+TEST_CASE("Garment: its levels of detail are as far off as they are when it is worn bent")
+{
+	const std::vector<std::byte> bytes = ReadCoat();
+	const auto cooked = [](const std::vector<std::byte> &file)
+	{ return GltfFile::Parse(CookModel(*GltfFile::Parse(file, "coat.glb"), {}, "key"), "coat.glb"); };
+	const auto coat = cooked(bytes);
+	const auto stiff = cooked(With(bytes, "\"garment\":", "\"garmint\":"));
+	REQUIRE_FALSE(stiff->GarmentMarkOf(0));
+	const auto levels = coat->Levels(0);
+	REQUIRE(levels.size() > 1);
+	REQUIRE(stiff->Levels(0).size() > 1);
+	CHECK(levels[0].error == 0.0f);
+
+	// Its squares are 4 cm to a side, whose diagonals are 7 mm from a bend of 6 cm, and it is flat
+	// enough at rest that half of its triangles are as good as all.
+	CHECK(levels[1].error > 0.007f);
+	CHECK(stiff->Levels(0)[1].error < 0.005f);
+	for (std::size_t index = 1; index < levels.size(); ++index)
+		CHECK(levels[index].error >= levels[index - 1].error);
+	CHECK(coat->RayTracingLevel(0) == 0);
+}
+
+
+TEST_CASE("Garment: what a rod's extras make of it is as they say, and the cook keeps it")
+{
+	const auto source = GltfFile::Parse(ReadCoat(), "coat.glb");
+	const auto cooked = GltfFile::Parse(CookModel(*source, {}, "key"), "coat.glb");
+	std::size_t over = 0;
+	for (const GltfFile *pFile : {source.get(), cooked.get()})
+		for (std::size_t node = 0; node < pFile->Asset().nodes.size(); ++node)
+		{
+			const std::string_view name{pFile->Asset().nodes[node].name};
+			CAPTURE(name);
+			const RodMark mark = pFile->RodMarkOf(node);
+			if (!name.starts_with(kCapsuleNodePrefix))
+			{
+				CHECK(mark.round == 1.0f);
+				CHECK_FALSE(mark.over);
+				continue;
+			}
+
+			// The figure is all boxes.
+			CHECK(mark.round < 0.2f);
+			CHECK(
+			    mark.over == (name.starts_with("capsule-forearm") || name.starts_with("capsule-hand")));
+			over += mark.over;
+		}
+	CHECK(over == 8);
+}

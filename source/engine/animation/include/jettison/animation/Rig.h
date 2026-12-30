@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -73,25 +74,42 @@ struct RigBox
 	glm::mat4 transform{1.0f};
 };
 
-// An empty named capsule-<name> (Geometry::kCapsuleNodePrefix) under a bone, as a garment's skin poses
-// it: the joint among its mesh's, and the capsule's ends in the space that joint's matrix takes the
-// skin from.
-struct RigCapsule
+// A rod: a part of a body, for cloth to lie on. It is all that is within its radius of a core, which
+// goes from one end to the other and whose section is a rectangle about that line; radius and section
+// go evenly from the first end's to the other's. With no section it is round, a limb; with one it is
+// flat, a chest, or square.
+struct Rod
 {
-	std::size_t joint{};
 	glm::vec3 from{0.0f};
 	glm::vec3 to{0.0f};
-	float radius{};
+
+	// The section's two ways, one long, at right angles to the line and to one another; and half its
+	// size along them at either end.
+	glm::vec3 across{1.0f, 0.0f, 0.0f};
+	glm::vec3 deep{0.0f, 0.0f, 1.0f};
+	std::array<glm::vec2, 2> section{glm::vec2{0.0f}, glm::vec2{0.0f}};
+	std::array<float, 2> radius{};
+
+	// Whether it goes over the cloth (Geometry::RodMark).
+	bool over{};
+};
+
+// An empty named capsule-<name> (Geometry::kCapsuleNodePrefix) under a bone, as a garment's skin poses
+// it: the joint among its mesh's, and the rod in the space that joint's matrix takes the skin from.
+struct RigRod
+{
+	std::size_t joint{};
+	Rod rod;
 };
 
 // A mesh node that is a garment (docs/characters.md, "Clothes"): its place in Rig::meshes, what of it
-// is simulated, and the body it lies on. The poses it is drawn by have a joint for each of its vertices
-// after its skin's own, which StepGarments writes.
+// is simulated, and the body it lies on, what is over it first. The poses it is drawn by have a joint
+// for each of its vertices after its skin's own, which StepGarments writes.
 struct RigGarment
 {
 	std::size_t mesh{};
 	Geometry::Garment shape;
-	std::vector<RigCapsule> body;
+	std::vector<RigRod> body;
 
 	// The finished meshes that follow it, by their places in Rig::meshes, which have its joints too.
 	std::vector<std::size_t> followers;

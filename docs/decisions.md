@@ -2227,6 +2227,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Make a Garment fills in what is missing and never puts anything in place of what is there** (2026-12-31, J204b), so that an artist may press it again over his own
   paint; each part's own button is the one that starts it anew. [The guide](clothes.md#what-make-a-garment-does)
 - **What the cook would refuse stops the export in Blender** (2026-12-31, J204b), where it can be put right. [The guide](clothes.md#what-can-be-wrong)
+- **A garment is kept off the body by one kind of rod, from a round limb to a box, narrower at one end** (2026-12-31, J204c, the user's finding that a coat was clipping), and by its triangles, not
+  its vertices alone. Rejected: a finer cloth in their place, which costs more for less; the skin's own triangles; and several round rods to a chest. [Clothes](characters.md#clothes)
+- **Arms go over a coat, and the clips hold them off it** (2026-12-31, J204c). Cloth found on an arm's far side is drawn back through it, by which way the skin has it facing and by nothing
+  remembered. Rejected: letting a hand off until it had once come out, which left the skirt hung on it after a turn. [Clothes](characters.md#clothes)
+- **A garment's levels of detail are judged bent** (2026-12-31, J204c), not as it lies at rest. Rejected: its finest alone, which twenty of a crowd would pay for. [Clothes](characters.md#clothes)
 
 ## Runtime: core and platform
 

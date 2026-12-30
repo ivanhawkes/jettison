@@ -22,6 +22,22 @@ struct GarmentMark
 	std::string follows;
 };
 
+// What a rod a garment lies on (kCapsuleNodePrefix) is beyond a round limb, by its node's extras
+// (Extras.h, "rod").
+struct RodMark
+{
+	// How round its corners are: 1 as round as it is narrow, to 0, a box.
+	float round{1.0f};
+
+	// How much wider than its middle it is at its far end, and how much narrower at its near one, as a
+	// share.
+	float taper{0.0f};
+
+	// Whether it is worn over, as an arm that hangs outside a coat is, and so pushes it in: one the
+	// coat is cut around, the hand inside it, does so from where it comes to be outside.
+	bool over{false};
+};
+
 // How free a garment's vertex is, a number a vertex: 0 held where the bones put it, to 1, which may go
 // the garment's whole reach from there.
 inline constexpr std::string_view kFreeAttribute = "_FREE";

@@ -4,7 +4,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <tuple>
 #include <utility>
+
+#include <jettison/animation/PlacedRod.h>
 
 namespace Jettison::Animation
 {
@@ -30,8 +33,12 @@ constexpr float kDressSeconds = static_cast<float>(kMostSteps) * kStepSeconds;
 // How fast cloth of a kilogram a square metre takes on the air's speed, a second, at an air of 1.
 constexpr float kAirHold = 0.5f;
 
+// How far off the body the cloth is kept beyond its own thickness, in metres: a finished mesh lies
+// within the coarse one it follows by as much, where that bends.
+constexpr float kClear = 0.004f;
+
 // How far past what it moves in a frame a vertex is looked for near the body, in metres.
-constexpr float kNearMargin = 0.05f;
+constexpr float kNearMargin = 0.02f;
 
 // A fold is stiffer the narrower it is, by the square of how far across it is: what a cloth's bend is
 // given at.
@@ -39,6 +46,25 @@ constexpr float kFoldAcross = 0.08f;
 
 // How fast two vertices kFoldAcross apart come to move alike, a second, in a cloth whose damping is 1.
 constexpr float kSettling = 30.0f;
+
+// How many times the place of a triangle that is furthest into a rod is looked for, how often each
+// look halves the way it goes, and what a look must be able to gain, in metres.
+constexpr int kLooks = 3;
+constexpr int kHalvings = 5;
+constexpr float kLookEnough = 0.0005f;
+
+// The least that is taken to move of a triangle that is pushed, so that one held but for a corner far
+// from the push does not throw that corner.
+constexpr float kLeastShare = 0.25f;
+
+// Cloth over an arm that goes over it: how near the arm it is looked for, in metres, how much it must
+// face as it is from the arm, and how far a step draws it in.
+constexpr float kOverReach = 0.05f;
+constexpr float kFacesAway = 0.5f;
+constexpr float kDrawn = 0.005f;
+
+// How long that may take, in seconds, before the arm is let through.
+constexpr float kCaughtSeconds = 0.25f;
 
 // Shorter than this, in metres, two places are one and give no way between them.
 constexpr float kSamePlace = 1e-6f;
@@ -68,33 +94,64 @@ void Skin(
 }
 
 
+bool Within(const glm::vec3 &away, float reach)
+{
+	return glm::dot(away, away) < reach * reach;
+}
+
+
+Rod Between(const Rod &from, const Rod &to, float share)
+{
+	Rod rod = to;
+	rod.from = glm::mix(from.from, to.from, share);
+	rod.to = glm::mix(from.to, to.to, share);
+	rod.across = glm::mix(from.across, to.across, share);
+	rod.deep = glm::mix(from.deep, to.deep, share);
+	return rod;
+}
+
+
+Rod Posed(const Rod &rod, const glm::mat4 &matrix)
+{
+	Rod posed = rod;
+	posed.from = Point(matrix, rod.from);
+	posed.to = Point(matrix, rod.to);
+	posed.across = glm::mat3{matrix} * rod.across;
+	posed.deep = glm::mat3{matrix} * rod.deep;
+	return posed;
+}
+
+
 // A garment's step from one frame to the next.
 class Step
 {
   public:
 	Step(const Geometry::Garment &garment, const Cloth &cloth, GarmentState &state)
-	    : m_garment{garment}, m_cloth{cloth}, m_state{state}, m_free{garment.freeVertices}
+	    : m_garment{garment}, m_cloth{cloth}, m_state{state}, m_free{garment.freeVertices},
+	      m_keep{cloth.thickness + kClear}
 	{
 	}
 
 	// down is gravity, and air the air's speed, in the model's space.
 	void Run(
-	    std::span<const glm::vec3> skinned, std::span<const Capsule> body, const glm::vec3 &down,
+	    std::span<const glm::vec3> skinned, std::span<const Rod> body, const glm::vec3 &down,
 	    const glm::vec3 &air, float seconds)
 	{
 		const int steps =
 		    std::clamp(static_cast<int>(std::ceil(seconds / kStepSeconds - 0.5f)), 1, kMostSteps);
 		const float step = seconds / static_cast<float>(steps);
-		FindNear(body, seconds);
+		m_rods.resize(body.size());
+		m_rodsWere.resize(body.size());
+		Place(body, 0.0f, m_rods);
 		FindGives(step);
 		m_all.assign(skinned.begin(), skinned.end());
 		std::ranges::copy(m_state.positions, m_all.begin());
+		FindNear(body, skinned, seconds);
 		m_before.resize(m_free);
 		m_held.resize(m_all.size() - m_free);
 		const float hold = m_cloth.air * kAirHold / m_cloth.weight;
 		for (int index = 0; index < steps; ++index)
 		{
-			const float was = static_cast<float>(index) / static_cast<float>(steps);
 			const float now = static_cast<float>(index + 1) / static_cast<float>(steps);
 			for (std::size_t vertex = m_free; vertex < m_all.size(); ++vertex)
 				m_all[vertex] = glm::mix(m_state.skinned[vertex], skinned[vertex], now);
@@ -111,7 +168,9 @@ class Step
 			HoldLinks();
 			HoldTethers();
 			HoldReach(skinned, now);
-			KeepOut(body, was, now);
+			std::swap(m_rods, m_rodsWere);
+			Place(body, now, m_rods);
+			KeepOut(step);
 			for (std::size_t vertex = 0; vertex < m_free; ++vertex)
 				m_state.velocities[vertex] = (m_all[vertex] - m_before[vertex]) / step;
 			for (std::size_t vertex = m_free; vertex < m_all.size(); ++vertex)
@@ -122,36 +181,90 @@ class Step
 	}
 
   private:
-	// The capsules each free vertex may meet in the frame.
-	void FindNear(std::span<const Capsule> body, float seconds)
+	// The rods each free vertex and each triangle may meet in the frame: those it is near to half way
+	// through it, by how far the two then go apart or together.
+	void FindNear(std::span<const Rod> body, std::span<const glm::vec3> skinned, float seconds)
 	{
-		m_near.clear();
-		for (std::uint32_t capsule = 0; capsule < body.size(); ++capsule)
+		m_nearVertices.clear();
+		m_nearTriangles.clear();
+		m_goes.resize(m_all.size());
+		m_places.resize(m_all.size());
+		for (std::uint32_t vertex = 0; vertex < m_all.size(); ++vertex)
 		{
-			const Capsule &to = body[capsule];
-			const Capsule &from = m_state.body[capsule];
-			const float moved =
-			    std::max(glm::distance(from.from, to.from), glm::distance(from.to, to.to));
-			const glm::vec3 centre = 0.5f * (to.from + to.to);
-			const float size = Keep(to) + kNearMargin + moved + 0.5f * glm::distance(to.from, to.to);
-			for (std::uint32_t vertex = 0; vertex < m_free; ++vertex)
+			const bool free = vertex < m_free;
+			m_goes[vertex] =
+			    free ? m_state.velocities[vertex] * seconds : skinned[vertex] - m_state.skinned[vertex];
+			m_places[vertex] = glm::vec4{m_all[vertex] + 0.5f * m_goes[vertex], 0.0f};
+		}
+		for (const auto &[a, b, c] : m_garment.triangles)
+		{
+			const glm::vec4 middle = (m_places[a] + m_places[b] + m_places[c]) / 3.0f;
+			float size = 0.0f;
+			for (const std::uint32_t corner : {a, b, c})
+				size = std::max(size, glm::distance(middle, m_places[corner]));
+			m_places.emplace_back(glm::vec3{middle}, size);
+			m_goes.push_back((m_goes[a] + m_goes[b] + m_goes[c]) / 3.0f);
+		}
+		if (std::ranges::any_of(body, &Rod::over))
+			FindNormals();
+		for (std::uint32_t index = 0; index < body.size(); ++index)
+		{
+			const Rod &from = m_state.body[index];
+			const Rod &to = body[index];
+			const PlacedRod rod{Between(from, to, 0.5f)};
+			const std::array<glm::vec3, 2> goes{to.from - from.from, to.to - from.to};
+			const glm::vec3 centre = 0.25f * (from.from + from.to + to.from + to.to);
+			const float size = 0.5f * glm::distance(to.from, to.to) +
+			                   std::max(Around(to, 0), Around(to, 1)) + m_keep + kNearMargin;
+			const auto near = [&](std::size_t place, float further)
 			{
-				const float reach = size + glm::length(m_state.velocities[vertex]) * seconds;
-				const glm::vec3 away = m_state.positions[vertex] - centre;
-				if (glm::dot(away, away) < reach * reach)
-					m_near.emplace_back(vertex, capsule);
-			}
+				const glm::vec3 at{m_places[place]};
+				const glm::vec3 apart = m_goes[place] - goes[0];
+				const glm::vec3 apartThere = m_goes[place] - goes[1];
+				const float reach =
+				    further + m_places[place].w +
+				    0.5f *
+				        std::sqrt(std::max(glm::dot(apart, apart), glm::dot(apartThere, apartThere)));
+				return Within(at - centre, size + reach) &&
+				       rod.Outside(at).first < m_keep + kNearMargin + reach;
+			};
+			for (std::uint32_t vertex = 0; vertex < m_free; ++vertex)
+				if (near(vertex, to.over ? kOverReach : 0.0f))
+					m_nearVertices.emplace_back(vertex, index);
+			for (std::uint32_t triangle = 0; triangle < m_garment.triangles.size(); ++triangle)
+				if (near(m_all.size() + triangle, 0.0f))
+					m_nearTriangles.emplace_back(triangle, index);
 		}
 	}
 
-	// How far from the capsule's bone a vertex is kept. The cloth is flat between two of them, and dips
-	// towards what is round by the square of the way over eight times the radius: that way is a
-	// square's diagonal, whose own square is four of its triangles' areas.
-	float Keep(const Capsule &capsule) const
+	// How far from its line the rod goes at one end.
+	static float Around(const Rod &rod, std::size_t end)
 	{
-		const float dip =
-		    m_garment.area / (2.0f * static_cast<float>(m_garment.triangles.size()) * capsule.radius);
-		return capsule.radius + m_cloth.thickness + dip;
+		return rod.radius[end] + glm::length(rod.section[end]);
+	}
+
+	// Which way each free vertex faces where the skin has it, one long: out from the body, however the
+	// cloth itself is folded.
+	void FindNormals()
+	{
+		m_normals.assign(m_free, glm::vec3{0.0f});
+		const std::vector<glm::vec3> &at = m_state.skinned;
+		for (const auto &[a, b, c] : m_garment.triangles)
+		{
+			const glm::vec3 cross = glm::cross(at[b] - at[a], at[c] - at[a]);
+			for (const std::uint32_t corner : {a, b, c})
+				if (corner < m_free)
+					m_normals[corner] += cross;
+		}
+		for (glm::vec3 &normal : m_normals)
+			normal /= std::max(glm::length(normal), kSamePlace);
+	}
+
+	// The body's rods part of the way through the frame.
+	void Place(std::span<const Rod> body, float now, std::vector<PlacedRod> &placed) const
+	{
+		for (std::size_t index = 0; index < body.size(); ++index)
+			placed[index] = PlacedRod{Between(m_state.body[index], body[index], now)};
 	}
 
 	// Each link's give over a step as a share of what moves, by the weight of the cloth about a vertex,
@@ -213,36 +326,119 @@ class Step
 		}
 	}
 
-	void KeepOut(std::span<const Capsule> body, float was, float now)
+	void KeepOut(float step)
 	{
-		for (const auto &[vertex, index] : m_near)
+		FreeCaught(step);
+		for (const auto &[vertex, index] : m_nearVertices)
 		{
-			const Capsule &first = m_state.body[index];
-			const Capsule &last = body[index];
-			const glm::vec3 from = glm::mix(first.from, last.from, now);
-			const glm::vec3 bone = glm::mix(first.to, last.to, now) - from;
-			const float share = glm::clamp(
-			    glm::dot(m_all[vertex] - from, bone) / std::max(glm::dot(bone, bone), kSamePlace), 0.0f,
-			    1.0f);
-			const glm::vec3 nearest = from + share * bone;
-			const glm::vec3 out = m_all[vertex] - nearest;
-			const float keep = Keep(last);
-			const float squared = glm::dot(out, out);
-			if (squared >= keep * keep || squared < kSamePlace * kSamePlace)
+			if (IsLetOff(index))
 				continue;
-			const float distance = std::sqrt(squared);
-			const glm::vec3 normal = out / distance;
-			const float depth = keep - distance;
+			const auto [outside, normal] = m_rods[index].Outside(m_all[vertex]);
+			const float depth = m_keep - outside;
+			if (depth <= 0.0f)
+				continue;
 			m_all[vertex] += depth * normal;
 
 			// Rubbed along by what it lies on, as that moves, and no further than it slid.
-			const glm::vec3 nearestWas =
-			    glm::mix(glm::mix(first.from, last.from, was), glm::mix(first.to, last.to, was), share);
-			glm::vec3 slid = (m_all[vertex] - m_before[vertex]) - (nearest - nearestWas);
+			const glm::vec3 carried =
+			    m_all[vertex] - m_rods[index].On(m_rodsWere[index], m_all[vertex]);
+			glm::vec3 slid = (m_all[vertex] - m_before[vertex]) - carried;
 			slid -= glm::dot(slid, normal) * normal;
 			if (const float far = glm::length(slid); far > 0.0f)
 				m_all[vertex] -= slid * std::min(m_cloth.friction * depth / far, 1.0f);
 		}
+
+		// And the flat of the cloth between its vertices, which a knee or a corner of a body goes
+		// through.
+		for (const auto &[triangle, index] : m_nearTriangles)
+			if (!IsLetOff(index))
+				KeepOut(m_garment.triangles[triangle], m_rods[index]);
+	}
+
+	// An arm the cloth lies over, which should be outside it, as a coat is cut around the hands and is
+	// swung over one by a sharp turn: what is over it is drawn in through it. Where that has not freed
+	// it for a while, being wrapped about the arm, the arm pushes nothing till it has.
+	void FreeCaught(float step)
+	{
+		m_over.assign(m_rods.size(), false);
+		for (const auto &[vertex, index] : m_nearVertices)
+		{
+			// They come first.
+			if (!m_rods[index].IsOver())
+				break;
+			const auto [outside, normal] = m_rods[index].Outside(m_all[vertex]);
+			if (outside >= kOverReach || glm::dot(normal, m_normals[vertex]) <= kFacesAway)
+				continue;
+			m_all[vertex] -= kDrawn * m_normals[vertex];
+			m_over[index] = true;
+		}
+		for (std::size_t index = 0; index < m_rods.size(); ++index)
+			m_state.caught[index] = m_over[index] ? m_state.caught[index] + step : 0.0f;
+	}
+
+	// Whether a rod pushes nothing for now.
+	bool IsLetOff(std::uint32_t rod) const
+	{
+		return m_state.caught[rod] > kCaughtSeconds;
+	}
+
+	// Pushes a triangle out by its place that is furthest into the rod. That is found by going down to
+	// it, as how far a place is outside a rod has one low and no other: from the middle straight for
+	// the corner that is most against the way out, as far as that helps, and again from there (Frank
+	// and Wolfe, 1956).
+	void KeepOut(const std::array<std::uint32_t, 3> &corners, const PlacedRod &rod)
+	{
+		const std::array<glm::vec3, 3> at{m_all[corners[0]], m_all[corners[1]], m_all[corners[2]]};
+		const glm::vec3 middle = (at[0] + at[1] + at[2]) / 3.0f;
+		glm::vec3 shares{1.0f / 3.0f};
+		glm::vec3 place = middle;
+		auto [outside, normal] = rod.Outside(place);
+		if (const float past = outside - m_keep; past > 0.0f)
+			if (std::ranges::all_of(
+			        at, [&](const glm::vec3 &corner) { return Within(corner - middle, past); }))
+				return;
+		for (int look = 0; look < kLooks; ++look)
+		{
+			glm::length_t against = 0;
+			for (glm::length_t corner = 1; corner < 3; ++corner)
+				if (glm::dot(normal, at[static_cast<std::size_t>(corner)]) <
+				    glm::dot(normal, at[static_cast<std::size_t>(against)]))
+					against = corner;
+			const glm::vec3 way = at[static_cast<std::size_t>(against)] - place;
+
+			// Nowhere on it is further in than this by more than the way there against the way out.
+			const float gain = -glm::dot(normal, way);
+			if (outside - gain >= m_keep)
+				return;
+			if (gain < kLookEnough)
+				break;
+			float near = 0.0f;
+			float far = 1.0f;
+			for (int half = 0; half < kHalvings; ++half)
+			{
+				const float middleOfWay = 0.5f * (near + far);
+				(glm::dot(rod.Outside(place + middleOfWay * way).second, way) < 0.0f ? near : far) =
+				    middleOfWay;
+			}
+			const float gone = far == 1.0f ? 1.0f : 0.5f * (near + far);
+			glm::vec3 corner{0.0f};
+			corner[against] = 1.0f;
+			shares += gone * (corner - shares);
+			place += gone * way;
+			std::tie(outside, normal) = rod.Outside(place);
+		}
+		const float depth = m_keep - outside;
+		if (depth <= 0.0f ||
+		    (rod.IsOver() && glm::dot(normal, glm::cross(at[1] - at[0], at[2] - at[0])) > 0.0f))
+			return;
+		float moving = 0.0f;
+		for (glm::length_t corner = 0; corner < 3; ++corner)
+			if (corners[static_cast<std::size_t>(corner)] < m_free)
+				moving += shares[corner] * shares[corner];
+		moving = std::max(moving, kLeastShare);
+		for (glm::length_t corner = 0; corner < 3; ++corner)
+			if (const std::uint32_t vertex = corners[static_cast<std::size_t>(corner)]; vertex < m_free)
+				m_all[vertex] += (depth * shares[corner] / moving) * normal;
 	}
 
 	// What the cloth loses of a swing: each two vertices that are linked go on more nearly alike, by
@@ -275,6 +471,9 @@ class Step
 	const Cloth &m_cloth;
 	GarmentState &m_state;
 	std::size_t m_free;
+
+	// How far outside a rod the cloth is kept.
+	float m_keep;
 	float m_stretch{};
 	float m_shear{};
 	float m_bend{};
@@ -285,7 +484,19 @@ class Step
 
 	// How fast each held one goes.
 	std::vector<glm::vec3> m_held;
-	std::vector<std::pair<std::uint32_t, std::uint32_t>> m_near;
+	std::vector<std::pair<std::uint32_t, std::uint32_t>> m_nearVertices;
+	std::vector<std::pair<std::uint32_t, std::uint32_t>> m_nearTriangles;
+
+	// Where each vertex and then each triangle's middle is half way through the frame, with how large
+	// that is about it, and the way each goes in the frame.
+	std::vector<glm::vec4> m_places;
+	std::vector<glm::vec3> m_goes;
+	std::vector<glm::vec3> m_normals;
+
+	// The body at the step's end, and at its beginning.
+	std::vector<PlacedRod> m_rods;
+	std::vector<PlacedRod> m_rodsWere;
+	std::vector<bool> m_over;
 };
 
 
@@ -324,7 +535,7 @@ void PoseFree(
 // Started where the skin has it instead, a leg that is in it then is in it for good.
 GarmentState Dress(
     const RigGarment &garment, const Cloth &cloth, std::span<const glm::vec3> skinned,
-    std::span<const Capsule> body, const glm::vec3 &down)
+    std::span<const Rod> body, const glm::vec3 &down)
 {
 	const Geometry::Garment &shape = garment.shape;
 	GarmentState state;
@@ -333,8 +544,11 @@ GarmentState Dress(
 	state.positions.assign(
 	    state.skinned.begin(), state.skinned.begin() + static_cast<std::ptrdiff_t>(shape.freeVertices));
 	state.velocities.assign(shape.freeVertices, glm::vec3{0.0f});
-	for (const RigCapsule &capsule : garment.body)
-		state.body.push_back({capsule.from, capsule.to, capsule.radius});
+	for (const RigRod &rod : garment.body)
+	{
+		state.body.push_back(rod.rod);
+		state.caught.push_back(0.0f);
+	}
 	Step{shape, cloth, state}.Run(skinned, body, down, glm::vec3{0.0f}, kDressSeconds);
 	std::ranges::fill(state.velocities, glm::vec3{0.0f});
 	state.skinned.assign(skinned.begin(), skinned.end());
@@ -379,12 +593,10 @@ void StepGarments(
 		std::vector<glm::vec3> skinned(shape.vertices.size());
 		for (std::size_t vertex = 0; vertex < skinned.size(); ++vertex)
 			skinned[vertex] = Point(matrices[vertex], shape.vertices[vertex].position);
-		std::vector<Capsule> body;
+		std::vector<Rod> body;
 		body.reserve(garment.body.size());
-		for (const RigCapsule &capsule : garment.body)
-			body.push_back(
-			    {Point(joints[capsule.joint], capsule.from), Point(joints[capsule.joint], capsule.to),
-			     capsule.radius});
+		for (const RigRod &rod : garment.body)
+			body.push_back(Posed(rod.rod, joints[rod.joint]));
 		GarmentState &state = worn.garments[index];
 		const Cloth *pCloth = cloths[index];
 		if (pCloth == nullptr)
@@ -401,11 +613,8 @@ void StepGarments(
 						place = Point(carried, place);
 				for (glm::vec3 &velocity : state.velocities)
 					velocity = glm::mat3{carried} * velocity;
-				for (Capsule &capsule : state.body)
-				{
-					capsule.from = Point(carried, capsule.from);
-					capsule.to = Point(carried, capsule.to);
-				}
+				for (Rod &rod : state.body)
+					rod = Posed(rod, carried);
 			}
 			if (seconds > 0.0f)
 			{

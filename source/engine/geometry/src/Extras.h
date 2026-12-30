@@ -104,6 +104,17 @@ inline constexpr std::string_view kFollowsName = "follows";
 
 inline constexpr std::string_view kLayerName = "layer";
 
+// A node that is a rod for a garment to lie on (kCapsuleNodePrefix), where it is more than a round limb
+// (RodMark), each left out as its default: {"rod": {"round": 0.2, "taper": -0.1, "over": true}}. The
+// cook writes it back so.
+inline constexpr std::string_view kRodName = "rod";
+
+inline constexpr std::string_view kRoundName = "round";
+
+inline constexpr std::string_view kTaperName = "taper";
+
+inline constexpr std::string_view kOverName = "over";
+
 // A material's subsurface as Blender's Principled BSDF has it, at its extras' top level, where Blender
 // writes a material's custom properties when Custom Properties is on: its glTF exporter (5.4.23, read
 // 2026-12-01) writes none of the subsurface itself, in no extension. {"subsurfaceWeight": 1,

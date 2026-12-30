@@ -161,7 +161,12 @@ What is **refused** does not get into the game: the export stops, and says why.
 | Has no body to lie on | Told | Add the Rods |
 | Is over a body that stands out past its rods | Told | Scale that rod wider, or add one |
 
-A rod is an empty named `capsule-<bone>`. Move, turn and scale it like any other: its scale is its width and half its length.
+**A rod is an empty named `capsule-<bone>`.** Move, turn and scale it like any other: its scale is half its width, half its depth and half its length. Its Custom Property `rod` says
+the rest: `round` is 1 for a limb and 0 for a box, `taper` makes the far end wider or, below 0, narrower, and `over` is for what goes over the garment. **Add the Rods** fits all of that to the body, and says how
+far the skin stands out past them.
+
+**Hands go over a coat.** Where an arm hangs beside the skirt it gets rods that push the cloth from outside. Hold the arms a little off the hips in every clip, 8 degrees at the shoulder
+for a wool coat: with a hand against the hip there is nowhere for the cloth to be, and it goes through one or the other.
 
 ## When something is wrong in the game
 
@@ -169,6 +174,7 @@ A rod is an empty named `capsule-<bone>`. Move, turn and scale it like any other
 | --- | --- |
 | It does not move at all | Its cloth's file has another name: the log says so once. Or it is painted 0 |
 | A knee comes through | The paint is too near 0 there, so it may not go far enough. Or the leg has no rod |
+| A hand is in the skirt | The clip holds it against the hip: turn the upper arm out. Or it has no rod marked `over` |
 | It stands off the body | A rod is too wide |
 | Skin shows at the collar or a cuff | `Covered` is painted too far out. Take some away |
 | The skirt goes into a chair | It lies on its wearer only, not yet on seats or the ground |

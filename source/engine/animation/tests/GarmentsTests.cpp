@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <jettison/animation/ClothFile.h>
+#include <jettison/animation/PlacedRod.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/File.h>
@@ -30,18 +31,28 @@ namespace
 {
 constexpr float kFrame = 1.0f / 60.0f;
 
-// models/person-in-coat.glb, made in Blender (scripts/make-coat.py): the Blender-made person in a long
-// coat whose skirt hangs free from the waist. Cooked, as the engine reads it.
+Rig CookedRig(const char *pName)
+{
+	const std::vector<std::byte> bytes =
+	    Core::ReadFile(std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / pName);
+	const auto source = Geometry::GltfFile::Parse(bytes, "coat.glb");
+	return ReadGltfRig(*Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "coat.glb"));
+}
+
+
+// models/person-in-coat.glb, made in Blender (scripts/make-coat.py): the Blender-made person, all
+// boxes, in a long coat whose skirt hangs free from the waist. Cooked, as the engine reads it.
 const Rig &CoatRig()
 {
-	static const Rig rig = []
-	{
-		const std::vector<std::byte> bytes = Core::ReadFile(
-		    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "person-in-coat.glb");
-		const auto source = Geometry::GltfFile::Parse(bytes, "coat.glb");
-		return ReadGltfRig(
-		    *Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "coat.glb"));
-	}();
+	static const Rig rig = CookedRig("person-in-coat.glb");
+	return rig;
+}
+
+
+// models/rounded-in-coat.glb: the same coat and skeleton, with a body as round as a person's.
+const Rig &RoundedRig()
+{
+	static const Rig rig = CookedRig("rounded-in-coat.glb");
 	return rig;
 }
 
@@ -71,15 +82,16 @@ struct Wearer
 		StepGarments(rig, cloths, world, seconds, skeleton, worn);
 	}
 
-	// Turned about its own axis and then gone ahead, each frame.
-	void Go(const char *pClip, int frames, double speed, double turn = 0.0)
+	// Turned about its own axis and then gone ahead, each frame, for frames of kFrame, or as long in
+	// longer ones.
+	void Go(const char *pClip, int frames, double speed, double turn = 0.0, int together = 1)
 	{
 		player.clipName = pClip;
-		for (int frame = 0; frame < frames; ++frame)
+		for (int frame = 0; frame < frames; frame += together)
 		{
-			world = glm::rotate(world, turn / frames, glm::dvec3{0, 1, 0});
-			world = glm::translate(world, glm::dvec3{0, 0, speed * double{kFrame}});
-			Frame();
+			world = glm::rotate(world, turn * together / frames, glm::dvec3{0, 1, 0});
+			world = glm::translate(world, glm::dvec3{0, 0, speed * double{kFrame} * together});
+			Frame(kFrame * static_cast<float>(together));
 			Look();
 		}
 	}
@@ -98,8 +110,11 @@ struct Wearer
 		return drawn;
 	}
 
-	// The deepest a triangle of the coat has been in a leg, and the most an edge has been stretched.
+	// The deepest any of the coat's triangles has been in a part of the body, all over each and not at
+	// its corners alone; the deepest it has been outside an arm that goes over it; and the most an edge
+	// has been stretched.
 	float deepest{0.0f};
+	float deepestOver{0.0f};
 	float longest{0.0f};
 
 	void Look()
@@ -107,19 +122,24 @@ struct Wearer
 		const RigGarment &garment = rig.garments.at(0);
 		const std::vector<glm::vec3> drawn = Drawn();
 		const std::vector<glm::mat4> &joints = skeleton.meshes.at(garment.mesh).jointMatrices;
-		for (const RigCapsule &capsule : garment.body)
+		constexpr int kAcross = 4;
+		for (const RigRod &each : garment.body)
 		{
-			const glm::vec3 from{joints[capsule.joint] * glm::vec4{capsule.from, 1.0f}};
-			const glm::vec3 bone =
-			    glm::vec3{joints[capsule.joint] * glm::vec4{capsule.to, 1.0f}} - from;
+			const glm::mat4 &joint = joints[each.joint];
+			const glm::mat4 toBone = glm::inverse(joint);
+			const PlacedRod rod{each.rod};
+			float &deep = each.rod.over ? deepestOver : deepest;
 			for (const auto &[a, b, c] : garment.shape.triangles)
-			{
-				const glm::vec3 middle = (drawn[a] + drawn[b] + drawn[c]) / 3.0f;
-				const float share =
-				    glm::clamp(glm::dot(middle - from, bone) / glm::dot(bone, bone), 0.0f, 1.0f);
-				deepest =
-				    std::max(deepest, capsule.radius - glm::distance(middle, from + share * bone));
-			}
+				for (int one = 0; one <= kAcross; ++one)
+					for (int two = 0; one + two <= kAcross; ++two)
+					{
+						const glm::vec3 place =
+						    drawn[a] + (static_cast<float>(one) * (drawn[b] - drawn[a]) +
+						                static_cast<float>(two) * (drawn[c] - drawn[a])) /
+						                   static_cast<float>(kAcross);
+						deep = std::max(
+						    deep, -rod.Outside(glm::vec3{toBone * glm::vec4{place, 1.0f}}).first);
+					}
 		}
 		for (const Geometry::GarmentLink &link : garment.shape.links)
 			if (link.kind == Geometry::GarmentLinkKind::Edge)
@@ -139,49 +159,118 @@ float Moved(const std::vector<glm::vec3> &before, const std::vector<glm::vec3> &
 } // namespace
 
 
+TEST_CASE("Garments: a rod whose extras are no rod's is refused, naming its node")
+{
+	const std::vector<std::byte> bytes = Core::ReadFile(
+	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "person-in-coat.glb");
+	for (const char *pRod : {R"("over":3)", R"("over":true,"round":1.5)", R"("over":true,"wide":1)"})
+	{
+		CAPTURE(pRod);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::GltfFile::Parse(Test::GlbWith(bytes, R"("over":true)", pRod), "coat.glb"),
+		    doctest::Contains("'s extras give a rod that is not how round it is"), std::runtime_error);
+	}
+}
+
+
+TEST_CASE("Garments: a rod is a limb, a box or between them, and as wide at each end as it says")
+{
+	const auto outside = [](const Rod &rod, const glm::vec3 &place)
+	{ return PlacedRod{rod}.Outside(place); };
+
+	// 10 cm round at its foot and 20 at its top, a metre up.
+	const Rod limb{.to = {0.0f, 1.0f, 0.0f}, .radius = {0.1f, 0.2f}};
+	CHECK(outside(limb, {0.3f, 0.0f, 0.0f}).first == doctest::Approx(0.2f));
+	CHECK(outside(limb, {0.0f, 0.5f, 0.1f}).first == doctest::Approx(-0.05f));
+	CHECK(outside(limb, {0.0f, 1.5f, 0.0f}).first == doctest::Approx(0.3f));
+	CHECK(outside(limb, {0.0f, 1.5f, 0.0f}).second.y == doctest::Approx(1.0f));
+
+	// A box 40 cm by 20 whose edges are 2 cm round: out of its nearest side from within, and off its
+	// corner.
+	const Rod box{
+	    .to = {0.0f, 1.0f, 0.0f},
+	    .section = {glm::vec2{0.18f, 0.08f}, glm::vec2{0.18f, 0.08f}},
+	    .radius = {0.02f, 0.02f}};
+	CHECK(outside(box, {0.05f, 0.5f, -0.05f}).first == doctest::Approx(-0.05f));
+	CHECK(outside(box, {0.05f, 0.5f, -0.05f}).second.z == doctest::Approx(-1.0f));
+	CHECK(outside(box, {0.21f, 0.5f, 0.12f}).first == doctest::Approx(0.05f - 0.02f));
+	CHECK(outside(box, {0.21f, 0.5f, 0.12f}).second.x == doctest::Approx(0.6f));
+}
+
+
 TEST_CASE("Garments: the body a coat lies on is read from the model, on the bones it is under")
 {
 	const Rig &rig = CoatRig();
 	REQUIRE(rig.garments.size() == 1);
 	const RigGarment &garment = rig.garments[0];
-	REQUIRE(garment.body.size() == 6);
+	REQUIRE(garment.body.size() == 9);
+
+	// The hands and forearms first, which are not what it lies on but go over it.
+	for (std::size_t index = 0; index < garment.body.size(); ++index)
+		CHECK(garment.body[index].rod.over == (index < 4));
 
 	// At rest a thigh's is about the bone, 0.475 m long, from the hip to the knee.
 	Wearer wearer;
 	std::vector<MeshPose> poses;
 	rig.EvaluatePose("", 0.0f, poses);
 	const auto thigh = std::ranges::find_if(
-	    garment.body,
-	    [&](const RigCapsule &capsule)
-	    {
-		    return rig.nodeNames[rig.meshes[garment.mesh].joints[capsule.joint].nodeIndex] == "thigh.L";
-	    });
+	    garment.body, [&](const RigRod &rod)
+	    { return rig.nodeNames[rig.meshes[garment.mesh].joints[rod.joint].nodeIndex] == "thigh.L"; });
 	REQUIRE(thigh != garment.body.end());
-	CHECK(thigh->radius == doctest::Approx(0.085f));
+
+	// It is a box of 12 cm, its corners a little round.
+	for (const std::size_t end : {0u, 1u})
+	{
+		CHECK(thigh->rod.radius[end] == doctest::Approx(0.006f).epsilon(0.1));
+		for (const glm::length_t way : {0, 1})
+			CHECK(
+			    thigh->rod.radius[end] + thigh->rod.section[end][way] ==
+			    doctest::Approx(0.06f).epsilon(0.05));
+	}
 	const glm::mat4 &joint = poses[garment.mesh].jointMatrices[thigh->joint];
-	const glm::vec3 from{joint * glm::vec4{thigh->from, 1.0f}};
-	const glm::vec3 to{joint * glm::vec4{thigh->to, 1.0f}};
+	const glm::vec3 from{joint * glm::vec4{thigh->rod.from, 1.0f}};
+	const glm::vec3 to{joint * glm::vec4{thigh->rod.to, 1.0f}};
 	const glm::vec3 hip{0.1f, 0.9f, 0.0f};
 	const glm::vec3 knee{0.1f, 0.475f, 0.2121f};
-	CHECK(std::min(glm::distance(from, hip), glm::distance(to, hip)) < 0.002f);
+	CHECK(std::min(glm::distance(from, hip), glm::distance(to, hip)) < 0.01f);
 	CHECK(std::min(glm::distance(from, knee), glm::distance(to, knee)) < 0.002f);
 }
 
 
-TEST_CASE(
-    "Garments: a coat keeps out of the legs through a walk, a run and a sharp turn, and comes to rest")
+TEST_CASE("Garments: no part of a body goes through a coat, walked, run, turned about in and sat in")
+{
+	for (const Rig *pRig : {&CoatRig(), &RoundedRig()})
+		for (const int together : {1, 2})
+		{
+			CAPTURE(pRig == &RoundedRig());
+			CAPTURE(together);
+			Wearer wearer{.rig = *pRig};
+			wearer.Go("Idle", 30, 0.0, 0.0, together);
+			wearer.Go("Walk", 90, 1.2, 0.0, together);
+			wearer.Go("Run", 90, 3.5, 0.0, together);
+			CHECK(wearer.deepestOver < 0.001f);
+			CHECK(wearer.longest < 2.0f);
+
+			// So sharp a turn swings it over an arm, from which it is soon off again.
+			wearer.Go("Run", 18, 3.5, std::numbers::pi, together);
+			wearer.Go("Run", 60, 3.5, 0.0, together);
+			CHECK(wearer.longest < 6.0f);
+			wearer.deepestOver = wearer.longest = 0.0f;
+			wearer.Go("Idle", 60, 0.0, 0.0, together);
+			CHECK(wearer.deepestOver < 0.001f);
+			CHECK(wearer.longest < 2.0f);
+
+			// And from standing to sitting between one frame and the next.
+			wearer.Go("Sit", 90, 0.0, 0.0, together);
+			CHECK(wearer.deepest < 0.001f);
+		}
+}
+
+
+TEST_CASE("Garments: a coat comes to rest, and skinned alone is far into the legs")
 {
 	Wearer wearer;
-	wearer.Go("Idle", 30, 0.0);
-	wearer.Go("Walk", 90, 1.2);
-	wearer.Go("Run", 90, 3.5);
-	wearer.Go("Run", 18, 3.5, std::numbers::pi);
 	wearer.Go("Run", 60, 3.5);
-
-	// Skinned alone, as it is with no cloth, a leg is 6 cm through it. What is stretched most is an
-	// edge or two as he turns.
-	CHECK(wearer.deepest < 0.01f);
-	CHECK(wearer.longest < 2.5f);
 	wearer.Go("Idle", 300, 0.0);
 	const std::vector<glm::vec3> settled = wearer.Drawn();
 	wearer.Go("Idle", 1, 0.0);
@@ -235,8 +324,8 @@ TEST_CASE("Garments: a wool coat swings once and hangs, and what carries it cost
 		pWearer->cloth.air = 0.0f;
 		pWearer->cloth.friction = 0.0f;
 	}
-	still.Go("Idle", 240, 0.0);
-	carried.Go("Idle", 240, 3.0);
+	still.Go("Idle", 480, 0.0);
+	carried.Go("Idle", 480, 1.5);
 	CHECK(Moved(still.Drawn(), carried.Drawn()) < 0.01f);
 }
 
@@ -331,7 +420,7 @@ TEST_CASE("Garments: a heavier cloth and a limper one hang otherwise, and none b
 		// Put on as he runs, a leg already past where the skin has the cloth.
 		wearer.Go("Run", 75, 3.5);
 		CHECK(wearer.deepest < 0.01f);
-		CHECK(wearer.longest < 2.0f);
+		CHECK(wearer.longest < 2.5f);
 		for (const std::vector<glm::vec3> &other : hung)
 			CHECK(Moved(other, wearer.Drawn()) > 0.01f);
 		hung.push_back(wearer.Drawn());

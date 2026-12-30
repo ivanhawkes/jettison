@@ -140,6 +140,7 @@ struct ParsedExtras
 	std::vector<std::pair<std::size_t, std::vector<WrinkleRegion>>> wrinkleRegions;
 	std::vector<std::pair<std::size_t, std::vector<PoseDriver>>> poseDrivers;
 	std::vector<std::pair<std::size_t, GarmentMark>> garments;
+	std::vector<std::pair<std::size_t, RodMark>> rods;
 	std::vector<std::pair<std::size_t, MaterialSubsurface>> subsurfaces;
 	std::vector<std::pair<std::size_t, ClipMarks>> clipMarks;
 	std::string cookKey;
@@ -148,6 +149,7 @@ struct ParsedExtras
 	std::optional<std::size_t> malformedPoseDrivers;
 	// The mesh, and what is wrong with its garment.
 	std::optional<std::pair<std::size_t, std::string>> malformedGarment;
+	std::optional<std::size_t> malformedRod;
 	std::optional<std::size_t> malformedClip;
 	std::optional<std::size_t> malformedSubsurface;
 };
@@ -464,6 +466,22 @@ std::string ReadGarmentMark(simdjson::dom::element element, GarmentMark &mark)
 }
 
 
+// What a node's extras say of it as a rod (Extras.h); false for a malformed one.
+bool ReadRodMark(simdjson::dom::element element, RodMark &mark)
+{
+	simdjson::dom::object fields;
+	if (element.get(fields) != simdjson::SUCCESS)
+		return false;
+	for (const auto field : fields)
+		if (field.key == kRoundName ? !ReadFloat(field.value, mark.round)
+		    : field.key == kTaperName
+		        ? !ReadFloat(field.value, mark.taper)
+		        : field.key != kOverName || field.value.get(mark.over) != simdjson::SUCCESS)
+			return false;
+	return mark.round >= 0.0f && mark.round <= 1.0f && mark.taper > -1.0f && mark.taper < 1.0f;
+}
+
+
 // A clip's events and velocity (Extras.h); false for either malformed.
 bool ReadClipMarks(simdjson::dom::object extras, ClipMarks &marks)
 {
@@ -583,6 +601,15 @@ void ReadExtras(
 			return;
 		}
 		parsed.garments.emplace_back(index, std::move(mark));
+	}
+	if (simdjson::dom::element rod;
+	    category == fastgltf::Category::Nodes && (*pExtras)[kRodName].get(rod) == simdjson::SUCCESS)
+	{
+		if (RodMark mark; ReadRodMark(rod, mark))
+			parsed.rods.emplace_back(index, mark);
+		else
+			parsed.malformedRod = index;
+		return;
 	}
 	if (category == fastgltf::Category::Materials)
 	{
@@ -2274,6 +2301,12 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 		    std::format(
 		        "glTF mesh {}'s extras make it a garment that {}: {}", extras.malformedGarment->first,
 		        extras.malformedGarment->second, label));
+	if (extras.malformedRod)
+		throw std::runtime_error(
+		    std::format(
+		        "glTF node {}'s extras give a rod that is not how round it is, from 0 to 1, its taper, "
+		        "between -1 and 1, and whether it is over: {}",
+		        *extras.malformedRod, label));
 	if (extras.malformedClip)
 		throw std::runtime_error(
 		    std::format(
@@ -2425,6 +2458,7 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 			pFile->m_garments[mesh] = ReadGarment(
 			    *pFile->m_pAsset, mesh, pFile->m_levels[mesh].front().primitiveCount, mark,
 			    pFile->m_name);
+	pFile->m_rods = std::move(extras.rods);
 	pFile->m_follows.resize(meshes.size());
 	for (const auto &[mesh, mark] : extras.garments)
 		if (mesh < meshes.size() && !mark.follows.empty())

@@ -939,7 +939,8 @@ the cook carries all of it:
 | The mark | The mesh's extras: `{"garment": {"cloth": "wool", "reach": 0.6}}` | Its cloth, by name, and how far its loosest vertex may go from where the skin has it, in metres |
 | How free each vertex is | The attribute `_FREE` | 0, held by the bones, to 1, free to the whole reach. In Blender it is the vertex group `Loose`, for Weight Paint |
 | The flat pattern | The attribute `_PATTERN`, if it has one | Where each corner was on the cloth as it was cut, in metres: every length at rest is from there. With none, they are the mesh's as drawn |
-| The body in its way | Empties named `capsule-<name>` under the bones | A round-ended rod each, along its own long axis (Blender's Z): its scale is its radius across, and half its whole length along |
+| The body in its way | Empties named `capsule-<name>` under the bones | A rod each, along its own long axis (Blender's Z): its scale is half its size across (X), deep (Z in glTF, Blender's Y) and, whole, along |
+| What a rod is like | The empty's extras: `{"rod": {"round": 0.1, "taper": -0.2, "over": true}}`, each if it has one | How round it is, from 1, a limb, to 0, a box; how much wider its far end is than its middle, and its near end narrower; and whether it goes over the garment, as a hand beside a coat does |
 
 Vertices at one place are one, so a seam the exporter splits stays sewn. What cannot be simulated is refused with its place as
 Blender's cursor gives it: nothing free, a piece that nothing holds, a vertex with no weights, a pattern not in metres. So are the
@@ -950,7 +951,7 @@ drawn; both are on one skin. Each vertex is bound, as the model is read, to the 
 that triangle's three corners, in their shares, and so it turns with the cloth and keeps its distance from it. One nearest to what is held keeps its own weights.
 
 **The cook looks a garment over** (`Cook::CheckGarments`), as the add-on does before it exports, for what the reader does not refuse. It refuses a size no
-garment has, a finished mesh more than 20 cm from the one it follows, and cloth that starts more than 10 cm inside a rod. It warns of a seam left
+garment has, a finished mesh more than 20 cm from the one it follows, and cloth that starts more than 7 cm inside a rod. It warns of a seam left
 open, cloth a little inside a rod, a body with no rods, and one that stands out past them on a part the garment is worn on. Each says where, and what to do. The skin a
 garment covers is left out by the exporter, so neither the cook nor the engine knows of it.
 
@@ -962,8 +963,32 @@ file of the same name is taken in place of one.
 places to the frame's pose. It is position based, in steps of 1/240 s of one pass each: gravity and the air; the lengths of its edges,
 its squares' diagonals and its folds; no further from what holds it than along the cloth; no further from where the skin
 has it than it is free to go; and out of the body, whose rods move with it from step to step, so a fast leg pushes the cloth
-and does not pass it. Between two vertices the cloth is flat and dips towards a round leg, so it is kept that much further off,
-the more the coarser it is.
+and does not pass it.
+
+**The body is kept out all over the cloth, not at its vertices alone.** A rod (`Animation::Rod`) is a limb, narrower at one end, or a box, or between the two, so
+one stands for a square thigh or a chest as well as a round shin. Of each triangle near one the deepest place is found, and the three corners are pushed out by
+their shares of it. **An arm goes over a coat:** its rods and the hand's push the skirt from outside. A sharp turn swings the skirt over a hand all the same, and a coat may be cut
+around one. Cloth found on the arm's far side is drawn in through it, and if that has not freed it in a quarter of a second, the arm is let through until it has. Clips for someone
+in a long coat hold the hands off the hips, or there is no room there for the cloth: the test content's do, by 8 degrees.
+
+How much of the body is outside the coat, on the test scene's walk, run, sharp turn, stop and seat (2026-12-31): square centimetres, the mean over that part, and the deepest place in cm. The coat is
+the fine one brought in from an FBX, on the figure of boxes, but for Blender's.
+
+| | Thigh, running | Thigh, seated | Shin, seated | Hand in the skirt, running | And after the turn |
+| --- | --- | --- | --- | --- | --- |
+| Vertices alone, round rods, no hands | 14, 3.1 | 105, 8.3 | 81, 9.6 | 250, 4.9 | 170, 4.8 |
+| And the triangles | 0.3 | 0.3 | 0.5, 3.7 | the same | the same |
+| And rods of the body's shape, 4 mm clear of it | 0 | 0, 0.2 | 0, 0.9 | 249, 4.9 | 167, 4.8 |
+| And the arms held out 8 degrees | 0 | 0, 0.2 | 0 | 0 | 29, 4.8 |
+| And rods for the hands and forearms | 0 | 0, 0.2 | 0 | 0 | 6, 2.1 |
+| The same on a body as round as a person's | 0 | 0 | 0, 0.1 | 0 | 0.4, 1.9 |
+| Blender's denim on the coarse coat, without the arms | 0 | 0 | 0 | 175 to 235 | |
+
+In the sharp turn a hand is up to 2.6 cm in for a few frames, and a round thigh 0.6 just after it. At 30 frames a second it does as well. It takes 1.3 ms a frame of one core of the 3900X for 949 free vertices, 0.75
+before, and 0.75 for the test content's 540 (both rough: other work was running).
+
+**A garment's levels of detail are judged bent.** Laid out at rest a coat is nearly flat, so a sixteenth of its triangles passed for the whole at arm's length, and a knee's corner came through
+those. The cook now makes a garment's levels of triangles much of a size, and counts each as far off as its longest side is from a bend of 6 cm. Rays are traced against the finest.
 
 **A swing dies by the cloth's own `damping`**: every two linked vertices go on more nearly alike, by what one does and the other does not, so
 falling and being carried cost it nothing. Without it nothing but the air took a swing's energy, and a wool coat flapped as in a stiff wind. The numbers are set

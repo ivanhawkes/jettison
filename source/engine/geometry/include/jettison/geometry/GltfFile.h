@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/geometry/Garment.h>
@@ -84,7 +85,8 @@ inline constexpr std::string_view kDoorNodePrefix = "door-";
 
 // A capsule- node is an empty under a bone that stands for a part of the body, for a garment to lie on
 // (docs/characters.md, "Clothes"): a capsule along its Y, its X scale the radius and its Y scale half
-// its length, its round ends within it.
+// its length, its round ends within it; and with a Z scale other than its X's as deep as that is, and
+// what else its extras say of it (RodMark).
 inline constexpr std::string_view kCapsuleNodePrefix = "capsule-";
 
 // The most wrinkle regions a mesh has: four, a mask's channels, for each mask a wrinkle map reads, at
@@ -336,6 +338,13 @@ class GltfFile
 	// What a mesh's extras make it as a garment, simulated or finished; none for one that is neither.
 	std::optional<GarmentMark> GarmentMarkOf(std::size_t mesh) const;
 
+	// What a capsule- node's extras make of its rod; a round limb for one that gives none.
+	RodMark RodMarkOf(std::size_t node) const
+	{
+		const auto found = std::ranges::find(m_rods, node, &std::pair<std::size_t, RodMark>::first);
+		return found == m_rods.end() ? RodMark{} : found->second;
+	}
+
 	// A material's subsurface, as its extras give it; none for a material whose extras give none.
 	const std::optional<MaterialSubsurface> &Subsurface(std::size_t material) const
 	{
@@ -385,6 +394,7 @@ class GltfFile
 	std::vector<std::vector<PoseDriver>> m_poseDrivers;
 	std::vector<std::optional<Garment>> m_garments;
 	std::vector<std::optional<std::size_t>> m_follows;
+	std::vector<std::pair<std::size_t, RodMark>> m_rods;
 	std::vector<std::string> m_libraryMaterials;
 	std::vector<std::optional<MaterialSubsurface>> m_subsurfaces;
 	std::vector<ClipMarks> m_clipMarks;

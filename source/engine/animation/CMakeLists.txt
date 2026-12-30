@@ -19,6 +19,7 @@ jettison_add_module(animation
 		include/jettison/animation/ControlFile.h
 		include/jettison/animation/ControlRig.h
 		include/jettison/animation/Garments.h
+		include/jettison/animation/PlacedRod.h
 		include/jettison/animation/Playback.h
 		include/jettison/animation/Pose.h
 		include/jettison/animation/Rig.h

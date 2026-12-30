@@ -17,6 +17,7 @@
 #include <string_view>
 #include <utility>
 
+#include <jettison/animation/PlacedRod.h>
 #include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/geometry/Garment.h>
@@ -34,10 +35,10 @@ constexpr float kLargest = 10.0f;
 // How far a finished mesh may be from the one it follows: a lining, a collar and a button are nearer.
 constexpr float kFurthestFollowed = 0.2f;
 
-// How deep in a rod cloth may start: past the first it is told, and past the second it is thrown out so
-// hard that it bursts.
+// How deep in a rod cloth may start: past the first it is told, and past the second, near the middle of
+// a person's hips, it is thrown out so hard that it bursts.
 constexpr float kInside = 0.01f;
-constexpr float kDeepInside = 0.1f;
+constexpr float kDeepInside = 0.07f;
 
 // How far the body may stand out of its rods beneath the cloth, which is kept off the rods alone.
 constexpr float kPastRods = 0.03f;
@@ -107,25 +108,16 @@ std::vector<std::size_t> Followed(const Geometry::GltfFile &file, std::size_t me
 }
 
 
-// How far outside the rod a place is, less than 0 within it.
-float Outside(const Animation::RigCapsule &rod, const glm::vec3 &place)
+// The rod beneath the cloth a place is furthest into or nearest to, and how far outside it that is.
+// Those that go over it are left out: a coat is often cut around the hands.
+std::pair<const Animation::RigRod *, float> NearestRod(
+    std::span<const Animation::RigRod> body, const glm::vec3 &place)
 {
-	const glm::vec3 along = rod.to - rod.from;
-	const float squared = glm::dot(along, along);
-	const float share =
-	    squared > 0.0f ? std::clamp(glm::dot(place - rod.from, along) / squared, 0.0f, 1.0f) : 0.0f;
-	return glm::distance(place, rod.from + share * along) - rod.radius;
-}
-
-
-// The rod a place is furthest into or nearest to, and how far outside it that is.
-std::pair<const Animation::RigCapsule *, float> NearestRod(
-    std::span<const Animation::RigCapsule> body, const glm::vec3 &place)
-{
-	std::pair<const Animation::RigCapsule *, float> nearest{
+	std::pair<const Animation::RigRod *, float> nearest{
 	    nullptr, std::numeric_limits<float>::infinity()};
-	for (const Animation::RigCapsule &rod : body)
-		if (const float outside = Outside(rod, place); outside < nearest.second)
+	for (const Animation::RigRod &rod : body)
+		if (const float outside = Animation::PlacedRod{rod.rod}.Outside(place).first;
+		    !rod.rod.over && outside < nearest.second)
 			nearest = {&rod, outside};
 	return nearest;
 }
@@ -181,7 +173,7 @@ class Check
 			Warn(
 			    "has a seam left open at {}, which will part as it moves: weld it (Close the Seams)",
 			    At(*open));
-		if (m_garment.body.empty())
+		if (std::ranges::all_of(m_garment.body, [](const auto &rod) { return rod.rod.over; }))
 			Warn(
 			    "has no body to lie on, so it will hang through its wearer: add a rod to each bone "
 			    "beneath it (Add a Rod)");
@@ -218,7 +210,7 @@ class Check
 	}
 
 	// The bone a rod is on.
-	const std::string &Bone(const Animation::RigCapsule &rod) const
+	const std::string &Bone(const Animation::RigRod &rod) const
 	{
 		return m_rig.nodeNames[m_rig.meshes[m_garment.mesh].joints[rod.joint].nodeIndex];
 	}
@@ -256,7 +248,7 @@ class Check
 	void Starts()
 	{
 		const Geometry::Garment &shape = m_garment.shape;
-		const Animation::RigCapsule *pDeepest = nullptr;
+		const Animation::RigRod *pDeepest = nullptr;
 		float deepest = -kInside;
 		glm::vec3 place{0.0f};
 		for (const Geometry::GarmentVertex &vertex :
@@ -299,7 +291,7 @@ class Check
 				worn[joints[vertex.joints[influence]].nodeIndex] +=
 				    vertex.free * vertex.weights[influence];
 		}
-		const Animation::RigCapsule *pNearest = nullptr;
+		const Animation::RigRod *pNearest = nullptr;
 		float furthest = kPastRods;
 		glm::vec3 place{0.0f};
 		for (const auto &mesh : m_rig.meshes)
