@@ -135,6 +135,11 @@ struct ProgramDefinition
 	// after it then does (docs/rendering.md, "Haze").
 	bool ownAir{false};
 
+	// Its surface looks different from frame to frame with nothing of it moving, as water's does by its
+	// waves, so temporal anti-aliasing keeps only a few frames of its history
+	// (Render::kRestlessHistory).
+	bool restless{false};
+
 	// Its fragment stage reads each texture through the mesh's texture coordinate set its slot names,
 	// or by the metre (ProgramTexture::repeats), as they are, so a draw's size says which of a
 	// texture's levels it samples, and a texture's finer levels are read only once a draw is near

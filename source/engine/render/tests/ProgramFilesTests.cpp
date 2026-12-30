@@ -333,7 +333,7 @@ TEST_CASE(
 	// name the descriptor does not have (a variant's bit, the first of a run) is not one of them.
 	const std::filesystem::path shaders = std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders";
 	const std::regex constant{R"(const uint k(\w+) = (\d+)u;)"};
-	for (const std::string name : {"mesh", "planet", "unlit", "glass"})
+	for (const std::string name : {"mesh", "planet", "unlit", "glass", "water"})
 	{
 		CAPTURE(name);
 		const Geometry::ProgramDefinition program =

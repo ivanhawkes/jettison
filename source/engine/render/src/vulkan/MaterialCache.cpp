@@ -641,6 +641,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	binding.refractive = Geometry::ReadsOpaqueCopy(definition, variants);
 	binding.fades = definition.fades;
 	binding.ownAir = definition.ownAir;
+	binding.restless = definition.restless;
 	binding.doubleSided = Geometry::DoubleSided(definition, variants);
 	binding.leaf = material.hit == Geometry::ProgramHit::Leaf;
 	for (std::size_t bit = 0; bit < definition.variants.size(); ++bit)

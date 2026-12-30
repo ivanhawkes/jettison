@@ -37,9 +37,6 @@ constexpr float kHighDistance = 1.5f;
 constexpr double kFlutterRate = 0.18;
 constexpr double kLeastFlutter = 0.4;
 
-// How many seconds trees' slowest turn takes, by which they swing (wind.glsl).
-constexpr double kTreeTurn = 24.0;
-
 
 bool Outside(const Frustum &frustum, const glm::dvec3 &least, const glm::dvec3 &most)
 {
@@ -194,7 +191,7 @@ GpuWind WindAt(const glm::dvec2 &velocity, const glm::dvec3 &camera, double seco
 	    glm::vec4{
 	        Wrapped(place.x, Glsl::kWindCells), Wrapped(place.y, Glsl::kWindCells),
 	        Wrapped(seconds * (kLeastFlutter + (kFlutterRate * speed)), 1.0), speed},
-	    glm::vec4{way, Wrapped(seconds / kTreeTurn, 1.0), 0.0}};
+	    glm::vec4{way, Wrapped(seconds / double{Glsl::kTreeTurn}, 1.0), 0.0}};
 }
 
 

@@ -3599,10 +3599,12 @@ void Renderer::WriteMotions(ViewFrame &frame, const std::vector<SceneDrawCommand
 				    motion.vertices = m_pView->lastDeforms[last.place].vertices;
 			    }
 			    const MaterialBinding *pMaterial = m_pView->drawMaterials[drawIndex];
-			    motion.frames = pMaterial != nullptr && pMaterial->screen != kNoTexture &&
-			                            m_pScreens->Draws(pMaterial->screen)
-			                        ? kRedrawnHistory
-			                        : kWholeHistory;
+			    motion.frames = kWholeHistory;
+			    if (pMaterial != nullptr && pMaterial->screen != kNoTexture &&
+			        m_pScreens->Draws(pMaterial->screen))
+				    motion.frames = kRedrawnHistory;
+			    else if (pMaterial != nullptr && pMaterial->restless)
+				    motion.frames = kRestlessHistory;
 		    }
 	    });
 

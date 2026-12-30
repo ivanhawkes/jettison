@@ -1256,7 +1256,7 @@ A program's descriptor, `assets/shaders/<program>.program.yaml`, lists its param
 defaults), its texture slots (each with a fallback: white, black or a flat normal), its blend,
 opaque or transparent, whether its back faces are drawn (`doubleSided`, glass's; [alpha-tested
 materials](#alpha-tested-materials)), whether what is seen stands behind its geometry, at a depth that a prepass of its own lays (`laysDepth`,
-[pictures of trees](#pictures-of-trees)' `<program>_prepass`), and how a [reflection's ray](#reflections-by-rays) reads what it hits of it (`hit`). A material is checked against its program when it loads, not when it draws.
+[pictures of trees](#pictures-of-trees)' `<program>_prepass`), whether it looks different from frame to frame while nothing of it moves (`restless`, [water](#water)'s), and how a [reflection's ray](#reflections-by-rays) reads what it hits of it (`hit`). A material is checked against its program when it loads, not when it draws.
 A parameter may declare `range: [min, max]`, the least and greatest of each of its first
 `components` (1 to 4, default 4): a material's value, or an animated parameter's `from` or `to`,
 outside it, or any component not finite, is refused naming the material file and the parameter
@@ -3307,6 +3307,40 @@ What is under trees or among them is lit by what their leaves let down, and not 
 | No trees | 0.8, 0.8 | 1.8, 1.8 | none | 4.3, 4.3 |
 
 "After" has the mended merged tree in it too (J178).
+
+### Water
+
+A lake is an entity with a mesh whose top is level, a flat box say, and a material of the `water` program (`assets/shaders/water.frag`, `include/water.glsl`): there is no
+component for it, and a scene without one draws and costs what it did. It is [refractive](rendering-effects.md#refraction), so it is drawn among the transparent draws and reads the
+copy of the opaque surfaces and their depth. It is made to be seen from above.
+
+- **Waves** are 14 plain ones, each 0.72 as long as the last and all as steep, about the way they go (`waves`: the longest's length, how steep they are altogether, the way), the shorter the further to either side of it. Each
+  goes at the speed deep water gives its length, brought to whole times in the slow turn of 24 s that trees swing by, so nothing jumps as that comes round. They turn the normal
+  and move no vertex, so the line where a post stands in the water is straight.
+- **Far off** a wave finer than a pixel is not drawn, and its slope is added to the roughness instead, so the sun's path widens and nothing shimmers.
+- **What it mirrors** is the room's or the sky's cube, or the scene by [rays](#reflections-by-rays) where they are traced. Without rays the far bank is not in it.
+- **What lies in it** is read where the view, bent into the water, meets the bed. That place is looked for in four reads of the depth, the first by how deep it is straight behind and the rest by how
+  far the last two missed, so that a post is as short under water as it should be and its shadow starts at its foot. Where the place is hidden by something before the water, the bed is read beside it, 0.25 or
+  0.75 m to a side; behind a thing wider than that the view is left straight. Past the frame's edge it is the edge that is read.
+- **Its colour** is the light left by colour over a distance (`volume`), by the way down for the sun and the way back for the view, with the water's own (`deep`) coming in as the bed goes.
+- **The shore** comes in over the first centimetres of depth (`shore`), with no hard line where the water meets the ground.
+- **Its history** in [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing) is four frames (the descriptor's `restless`), since its waves change it while its mesh is still: kept as long as a wall's, it
+  left a grain where the glints had been.
+
+**What it costs** at 2560 x 1440 on the RTX 5070 Ti, the whole frame against the same view with the lake taken out (2026-12-30, medians of three runs, none off by more than 0.01 ms):
+
+| View | With the lake | Without | The lake |
+| --- | --- | --- | --- |
+| From its shore, water over 55% of the frame | 1.63 | 0.96 | 0.67 |
+| The same, no rays traced | 1.69 | 1.18 | 0.51 |
+| Looking down, water over all of it | 1.96 | 1.08 | 0.88 |
+| Inland, the lake behind the camera | | | 0.08 |
+| Inland, out of the ball round the lake | | | 0 |
+
+Of the first, the copy of the opaque surfaces is 0.07, and of the 0.57 of the transparent pass the mirrored ray is 0.23, the waves 0.07 and the search for the bed 0.02. What is not in view is known by a ball round the whole
+mesh, and the copy is made for any lake that may be, so a large one is better in several pieces.
+
+The `lake` and `lake-rays` reference views draw `scene/lake.yaml`, and the sequence `lake` goes over it. What it has still to do is in [J136e](kanban/01-to-do/rendering/p6-ft-j136e-water.md).
 
 ### Cameras
 

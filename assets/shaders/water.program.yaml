@@ -1,0 +1,41 @@
+# water.frag, with mesh.vert built with WATER as its vertex stage: Geometry::ProgramDefinition (geometry/Material.h). A
+# lake's surface (docs/rendering.md, "Water"), on any mesh whose top is level: waves, what it mirrors, and what lies in it
+# bent and coloured by how deep it is. The mesh is a flat one, and has no need of triangles for the waves.
+version: 1
+fades: true
+# Its waves change it every frame while the mesh stands still.
+restless: true
+# It reads what is behind it from the copy of the opaque surfaces, and its colour is all that is seen there.
+blend: Refractive
+parameters:
+  # x: the longest wave's length in metres, y: how steep the waves are altogether, as a root mean square slope, z: the
+  # way they go in degrees, from x towards z.
+  - name: waves
+    default: [3, 0.1, 30, 0]
+    components: 3
+    range: [0, 360]
+  # x: perceptual roughness of the water itself, before the waves too fine to draw.
+  - name: surface
+    default: [0.04, 0, 0, 0]
+    components: 1
+    range: [0, 1]
+  # rgb: the share of light left, by colour, after a metres of it.
+  - name: volume
+    default: [0.3, 0.72, 0.68, 3]
+  # rgb: the colour of water too deep to see the bed of, as a matt surface's.
+  - name: deep
+    default: [0.008, 0.03, 0.032, 0]
+    components: 3
+    range: [0, 1]
+  # x: over how many metres of depth it comes in at the shore.
+  - name: shore
+    default: [0.06, 0, 0, 0]
+    components: 1
+    range: [0, 10]
+  # x: the roughness up to which what its surface mirrors is the scene's, by a ray, where they are traced
+  # (docs/rendering.md, "Reflections by rays"), giving way to the environment's cube from half of it on;
+  # rougher, or at 0, it mirrors the cube alone.
+  - name: reflectionRoughness
+    default: [0.6, 0, 0, 0]
+    components: 1
+    range: [0, 1]

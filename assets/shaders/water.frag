@@ -1,0 +1,216 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+#ifdef RAY_QUERY
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_ray_query : require
+#define REFLECTIONS
+#endif
+
+#include "alpha_test.glsl"
+#include "draw.glsl"
+#include "fade_in.glsl"
+#include "frame.glsl"
+#include "hazed.glsl"
+#include "material.glsl"
+#ifdef RAY_QUERY
+#include "normal_map.glsl"
+#include "vertex_streams.glsl"
+#include "rays.glsl"
+#endif
+#include "lighting.glsl"
+#include "post.glsl"
+#include "water.glsl"
+#ifdef LENS_LAYER
+#include "lens_layer.glsl"
+#endif
+
+// Water seen from above (docs/rendering.md, "Water"). Its surface reflects as any dielectric does, through the one
+// lighting include, with the waves (water.glsl) for its normal. What it does not reflect it lets through: the opaque
+// surfaces, read from their copy where the view, bent into the water, meets the bed, less what the water between takes, by
+// colour, and with the light the water itself sends back. Its vertex stage is mesh.vert, built as water.vert.
+
+// The parameters' places in water.program.yaml.
+const uint kWaves = 0u;
+const uint kSurface = 1u;
+const uint kVolume = 2u;
+const uint kDeep = 3u;
+const uint kShore = 4u;
+const uint kReflectionRoughness = 5u;
+
+// How far off what has no surface behind it is taken to be, in metres.
+const float kNoBed = 1.0e5;
+
+// The least of itself the bent view goes down, so that its way to the bed has an end.
+const float kLeastDown = 0.05;
+
+// How many times over the bent view's place on the bed is looked for. The first, by the depth straight behind, is well
+// past it where the bed rises towards the eye; the rest go by how far the last two missed.
+const int kBedReads = 4;
+
+// How much a depth may differ from the last, in metres, and tell nothing of how the miss goes by it; and the least that
+// goes by, a metre for a metre being what a level bed's does.
+const float kSameDepth = 0.001;
+const float kLeastMissed = 0.5;
+
+// How far beside the bed that something standing before the water hides, in metres, the bed is read in its place: to one
+// side and the other, and as many times further again. A post is no wider, and a wall is, where the view is kept straight.
+const float kBeside = 0.25;
+const float kFurtherBeside = 3.0;
+const int kBesideReads = 4;
+
+// Less than this across, of a unit, the view goes straight down, and has no sides.
+const float kLeastAcross = 0.001;
+
+// How much nearer to the eye than the water a place in it may be, as a share of its depth: seen from straight above, a
+// wave bends the view a little either way.
+const float kNearerShare = 0.01;
+
+// The least a wave's mirrored view goes up, of a unit: one that went down would show the bed as if it were the sky.
+const float kLeastUp = 0.02;
+
+layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
+layout(set = 0, binding = 22) uniform sampler2D sceneDepth;
+
+layout(location = 2) in vec3 fragNormal;
+layout(location = 3) in vec3 fragRenderPosition;
+layout(location = 4) in vec3 fragWaterPlace;
+layout(location = 14) flat in vec2 fragFade;
+#ifdef RAY_QUERY
+layout(location = 1) in vec2 fragRayLeave;
+#endif
+
+#ifndef LENS_LAYER
+layout(location = 0) out vec4 outColor;
+#endif
+
+// The opaque surface seen at a place on the screen, in render space.
+vec3 PlaceBehind(vec2 at)
+{
+	float depth = textureLod(sceneDepth, at, 0.0).r;
+	vec3 way = ViewDirection(at);
+	float away = depth > 0.0 ? ViewDepthOfReversed(depth, frame.clusterDepth.x) : kNoBed;
+	return way * (away / ViewDepth(way));
+}
+
+// Where on the screen a place in render space is, or the nearest on the frame's edge: turned over there, the picture would
+// have bed from far off, and so of another depth.
+vec2 SeenAt(vec3 place)
+{
+	vec4 clip = frame.projection * frame.view * vec4(place, 1.0);
+	return clamp(clip.xy / clip.w * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+}
+
+// How deep under the surface an opaque place is that is seen through this point of it, and nothing or less where it stands
+// before the water: over it, or in it but nearer to the eye.
+float DeepAt(vec3 place, vec3 up, vec3 toViewer)
+{
+	vec3 above = fragRenderPosition - place;
+	float deep = dot(above, up);
+	vec3 level = toViewer - up * dot(toViewer, up);
+	return dot(above, level) > -kNearerShare * deep ? deep : 0.0;
+}
+
+void main()
+{
+	vec3 up = normalize(fragNormal);
+	vec3 toViewer = normalize(-fragRenderPosition);
+	vec4 waves = MaterialParameter(kWaves);
+	WaterSurface water = WaterAt(
+	    fragWaterPlace.xz, dFdx(fragWaterPlace.xz), dFdy(fragWaterPlace.xz), max(waves.x, 0.01), waves.y,
+	    radians(waves.z), frame.wind.way.z);
+	vec3 normal = normalize(up - vec3(water.slope.x, 0.0, water.slope.y));
+	vec3 mirrored = reflect(-toViewer, normal);
+	float rises = dot(mirrored, up);
+	if (rises < kLeastUp)
+		normal = normalize(normalize(mirrored + up * (kLeastUp - rises)) + toViewer);
+
+	float roughness = clamp(MaterialParameter(kSurface).x, 0.0, 1.0);
+	float alpha = roughness * roughness;
+	Surface surface = Surface(vec3(0.0), 0.0, sqrt(sqrt(min(alpha * alpha + water.fine, 1.0))));
+	Lobes lobes = NoLobes();
+	lobes.dielectricF0 = vec3(kWaterF0);
+#ifdef RAY_QUERY
+	LeaveSurface(fragRenderPosition, fragNormal, fragRayLeave);
+	Mirror(MaterialParameter(kReflectionRoughness).x, 1.0, normal, normal);
+#endif
+
+	// Where the bent view meets the bed: first by how deep it is where the straight one does, then by how deep it was where
+	// that led. What stands before the water there is not in it: the bed beside is read for what it hides, or at last what
+	// is straight behind.
+	vec2 here = gl_FragCoord.xy / frame.clusterTile.zw;
+	float shallow = max(dot(fragRenderPosition - PlaceBehind(here), up), 0.0);
+	vec3 bent = refract(-toViewer, normal, 1.0 / kWaterIor);
+	float down = max(-dot(bent, up), kLeastDown);
+	float deep = shallow;
+	vec3 bedAt = fragRenderPosition;
+	vec3 bed = fragRenderPosition;
+	vec2 there = here;
+	float missed = 0.0;
+	float changed = 0.0;
+	float bySlope = 1.0;
+	for (int index = 0; index < kBedReads; ++index)
+	{
+		bedAt = fragRenderPosition + bent * (deep / down);
+		there = SeenAt(bedAt);
+		bed = PlaceBehind(there);
+		float found = dot(fragRenderPosition - bed, up);
+		if (found <= 0.0)
+			break;
+		float misses = deep - found;
+		if (abs(changed) > kSameDepth)
+			bySlope = max((misses - missed) / changed, kLeastMissed);
+		missed = misses;
+		changed = max(-misses / bySlope, -deep);
+		deep += changed;
+	}
+	deep = DeepAt(bed, up, toViewer);
+	vec3 side = cross(up, toViewer);
+	side *= kBeside / max(length(side), kLeastAcross);
+	for (int index = 0; index < kBesideReads && deep <= 0.0; ++index)
+	{
+		there = SeenAt(bedAt + side);
+		deep = DeepAt(PlaceBehind(there), up, toViewer);
+		side *= index == 1 ? -kFurtherBeside : -1.0;
+	}
+	if (deep <= 0.0)
+	{
+		deep = shallow;
+		there = here;
+	}
+
+	// The light from the bed has come down through the water too, and the water's own only from as far as it is seen into.
+	vec4 volume = MaterialParameter(kVolume);
+	vec3 crossed = VolumeAttenuation(volume.rgb, volume.a, deep / down);
+	surface.baseColor = MaterialParameter(kDeep).rgb * (1.0 - crossed);
+	vec3 light =
+	    ShadeSurfaceSunlit(surface, lobes, normal, fragRenderPosition, vec3(1.0), 1.0);
+	vec2 scaleBias = textureLod(
+	    brdfLut, vec2(clamp(dot(normal, toViewer), 0.0001, 1.0), surface.roughness), 0.0).rg;
+	vec3 through = crossed * VolumeAttenuation(volume.rgb, volume.a, deep) *
+	               (1.0 - (kWaterF0 * scaleBias.x + scaleBias.y));
+	float comesIn = smoothstep(0.0, max(MaterialParameter(kShore).x, 0.001), shallow);
+#ifdef LENS_LAYER
+	LayLens(gl_FragCoord.z, light * comesIn, comesIn * (1.0 - max(max(through.r, through.g), through.b)));
+#else
+	vec3 seen = textureLod(opaqueCopy, there, 0.0).rgb;
+	vec3 beside = textureLod(opaqueCopy, here, 0.0).rgb;
+	Veil veil = Veil(vec3(0.0), vec3(1.0));
+	if (kHazed)
+	{
+		// What lies before the water is taken off what is behind it, to be laid over all it shows.
+		veil = VeilTo(fragRenderPosition);
+		vec3 before = Exposed(veil.light);
+		vec3 clears = max(veil.through, vec3(kLeastVeilThrough));
+		seen = max(seen - before, vec3(0.0)) / clears;
+		beside = max(beside - before, vec3(0.0)) / clears;
+	}
+	vec3 colour = mix(beside, light + seen * through, comesIn);
+	if (kHazed)
+		colour = Hazed(veil, colour, vec3(0.0));
+	outColor = vec4(colour, 1.0 + LaidOver(colour));
+#endif
+	if (FadedOut(fragFade))
+		discard;
+}

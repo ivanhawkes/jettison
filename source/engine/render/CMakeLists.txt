@@ -229,6 +229,7 @@ jettison_add_module(render
 		tests/TemporalTests.cpp
 		tests/TextureTests.cpp
 		tests/ViewTests.cpp
+		tests/WaterTests.cpp
 		tests/WindowWaitTests.cpp
 	# The cases that draw whole frames, those of an effect with a history many of them.
 	TEST_PARTS

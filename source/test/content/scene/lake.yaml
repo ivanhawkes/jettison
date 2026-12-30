@@ -1,0 +1,162 @@
+# The water's bench (docs/rendering.md, "Water", J136e): a lake at height 0 from its near shore, by the ground sample's
+# daylight. The bed goes down from the shore at one in six to 3 m, with stones on it, and up again to a bank with crates
+# and a wall to mirror; a row of posts stands in the water from the shallows out. Both slopes are wider than the lake, or its ends
+# would be seen to have no bed.
+version: 3
+entities:
+  - id: camera
+    camera:
+      fov: 55
+      near: 0.1
+      active: true
+      orbit: {target: shallows, distance: 7, yaw: 0, pitch: 0.24, minDistance: 0.5}
+  - id: sun
+    transform: {translation: [-6.0e10, 9.0e10, -5.0e10]}
+    sun: {color: [1, 0.95, 0.88], lux: 4000}
+  - id: sky
+    sky:
+      seed: 175
+      stars: 0
+      starLux: 0
+      band: {normal: [0, 1, 0], width: 0.3, color: [450, 450, 400]}
+      nebula: {color: [200, 360, 650], scale: 0.001}
+  - id: shallows
+    transform: {translation: [0, 0, 0]}
+  - id: water
+    transform: {translation: [0, -0.01, -14], scale: [40, 0.01, 24]}
+    mesh: {shape: box, material: materials/props/lake.material.yaml}
+  - id: near-bed
+    transform: {translation: [0, -1.4, -3], rotation: [-0.162, 0, 0], scale: [90, 0.2, 13.5]}
+    mesh: {shape: box, color: [0.3, 0.24, 0.15]}
+  - id: far-bed
+    transform: {translation: [0, -0.7, -27], rotation: [0.245, 0, 0], scale: [90, 0.2, 13]}
+    mesh: {shape: box, color: [0.13, 0.17, 0.07]}
+  - id: wall
+    transform: {translation: [9, 2.6, -36], scale: [6, 2.6, 0.3]}
+    mesh: {shape: box, color: [0.6, 0.57, 0.5]}
+  - id: crate-red
+    transform: {translation: [-9, 1.3, -30], rotation: [0, 0.4, 0], scale: [1.2, 1.2, 1.2]}
+    mesh: {shape: box, color: [0.8, 0.16, 0.08]}
+  - id: crate-yellow
+    transform: {translation: [-5.5, 1.1, -29], rotation: [0, -0.2, 0], scale: [0.9, 0.9, 0.9]}
+    mesh: {shape: box, color: [0.9, 0.7, 0.12]}
+  - id: tower
+    transform: {translation: [0.5, 4, -33], scale: [0.8, 4, 0.8]}
+    mesh: {shape: box, color: [0.2, 0.3, 0.55]}
+  - id: post-0
+    transform: {translation: [-3.2, -0.4, -1.5], scale: [0.09, 1.6, 0.09]}
+    mesh: {shape: box, color: [0.7, 0.12, 0.06]}
+  - id: post-1
+    transform: {translation: [-3.2, -0.4, -5], scale: [0.09, 1.6, 0.09]}
+    mesh: {shape: box, color: [0.85, 0.82, 0.75]}
+  - id: post-2
+    transform: {translation: [-3.2, -0.4, -9], scale: [0.09, 1.6, 0.09]}
+    mesh: {shape: box, color: [0.7, 0.12, 0.06]}
+  - id: post-3
+    transform: {translation: [-3.2, -0.4, -14], scale: [0.09, 1.6, 0.09]}
+    mesh: {shape: box, color: [0.85, 0.82, 0.75]}
+  - id: post-4
+    transform: {translation: [-3.2, -0.4, -20], scale: [0.09, 1.6, 0.09]}
+    mesh: {shape: box, color: [0.7, 0.12, 0.06]}
+  - id: stone-0
+    transform: {translation: [-4.40, -1.28, -2.94], rotation: [0, 2.02, 0], scale: [0.30, 0.16, 0.23]}
+    mesh: {shape: icosphere, color: [0.64, 0.61, 0.55]}
+  - id: stone-1
+    transform: {translation: [7.61, -1.05, -1.58], rotation: [0, 2.99, 0], scale: [0.44, 0.24, 0.34]}
+    mesh: {shape: icosphere, color: [0.28, 0.27, 0.24]}
+  - id: stone-2
+    transform: {translation: [-4.35, -0.01, 4.81], rotation: [0, 1.15, 0], scale: [0.47, 0.25, 0.36]}
+    mesh: {shape: icosphere, color: [0.27, 0.26, 0.24]}
+  - id: stone-3
+    transform: {translation: [-4.54, 0.58, 8.39], rotation: [0, 2.43, 0], scale: [0.35, 0.19, 0.27]}
+    mesh: {shape: icosphere, color: [0.62, 0.59, 0.53]}
+  - id: stone-4
+    transform: {translation: [-10.83, -1.75, -5.82], rotation: [0, 0.61, 0], scale: [0.33, 0.18, 0.25]}
+    mesh: {shape: icosphere, color: [0.45, 0.43, 0.39]}
+  - id: stone-5
+    transform: {translation: [-12.00, -2.24, -8.85], rotation: [0, 0.08, 0], scale: [0.40, 0.21, 0.30]}
+    mesh: {shape: icosphere, color: [0.31, 0.29, 0.27]}
+  - id: stone-6
+    transform: {translation: [5.81, -1.67, -5.33], rotation: [0, 2.51, 0], scale: [0.42, 0.23, 0.32]}
+    mesh: {shape: icosphere, color: [0.58, 0.55, 0.50]}
+  - id: stone-7
+    transform: {translation: [-11.53, -1.75, -5.85], rotation: [0, 1.98, 0], scale: [0.23, 0.12, 0.17]}
+    mesh: {shape: icosphere, color: [0.31, 0.29, 0.27]}
+  - id: stone-8
+    transform: {translation: [-3.54, -0.58, 1.34], rotation: [0, 2.62, 0], scale: [0.39, 0.21, 0.30]}
+    mesh: {shape: icosphere, color: [0.38, 0.36, 0.32]}
+  - id: stone-9
+    transform: {translation: [-6.34, -1.15, -2.16], rotation: [0, 1.25, 0], scale: [0.27, 0.15, 0.21]}
+    mesh: {shape: icosphere, color: [0.48, 0.46, 0.41]}
+  - id: stone-10
+    transform: {translation: [5.43, -0.30, 3.03], rotation: [0, 2.15, 0], scale: [0.32, 0.17, 0.25]}
+    mesh: {shape: icosphere, color: [0.39, 0.37, 0.34]}
+  - id: stone-11
+    transform: {translation: [-2.19, -1.24, -2.74], rotation: [0, 0.26, 0], scale: [0.31, 0.17, 0.24]}
+    mesh: {shape: icosphere, color: [0.34, 0.33, 0.30]}
+  - id: stone-12
+    transform: {translation: [0.55, -1.26, -2.83], rotation: [0, 1.36, 0], scale: [0.27, 0.15, 0.21]}
+    mesh: {shape: icosphere, color: [0.37, 0.35, 0.32]}
+  - id: stone-13
+    transform: {translation: [3.14, 0.42, 7.41], rotation: [0, 2.55, 0], scale: [0.18, 0.10, 0.14]}
+    mesh: {shape: icosphere, color: [0.30, 0.28, 0.26]}
+  - id: stone-14
+    transform: {translation: [2.60, -1.30, -3.08], rotation: [0, 1.44, 0], scale: [0.44, 0.24, 0.34]}
+    mesh: {shape: icosphere, color: [0.35, 0.33, 0.30]}
+  - id: stone-15
+    transform: {translation: [2.35, -0.61, 1.13], rotation: [0, 0.58, 0], scale: [0.35, 0.19, 0.27]}
+    mesh: {shape: icosphere, color: [0.34, 0.33, 0.29]}
+  - id: stone-16
+    transform: {translation: [-11.17, -1.34, -3.35], rotation: [0, 2.30, 0], scale: [0.21, 0.11, 0.16]}
+    mesh: {shape: icosphere, color: [0.56, 0.53, 0.48]}
+  - id: stone-17
+    transform: {translation: [-2.48, -0.74, 0.36], rotation: [0, 0.88, 0], scale: [0.29, 0.16, 0.22]}
+    mesh: {shape: icosphere, color: [0.35, 0.33, 0.30]}
+  - id: stone-18
+    transform: {translation: [-5.84, -2.08, -7.87], rotation: [0, 2.63, 0], scale: [0.32, 0.17, 0.25]}
+    mesh: {shape: icosphere, color: [0.27, 0.26, 0.24]}
+  - id: stone-19
+    transform: {translation: [-1.22, -1.57, -4.74], rotation: [0, 0.86, 0], scale: [0.17, 0.09, 0.13]}
+    mesh: {shape: icosphere, color: [0.58, 0.55, 0.50]}
+  - id: stone-20
+    transform: {translation: [-0.65, -0.05, 4.57], rotation: [0, 0.00, 0], scale: [0.39, 0.21, 0.30]}
+    mesh: {shape: icosphere, color: [0.40, 0.38, 0.34]}
+  - id: stone-21
+    transform: {translation: [-7.22, -0.70, 0.58], rotation: [0, 1.73, 0], scale: [0.46, 0.25, 0.36]}
+    mesh: {shape: icosphere, color: [0.36, 0.34, 0.31]}
+  - id: stone-22
+    transform: {translation: [8.72, -1.26, -2.86], rotation: [0, 0.77, 0], scale: [0.37, 0.20, 0.28]}
+    mesh: {shape: icosphere, color: [0.64, 0.61, 0.55]}
+  - id: stone-23
+    transform: {translation: [-0.07, -0.06, 4.46], rotation: [0, 1.52, 0], scale: [0.25, 0.13, 0.19]}
+    mesh: {shape: icosphere, color: [0.56, 0.54, 0.49]}
+  - id: stone-24
+    transform: {translation: [8.05, -2.41, -9.88], rotation: [0, 1.17, 0], scale: [0.29, 0.15, 0.22]}
+    mesh: {shape: icosphere, color: [0.62, 0.59, 0.53]}
+  - id: stone-25
+    transform: {translation: [8.43, -1.23, -2.69], rotation: [0, 2.23, 0], scale: [0.27, 0.15, 0.21]}
+    mesh: {shape: icosphere, color: [0.39, 0.37, 0.33]}
+  - id: stone-26
+    transform: {translation: [10.47, -2.26, -8.97], rotation: [0, 1.02, 0], scale: [0.17, 0.09, 0.13]}
+    mesh: {shape: icosphere, color: [0.35, 0.33, 0.30]}
+  - id: stone-27
+    transform: {translation: [-4.00, 0.52, 8.01], rotation: [0, 0.71, 0], scale: [0.34, 0.19, 0.27]}
+    mesh: {shape: icosphere, color: [0.58, 0.55, 0.50]}
+  - id: stone-28
+    transform: {translation: [-4.52, -1.13, -2.05], rotation: [0, 1.93, 0], scale: [0.17, 0.09, 0.13]}
+    mesh: {shape: icosphere, color: [0.49, 0.47, 0.42]}
+  - id: stone-29
+    transform: {translation: [11.67, -2.32, -9.35], rotation: [0, 0.36, 0], scale: [0.19, 0.10, 0.15]}
+    mesh: {shape: icosphere, color: [0.52, 0.50, 0.45]}
+  - id: stone-30
+    transform: {translation: [-4.38, -2.02, -7.47], rotation: [0, 0.33, 0], scale: [0.22, 0.12, 0.17]}
+    mesh: {shape: icosphere, color: [0.53, 0.50, 0.45]}
+  - id: stone-31
+    transform: {translation: [-3.89, -2.09, -7.89], rotation: [0, 1.42, 0], scale: [0.20, 0.11, 0.16]}
+    mesh: {shape: icosphere, color: [0.49, 0.47, 0.43]}
+  - id: stone-32
+    transform: {translation: [9.12, -1.14, -2.12], rotation: [0, 0.22, 0], scale: [0.27, 0.14, 0.21]}
+    mesh: {shape: icosphere, color: [0.64, 0.61, 0.55]}
+  - id: stone-33
+    transform: {translation: [3.26, -1.23, -2.69], rotation: [0, 2.30, 0], scale: [0.16, 0.09, 0.13]}
+    mesh: {shape: icosphere, color: [0.49, 0.47, 0.42]}

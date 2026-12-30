@@ -471,3 +471,6 @@ fog-plain --scene $CONTENT/scene/fog.yaml --ray-shadows --ray-reflections --afte
 fog-within --scene $CONTENT/scene/fog.yaml --ray-shadows --light-shafts on --after-frames 48 --run orbit|0.1|-0.42|2|middle
 # A figure that turns in a panel of the UI, as a camera of its own sees it (J146).
 panel --scene $CONTENT/scene/item.yaml --run screen_camera|-|item|item-camera|306|408|0 --run document|ui/item.rml --ambient-occlusion
+# A lake by day (scene/lake.yaml, J136e): from its shore, what it mirrors read from the environment's cube; and from over it by rays.
+lake --scene $CONTENT/scene/lake.yaml --after-frames 20
+lake-rays --scene $CONTENT/scene/lake.yaml --ray-shadows --ray-reflections --after-frames 20 --run orbit|0.6|0.35|9|post-2

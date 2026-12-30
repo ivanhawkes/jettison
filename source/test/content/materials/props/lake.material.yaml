@@ -1,0 +1,7 @@
+# A clear lake under a light breeze (scene/lake.yaml), on the water program: its bed is seen to some metres' depth, red
+# light going first.
+version: 1
+program: water
+parameters:
+  - name: waves
+    value: [2.5, 0.09, 25, 0]

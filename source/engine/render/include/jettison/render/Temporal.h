@@ -31,6 +31,10 @@ glm::mat4 Jittered(glm::mat4 projection, const glm::vec2 &jitter, const glm::vec
 inline constexpr float kWholeHistory = 1024.0f;
 inline constexpr float kRedrawnHistory = 1.0f;
 
+// And of one whose look changes by itself (Geometry::ProgramDefinition::restless): enough to smooth an
+// edge, and few enough that a wave leaves no trace of where it was.
+inline constexpr float kRestlessHistory = 4.0f;
+
 // Farther than this between two frames, in metres, the camera did not move there but was put there: the
 // history is of somewhere else. A vehicle's own speed carries the camera with it
 // (CameraView::frameOrigin).

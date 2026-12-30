@@ -1,0 +1,25 @@
+# The lake (scene/lake.yaml) as it moves: 8 s stood at its shore, 10 s out over it towards the far bank, and 7 s looking down
+# through it at the stones and a post.
+version: 1
+shots:
+  - duration: 8
+    rail: [[0, 1.65, 6.6]]
+    lookAt: [-0.6, 0, -4]
+    fov: [55]
+  - duration: 10
+    rail:
+      - {time: 0, at: [-0.6, 1.5, 3]}
+      - {time: 10, at: [0.8, 0.9, -15], easing: inOutQuad}
+    lookAt:
+      - {time: 0, at: [-2.6, 0, -9]}
+      - {time: 10, at: [-1.5, 0.8, -31], easing: inOutQuad}
+    fov: [55]
+  - duration: 7
+    easing: linear
+    rail:
+      - {time: 0, at: [0.6, 2.6, 0.6]}
+      - {time: 7, at: [-0.6, 2.6, -2.4]}
+    lookAt:
+      - {time: 0, at: [-1.6, -0.4, -2.2]}
+      - {time: 7, at: [-2.4, -0.6, -5.6]}
+    fov: [55]

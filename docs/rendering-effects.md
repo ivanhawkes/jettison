@@ -550,7 +550,7 @@ is `render/Temporal.h`.
   frame drew what this one does not draw at all, hidden or removed (`GpuMotions::gone`: the bounds on the screen of
   the eight largest, each its own, so that debris going in two corners does not end the hold of a strut between
   them; the rest go over a turn of the jitter), nor where light is now laid over it: the line of a rim seen before a flame came would stay in it as dark dots. A screen's surface keeps one frame of history in a frame that draws it again, so
-  a reading changes at once.
+  a reading changes at once, and [water](rendering.md#water) keeps four.
 - **What a mirror shows** moves as its image does and not as its surface: where the
   [rays](rendering.md#reflections-by-rays) trace a reflection and the surface shows more of it than of its own
   colour, the opaque pass leaves in the frame's alpha how far behind the surface the image stands, by the

@@ -54,14 +54,15 @@ layout(location = 10) out vec4 fragTexCoordSets PER_VERTEX[4];
 layout(location = 2) out vec3 fragNormal PER_VERTEX;
 #endif
 // Where it is, for the programs that do not find it from their depth, as mesh.frag does.
-#if defined(PLANET) || defined(GLASS)
+#if defined(PLANET) || defined(GLASS) || defined(WATER)
 #define RENDER_POSITION
 layout(location = 3) out vec3 fragRenderPosition PER_VERTEX;
 #endif
 #endif
 // The tangent frame a normal map reads (normal_map.glsl): the tangent and its sign, for the programs that
-// take a map. Glass (GLASS) and the triplanar program, which project or read none, do not.
-#if !defined(UNLIT) && !defined(DEPTH_ONLY) && !defined(PLANET) && !defined(TRIPLANAR) && !defined(GLASS)
+// take a map. Glass (GLASS), water (WATER) and the triplanar program, which project or read none, do not.
+#if !defined(UNLIT) && !defined(DEPTH_ONLY) && !defined(PLANET) && !defined(TRIPLANAR) && !defined(GLASS) && \
+    !defined(WATER)
 #define TANGENT_FRAME
 layout(location = 6) out vec4 fragTangent PER_VERTEX;
 // Where the instance's wrinkle regions' weights are (Instance's wrinkles), for mesh's WRINKLES
@@ -77,6 +78,10 @@ layout(location = 15) out float fragThickness PER_VERTEX;
 // takes its plating at one size on every face, and the repeat rate is per metre.
 layout(location = 4) out vec3 fragObjectPosition PER_VERTEX;
 layout(location = 5) out vec3 fragObjectNormal PER_VERTEX;
+#endif
+#ifdef WATER
+// Where it is on the water: from the object's origin, in metres along the world's axes.
+layout(location = 4) out vec3 fragWaterPlace PER_VERTEX;
 #endif
 #ifdef DEPTH_PREPASS
 layout(location = 2) out vec3 fragViewNormal PER_VERTEX;
@@ -203,6 +208,9 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 	    length(instance.model[0].xyz), length(instance.model[1].xyz), length(instance.model[2].xyz));
 	VERTEX_OUT(fragObjectPosition) = restPosition * scale;
 	VERTEX_OUT(fragObjectNormal) = restNormal;
+#endif
+#ifdef WATER
+	VERTEX_OUT(fragWaterPlace) = mat3(instance.model) * restPosition;
 #endif
 #ifdef PLANET
 	VERTEX_OUT(fragBodyDirection) = restPosition;

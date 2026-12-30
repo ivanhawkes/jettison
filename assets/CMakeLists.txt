@@ -92,6 +92,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/temporal.frag
 	shaders/temporal_depths.comp
 	shaders/unlit.frag
+	shaders/water.frag
 )
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/mesh_triplanar.vert DEFINES TRIPLANAR)
@@ -110,6 +111,9 @@ jettison_compile_shader_variant(jettison_assets
 # mesh.vert under the glass program's name, with GLASS.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/glass.vert DEFINES GLASS)
+# Water, which reads where it is on it (docs/rendering.md, "Water").
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/water.vert DEFINES WATER)
 # The sun's shadow pass: the mesh vertex stage alone, into a cascade.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/shadow_depth.vert DEFINES SHADOW_DEPTH)
@@ -199,7 +203,8 @@ jettison_compile_shader_variant(jettison_assets
 # Each lit program again with RAY_QUERY, under its name with _rays (Render::kRayVariantSuffix): the sun's
 # shadow by a ray, in place of the cascades' (docs/rendering.md, "Sun shadows"). A stage that hands on
 # nothing for the ray is the program's own.
-foreach(variant IN ITEMS "mesh_rays" "mesh_triplanar_rays TRIPLANAR" "ground_rays TRIPLANAR" "glass_rays GLASS")
+foreach(variant IN ITEMS "mesh_rays" "mesh_triplanar_rays TRIPLANAR" "ground_rays TRIPLANAR" "glass_rays GLASS"
+		"water_rays WATER")
 	separate_arguments(variant)
 	list(POP_FRONT variant program)
 	jettison_compile_shader_variant(jettison_assets
@@ -241,7 +246,7 @@ foreach(variant IN ITEMS "mesh_glossy" "mesh_triplanar_glossy TRIPLANAR")
 endforeach()
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/plant.vert OUTPUT shaders/plant_rays.vert DEFINES RAY_QUERY)
-foreach(program IN ITEMS glass picture planet particle particle_picture particle_ribbon plant)
+foreach(program IN ITEMS glass picture planet particle particle_picture particle_ribbon plant water)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_rays.frag DEFINES RAY_QUERY)
 endforeach()
@@ -285,7 +290,7 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/output.frag OUTPUT shaders/output_mean.frag DEFINES SHOWS_MEAN)
 # What may be transparent again with LENS_LAYER, under its name with _lens (Render::kLensVariantSuffix): the depth
 # depth of field counts it by (lens_layer.glsl).
-foreach(variant IN ITEMS "glass GLASS" "mesh")
+foreach(variant IN ITEMS "glass GLASS" "mesh" "water WATER")
 	separate_arguments(variant)
 	list(POP_FRONT variant program)
 	jettison_compile_shader_variant(jettison_assets

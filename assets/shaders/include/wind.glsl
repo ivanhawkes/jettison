@@ -22,6 +22,9 @@ const float kFlutter = 0.16f;
 
 const float kWindTurn = 6.2831853f;
 
+// How many seconds the slow turn takes, by which trees swing and water's waves go.
+const float kTreeTurn = 24.0f;
+
 // The field at one moment, xy: its place under the camera, in gusts, from nought to kWindCells; z: how far the
 // flutter is through its turn, from nought to one; w: the wind's speed in metres a second.
 struct Wind
