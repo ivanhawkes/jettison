@@ -37,4 +37,4 @@ A shutter's blur along what moves, and the flare of a bright light in a lens.
 - Off, no pass of either records anything, and the frame is not copied for them. The nine views of depth of field, particles, grades and the post bench did not move.
 - The marks were 0.35 ms for the blur with the whole frame moving and 0.15 for the flares, at 2560 x 1440 on the RTX 5060 Ti. Measured with other work on the machine: the flares 0.12, and **the blur 0.39, over its
   mark**, with 0.06 more for the frame's copy where nothing else has made it. It was 0.77 before the tiles were taken in two steps and the mix left out what nothing passes over.
-- **Owed:** the same timing on a quiet machine, 60 frames from 5.6 s and from 11 s of the sequence.
+- **On a quiet machine** (three runs, 60 frames each, a frame of 2.1 to 2.2 ms): the blur 0.39 with the whole frame moving, from 5.6 s, and 0.30 from 11 s; the flares 0.12. So the blur is over its mark by 0.04, and is taken so: it is drawn for a shot with a shutter, or for a player who turns it on.

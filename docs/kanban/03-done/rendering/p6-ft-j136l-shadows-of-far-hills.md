@@ -4,7 +4,7 @@ description: 'A low sun past the 2 km that rays reach'
 date: '2026-12-27'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-30'
     due: null
     dependencies:
         - p6-ft-j136g-ground-in-many-tiles
@@ -38,15 +38,12 @@ mixed and not their heights.
 - As the sun sinks the shadow comes over a place evenly. In the film the most pixels to change by a frame are 520, and 552 without these shadows.
 - No reference view it might have reached moved, of the 14 drawn.
 
-**The making of a part** takes some 0.1 ms of one core a frame while the sun moves, 3 ms for all of it at once, on a busy machine.
+**The making of a part** takes 0.07 ms of one core a frame while the sun moves, 0.17 at most, and all of it at once 2.6.
 
-## What remains
+**What it costs the card** at 2560 x 1440 on the RTX 5060 Ti, the ground sample at sunset, three runs of 300 frames in turn on a quiet machine: nothing. The frame is 2.30 ms with the far shadows and 2.40 without, the opaque pass 0.87 and 0.96, and
+the map's own pass 0.005. Why the frame is quicker was not looked into.
 
-- **What it costs the card**, which is not measured: both cards were kept for other work on 2026-12-30. Owed at 1440p on the RTX 5060 Ti, on a quiet machine: the opaque
-  pass of the ground sample at sunset, on terrain 8 km across, with the `relief` lines in its index and without them, by `--benchmark 300`, in turn. The CPU's share again, too, by the
-  case "Far hills benchmark" in Release (`--no-skip`).
-
-**Done when** at sunset a hill 5 km off shades the plain and a tower on it, with no line where the rays end, for 0.1
+**The exit criterion, met:** at sunset a hill 5 km off shades the plain and a tower on it, with no line where the rays end, for 0.1
 ms at most.
 
 ## Left out

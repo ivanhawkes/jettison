@@ -24,10 +24,6 @@ What the post chain still lacks.
 - The game UI and the dev tools under a mask. The output pass draws them without the scene's
   stencil; its own stencil is the UI's clip masks. Nothing asks for one yet, and the first screen
   that does sets which marks it reads and how.
-- Ambient occlusion's timings on the RTX 5060 Ti are owed, when that card is free: three runs each of the lounge, its plants, the ground sample and its wood, and of
-  the corridor and the ground sample with `--no-ray-tracing`, at 2560 x 1440 with `--benchmark 300`: as it is, with `--fine-occlusion` and with
-  `--no-ambient-occlusion`. The lounge and its plants were disturbed by other work there on 2026-12-30, and the rest had one good run or none. They go in
-  [the table](../../../rendering-effects.md#two-levels-of-ambient-occlusion).
 
 ## Done (2026-12-30)
 

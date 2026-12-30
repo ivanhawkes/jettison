@@ -638,18 +638,18 @@ By rays or by samples (J25). **Everyday** it is found for one pixel in each two 
 - **Nothing is kept from frame to frame,** so nothing trails behind what moves, and a still camera's image is still.
 - **What it loses** is detail finer than some four pixels: a groove a pixel wide in a panel is fainter.
 
-Occlusion's passes and the whole frame, in ms at 2560 x 1440 in Release, everyday against fine (2026-12-30). On the RTX 5070 Ti they are medians of three runs of 300 frames; on the 5060 Ti the corridor by rays is too, and the rest are one run each, so rough.
+Occlusion's passes and the whole frame, in ms at 2560 x 1440 in Release, everyday against fine (2026-12-30). Medians of three runs of 300 frames, on a quiet machine for the RTX 5060 Ti. All of its but the corridor by rays are of a later build, with the probes filled in two steps and the shadows of far hills.
 The rooms are `scene/two-rooms.yaml`.
 
 | View | 5070 Ti: occlusion | Frame | Frame without | 5060 Ti: occlusion | Frame | Frame without |
 | --- | --- | --- | --- | --- | --- | --- |
 | The corridor, by rays | 0.52, fine 1.65 | 3.42, fine 4.55 | 2.92 | 0.98, fine 3.24 | 6.29, fine 8.56 | 5.34 |
-| The lounge, by rays | 0.30, fine 0.80 | 7.51, fine 8.01 | 7.21 | | | |
-| The lounge's plants, by rays | 0.37, fine 1.04 | 6.61, fine 7.31 | 6.28 | | | |
-| The ground sample, by rays | 0.22, fine 0.62 | 2.46, fine 2.86 | 2.23 | 0.43, fine 1.24 | 4.23, fine 5.05 | 3.79 |
-| Its wood | 0.26, fine 0.61 | 3.88, fine 4.24 | 3.61 | 0.46, fine 1.04 | 6.69, fine 7.28 | 6.20 |
-| The corridor, no ray tracing | 0.26, fine 0.59 | 2.12, fine 2.46 | 1.88 | 0.44, fine 0.97 | 3.79, fine 4.34 | 3.37 |
-| The ground sample, no ray tracing | 0.18, fine 0.44 | 2.76, fine 3.02 | 2.57 | | | |
+| The lounge, by rays | 0.30, fine 0.80 | 7.51, fine 8.01 | 7.21 | 0.56, fine 1.57 | 14.47, fine 15.47 | 13.90 |
+| The lounge's plants, by rays | 0.37, fine 1.04 | 6.61, fine 7.31 | 6.28 | 0.69, fine 2.00 | 12.90, fine 14.29 | 12.18 |
+| The ground sample, by rays | 0.22, fine 0.62 | 2.46, fine 2.86 | 2.23 | 0.43, fine 1.24 | 4.24, fine 5.05 | 3.79 |
+| Its wood | 0.26, fine 0.61 | 3.88, fine 4.24 | 3.61 | 0.45, fine 1.03 | 6.68, fine 7.23 | 6.20 |
+| The corridor, no ray tracing | 0.26, fine 0.59 | 2.12, fine 2.46 | 1.88 | 0.44, fine 0.96 | 3.80, fine 4.33 | 3.38 |
+| The ground sample, no ray tracing | 0.18, fine 0.44 | 2.76, fine 3.02 | 2.57 | 0.32, fine 0.74 | 4.91, fine 5.33 | 4.58 |
 
 Of 255 levels, a still frame of the rooms is 0.3 to 0.8 off the fine one in the mean, and one pixel in twenty thousand at most is over 24 off. As the camera moves, a frame changes from the last no more than a fine one does.
 

@@ -28,7 +28,7 @@ With headphones on, a voice behind is behind.
 - **[A head that fits](../../../audio.md#a-head-that-fits)**: four heads, the dummy and three people small, middle and large, 122 KB each, from the University of York's SADIE II, Apache 2.0 ([terms](../../../../assets/audio/ears/ears-Apache-2.0.txt), `scripts/make-ears.py`); a head's size, which is the time between the ears; and its shadow, how much quieter the far one is. `headphones head small`, `size 95` and `shadow 110` in the console, each kept.
 - **The walls' first reflections come to each ear by itself**, of all eight sounds, by when and how loud in three bands it hears the wall's side. The studies find these worth most for a sound outside the head, and then the time between the ears; whose ears they are is disputed ([sources](../../../environmental-audio.md#hull-helmet-and-headphones)).
 - **In the [sound lab](../../../sample-game.md#the-sound-lab)**: P, G for a sound that goes round you or stands to a side, J for what it plays; and on the panel the heads, the two numbers and a button for each place, all part of A and B.
-- **What it costs**, roughly, on a busy machine, for 10 ms of mix and 40 sounds, the least of 3,000: 229 µs still and 304 to 490 over six runs turning at every mix, where speakers take 29; in a room with eight sounds' reflections 311 and 381 to 574, where speakers take 93. With the machine busier still, that last was up to 638. The reflections by the ears are some 20 of it.
+- **What it costs** for 10 ms of mix and 40 sounds, the least of 3,000, three runs on a quiet machine: 229 µs still and 296 to 306 turning at every mix, where speakers take 29; in a room with eight sounds' reflections 310 and 374 to 382, where speakers take 93. On a busy one that last was up to 638. The reflections by the ears are some 20 of it.
 
 **After the user's second try** (2026-12-30, with the above): "The audio positioning was vastly improved. It was probably good enough, though only thorough testing and knowing what I am doing would tell us that for sure."
 
@@ -43,9 +43,8 @@ With headphones on, a voice behind is behind.
 ## What remains
 
 - **By ear, five minutes, with headphones on**: `scripts/sound-lab.sh`, 2 for the hall, stand in its middle, P, Tab, then the five steps of [the guide](../../../tuning-rooms.md#headphones): round, left and right for the size, the shadow, whose head, and X against B. What it is left on is kept. If one head or size is plainly better, it could be the default.
-- **The time on a quiet machine:** `jettison_audio_tests -ns -tc="Headphones benchmark*"`, in Release. In a room and turning at every mix, 29 degrees in a tenth of a second, it is near the mark on a busy one, and was once over it.
 
-**Done when** forty sounds take under 0.6 ms, and off changes no bit of the mix. By ear: the user points to a voice behind, and to one at the side.
+**Done when** forty sounds take under 0.6 ms, as they do, and off changes no bit of the mix. By ear: the user points to a voice behind, and to one at the side.
 
 ## Why
 
