@@ -495,6 +495,11 @@ class Model
 	// (FromGltf), so a pose of fewer is not its rig's.
 	std::size_t m_skinJoints{0};
 
+	// Of those, the last: one for each vertex of a garment that is simulated (Geometry::Garment); and
+	// how far any of them may hang from where the skin has it, which its draws' bounds are widened by.
+	std::size_t m_clothJoints{0};
+	float m_clothReach{0.0f};
+
 	// Its mesh's morph targets, and each one's longest position delta, which a morphed draw's bounds
 	// are widened by at its weight (MorphedRadius); where the deltas are on the device, in its stream
 	// buffer, 0 for a model with none.

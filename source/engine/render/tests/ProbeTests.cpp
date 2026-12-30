@@ -8,11 +8,15 @@
 
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
 
 #include "Stage.h"
+#include <jettison/animation/Components.h>
+#include <jettison/animation/Rig.h>
+#include <jettison/animation/RigLoader.h>
 #include <jettison/render/Probes.h>
 
 using doctest::Approx;
@@ -630,6 +634,47 @@ TEST_CASE("Probes: a lamp put out darkens its room within half a second, and the
 		CHECK(traced() == 0);
 		CHECK(std::abs(ceiling() - Render::Channel(lit, 160, 25, 1)) <= 1);
 	}
+}
+
+
+TEST_CASE("Probes: a coat that sways wakes no room at rest, and who wears it does by moving")
+{
+	Room room;
+	if (!room.pRenderer)
+		return;
+	room.files.AddMount({"content", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	Animation::RegisterRigLoader(room.resources);
+	const std::string coat{"models/person-in-coat.glb"};
+	const auto handle = room.resources.Load<Animation::Rig>(coat);
+	room.worker.WaitIdle();
+	room.resources.Update();
+	const Animation::Rig *pRig = room.resources.TryGet(handle);
+	REQUIRE(pRig != nullptr);
+	entt::registry &registry = room.scene.Registry();
+	const entt::entity wearer = registry.create();
+	registry.emplace<Scene::WorldTransformComponent>(wearer).matrix =
+	    glm::translate(glm::dmat4{1.0}, {-1.0, -1.5, -1.0});
+	registry.emplace<Scene::MeshComponent>(wearer).model = coat;
+	auto &skeleton = registry.emplace<Animation::SkeletonComponent>(wearer);
+	pRig->EvaluatePose("", 0.0f, skeleton.meshes);
+	const Animation::RigGarment &garment = pRig->garments.at(0);
+	std::vector<glm::mat4> &joints = skeleton.meshes.at(garment.mesh).jointMatrices;
+	const std::size_t cloth = garment.shape.vertices.size();
+	joints.resize(joints.size() + cloth, glm::mat4{1.0f});
+
+	room.Volume({0.0, 0.0, 0.0}, {2.0, 1.5, 2.0});
+	room.Frames(Room::kLoaded);
+	room.Fill();
+	room.Frames(3);
+	const auto traced = [&] { return room.pRenderer->GetFrameStats().probesTraced; };
+	REQUIRE(traced() == 0);
+	for (std::size_t joint = joints.size() - cloth; joint < joints.size(); ++joint)
+		joints[joint][3].z += 0.3f;
+	room.Frames(3);
+	CHECK(traced() == 0);
+	joints.front()[3].z += 0.3f;
+	room.Frames(3);
+	CHECK(traced() > 0);
 }
 
 

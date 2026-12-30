@@ -286,7 +286,12 @@ std::unique_ptr<Model> Model::FromGltf(
 	auto pModel = std::make_unique<Model>();
 	pModel->m_name = name;
 	const Geometry::Garment *pGarment = file.GarmentOf(meshIndex);
-	pModel->m_skinJoints = skinJoints + (pGarment != nullptr ? pGarment->vertices.size() : 0);
+	if (pGarment != nullptr)
+	{
+		pModel->m_clothJoints = pGarment->vertices.size();
+		pModel->m_clothReach = pGarment->mark.reach;
+	}
+	pModel->m_skinJoints = skinJoints + pModel->m_clothJoints;
 	pModel->ReadGltf(file, meshIndex, skinJoints);
 	return pModel;
 }

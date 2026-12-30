@@ -149,12 +149,14 @@ std::optional<SceneDrawCommand> MakeDraw(
 	if (!(scale > 0.0))
 		return std::nullopt;
 
-	// A morphed draw's vertices leave its model's bounds by as much as its weights take them.
+	// A morphed draw's vertices leave its model's bounds by as much as its weights take them, and cloth
+	// by as far as it may hang from its skin.
 	const bool morphed =
 	    pose != nullptr && pose->weights.size() == model.m_targetCount &&
 	    std::ranges::any_of(pose->weights, [](float weight) { return weight != 0.0f; });
 	const double radius =
-	    morphed ? double{MorphedRadius(model, pose->weights)} : double{model.m_bounds.radius};
+	    (morphed ? double{MorphedRadius(model, pose->weights)} : double{model.m_bounds.radius}) +
+	    double{model.m_clothReach};
 
 	// The draw's own transform is ToRenderSpace's, which the large-world test measures.
 	SceneDrawCommand draw{

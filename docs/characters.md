@@ -961,8 +961,9 @@ the skin has it, a leg already through the cloth stays through it: 7 cm deep for
 was put somewhere else, and takes the garment along as it hangs.
 
 **Drawn** it is skinned like any mesh. Each simulated vertex is one more joint after the skin's own, and the mesh's free vertices
-are bound to theirs alone, so the depth, the shadows, the rays and the motion vectors have it with no pass of its own. A model with
-no garment costs a flag read.
+are bound to theirs alone, so the depth, the shadows, the rays and the motion vectors have it with no pass of its own. A draw of one
+is bounded with its whole reach about it, and its sway wakes no [probe](rendering.md#probes-follow), which the wearer's bones do. A model
+with no garment costs a flag read.
 
 What it does not do yet:
 

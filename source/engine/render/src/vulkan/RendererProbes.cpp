@@ -121,8 +121,11 @@ void Renderer::WatchProbes(
 		if (draw.pose == nullptr)
 			continue;
 
-		// Its joints, each by where it takes the model's middle. A face's shapes are too small to tell.
-		for (std::size_t joint = 0; joint < draw.pose->jointMatrices.size(); ++joint)
+		// Its joints, each by where it takes the model's middle. A face's shapes are too small to tell,
+		// and what hangs free of a garment, a joint a vertex, is never quite still: the skin's tell of
+		// it.
+		const std::size_t cloth = std::min(draw.model->m_clothJoints, draw.pose->jointMatrices.size());
+		for (std::size_t joint = 0; joint < draw.pose->jointMatrices.size() - cloth; ++joint)
 		{
 			const glm::vec4 middle =
 			    draw.pose->jointMatrices[joint] * glm::vec4{draw.model->m_bounds.center, 1.0f};

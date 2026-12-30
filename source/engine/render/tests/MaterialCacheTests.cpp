@@ -22,6 +22,8 @@
 
 #include <glm/glm.hpp>
 
+#include <jettison/animation/Components.h>
+#include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/File.h>
 #include <jettison/geometry/Opacity.h>
@@ -1869,6 +1871,71 @@ TEST_CASE("CollectDraws: a stand-in and what it stands for change places, once a
 	for (const entt::entity gone : {under, tile, missing})
 		scene.destroy(gone);
 	CHECK(collect(1.0f) == Dithers{{apart, whole}, {standIn, whole}});
+}
+
+
+TEST_CASE(
+    "CollectDraws: a garment's draw is bounded with all its cloth may reach, and no other's is widened")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	Animation::RegisterRigLoader(manager);
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	materials.RegisterLoaders();
+	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+	cache.Init(false);
+	Jobs::WorkerPool workers{2};
+
+	const std::string coat{"models/person-in-coat.glb"};
+	const auto handle = manager.Load<Animation::Rig>(coat);
+	worker.WaitIdle();
+	manager.Update();
+	const Animation::Rig *pRig = manager.TryGet(handle);
+	REQUIRE(pRig != nullptr);
+	entt::registry scene;
+	scene.storage<Scene::HiddenComponent>();
+	const entt::entity wearer = scene.create();
+	scene.emplace<Scene::WorldTransformComponent>(wearer);
+	scene.emplace<Scene::MeshComponent>(wearer).model = coat;
+	auto &skeleton = scene.emplace<Animation::SkeletonComponent>(wearer);
+	pRig->EvaluatePose("", 0.0f, skeleton.meshes);
+	DrawCollection collection;
+	for (std::uint64_t frame = 1; frame < 4; ++frame)
+	{
+		device.context->Finish();
+		cache.BeginFrame(frame, 0);
+		worker.WaitIdle();
+		manager.Update();
+		CollectDraws(scene, glm::dvec3{0.0}, {}, 1.0f, cache, workers, collection);
+	}
+	REQUIRE(collection.draws.size() == 2);
+	std::size_t garments = 0;
+	for (const SceneDrawCommand &draw : collection.draws)
+	{
+		if (draw.model->m_clothJoints == 0)
+		{
+			CHECK(draw.bounds.radius == doctest::Approx(draw.model->m_bounds.radius));
+			continue;
+		}
+		++garments;
+		const float reach = pRig->garments.at(0).shape.mark.reach;
+		for (const Geometry::GarmentVertex &vertex : pRig->garments.at(0).shape.vertices)
+			CHECK(
+			    glm::distance(glm::dvec3{vertex.position}, draw.bounds.centre) +
+			        double{vertex.free * reach} <=
+			    draw.bounds.radius + 1e-6);
+	}
+	CHECK(garments == 1);
 }
 
 
