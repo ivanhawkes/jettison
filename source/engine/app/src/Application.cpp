@@ -705,17 +705,20 @@ Application::Application(
 	    });
 	m_console.RegisterCommand(
 	    "at",
-	    "Says which entity's body is at a point of the window, from its top left, which is a picture's "
-	    "pixel where the two are of one size; what is drawn and has no body is not seen: at <x> <y>",
+	    "Says which entity's body is at a point of the window, from its top left, or at a pixel of a "
+	    "screenshot brought down to that width; what is drawn and has no body is not seen: at <x> <y> "
+	    "[width]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
-		    if (arguments.size() != 2)
-			    throw std::invalid_argument{"takes how far across and how far down"};
+		    if (arguments.size() != 2 && arguments.size() != 3)
+			    throw std::invalid_argument{"takes how far across and how far down, and a width"};
 		    const std::optional<double> across = Core::ParseNumber<double>(arguments[0]);
 		    const std::optional<double> down = Core::ParseNumber<double>(arguments[1]);
-		    if (!across || !down)
-			    throw std::invalid_argument{"takes two numbers"};
-		    console.Print(WhatIsAt({*across, *down}));
+		    const std::uint32_t width =
+		        arguments.size() == 3 ? Core::ParseNumber<std::uint32_t>(arguments[2]).value_or(0) : 0;
+		    if (!across || !down || (arguments.size() == 3 && width == 0))
+			    throw std::invalid_argument{"takes numbers, and a width of a pixel or more"};
+		    console.Print(WhatIsAt({*across, *down}, width));
 	    });
 	m_console.RegisterCommand(
 	    "screenshot",
@@ -4188,11 +4191,26 @@ std::optional<Physics::CastHit> Application::CastThrough(const glm::dvec2 &point
 }
 
 
-std::string Application::WhatIsAt(const glm::dvec2 &point) const
+std::string Application::WhatIsAt(glm::dvec2 point, std::uint32_t pictureWidth)
 {
+	int width = 0;
+	int height = 0;
+	glfwGetWindowSize(m_pRenderer->GetGLFWWindow(), &width, &height);
+	if (pictureWidth != 0)
+		point *= static_cast<double>(width) / std::min(pictureWidth, m_pRenderer->FrameWidth());
+	if (!(point.x >= 0.0 && point.x < width && point.y >= 0.0 && point.y < height))
+		throw std::invalid_argument{"the point is outside the window"};
 	const std::optional<Physics::CastHit> hit = CastThrough(point);
-	return hit ? std::format("{}, {:.1f} m away", Describe(hit->entity), hit->distance)
-	           : "Nothing that has a body";
+	if (!hit)
+		return "Nothing that has a body";
+	std::string name = Describe(hit->entity);
+
+	// Its shape's name says more than a number does, of what the game names nothing.
+	const entt::registry &world = World().Registry();
+	if (!m_pGame->Describe(hit->entity) && world.valid(hit->entity))
+		if (const auto *pBody = world.try_get<Physics::Body>(hit->entity))
+			name += std::format(" ({})", pBody->shape);
+	return std::format("{}, {:.1f} m away", name, hit->distance);
 }
 
 

@@ -44,7 +44,7 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
   is to be checked there. The app suite's `Pad device` cases make their gamepad with `/dev/uinput`.
 - **The way in to a running game** (`app/src/ConsoleSocket.cpp`, development builds only): a Unix socket whose mode is set by `fchmod` before
   `bind`, which only Linux carries to the file, and whose caller's user is asked by `SO_PEERCRED`. Windows has Unix sockets and neither of
-  these; a named pipe with its owner's security descriptor is the like. `scripts/console.py` and `ConsoleSocketTests.cpp` go with it.
+  these; a named pipe with its owner's security descriptor is the like. `scripts/console.py`, `scripts/model_server.py` and `ConsoleSocketTests.cpp` go with it.
 - **MIDI** (`input/src/MidiClient.cpp`, `MidiSequencer.cpp`, `MidiSender.cpp`): the kernel's sequencer by its own header, and an `eventfd`. `Midi.h` and `MidiOutput.h` above them are portable. Windows has
   WinMM and Windows MIDI Services, or libremidi over them. Sending wants a queue that sends by itself and gives back what has not gone, which Windows MIDI Services is to be looked at for. The input suite's cases that plug an instrument in make it with the sequencer, and say so and check nothing where there is none.
 - **JACK** (`audio/src/JackClient.cpp`): `libjack.so.0` by `dlopen`. JACK is there for Windows too, as `libjack64.dll`, but few machines have it, so live input there wants WASAPI's own.

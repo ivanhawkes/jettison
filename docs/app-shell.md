@@ -332,8 +332,9 @@ scripts/console.py ~/.local/state/jettison/console.sock "at 480 330"   # the rov
 ```
 
 A line runs at the start of a frame, whatever the frame, so a run that is to be the same every time takes its lines by `--run`.
-One the console refuses is told to its sender and does not fail the run. `at <x> <y>` names the entity whose body is at a point of the
-window, by the same cast as a click; what is drawn and has no body is not seen, and the body behind it is told.
+One the console refuses is told to its sender and does not fail the run. `at <x> <y> [width]` names the entity whose body is at a point of
+the window, by the same cast as a click, or at a pixel of a `screenshot` brought down to that width. What is drawn and has no body is not
+seen, and the body behind it is told. One that the game has no name for is told by its number and its shape's name: `Entity 0xc (post)`.
 
 A console line can write files, so who may send one is held by:
 
@@ -409,6 +410,29 @@ console.log 56                       {"next": 61, "dropped": 0, "lines": [{"numb
   mouse reaches it.
 - **The log is told from a line on,** by the number that the answer before gave as `next`. `dropped` is how many of the console's lines
   since then it keeps no more, of its last 2,000: the log's and what commands printed, which has numbers too and is not told.
+
+### The engine's own server
+
+`scripts/mcp_server.py [sample or socket]` is that script for the engine's own programs, and for any game that listens: for an agent at
+work on the engine, and an example for a game's own. `ground`, which it is with no argument, `render_test` and `sound-lab` are found by
+name; those of one state directory share a name, and the second of them to run has the socket its log gives. Claude Code is given it by
+one line, from a shell that has `python3`:
+
+```bash
+claude mcp add --transport stdio jettison -- "$PWD/scripts/mcp_server.py" ground
+```
+
+| Tool | What it does |
+| --- | --- |
+| `tell` | The three that tell, above: now, a document's elements, or the log from a line on |
+| `press` | `ui.press`. It alone can change a setting, save, load, delete or quit, by a button that does, and its description says so |
+| `show_screen` | The picture |
+| `look` | `orbit`, which a scene with no orbit camera refuses, as the samples' own scenes do: `render_test`'s have one |
+| `at` | What is at a point of that picture, and how far off |
+| `command` | One of a list that only shows something or changes the view, for the run: `document`, `view`, `layer`, `bodies`, `navigation`, `exposure`, `sequence`, `animation`, `hash` |
+
+A picture taken as a scene starts may lack what is still loading, which the log warns of. The suite holds every line it may send to the
+commands that `app` registers.
 
 ### Keys
 

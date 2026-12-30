@@ -152,7 +152,8 @@ class Server:
         except Refused as refusal:
             content, failed = str(refusal), True
         if isinstance(content, str):
-            content = {"type": "text", "text": content}
+            # Many a command prints nothing, and a model's client may refuse a text with nothing in it.
+            content = {"type": "text", "text": content or "Done."}
         return {"content": [content], "isError": failed}
 
     def listed(self):
@@ -233,10 +234,10 @@ def default_socket(name):
     return os.path.join(state, name, "console.sock")
 
 
-def main(name, instructions, tools, start):
-    """Serves the client that started the script, by its standard streams. The script's one argument is a socket, for
-    a game whose log names another."""
-    path = sys.argv[1] if len(sys.argv) > 1 else default_socket(name)
+def main(name, instructions, tools, start, path=None):
+    """Serves the client that started the script, by its standard streams. Where the script gives no path, its one
+    argument is a socket, for a game whose log names another."""
+    path = path or (sys.argv[1] if len(sys.argv) > 1 else default_socket(name))
     server = Server(Game(path, start), name, instructions, tools)
     for line in sys.stdin:
         if line.strip() and (answer := server.answer(line)) is not None:

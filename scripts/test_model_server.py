@@ -53,11 +53,12 @@ model_server.main("small", "Instructions.", {{"show_screen": model_server.SHOW_S
 
 
 class PretendGame(threading.Thread):
-    """Keeps each line it is sent, and knows no place 9."""
+    """Keeps each line it is sent, and knows no place 9. What it is to print for a line is given with its end."""
 
-    def __init__(self, path):
+    def __init__(self, path, answers=None):
         super().__init__(daemon=True)
         self.lines = []
+        self.answers = answers or {}
         self.listener = socket.socket(socket.AF_UNIX)
         self.listener.bind(path)
         self.listener.listen()
@@ -71,7 +72,7 @@ class PretendGame(threading.Thread):
             with caller:
                 line = caller.recv(4096).decode().removesuffix("\n")
                 self.lines.append(line)
-                answer = "ok\n"
+                answer = "ok\n" + self.answers.get(line, "")
                 if line == 'tell "now"':
                     answer += '{"older": 1}\na line of the log\n{"now": 2}\nanother\n'
                 elif line.startswith("screenshot"):
@@ -159,7 +160,7 @@ def test_the_last_json_is_told_and_not_the_log(server):
 
 
 def test_a_tool_is_its_console_lines_with_what_was_left_out(server, game):
-    assert not call(server, "go", {"place": 2})[0]
+    assert call(server, "go", {"place": 2}) == (False, {"type": "text", "text": "Done."})
     assert game.lines == ['face "2"', 'go "1.5"']
 
 

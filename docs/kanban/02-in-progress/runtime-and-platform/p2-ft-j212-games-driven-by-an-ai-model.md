@@ -49,8 +49,37 @@ Proposed, each step of use alone.
 1. **Done, 2026-12-30: the server's shared part** is `scripts/model_server.py`, with its suite, and [what a game's script gives it](../../../app-shell.md#a-model-at-a-game). Beside what Oddkind's had it takes numbers and yes or no as arguments, tells a game that ended from one that is not there, and is not ended by a call that is malformed. **Tried on Oddkind's:** its script rewritten over this is 102 lines for 295, passes its own suite, and answers the listing of tools, both ways of opening, a refusal and an error with the same JSON as before. That is not in Oddkind yet: it needs a pin with this in it. **And on a real game,** the ground sample drawn in software with `--listen`: its picture came (480 x 270, 180 KB), `at` named the ground and how far off it was, a line it refused came back with the reason, and `quit`, which was not listed, was never sent. No model has worked it yet: that is step 4's.
 2. **Done, 2026-12-30: JSON from reflection.** `Serialise::ToJson` writes any value registered with `Reflect` as [JSON on one line](../../../persistence.md#describing-a-type). It has every field registered, saved or not, since a game's screens show those that are not saved too; an optional that is empty is left out, as `now` in Oddkind leaves out the bar when nothing plays. Oddkind's `Json.h` can go, its reports becoming structs, once its pin has this.
 3. **Done, 2026-12-30: what every game can tell** is [four commands of the shell's](../../../app-shell.md#what-every-game-can-tell): `app.now`, `ui.elements`, `ui.press` and `console.log`. Decided: an element with no id is named by the way to it from the nearest that has one, so the third row's button is pressed by its place; a press that would do nothing is refused, as silence is no use to a model; and the engine's new commands carry their module's name before a dot, since `camera` stopped Manifest at its start. **Tried on the ground sample,** drawn in software with `--listen`: its settings panel is 94 elements in 9 KB, a palette was chosen by a press and told as chosen, a setting the run could not have was refused as disabled, and a save written was found in the saves panel. Not done: typing into a field, moving a slider, and knowing that a panel covers another. Manifest's `press` and `read` stay until its pin has this.
-4. **The engine's own server** over those, for the samples and for an agent at work on the engine: `tell`, `show_screen`, the camera, and what is `at` a pixel.
+4. **Done, 2026-12-30: the engine's own server** is [`scripts/mcp_server.py`](../../../app-shell.md#the-engines-own-server), six tools over those, for the samples and for an agent at work on the engine. Decided: a point is one of the picture that the model was shown, so `at` takes that picture's width and the shell scales it; a body that the game names nothing for is told by its shape's name too, as `Entity 0xc` is no answer; and a tool that has nothing to say says *Done.* **Tried whole,** below.
 5. **Done, 2026-12-30: a smaller picture.** `screenshot <file> [width]` brings the frame down to a width, each pixel the mean in linear light of what it covers, and `model_server.py` asks for 1280. Measured on the ground sample as lavapipe draws it, in MB of PNG: 2.6 at 1920 x 1080 and 4.5 at 2560 x 1440, a third more again as a client is sent it, and 1.2 from either at 1280 wide, with the settings panel's 15 pixel text still read from the larger. Written in 0.25 s in a debug build for the whole one's 0.7. The cook's own filter only halves, and stb's resizer has left the version pinned, so it is twenty lines beside that filter.
+
+### The trial
+
+The ground sample drawn in software with `--listen`, its window 1920 x 1080, and the script started and spoken to by its streams as a client does, by a program and not a model:
+
+```
+initialize                        -> 2025-11-25, and the instructions
+tools/list                        -> tell, press, show_screen, look, at, command: 3.5 KB
+tell now                          -> {"scene": "scene/main.yaml", "step": 130, "paused": false, "documents": []}
+show_screen                       -> a picture, 1280 x 720, 1.2 MB: the rover from behind, a row of posts, a tower and a hall
+at 640 450                        -> the rover, 8.2 m away
+at 640 300                        -> the ground, 35.1 m away
+at 802 336                        -> Entity 0xc (post), 19.8 m away
+at 440 205                        -> Entity 0x2e (tower), 198.2 m away
+at 818 230                        -> Entity 0x2f (hall), 200.4 m away
+at 1300 300                       -> refused: the point is outside the window
+look 0.6 -0.25 14                 -> refused: the scene has no orbit camera
+command quit                      -> refused by the script, and never sent
+command document ui/settings.rml  -> Done.
+press latte                       -> {"name": "latte", "kind": "button", "text": "Latte", "enabled": true}, and told as chosen after
+```
+
+The posts were told by their shape in a second run, once the shell did so, its window 2560 x 1440 and the points the same. In `render_test`'s `targets` scene `look 0.9 -0.3 2 ball` brought the ball to the middle of the next picture. The first picture, 20 seconds after it began to listen, had no ground in it yet: software drawing was still loading it, and the log said so.
+
+## What is left
+
+- **A model in Claude Code has not been asked yet,** which is the first half of *Done when*. The user adds the server by the line in the docs, or not.
+- **Oddkind's server over the engine's part** waits for its pin to have this, with Manifest's L136 and Lexagon's X22.
+- [For every player](#for-every-player) is not begun.
 
 ## What was learned
 

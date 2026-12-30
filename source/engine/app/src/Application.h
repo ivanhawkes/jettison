@@ -462,8 +462,9 @@ class Application final : private Shell
 	// in the frame the game picks in: nothing where it picks in none, or meets nothing.
 	std::optional<Physics::CastHit> CastThrough(const glm::dvec2 &point) const;
 
-	// What is at a point of the window, in words: the console's at.
-	std::string WhatIsAt(const glm::dvec2 &point) const;
+	// What is at a point of the window, or of a screenshot of it brought down to a width that is not 0,
+	// in words: the console's at. Throws std::invalid_argument for one outside.
+	std::string WhatIsAt(glm::dvec2 point, std::uint32_t pictureWidth);
 
 	// What the cursor is over, each frame, for its outline.
 	void Hover();
