@@ -27,6 +27,17 @@ namespace Jettison::Render
 {
 class Model;
 
+// Which of a model's surface a structure holds: what a ray is stopped by wherever it is met; what is
+// cut out, whose texture a ray that meets it asks (rays.glsl), where the device takes one of the first
+// itself; and its panes, what is drawn transparent, which a light's ray alone meets and takes its
+// colour from.
+enum class RayPart : std::uint8_t
+{
+	Whole,
+	CutOut,
+	Pane,
+};
+
 // What a bottom-level structure is built of: some of a model's primitives at one of its levels, by
 // their places in it, in order (Model::MaterialPrimitive), a geometry each.
 struct StructureSource
@@ -34,10 +45,7 @@ struct StructureSource
 	const Model *model{nullptr};
 	std::uint32_t lod{0};
 	std::vector<std::uint32_t> places;
-
-	// They are all cut out: a ray that meets one asks its texture (rays.glsl), where the device takes
-	// one of a source that is not itself.
-	bool cutOut{false};
+	RayPart part{RayPart::Whole};
 
 	// By place, whether the model's bake of it answers for its texture where it can (Model::m_opacity);
 	// empty for none.
@@ -59,13 +67,12 @@ struct TracedInstance
 	// Its back faces are hit by a ray that culls them, as a double-sided material's are drawn.
 	bool bothFaces{false};
 
-	// Its source is cut out (StructureSource::cutOut), which rays.glsl masks it by, and where its
-	// geometries start among those of its draw's instances.
-	bool cutOut{false};
+	// Its source's part, which rays.glsl masks it by, and where its geometries start among those of its
+	// draw's instances.
+	RayPart part{RayPart::Whole};
 	std::uint32_t firstGeometry{0};
 
-	// Every other ray of ambient occlusion's passes it by, where it is not cut out (rays.glsl's
-	// kButPlants).
+	// Every other ray of ambient occlusion's passes it by, where it is whole (rays.glsl's kButPlants).
 	bool passedBy{false};
 
 	// A deformed draw's own: its key across frames (a draw's entity and part), and its vertices as the
@@ -199,7 +206,7 @@ class AccelerationStructures
 		std::uint64_t serial{0};
 		std::uint32_t lod{0};
 		std::vector<std::uint32_t> places;
-		bool cutOut{false};
+		RayPart part{RayPart::Whole};
 		std::vector<bool> micromaps;
 
 		friend auto operator<=>(const SourceKey &, const SourceKey &) = default;
@@ -306,8 +313,8 @@ class AccelerationStructures
 	};
 	std::deque<Compacting> m_compacting;
 
-	// By the draw's key, and whether it is its cut-out part.
-	std::map<std::pair<std::uint64_t, bool>, Deformed> m_deformed;
+	// By the draw's key, and which part of it.
+	std::map<std::pair<std::uint64_t, RayPart>, Deformed> m_deformed;
 
 	// By the model's serial and the primitive, for as long as a structure has it.
 	std::map<std::pair<std::uint64_t, std::uint32_t>, std::weak_ptr<const Micromap>> m_micromaps;

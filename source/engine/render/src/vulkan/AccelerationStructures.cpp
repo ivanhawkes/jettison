@@ -32,14 +32,16 @@ constexpr VkBuildAccelerationStructureFlagsKHR kTopFlags =
 // What the specification has the array of instances aligned to.
 constexpr VkDeviceSize kInstanceAlignment = 16;
 
-// An instance's mask, and the lowest bit of its record's offset, by which a hit is known to be cut out
-// (rays.glsl): a ray that only what is whole stops cannot tell by its flags, since a micromap has the
-// most of a cut-out opaque.
+// An instance's mask, and the lowest bits of its record's offset, by which a hit is known to be cut out
+// or a pane's (rays.glsl): a ray that only what is whole stops cannot tell by its flags, since a
+// micromap has the most of a cut-out opaque.
 constexpr std::uint32_t kWholeInstance = 1;
 constexpr std::uint32_t kCutOutInstance = 2;
 constexpr std::uint32_t kPassedByInstance = 4;
+constexpr std::uint32_t kPaneInstance = 8;
 constexpr std::uint32_t kCutOutRecord = 1;
-constexpr std::uint32_t kRecordGeometryShift = 1;
+constexpr std::uint32_t kPaneRecord = 2;
+constexpr std::uint32_t kRecordGeometryShift = 2;
 
 constexpr std::size_t kTriangle = 3;
 
@@ -132,6 +134,42 @@ std::uint32_t PrimitiveOf(const StructureSource &source, std::size_t place)
 {
 	return source.model->m_lods.at(source.lod).firstPrimitive + source.places.at(place);
 }
+
+std::uint32_t MaskOf(const TracedInstance &instance)
+{
+	switch (instance.part)
+	{
+		case RayPart::CutOut: return kCutOutInstance;
+		case RayPart::Pane: return kPaneInstance;
+		case RayPart::Whole: break;
+	}
+	return instance.passedBy ? kPassedByInstance : kWholeInstance;
+}
+
+
+std::uint32_t RecordOf(RayPart part)
+{
+	switch (part)
+	{
+		case RayPart::CutOut: return kCutOutRecord;
+		case RayPart::Pane: return kPaneRecord;
+		case RayPart::Whole: break;
+	}
+	return 0;
+}
+
+
+// A pane is counted by how often it is met, so the device is to say so once.
+VkGeometryFlagsKHR GeometryFlags(RayPart part)
+{
+	switch (part)
+	{
+		case RayPart::CutOut: return 0;
+		case RayPart::Pane: return VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
+		case RayPart::Whole: break;
+	}
+	return VK_GEOMETRY_OPAQUE_BIT_KHR;
+}
 } // namespace
 
 
@@ -150,11 +188,9 @@ void WriteStructureInstances(
 			for (glm::length_t column = 0; column < 4; ++column)
 				traced.transform.matrix[row][column] = instance.transform[column][row];
 		traced.instanceCustomIndex = instance.draw & (kMaxTracedDraws - 1);
-		traced.mask = instance.cutOut     ? kCutOutInstance
-		              : instance.passedBy ? kPassedByInstance
-		                                  : kWholeInstance;
+		traced.mask = MaskOf(instance);
 		traced.instanceShaderBindingTableRecordOffset =
-		    (instance.firstGeometry << kRecordGeometryShift) | (instance.cutOut ? kCutOutRecord : 0);
+		    (instance.firstGeometry << kRecordGeometryShift) | RecordOf(instance.part);
 		if (instance.bothFaces)
 			traced.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
 		traced.accelerationStructureReference = structures[instance.source];
@@ -181,7 +217,7 @@ void AccelerationStructures::BeginFrame(std::uint64_t frameNumber)
 
 AccelerationStructures::SourceKey AccelerationStructures::KeyOf(const StructureSource &source)
 {
-	return {source.model->m_serial, source.lod, source.places, source.cutOut, source.micromaps};
+	return {source.model->m_serial, source.lod, source.places, source.part, source.micromaps};
 }
 
 
@@ -198,7 +234,7 @@ AccelerationStructures::Geometries AccelerationStructures::Describe(
 		VkAccelerationStructureGeometryKHR geometry{};
 		geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
 		geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-		geometry.flags = source.cutOut ? 0 : VK_GEOMETRY_OPAQUE_BIT_KHR;
+		geometry.flags = GeometryFlags(source.part);
 		VkAccelerationStructureGeometryTrianglesDataKHR &triangles = geometry.geometry.triangles;
 		triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
 
@@ -480,7 +516,7 @@ VkDeviceAddress AccelerationStructures::PlanDeformed(
     const TracedInstance &instance, const StructureSource &source, const Micromaps &micromaps,
     VkDeviceSize &scratch)
 {
-	Deformed &deformed = m_deformed[{instance.key, source.cutOut}];
+	Deformed &deformed = m_deformed[{instance.key, source.part}];
 	SourceKey key = KeyOf(source);
 	PlannedBuild &planned = m_builds.emplace_back();
 	planned.refit = deformed.structure.address != 0 && deformed.source == key &&

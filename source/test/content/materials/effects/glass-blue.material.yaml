@@ -1,0 +1,8 @@
+# A pane of blue glass, the stained window's (scene/stained.yaml).
+version: 1
+program: glass
+parameters:
+  - name: tint
+    value: [0.08, 0.22, 0.85, 1]
+  - name: surface
+    value: [0.02, 0, 0, 0]

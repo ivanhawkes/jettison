@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Stage.h"
@@ -37,7 +38,8 @@ namespace Glsl = Render::Tests::Glsl;
 class Room : public Render::Stage
 {
   public:
-	explicit Room(bool mirrors = false, bool oneStep = false) : Stage{Options(mirrors, oneStep), 0}
+	explicit Room(bool mirrors = false, bool oneStep = false, bool shadows = true)
+	    : Stage{Options(mirrors, oneStep, shadows), 0}
 	{
 		if (!pRenderer)
 			return;
@@ -117,12 +119,12 @@ class Room : public Render::Stage
 	entt::entity lamp{entt::null};
 
   private:
-	static Render::RendererOptions Options(bool mirrors, bool oneStep)
+	static Render::RendererOptions Options(bool mirrors, bool oneStep, bool shadows)
 	{
 		Render::RendererOptions options = Render::StageOptions();
 		options.windowWidth = 320;
 		options.windowHeight = 180;
-		options.paths.rayShadows = true;
+		options.paths.rayShadows = shadows;
 		options.paths.rayReflections = mirrors;
 		options.oneStepProbes = oneStep;
 		return options;
@@ -818,6 +820,48 @@ TEST_CASE("Probes: a wall that takes another material or colour colours what is 
 	CHECK(redder() == Approx(white).epsilon(0.02));
 	wall.color = glm::vec3{0.7f, 0.02f, 0.02f};
 	CHECK(redder() > 1.03 * white);
+}
+
+
+TEST_CASE(
+    "Probes: a pane before a lamp colours what its light sends about the room, however they are filled")
+{
+	// By two programs, by one, and by two where what is seen has no shadows by rays.
+	for (const auto &[oneStep, shadows] : {std::pair{false, true}, {true, true}, {false, false}})
+	{
+		CAPTURE(oneStep);
+		CAPTURE(shadows);
+		Room room{false, oneStep, shadows};
+		if (!room.pRenderer)
+			return;
+		const auto glass = [&](const std::string &name, const std::string &tint)
+		{
+			room.Put(
+			    "base/materials/" + name + ".material.yaml",
+			    "version: 1\nprogram: glass\nparameters:\n  - {name: tint, value: " + tint + "}\n");
+		};
+		glass("clear", "[1, 1, 1, 1]");
+		glass("red", "[0.9, 0.2, 0.2, 1]");
+
+		// Over all the lamp lights, and past what its own fitting hides of a ray's way. The ceiling is
+		// lit by the probes alone, and is not seen through the pane.
+		const entt::entity pane = room.Wall({0.0, 1.05, 0.0}, {0.45, 0.005, 0.45});
+		auto &mesh = room.scene.Registry().get<Scene::MeshComponent>(pane);
+		mesh.material = "materials/clear.material.yaml";
+		room.Volume({0.0, 0.0, 0.0}, {2.0, 1.5, 2.0});
+		room.Frames(Room::kLoaded);
+		room.Fill();
+		const auto redder = [&]
+		{
+			room.Frames(60);
+			const Render::TextureData shot = room.Shot();
+			return LinearOf(Render::Channel(shot, 60, 25, 0)) /
+			       LinearOf(Render::Channel(shot, 60, 25, 1));
+		};
+		const double clear = redder();
+		mesh.material = "materials/red.material.yaml";
+		CHECK(redder() > 3.0 * clear);
+	}
 }
 
 

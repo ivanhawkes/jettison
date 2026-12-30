@@ -542,14 +542,15 @@ flowchart TD
   level holds, the structure is refitted each frame. When it changes (a level-of-detail switch,
   damped by J37's hysteresis, or a budget step), the structure is rebuilt, since an update cannot
   change vertex or primitive counts. An instance drawn at rest uses its model's shared structure.
-- **Opaque rays, two kinds of query.** Transparent draws cast no shadow, and the geometry of
+- **Opaque rays, two kinds of query.** Transparent draws [tint a light's ray](rendering.md#coloured-shadows) and stop no other, and the geometry of
   [alpha-tested materials](rendering.md#alpha-tested-materials) alone is not flagged opaque: the query loop tests
   a candidate's alpha before confirming it ([as built](rendering.md#rays-through-cut-outs)); ray queries need no
   any-hit shader for that. Shadow and occlusion
   rays ask only whether anything is hit, so they stop at the first
   (`gl_RayFlagsTerminateOnFirstHitEXT`). A reflection ray needs the nearest surface, which
-  traversal order does not give, so it runs to the end and shades the committed hit. A transparent
-  surface's tinted shadow ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)) would bring the first any-hit work.
+  traversal order does not give, so it runs to the end and shades the committed hit. Panes are
+  candidates of the same loop: an any-hit shader was 2 to 5% faster in a trial of 0 to 8 panes, but is not to be had from a fragment shader
+  ([decisions](decisions.md#rendering)).
 - **Where rays are traced.** Inline ray queries in `lighting.glsl` and `shadows.glsl`, behind a
   `RAY_QUERY` variant, so the lit programs keep one lighting implementation. The ray-query code is
   kept out of the GLSL subset that builds as C++ for the render suite.
@@ -895,7 +896,7 @@ order, logging each step with the model's name:
 | [J18](kanban/01-to-do/runtime-and-platform/p3-ft-j18-a-prebuilt-sdk.md) | A new dependency and a new tool to install with the SDK. |
 | [J19](kanban/03-done/content-and-mods/p2-ft-j19-a-pack-signed-as-a-whole.md) | Cooked files are signed with the pack; nothing new. |
 | [J20](kanban/03-done/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md) | Skinned draws stay on the indexed path. Its clip-events and cross-fade rows moved to the characters track |
-| [J24](kanban/03-done/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Transparent draws stay out of the TLAS; the tinted shadow, moved to [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md), would be the first any-hit shader. |
+| [J24](kanban/03-done/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Transparent draws stayed out of the TLAS until those that [tint light](rendering.md#coloured-shadows) came into it (J209), with no any-hit shader. |
 | [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) | J46 changed how ambient occlusion samples; J25 then found it for one pixel in four, by rays or by samples. |
 | [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md) | Its level-of-detail row moves to J37. Point and spot shadows come with J45 on devices with ray queries; the fallback still has none. The cook's tangents unblock its normal-mapping row. The bodies' analytic shadow test is shared with its planets' shadows row. |
 | [J28](kanban/03-done/samples/p2-ft-j28-the-ground-samples-frames-held.md) | Its reference frames are recorded again as each path switches on. |

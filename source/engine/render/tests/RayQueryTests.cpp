@@ -4,11 +4,14 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -43,6 +46,7 @@ struct Found
 {
 	glm::uvec4 hit{0};
 	glm::vec4 distance{0.0f};
+	glm::vec4 tint{0.0f};
 };
 
 // A square two metres a side whose front is seen from -z, and a coarser level of it: the half of it
@@ -109,6 +113,19 @@ constexpr std::size_t kRecords = 128;
 constexpr std::size_t kParameters = 15;
 constexpr std::size_t kCutoff = kParameters + 18;
 
+// A vector of the block, by its place there, that a test has otherwise.
+using MaterialWord = std::pair<std::size_t, glm::vec4>;
+
+
+std::vector<glm::vec4> Block(std::initializer_list<MaterialWord> words)
+{
+	std::vector<glm::vec4> block(kCutoff + 2, glm::vec4{0.0f});
+	block[kParameters] = glm::vec4{1.0f};
+	for (const auto &[place, word] : words)
+		block[place] = word;
+	return block;
+}
+
 
 // An alpha of one over the half of the image x is least in, and none over the rest.
 TextureData HalfCutOut()
@@ -127,10 +144,12 @@ TextureData HalfCutOut()
 
 
 // Records the frame's builds and traces the rays against what they made; what is cut out by the half of
-// its texture, at the cutoff and gain given, its draws' record this one.
+// its texture, at the cutoff and gain given, its draws' record this one; and the one material with
+// these of its words, at a place, or a pane's tint for it.
 std::vector<Found> Trace(
     const TestDevice &device, const AccelerationStructures &structures, const std::vector<Ray> &rays,
-    const GpuRayInstance &record = {}, glm::vec2 alphaTest = {0.5f, 0.0f})
+    const GpuRayInstance &record = {}, glm::vec2 alphaTest = {0.5f, 0.0f},
+    std::initializer_list<MaterialWord> words = {}, std::uint32_t materialOffset = 0)
 {
 	DeviceContext &context = *device.context;
 	const VkDevice vkDevice = context.GetLogicalDevice();
@@ -212,11 +231,13 @@ std::vector<Found> Trace(
 	const VkDescriptorBufferInfo foundInfo{found.handle, 0, found.size};
 	FrameUBO constants;
 	constants.environment.y = 1.0e-6f;
-	std::vector<glm::vec4> material(kCutoff + 1, glm::vec4{0.0f});
-	material[kParameters] = glm::vec4{1.0f};
-	material[kCutoff] = {alphaTest, 0.0f, 0.0f};
+	std::vector<glm::vec4> material = Block(words);
+	if (words.size() == 0)
+		material[kCutoff] = {alphaTest, 0.0f, 0.0f};
 	const std::vector<GpuRayInstance> records(kRecords, record);
-	const std::array<GpuRayGeometry, 2> geometries{{{.triangles = 2}, {.triangles = 2}}};
+	const std::array<GpuRayGeometry, 2> geometries{
+	    {{.materialOffset = materialOffset, .triangles = 2},
+	     {.materialOffset = materialOffset, .triangles = 2}}};
 	const auto storage = [&](const void *pData, VkDeviceSize bytes, VkBufferUsageFlags usage)
 	{ return context.CreateDeviceBuffer(pData, bytes, usage, "ray-test-scene"); };
 	const Buffer frameBuffer =
@@ -478,7 +499,7 @@ TEST_CASE("Ray query: a ray goes through the hole in what is cut out and stops w
 	// The same model twice, cut out and whole: a structure each. The cut-out's alpha is there where x
 	// is below its middle, on either side of an edge a fiftieth of its breadth away.
 	const std::array<StructureSource, 2> sources{
-	    {{square.get(), 0, {0}, true}, {square.get(), 0, {0}}}};
+	    {{square.get(), 0, {0}, RayPart::CutOut}, {square.get(), 0, {0}}}};
 	constexpr glm::vec2 kThere{-0.04f, 0.3f};
 	constexpr glm::vec2 kHole{0.04f, 0.3f};
 	constexpr std::uint32_t kCut = 3;
@@ -554,10 +575,10 @@ TEST_CASE(
 	    .indices = context.GetBufferAddress(square->m_indexBuffer),
 	    .streams = square->m_streamAddress};
 	const std::array<StructureSource, 2> sources{
-	    {{square.get(), 0, {0}, true}, {square.get(), 0, {0}}}};
+	    {{square.get(), 0, {0}, RayPart::CutOut}, {square.get(), 0, {0}}}};
 	constexpr std::uint32_t kDraw = 3;
 	std::array<TracedInstance, 2> instances{At(0, kDraw, 0.0f), At(1, kDraw, 0.0f)};
-	instances[0].cutOut = true;
+	instances[0].part = RayPart::CutOut;
 	instances[1].firstGeometry = 1;
 	instances[1].transform[3].z = 1.0f;
 	structures.BeginFrame(0);
@@ -609,10 +630,10 @@ TEST_CASE("Ray query: a micromap answers for what is cut out, and still does as 
 	    .vertices = square->m_vertexAddress,
 	    .indices = context.GetBufferAddress(square->m_indexBuffer),
 	    .streams = square->m_streamAddress};
-	const std::array<StructureSource, 1> sources{{{square.get(), 0, {0}, true, {true}}}};
+	const std::array<StructureSource, 1> sources{{{square.get(), 0, {0}, RayPart::CutOut, {true}}}};
 	constexpr std::uint32_t kDraw = 3;
 	TracedInstance instance = At(0, kDraw, 0.0f);
-	instance.cutOut = true;
+	instance.part = RayPart::CutOut;
 	std::vector<Ray> rays{
 	    Along(0.0f, kFirst, -kBack), Along(0.0f, kFirstHole, -kBack), Along(0.0f, kMiddle, -kBack),
 	    Along(0.0f, kSecond, -kBack)};
@@ -704,6 +725,171 @@ TEST_CASE(
 	{
 		CAPTURE(left);
 		CHECK(std::abs(mean(samples, left) - mean(rays, left)) <= 60);
+	}
+}
+
+
+TEST_CASE(
+    "Ray query: a light's ray takes the colour of the panes it goes through, and no other ray meets "
+    "them")
+{
+	const TestDevice device;
+	if (!device.context || !device.context->Paths().rayTracing.enabled)
+	{
+		MESSAGE("no Vulkan device that traces rays, not run: " << device.why);
+		return;
+	}
+	DeviceContext &context = *device.context;
+	const std::unique_ptr<Model> square = Square(context, false);
+	Jobs::WorkerPool workers{2};
+	AccelerationStructures structures{device.context, kFramesInFlight};
+	const GpuRayInstance record{
+	    .vertices = square->m_vertexAddress,
+	    .indices = context.GetBufferAddress(square->m_indexBuffer),
+	    .streams = square->m_streamAddress};
+	const std::array<StructureSource, 2> sources{
+	    {{square.get(), 0, {0}, RayPart::Pane}, {square.get(), 0, {0}}}};
+
+	// One pane; two of them; a pane and a wall past it; and one more than a ray takes the colour of
+	// (rays.glsl's kMostPanes).
+	constexpr std::uint32_t kStack = 9;
+	constexpr std::uint32_t kWall = 5;
+	std::vector<TracedInstance> instances;
+	const auto stand = [&](std::uint32_t source, float x, float z)
+	{
+		instances.push_back(At(source, source == 0 ? 3 : kWall, x));
+		instances.back().transform[3].z = z;
+		instances.back().part = sources[source].part;
+	};
+	stand(0, 0.0f, 0.0f);
+	stand(0, 10.0f, 0.0f);
+	stand(0, 10.0f, 1.0f);
+	stand(0, 20.0f, 0.0f);
+	stand(1, 20.0f, 1.0f);
+	for (std::uint32_t pane = 0; pane < kStack; ++pane)
+		stand(0, 30.0f, 0.1f * static_cast<float>(pane));
+	structures.BeginFrame(0);
+	structures.Plan(0, sources, instances, kPlenty, workers);
+
+	// The texture's alpha is nought where x is over its middle.
+	constexpr glm::vec2 kThere{-0.5f, 0.3f};
+	constexpr glm::vec2 kHole{0.5f, 0.3f};
+	const auto light = [](float x, glm::vec2 place, float z)
+	{
+		Ray ray = Along(x, place, z);
+		ray.direction.w = 2.0f;
+		return ray;
+	};
+	const std::vector<Ray> rays{light(0.0f, kThere, -kBack),  light(0.0f, kThere, kBack),
+	                            light(0.0f, kHole, -kBack),   light(10.0f, kThere, -kBack),
+	                            light(20.0f, kThere, -kBack), light(30.0f, kThere, -kBack),
+	                            Along(0.0f, kThere, -kBack),  Along(20.0f, kThere, -kBack)};
+
+	// By the ray from the material, and by the tint worked out before: the same, to a byte's rounding.
+	const auto trace = [&](std::initializer_list<MaterialWord> words)
+	{
+		std::vector<Found> read = Trace(device, structures, rays, record, {}, words);
+		const std::optional<std::uint32_t> plain = PlainPane(Block(words));
+		REQUIRE(plain);
+		const std::vector<Found> kept = Trace(device, structures, rays, record, {}, words, *plain);
+		for (std::size_t ray = 0; ray < rays.size(); ++ray)
+		{
+			CAPTURE(ray);
+			CHECK(read[ray].hit == kept[ray].hit);
+			if (Misses(read[ray]) && ray != 2)
+				CHECK(
+				    glm::all(
+				        glm::lessThan(glm::abs(read[ray].tint - kept[ray].tint), glm::vec4{0.012f})));
+		}
+		return read;
+	};
+	const auto lets = [](const Found &found, glm::vec3 share)
+	{
+		return Misses(found) &&
+		       glm::all(glm::lessThan(glm::abs(glm::vec3{found.tint} - share), glm::vec3{0.002f}));
+	};
+
+	// How a ray reads the material (material_block.glsl's kHit), in the last word of its sets.
+	static constexpr std::size_t kSets = kParameters - 1;
+	const auto kind = [](std::uint32_t hit)
+	{ return MaterialWord{kSets, {0.0f, 0.0f, 0.0f, std::bit_cast<float>(hit)}}; };
+	constexpr std::uint32_t kSurface = 1;
+	constexpr std::uint32_t kPane = 6;
+	constexpr glm::vec3 kNone{1.0f};
+
+	// Glass: its tint, from either side, whatever the alpha is.
+	constexpr glm::vec3 kTint{0.5f, 0.75f, 0.9f};
+	std::vector<Found> found = trace({kind(kPane), {kParameters, {kTint, 1.0f}}});
+	CHECK(lets(found[0], kTint));
+	CHECK(lets(found[1], kTint));
+	CHECK(lets(found[2], kTint));
+	CHECK(lets(found[3], kTint * kTint));
+	CHECK(Hits(found[4], kWall, kBack + 1.0f));
+	CHECK(lets(found[5], glm::pow(kTint, glm::vec3{8.0f})));
+	CHECK(lets(found[6], kNone));
+	CHECK(Hits(found[7], kWall, kBack + 1.0f));
+
+	// So dark that it stops the light.
+	found = trace({kind(kPane), {kParameters, {0.001f, 0.002f, 0.001f, 1.0f}}});
+	CHECK(Hits(found[0], 3, kBack));
+
+	// A blended surface covers its alpha of the light, on the side it is drawn from alone unless it has
+	// two.
+	const MaterialWord blended{kParameters + 17, {1.0f, 0.0f, 0.0f, 0.0f}};
+	const MaterialWord half{kParameters, {0.9f, 0.5f, 0.1f, 0.4f}};
+	found = trace({kind(kSurface), half, blended});
+	CHECK(lets(found[0], glm::vec3{0.6f}));
+	CHECK(lets(found[1], kNone));
+	CHECK(lets(found[2], kNone));
+	found = trace({kind(kSurface), half, blended, {kParameters + 19, {1.0f, 0.0f, 0.0f, 0.0f}}});
+	CHECK(lets(found[1], glm::vec3{0.6f}));
+
+	// One that transmits: its share, by its colour, and by its volume over the way through.
+	found = trace(
+	    {kind(kSurface),
+	     {kParameters, {0.8f, 0.4f, 1.0f, 1.0f}},
+	     {kParameters + 10, {0.5f, 0.0f, 0.0f, 0.0f}},
+	     {kParameters + 11, {2.0f, 0.0f, 0.0f, 0.0f}},
+	     {kParameters + 12, {0.5f, 1.0f, 0.25f, 1.0f}}});
+	CHECK(lets(found[0], {0.1f, 0.2f, 0.03125f}));
+	CHECK(lets(found[1], kNone));
+
+	// What is read of a texture, or of the vertices' colours, is the ray's to read.
+	CHECK_FALSE(PlainPane(Block({kind(kPane), {0, {std::bit_cast<float>(7u), 0.0f, 0.0f, 0.0f}}})));
+	CHECK_FALSE(PlainPane(Block(
+	    {{kSets, {0.0f, std::bit_cast<float>(1u), 0.0f, std::bit_cast<float>(kSurface)}}, blended})));
+	structures.Release();
+	ReleaseModel(context, *square);
+}
+
+
+TEST_CASE("Ray instances: a draw's panes are an instance after the rest of it, of a mask of their own")
+{
+	const std::array<RaySource, 3> sources{
+	    {{.record = {}, .part = RayPart::CutOut, .nextFrom = 2},
+	     {.record = {}, .part = RayPart::Whole, .nextFrom = 5},
+	     {.record = {}, .part = RayPart::Pane}}};
+	const std::array<VkDeviceAddress, 3> addresses{0x100, 0x200, 0x300};
+	const std::array<SceneDrawCommand, 1> draws{};
+	const std::array<PlannedInstance, 1> planned{{{0, 0}}};
+	const std::array<std::uint32_t, 1> drawnWhole{0};
+	const std::array<glm::vec2, 1> lifts{};
+	const std::array<DeformRange, 1> ranges{};
+	const RayInstancePlan plan{draws, planned, sources, drawnWhole, lifts, ranges, 0, {}};
+	std::array<TracedInstance, 3> instances;
+	std::array<GpuRayInstance, 1> records;
+	WriteRayInstances(plan, 0, 1, instances, records);
+	std::array<VkAccelerationStructureInstanceKHR, 3> written;
+	WriteStructureInstances(instances, addresses, written);
+
+	// The masks and the records' low bits as rays.glsl has them.
+	constexpr std::array<std::uint32_t, 3> kMasks{2, 1, 8};
+	constexpr std::array<std::uint32_t, 3> kRecordOffsets{1, 2 << 2, (5 << 2) | 2};
+	for (std::size_t part = 0; part < written.size(); ++part)
+	{
+		CHECK(written[part].accelerationStructureReference == addresses[part]);
+		CHECK(written[part].mask == kMasks[part]);
+		CHECK(written[part].instanceShaderBindingTableRecordOffset == kRecordOffsets[part]);
 	}
 }
 

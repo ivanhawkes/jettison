@@ -172,7 +172,7 @@ void main()
 	bool stopped = BodyBlocks(origin, way, end);
 	if (!stopped)
 		stopped = TraceRay(
-		    origin, way, 0.0, min(end, kFarthestRay), gl_RayFlagsTerminateOnFirstHitEXT,
+		    origin, way, 0.0, min(end, kFarthestRay), gl_RayFlagsTerminateOnFirstHitEXT, kEveryInstance,
 		    ShadowBreadth(origin), 0.0, hit);
 	outRay.x = mix(stopped ? 0.0 : cameThrough, 1.0, ShadowCascadeBlend(away, kShadowRayRange));
 	float reach = hit.distance;

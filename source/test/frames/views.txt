@@ -455,6 +455,10 @@ two-rooms-sparks --scene $CONTENT/scene/two-rooms.yaml --run orbit|0.9|0.35|1.6|
 # Light through a leaf (scene/leaves.yaml, J133e): one before a ball, a panel and a lamp with no shape glows, one behind does not,
 # nor does one before them that lets nothing through; and the mirror sees them from the other side.
 leaves --scene $CONTENT/scene/leaves.yaml --ray-shadows --ray-reflections
+# Light through glass (scene/stained.yaml, J209): the sun by a window of red, amber, blue, smoked, clear and half-covering panes, and a lamp
+# through a ball of amber glass; by the shadow's one ray, and with soft shadows, whose masks the colour is laid over.
+stained --scene $CONTENT/scene/stained.yaml --ray-shadows
+stained-soft --scene $CONTENT/scene/stained.yaml --ray-shadows --soft-shadows --after-frames 48
 # Haze (scene/haze.yaml, J134a): crates, panes of clear and of blended glass, and smoke, running into it over a mirror floor
 # that shows the crates again in it. And towers in a planet's air (scene/tower.yaml), hazed as the ground at each one's foot.
 haze --scene $CONTENT/scene/haze.yaml --ray-shadows --ray-reflections

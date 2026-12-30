@@ -110,7 +110,8 @@ struct ProgramVariant
 // material_block.glsl). By its layout: Surface has mesh's first five parameters and first four slots,
 // Triplanar mesh_triplanar's, Glow unlit's, Ground ground's. Any other's is Plain, a matt surface of
 // its first parameter's and first slot's colour. Leaf is no program's, but a material's of a Surface
-// one that uses its `through`.
+// one that uses its `through`. Pane is glass's, which no ray is mirrored by but a light's is tinted by,
+// its first parameter and slot the share of the light it lets by, by colour.
 enum class ProgramHit : std::uint8_t
 {
 	Plain,
@@ -119,6 +120,7 @@ enum class ProgramHit : std::uint8_t
 	Glow,
 	Ground,
 	Leaf,
+	Pane,
 };
 
 // shaders/<program>.program.yaml.
@@ -401,6 +403,12 @@ void EvaluateParameters(
 // mesh with no tangents, which the cook makes for any that has texture coordinates, draws as a plain
 // surface and mirrors the environment alone.
 bool MayMirror(const ProgramDefinition &program, const ResolvedMaterial &material, float reach = 1.0f);
+
+// Whether a light's ray that meets the material's surface goes on with the colour the surface gives it
+// (docs/rendering.md, "Coloured shadows"): a transparent one's whose program says how a ray reads it,
+// as glass's or as mesh's, but one that only darkens what is behind it, black and reflecting nothing,
+// which is a shadow painted on.
+bool TintsLight(const ProgramDefinition &program, const ResolvedMaterial &material);
 
 // What the material, on a mesh whose sets it reads so, reads of what the mesh's vertices hand on, as
 // vertex_reads.glsl's bits: a colour the mesh has, sets past the first, the scale on a glow it may

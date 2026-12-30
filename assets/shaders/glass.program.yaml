@@ -10,6 +10,8 @@ fades: true
 # ProgramDefinition::streams).
 streams: true
 blend: Transparent
+# How a light's ray that meets it is tinted (Geometry::ProgramHit): by its tint, the parameter and the texture.
+hit: Pane
 # Both faces, so a canopy is seen from inside.
 doubleSided: true
 parameters:

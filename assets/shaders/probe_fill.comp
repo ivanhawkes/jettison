@@ -8,6 +8,7 @@
 #define RAY_QUERY
 #define REFLECTIONS
 #define NO_PIXEL
+#define TINTED_HITS
 
 // What shines met by a ray in its thousands is a highlight that one ray in hundreds finds, and the probes would flicker by it:
 // it is taken as this rough, which spreads the same light over what more of them find.

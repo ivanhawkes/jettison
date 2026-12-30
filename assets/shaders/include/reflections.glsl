@@ -131,6 +131,15 @@ void HitGround(HitPoint point, vec3 position, out vec3 color, out vec3 orm)
 	      vec3(1.0, layer.w, tint.a);
 }
 
+// Whether the lights' rays from a hit take the colour of panes: where a program defines TINTED_HITS, as what fills the
+// probes does, and not in a mirror, which shows such a light as if the pane were clear.
+#ifdef TINTED_HITS
+const bool kTintedHits = kPanes;
+#else
+const bool kTintedHits = false;
+#endif
+const uint kHitLightInstances = kTintedHits ? kLightInstances : kEveryInstance;
+
 // Adds what the lights send back from a hit, as a surface seen directly has it (ShadeSurfaceSunlit): every
 // local light that reaches it, so none jumps in or out as another comes nearer, and of those that cast the
 // nearest few by a ray each, and the sun, where it faces it, by one from the place given. The clusters hold
@@ -166,10 +175,12 @@ void AddHitLights(
 	// Why, within the driver, is not known (docs/decisions.md, "Rendering", J201).
 	vec3 toSun = frame.sunDirection.xyz;
 	float sunLit = sunFaces ? 1.0 : 0.0;
+	vec3 sunTint = vec3(1.0);
 	for (uint index = frame.counts.x; index < end + shadowed.count + (sunFaces ? 1u : 0u); ++index)
 	{
 		uint light = kNoLight;
 		float lit = 1.0;
+		vec3 tint = vec3(1.0);
 		if (index < end)
 		{
 			vec4 reach = lights[index].positionRange;
@@ -188,21 +199,27 @@ void AddHitLights(
 				casts = LocalRay(
 				    at, ShadowNormal(lobes, normal, lights[light].positionRange.xyz - at), lights[light], 0.0, ray);
 			}
-			float reaching = casts ? LightReaching(ray.origin, ray.way, ray.end) : 1.0;
+			float reaching = casts ? LightReaching(ray.origin, ray.way, ray.end, kHitLightInstances) : 1.0;
+			if (kTintedHits && casts)
+				tint = sun ? paneTint
+				           : mix(paneTint, vec3(1.0), ShadowCascadeBlend(length(at), kShadowRayRange));
 			if (sun)
+			{
 				sunLit = reaching;
+				sunTint = tint;
+			}
 			else if (reaching < 1.0)
 				lit = mix(reaching, 1.0, ShadowCascadeBlend(length(at), kShadowRayRange));
 		}
 		if (light != kNoLight && lit > 0.0)
-			local += LocalLighting(surface, lobes, normal, toViewer, at, lights[light]) * lit;
+			local += LocalLighting(surface, lobes, normal, toViewer, at, lights[light]) * lit * tint;
 	}
 	raySurface = drawn;
 	radiance += local;
 	if (sunLit > 0.0)
 		radiance += (EvaluatePrincipled(surface, lobes, normal, toViewer, toSun) +
 		             EvaluateThrough(surface, backThrough, normal, toSun)) *
-		            frame.sunColorLux.rgb * (frame.sunColorLux.a * sunLit * SunPastHills(at));
+		            frame.sunColorLux.rgb * sunTint * (frame.sunColorLux.a * sunLit * SunPastHills(at));
 }
 
 // How far past a lamp's shape, in metres, what glows is still its fitting.

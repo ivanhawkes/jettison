@@ -736,6 +736,20 @@ frame; `shadows.glsl`, compiled as C++ the same way, selects and samples them.
   0.02 ms (0.778 to 0.797 ms); its lookup in the opaque pass shares the cascades' two call sites, since a
   third cost 0.35 ms in the hair's and skin's larger programs. The `cascades` view shows it in cyan.
 
+**The distance and the blend were measured** (J209, 2026-12-30) at 1280x720, as the root mean square difference of a frame from the same by rays and,
+for the lounge, whose lamps rays shadow too, from cascades that end at 25 m:
+
+| Distance, blend | Ground | Truck | Road | Station kit | Lounge |
+| --- | --- | --- | --- | --- | --- |
+| 400 m, 0.8 (kept) | 0.0062 | 0.0121 | 0.0004 | 0.0336 | 0.0256 |
+| 400 m, 0.9 | 0.0068 | 0.0132 | 0.0005 | 0.0368 | 0.0146 |
+| 400 m, 0.95 | 0.0065 | 0.0126 | 0.0011 | 0.0378 | 0.0103 |
+| 200 m, 0.8 | 0.0078 | 0.0132 | 0.0005 | 0.0370 | 0.0145 |
+| 200 m, 0.9 | 0.0077 | 0.0128 | 0.0008 | 0.0383 | 0.0117 |
+
+A shorter distance is worse out of doors, where it takes far shadows away. A blend of 0.9 ends the first cascade at 11 m and not 21, so a room's shadows
+are plainly sharper, but what is some 25 to 45 m off is coarser. The hall's sun does not reach what its view shows.
+
 #### Sun shadows by rays
 
 One ray towards the sun from each lit fragment, opaque and ended at the first thing it hits, so the
@@ -914,7 +928,7 @@ where a frame does not trace, the light shines through everything, as one that d
 - **Where it starts** is as the sun's ray does, by the levels' stray, the pixel's breadth and, where the light
   grazes the triangle, the smooth surface (`RayStart`).
 - **What casts, and on what,** is as for the sun's rays: what is within 2 km of the camera, bodies as spheres.
-  Glass casts nothing.
+  Glass [tints it](#coloured-shadows).
 - **Skin** takes the one ray for all of a light: from past the flesh for a light behind it, so what comes round
   the terminator and through an ear is shadowed by what stands beyond them. The edge of a shadow on it is
   not coloured as the sun's is, which takes a second ray. Hair, and skin under hair, are as [in the
@@ -926,6 +940,36 @@ where a frame does not trace, the light shines through everything, as one that d
 - **What is said.** The log has what the local lights' shadows are by as that changes, and why there are none,
   once a light asks; `FrameStats::castingLights` and `rayLights`, the Renderer panel and the benchmark's report
   say it too, and `view shadow-rays` shows each pixel's count.
+
+#### Coloured shadows
+
+Light through coloured glass throws its colour, through smoked glass a grey, and through clear glass nearly all of itself (J209), for the sun and
+the lamps, where [their shadows are by rays](#sun-shadows-by-rays). It is the shadow's own ray that finds it.
+
+- **What tints.** The transparent primitives whose material lets some light through and takes some of it (`Geometry::TintsLight`): of a program whose
+  `hit` is `Pane`, as `glass`, by its tint from both sides; and of `mesh`, by what covers and what transmits (`panes.glsl`), its volume's colour
+  over its thickness with it, from the sides that are drawn. So a light reaches a place as a camera there would see the lamp through the pane. A box of
+  glass is two faces of it, its tint twice. Not in it: the light a pane mirrors, a twentieth but where it grazes, and the light a volume bends together.
+- **How.** A model's panes are a structure and an instance of their own, with a mask that only a light's ray asks for (`kLightInstances`), so no
+  other ray meets them. The ray steps through them as candidates and multiplies its light by each one's share, up to eight (`kMostPanes`), past which the
+  light goes on as it is; under a 250th of it left (`kLeastTinted`), it is stopped.
+- **A plain pane's share is worked out by the processor** (`PlainPane`), once a frame, and is in its geometry's record in place of the material's block.
+  Only one with a texture, its vertices' colours or an alpha test is read by the ray, and the programs hold that code only in a scene that has one.
+- **A scene with none pays nothing a frame.** The loop is behind specialisation constants (`kFitsPanes`, `kFitsPanePictures`), off until a scene has a pane, and
+  such a scene's frames are the same to the byte. Compute programs are not told of either, so those that fill the probes hold the loop in every scene.
+- **With [soft shadows](#soft-shadows)** the masks hold what stops light alone, and one more ray, which meets panes and nothing else, has the colour. A solid
+  thing's shadow is soft over it, but the colour's own edge is hard, as where a ball of glass stands free. In a window it lies under the frame's shadow.
+- **[Bounced light](#rooms-lit-by-probes) takes it too.** What fills the probes lights what its rays hit by rays that meet panes (`TINTED_HITS`), so a room behind
+  red glass is lit red about its corners, by either way of filling them, and where the frame's own shadows are by maps as well.
+- **What takes no colour:** the light in [fog](#fog-placed-by-hand) and [light shafts](#light-shafts) (`NO_PANES`), and the light on what
+  [a mirror shows](#reflections-by-rays), all of which have panes let everything by, as they did.
+- **A device with no rays** has no coloured shadows: a shadow map holds one depth.
+- **What it costs** (RTX 5070 Ti, 2560x1440, all by rays, medians of three runs beside other work, 2026-12-31): in the lounge, whose window is clear glass, a
+  frame takes 0.09 ms more (7.65 to 7.74), and at the window 0.20 (7.36 to 7.55), or 0.33 with soft shadows (8.79 to 9.12). With no pane met, 0.06 and 0.09
+  were the code alone, before the last of it was saved. Red glass costs what clear does. On the RTX 5060 Ti only the first loop was timed, at 0.47 and 0.68 ms, where it took 0.26 and 0.38 on
+  this card; [J209](kanban/02-in-progress/rendering/p4-ft-j209-coloured-shadows-through-glass.md) waits for the new one's figure there.
+
+The `stained` reference view is a window of six panes and a lamp through a ball of glass, and `stained-soft` the same with soft shadows.
 
 The `lamps-rays` reference view is a spot's shadows and `lamps` the same with nothing traced; `lamps-all-rays`
 is twelve lights that all cast, and `lamps-all-count` its rays a pixel.
@@ -3002,8 +3046,8 @@ frame that nothing traces in, as one with no sun, no light that casts, no ambien
 on a device without the path (J42; `Render::RayScene`, `Render::AccelerationStructures`).
 
 - **What is traced.** Every mesh draw whose bounds come within `kRayTracingRange` (2 km) of the camera,
-  in view or not, each an instance in render space naming its draw's index. Transparent primitives are
-  left out, and so are bodies, which are spheres to whatever traces, in a buffer of the set. Every geometry is
+  in view or not, each an instance in render space naming its draw's index. Transparent primitives that
+  [tint light](#coloured-shadows) are traced by the rays towards lights alone; the rest are left out, and so are bodies, which are spheres to whatever traces, in a buffer of the set. Every geometry is
   opaque but [what is cut out](#rays-through-cut-outs). A ray passes through back faces as the raster culls
   them, an ambient-occlusion ray excepted; a draw with a double-sided material is hit from both sides.
 - **The models' structures.** A draw at rest shares its model's bottom-level structure, a geometry a
@@ -3787,7 +3831,7 @@ committed images.
 
 ## Limits and open work
 
-- Not yet placed, all in [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md): shadow tuning, and bodies' shadows past the shadow
+- Not yet placed, all in [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md): bodies' shadows past the shadow
   distance (400 m by the cascades, 2 km by rays); a program's descriptor read again as it changes (its SPIR-V is,
   [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; the capture's planets and a gas giant's bands.
 - A spot or point light has no shadow where no ray is traced ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)); by rays, a pixel's lights past the four nearest that cast shine through, so a

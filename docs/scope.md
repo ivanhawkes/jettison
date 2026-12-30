@@ -255,7 +255,7 @@ How: [rendering](rendering.md), and
 
 | Item | Verdict | Why |
 | --- | --- | --- |
-| Transparency | In | Glass as thin tinted panes and refracting surfaces, sorted back to front; a tinted shadow waits ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)) |
+| Transparency | In | Glass as thin tinted panes and refracting surfaces, sorted back to front; they [tint the light through them](rendering.md#coloured-shadows) where shadows are by rays |
 | Particles | In | Simulated and drawn on the GPU among the transparent draws, a smoky emitter sorted within itself and a soft one faded at the surfaces it meets, each a dot or a picture from a sheet that plays, carried by the wind and by fields that push them, and stopped by what the camera sees; ribbons and debris are open ([J145](kanban/00-epics/rendering/p4-ep-j145-richer-particles.md)) |
 | Fog and light shafts | In | One haze by distance and height and a planet's air, [over everything](rendering.md#haze), which the sun and the lamps [shine through](rendering.md#light-shafts), and [fog placed by hand](rendering.md#fog-placed-by-hand) |
 | Post-processing | In | HDR, tonemapping and a chain of passes, bloom first; more is [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) |

@@ -57,7 +57,8 @@ void RegisterTypes()
 		    .Value<ProgramHit::Surface>("Surface")
 		    .Value<ProgramHit::Triplanar>("Triplanar")
 		    .Value<ProgramHit::Glow>("Glow")
-		    .Value<ProgramHit::Ground>("Ground");
+		    .Value<ProgramHit::Ground>("Ground")
+		    .Value<ProgramHit::Pane>("Pane");
 		RegisterWave();
 		RegisterType<ProgramParameter>("Geometry.ProgramParameter")
 		    .Field<&ProgramParameter::name>("name", Attribute::Saved)
@@ -702,6 +703,24 @@ bool MayMirror(const ProgramDefinition &program, const ResolvedMaterial &materia
 		if (animation.parameter == kMetallicRoughness || animation.parameter == limitIndex)
 			return true;
 	return material.parameters[kMetallicRoughness].y < material.parameters[limitIndex].x * reach;
+}
+
+
+bool TintsLight(const ProgramDefinition &program, const ResolvedMaterial &material)
+{
+	const ProgramBlend blend = BlendOf(program, material.variants);
+	if (blend != ProgramBlend::Transparent && blend != ProgramBlend::Refractive)
+		return false;
+	if (program.hit != ProgramHit::Surface)
+		return program.hit == ProgramHit::Pane;
+
+	// As mesh.frag's darkensOnly has it: its parameters kBaseColor and kSpecular, and nothing let
+	// through.
+	constexpr std::size_t kBaseColor = 0;
+	constexpr std::size_t kSpecular = 6;
+	return ReadsOpaqueCopy(program, material.variants) ||
+	       glm::vec3{material.parameters[kBaseColor]} != glm::vec3{0.0f} ||
+	       material.parameters[kSpecular].a != 0.0f;
 }
 
 

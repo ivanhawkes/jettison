@@ -346,12 +346,14 @@ uint FragmentCluster(float depth)
 }
 
 // How much of a light reaches a surface: as its shadow has it; by colour, as skin has it; and how far it
-// has come through hair (HairScatteringShadowed), 0 for what is not hair.
+// has come through hair (HairScatteringShadowed), 0 for what is not hair; and what panes in its way leave of all that,
+// by colour.
 struct LightReach
 {
 	float lit;
 	vec3 colours;
 	float past;
+	vec3 tint;
 };
 
 #ifdef RAY_QUERY
@@ -377,17 +379,19 @@ const float kUnknownDepth = -1.0;
 // - for skin where it spreads, one from as far off it as it scatters, which carries light into the edge of a
 //   solid caster's shadow; a strand's lies nearer than that, and is as soft as the ray is broad. Where it does
 //   not, light still comes round what stops the ray within that far, or the fold of a lid is a black line.
-// The rays after the first leave `from`, towards the light, no further than `end`. All are traced at one
+// The first meets the instances asked for, which may be panes alone, where what else is in the way is known (the soft
+// shadows' masks, the close map). The rays after the first leave `from`, towards the light, no further than `end`. All are traced at one
 // place: a trace is most of a lit program, inlined wherever it is called, and is paid for where none is
 // made.
 LightReach ReachByRays(
-    Lobes lobes, vec3 from, vec3 normal, vec3 toLight, float end, LightRay ray, float away, bool spreads)
+    Lobes lobes, vec3 from, vec3 normal, vec3 toLight, float end, LightRay ray, uint asked, float away,
+    bool spreads)
 {
 	bool hair = (lobes.mask & kLobeHair) != 0u;
 	bool skin = !hair && (lobes.mask & kLobeSkin) != 0u && lobes.skinWeight > 0.0;
 	spreads = spreads && skin;
 	float fade = ShadowCascadeBlend(away, kShadowRayRange);
-	LightReach reach = LightReach(1.0, vec3(1.0), 0.0);
+	LightReach reach = LightReach(1.0, vec3(1.0), 0.0, vec3(1.0));
 	uint flags = gl_RayFlagsTerminateOnFirstHitEXT;
 	float breadth = ShadowBreadth(ray.origin);
 	float most = min(kMostHairDepth, end);
@@ -398,13 +402,19 @@ LightReach ReachByRays(
 		cameThrough = 1.0;
 		RayHit hit;
 		hit.distance = kFarthestRay;
-		bool met = !(hair && traced > 0u) && BodyBlocks(ray.origin, ray.way, ray.end);
+		bool met = !(hair && traced > 0u) && asked != kPaneInstance &&
+		           BodyBlocks(ray.origin, ray.way, ray.end);
 		if (!met)
 			met = TraceRay(
-			    ray.origin, ray.way, 0.0, min(ray.end, kFarthestRay), flags, breadth, 0.0, hit);
+			    ray.origin, ray.way, 0.0, min(ray.end, kFarthestRay), flags, asked, breadth, 0.0, hit);
 		float lit = mix(met ? 0.0 : cameThrough, 1.0, fade);
 		if (traced == 0u)
 		{
+			if (kPanes)
+			{
+				reach.tint = mix(paneTint, vec3(1.0), fade);
+				asked = kEveryInstance;
+			}
 			reach.lit = lit;
 			reach.colours = vec3(lit);
 			if (lit >= 1.0)
@@ -704,7 +714,7 @@ LightReach SunReachByMaps(Lobes lobes, vec3 renderPosition, vec3 shadowNormal, f
 #else
 	float lit = SunShadow(renderPosition, shadowNormal, depth, 0.0);
 #endif
-	LightReach sun = LightReach(lit, vec3(lit), 0.0);
+	LightReach sun = LightReach(lit, vec3(lit), 0.0, vec3(1.0));
 	if ((lobes.mask & kLobeHair) != 0u)
 		sun.past = SunDepthPastCasters(renderPosition, depth);
 	else if ((lobes.mask & kLobeSkin) != 0u && lobes.skinWeight > 0.0)
@@ -757,18 +767,19 @@ float SoftShare(Lobes lobes, vec3 normal, Light light, vec3 toLight)
 // each of the local lights, a turn each about one ReachByRays, whose trace is inlined here alone. Skin
 // takes a local light's one ray for all of its light, from past the flesh the light has crossed where it
 // comes from behind, so its shadow's edge is not coloured as the sun's is, which takes a second, but
-// where strands shadow it.
+// where strands shadow it. Of the sun, the panes in its way alone where its shadow is known otherwise.
 TracedLights TraceLights(
     Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, vec3 renderPosition, vec3 sunNormal,
-    bool sunAsked, float crossed, ShadowedLights shadowed)
+    bool sunAsked, bool sunPanesAlone, float crossed, ShadowedLights shadowed)
 {
-	TracedLights traced = TracedLights(LightReach(1.0, vec3(1.0), 0.0), 1.0, vec3(0.0));
+	TracedLights traced = TracedLights(LightReach(1.0, vec3(1.0), 0.0, vec3(1.0)), 1.0, vec3(0.0));
 	vec3 toSun = frame.sunDirection.xyz;
 	bool skin = (lobes.mask & kLobeSkin) != 0u;
 	for (uint turn = sunAsked ? kSunTurn : kSunTurns; turn < kSunTurns + shadowed.count; ++turn)
 	{
-		if (turn == kSunThroughTurn && crossed < 0.0)
+		if (turn == kSunThroughTurn && (crossed < 0.0 || sunPanesAlone))
 			continue;
+		uint asked = turn < kSunTurns && sunPanesAlone ? kPaneInstance : kLightInstances;
 		vec3 from = renderPosition;
 		vec3 shadowNormal = sunNormal;
 		vec3 toLight = toSun;
@@ -815,11 +826,14 @@ TracedLights TraceLights(
 
 			// The mask says all of it. Skin has its ray too, for the light that comes round what stops it.
 			if (!skin && SoftShare(lobes, normal, light, toLight) >= 1.0)
-				casts = false;
+			{
+				casts = casts && kPanes;
+				asked = kPaneInstance;
+			}
 		}
-		LightReach reach = LightReach(1.0, vec3(1.0), 0.0);
+		LightReach reach = LightReach(1.0, vec3(1.0), 0.0, vec3(1.0));
 		if (casts)
-			reach = ReachByRays(lobes, from, shadowNormal, toLight, end, ray, away, spreads);
+			reach = ReachByRays(lobes, from, shadowNormal, toLight, end, ray, asked, away, spreads);
 		if (turn >= kSunTurns)
 		{
 			float soft = SoftShare(lobes, normal, lights[shadowed.light[turn - kSunTurns]], toLight);
@@ -831,7 +845,16 @@ TracedLights TraceLights(
 			}
 		}
 		if (turn == kSunTurn)
+		{
 			traced.sun = reach;
+
+			// Taken at once where no map is mixed in after: held, it would take registers across every lamp's ray.
+			if ((lobes.mask & (kLobeHair | kLobeSkin)) == 0u)
+			{
+				traced.sun.colours = sunPanesAlone ? reach.tint : reach.colours * reach.tint;
+				traced.sun.tint = vec3(1.0);
+			}
+		}
 		else if (turn == kSunThroughTurn)
 			traced.through = reach.lit;
 		else if ((lobes.mask & kLobeHair) != 0u || any(greaterThan(reach.colours, vec3(0.0))))
@@ -842,12 +865,12 @@ TracedLights TraceLights(
 			if ((lobes.mask & kLobeHair) != 0u)
 				traced.local += HairScatteringShadowed(
 				                    surface, lobes, toViewer, arrival.direction, reach.lit, reach.past) *
-				                light.colorCandelas.rgb *
+				                light.colorCandelas.rgb * reach.tint *
 				                (light.colorCandelas.a * arrival.attenuation);
 			else
 				traced.local +=
 				    LocalLighting(surface, lobes, normal, toViewer, renderPosition, light) *
-				    reach.colours;
+				    reach.colours * reach.tint;
 		}
 	}
 	return traced;
@@ -968,11 +991,12 @@ vec3 ShadeSurfaceSunlit(
 		masked = false;
 	TracedLights traced = TraceLights(
 	    surface, lampLobes, lampNormal, toViewer, renderPosition, shadowNormal,
-	    sunShines && pastHills > 0.0 && close < 1.0 && !masked, crossed, shadowed);
+	    sunShines && pastHills > 0.0 && (kPanes || (close < 1.0 && !masked)), masked || close >= 1.0,
+	    crossed, shadowed);
 	if (masked)
 	{
 		traced.sun.lit = texelFetch(sunShadowMask, ivec2(kPixelAt.xy), 0).r;
-		traced.sun.colours = vec3(traced.sun.lit);
+		traced.sun.colours *= traced.sun.lit;
 	}
 	local += traced.local;
 #endif
@@ -987,6 +1011,7 @@ vec3 ShadeSurfaceSunlit(
 			sun.colours = mix(sun.colours, map.colours, close);
 			sun.past = mix(sun.past, map.past, close);
 		}
+		sunlight *= sun.tint;
 #else
 		LightReach sun = SunReachByMaps(lobes, renderPosition, shadowNormal, depth);
 #endif
@@ -1096,10 +1121,9 @@ vec3 ShadeVolume(vec3 renderPosition)
 		// Looked up with the sun's own direction as the normal, so the receiver is not moved: a
 		// particle has no surface to keep off.
 		vec3 toSun = frame.sunDirection.xyz;
-		radiance += frame.sunColorLux.rgb *
-		            (frame.sunColorLux.a * SunPastHills(renderPosition) *
-		             SunShadow(renderPosition, toSun, depth) *
-		             LambertSpherePhase(dot(toSun, toViewer)) / kPi);
+		float reaches = SunShadow(renderPosition, toSun, depth) * SunPastHills(renderPosition);
+		radiance += frame.sunColorLux.rgb * paneTint *
+		            (frame.sunColorLux.a * reaches * LambertSpherePhase(dot(toSun, toViewer)) / kPi);
 	}
 	uint cluster = FragmentCluster(depth);
 	if (cluster < kClusterCount)
@@ -1123,8 +1147,8 @@ vec3 ShadeVolume(vec3 renderPosition)
 		for (uint index = 0u; index < shadowed.count; ++index)
 		{
 			Light light = lights[shadowed.light[index]];
-			radiance += VolumeLocalLighting(light, renderPosition, toViewer) *
-			            LocalShadow(renderPosition, vec3(0.0), light, 0.0);
+			float reaches = LocalShadow(renderPosition, vec3(0.0), light, 0.0);
+			radiance += VolumeLocalLighting(light, renderPosition, toViewer) * paneTint * reaches;
 		}
 #endif
 	}

@@ -12,7 +12,9 @@
 #define JETTISON_RAYS_GLSL
 
 #include "alpha_test.glsl"
+#include "fits.glsl"
 #include "material.glsl"
+#include "panes.glsl"
 #include "vertex_streams.glsl"
 
 layout(set = 2, binding = 0) uniform accelerationStructureEXT rayScene;
@@ -21,14 +23,26 @@ layout(set = 2, binding = 0) uniform accelerationStructureEXT rayScene;
 const float kFarthestRay = 1.0e9;
 
 // An instance's mask is one of the first two bits, by whether it is cut out, or neither for one no ray is to meet, and so is the lowest bit of its record's
-// offset; the rest of the offset is where its geometries start among its draw's (AccelerationStructures.cpp).
+// offset; the rest of the offset, past the next bit, a pane's, is where its geometries start among its draw's
+// (AccelerationStructures.cpp). Every instance is every one that is not a pane's.
 const uint kEveryInstance = 7u;
 const uint kWholeInstances = 5u;
 // A third bit in the first's place is for a whole one that every other ray of ambient occlusion's passes by, an everyday
 // plant's.
 const uint kButPlants = 3u;
+// What tints a light on its way and stops nothing (PaneLets), which a light's ray alone asks for; none where the
+// pipeline knows of none, and in a program that defines NO_PANES, which has no use for a colour.
+const uint kPaneInstance = 8u;
+#ifdef NO_PANES
+const bool kPanes = false;
+#else
+const bool kPanes = (kFitsLights & kFitsPanes) != 0u;
+#endif
+const bool kPanePictures = (kFitsLights & kFitsPanePictures) != 0u;
+const uint kLightInstances = kEveryInstance | (kPanes ? kPaneInstance : 0u);
 const uint kCutOutRecord = 1u;
-const uint kRecordGeometryShift = 1u;
+const uint kPaneRecord = 2u;
+const uint kRecordGeometryShift = 2u;
 
 // The end of a ray towards the sun, past every body.
 const float kNoEnd = 3.0e38;
@@ -67,7 +81,7 @@ layout(std430, set = 2, binding = 1) readonly buffer RayInstances
 	RayInstance rayInstances[];
 };
 
-// A geometry: its first index in its model's, its material's block (material_block.glsl), how many
+// A geometry: its first index in its model's, its material's block (material_block.glsl) or its tint (panes.glsl), how many
 // triangles it has, and how many of its base colour's texture coordinates a unit of its model spans.
 struct RayGeometry
 {
@@ -267,6 +281,74 @@ float CutOutStops(RayHit hit, float breadth)
 	return StoppedShare(alpha, MaterialParameterOf(material, kAlphaTestCutoff).xy);
 }
 
+// The most panes a light's ray takes the colour of: the light goes on past the next as it is, as a lamp past those that
+// cast does, so that a stack of them leaks and does not go black.
+const uint kMostPanes = 8u;
+
+// The share of a light, of its strongest colour, under which what panes leave of it is none.
+const float kLeastTinted = 0.004;
+
+// A material's texture where a pane is hit, at a level as CutOutStops has it.
+vec4 PaneTexel(RayInstance instance, RayHit hit, uvec3 vertices, uint material, uint slot, float spanned)
+{
+	uint set = MaterialSlotSetOf(material, slot);
+	return HitTexel(
+	    MaterialTextureWordOf(material, slot),
+	    set == kMaterialNoSet ? vec2(0.0) : HitTexCoord(instance, hit, vertices, set), spanned);
+}
+
+// The share of a light, by colour, that a pane lets by whose geometry's record has it, met from its front or not.
+vec3 PlainPaneLets(uint material, bool front)
+{
+	return front || (material & kPlainPaneBothFaces) != 0u ? UnpackPane(material) : vec3(1.0);
+}
+
+// The same of any other, by its material and what the ray met: what a camera where the ray starts would have the
+// lamp through, so a face it would not see drawn, the back of a single-sided one, lets all of it by. Not what it mirrors
+// away, a twentieth but where the light grazes it.
+vec3 PaneLets(RayHit hit, float breadth)
+{
+	RayInstance instance = rayInstances[hit.draw];
+	RayGeometry geometry = rayGeometries[instance.firstGeometry + hit.geometry];
+	uint material = geometry.materialOffset;
+	uvec4 sets = MaterialSetsOf(material);
+	bool glass = sets.w == kHitPane;
+	float transmission = glass ? 1.0 : MaterialParameterOf(material, kPaneTransmission).x;
+	if (!glass && !hit.front &&
+	    (transmission > 0.0 || MaterialParameterOf(material, kPaneDoubleSided).x == 0.0))
+		return vec3(1.0);
+	uvec3 vertices = HitVertices(instance, hit);
+	float spanned = geometry.density / length(hit.toRender[0]) * breadth;
+	vec4 colour = MaterialParameterOf(material, kPaneColour) *
+	              PaneTexel(instance, hit, vertices, material, kPaneColourTexture, spanned);
+	if (glass)
+		return colour.rgb;
+	if (sets.y != 0u)
+		colour *= HitColor(instance, hit, vertices, sets.y - 1u);
+	if (transmission > 0.0)
+		transmission *= PaneTexel(instance, hit, vertices, material, kPaneTransmissionTexture, spanned).r;
+	vec2 cutoff = MaterialParameterOf(material, kPaneAlphaTest).xy;
+	float covers = MaterialParameterOf(material, kPaneAlphaBlend).x > 0.0 ? clamp(colour.a, 0.0, 1.0)
+	               : cutoff.x > 0.0                                       ? StoppedShare(colour.a, cutoff)
+	                                                                      : 1.0;
+	return PaneThrough(
+	    colour.rgb, covers, transmission, MaterialParameterOf(material, kPaneVolume),
+	    max(MaterialParameterOf(material, kPaneThickness).x, 0.0));
+}
+
+// What the last light's ray came through panes with, by colour, and how many they were.
+vec3 paneTint = vec3(1.0);
+uint panesCrossed = 0u;
+
+// Whether a pane that lets such a share by leaves nothing of the light.
+bool PaneStops(vec3 lets)
+{
+	if (panesCrossed < kMostPanes)
+		paneTint *= lets;
+	++panesCrossed;
+	return max(max(paneTint.r, paneTint.g), paneTint.b) < kLeastTinted;
+}
+
 // Whether what stopped the last ray traced was cut out; and, for one that ends at the first thing it meets, a
 // light's, the share of it that came through the cut-outs that stopped a part.
 bool stoppedByCutOut = false;
@@ -295,11 +377,13 @@ bool HairAtBest()
 
 // What a ray in render space meets first, false for nothing, with gl_RayFlags' flags. Only a cut-out triangle
 // comes to the loop, and of one with a micromap only where that has it undecided: the structure has the rest
-// opaque, which the device takes itself. A light's ray goes on through what stops a part of it (cameThrough); any
-// other is stopped or not. A draw's cut-out geometries are its first. The ray starts as broad as
+// opaque, which the device takes itself. A light's ray goes on through what stops a part of it (cameThrough), and
+// through panes (paneTint); any
+// other is stopped or not. A draw's cut-out geometries are its first. The ray meets the instances asked for by
+// their masks, starts as broad as
 // given, in metres, and broadens as a pixel's view does over a share of the way it goes.
 bool TraceRay(
-    vec3 origin, vec3 direction, float least, float most, uint flags, float starts, float spread,
+    vec3 origin, vec3 direction, float least, float most, uint flags, uint asked, float starts, float spread,
     out RayHit hit)
 {
 	rayQueryEXT query;
@@ -309,21 +393,46 @@ bool TraceRay(
 		float finer = 2.0 - length(origin) * frame.environment.y / kStrandLooksFrom;
 		mostCrossed = uint(ceil(kStrandLooks * clamp(finer, 0.0, 1.0)));
 		if (mostCrossed == 0u)
+		{
+			// Which would have a pane stop it.
 			flags |= gl_RayFlagsOpaqueEXT;
+			asked &= kEveryInstance;
+		}
 	}
 
 	// By the mask too, as a micromap has the most of a cut-out opaque.
-	uint seen = (flags & gl_RayFlagsCullNoOpaqueEXT) != 0u ? kWholeInstances : kEveryInstance;
+	uint seen = (flags & gl_RayFlagsCullNoOpaqueEXT) != 0u ? kWholeInstances : asked;
 	rayQueryInitializeEXT(
 	    query, rayScene, flags, seen, origin + frame.toShared.xyz, least, direction, most);
 	uint crossed = 0u;
 	bool light = (flags & gl_RayFlagsTerminateOnFirstHitEXT) != 0u;
 	cameThrough = 1.0;
+	paneTint = vec3(1.0);
+	panesCrossed = 0u;
 	float leastThrough = blendedStrand ? kLeastThroughToStrand
 	                     : HairAtBest() ? kLeastThroughAtBest
 	                                    : kLeastThrough;
 	while (rayQueryProceedEXT(query))
 	{
+		// A plain pane is told first, by its geometry's record alone: the rest of what was met costs time to fetch.
+		uint record = kPanes ? rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) : 0u;
+		bool pane = (record & kPaneRecord) != 0u;
+		if (pane)
+		{
+			uint draw = rayQueryGetIntersectionInstanceCustomIndexEXT(query, false);
+			uint material = rayGeometries
+			                    [rayInstances[draw].firstGeometry + (record >> kRecordGeometryShift) +
+			                     uint(rayQueryGetIntersectionGeometryIndexEXT(query, false))]
+			                        .materialOffset;
+			if ((material & kPlainPane) != 0u)
+			{
+				if (PaneStops(PlainPaneLets(material, rayQueryGetIntersectionFrontFaceEXT(query, false))))
+					rayQueryConfirmIntersectionEXT(query);
+				continue;
+			}
+			if (!kPanePictures)
+				continue;
+		}
 		RayHit met;
 		met.distance = rayQueryGetIntersectionTEXT(query, false);
 		met.draw = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
@@ -334,6 +443,13 @@ bool TraceRay(
 		met.toRender = rayQueryGetIntersectionObjectToWorldEXT(query, false);
 		met.toRender[3] -= frame.toShared.xyz;
 		float breadth = starts + spread * met.distance * frame.environment.y;
+		if (kPanePictures && pane)
+		{
+			met.geometry += record >> kRecordGeometryShift;
+			if (PaneStops(PaneLets(met, breadth)))
+				rayQueryConfirmIntersectionEXT(query);
+			continue;
+		}
 		float stopped = CutOutStops(met, breadth);
 		cameThrough *= 1.0 - stopped;
 		if (++crossed > mostCrossed ||
@@ -406,7 +522,8 @@ float TraceOccluder(
 bool TraceNearest(vec3 origin, vec3 direction, float least, float most, uint faces, out RayHit hit)
 {
 	return TraceRay(
-	    origin, direction, least, most, faces, length(origin) * frame.environment.y, 1.0, hit);
+	    origin, direction, least, most, faces, kEveryInstance, length(origin) * frame.environment.y, 1.0,
+	    hit);
 }
 
 // The least a light's ray is broad, in metres, which hair raises (lighting.glsl).
@@ -435,13 +552,14 @@ bool BodyBlocks(vec3 origin, vec3 toLight, float end)
 
 // The share of a light that reaches a point in render space from within so many metres towards it, whose
 // direction is unit length: none past a body, or an instance hit from either side, as the cascades draw
-// both, by one ray that ends at the first it meets, no broader further on.
-float LightReaching(vec3 origin, vec3 toLight, float end)
+// both, by one ray that ends at the first it meets, no broader further on. Of the instances asked for, with panes'
+// or without; what those leave of it is in paneTint.
+float LightReaching(vec3 origin, vec3 toLight, float end, uint asked)
 {
 	RayHit hit;
 	if (BodyBlocks(origin, toLight, end) ||
 	    TraceRay(
-	        origin, toLight, 0.0, min(end, kFarthestRay), gl_RayFlagsTerminateOnFirstHitEXT,
+	        origin, toLight, 0.0, min(end, kFarthestRay), gl_RayFlagsTerminateOnFirstHitEXT, asked,
 	        ShadowBreadth(origin), 0.0, hit))
 		return 0.0;
 	return cameThrough;

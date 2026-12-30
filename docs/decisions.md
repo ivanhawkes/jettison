@@ -1205,6 +1205,19 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Local lights' shadows have the sun's path and setting, `rayShadows`, and no fallback** (2026-12-24, J45).
   A light that asks is lit unshadowed where nothing traces, and the log says so; shadow maps for them
   stay in [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). [Rendering](rendering.md#local-shadows-by-rays)
+- **A pane's colour is found by the shadow's own ray, in its candidate loop** (2026-12-30, J209). Tried apart, at 2560x1440 through 0, 1, 2, 4 and 8 textured
+  panes: 1.31, 1.54, 1.74, 2.16 and 3.00 ms on the RTX 5070 Ti, and an any-hit shader 1.31, 1.50, 1.67, 2.06 and 2.84 ms; on the 5060 Ti 2.55 to 5.73 ms and 2.55 to
+  5.44. An any-hit shader cannot be called from a fragment shader, so it would want a pass, a pipeline and a binding table of its own for 2 to 5%.
+  [Rendering](rendering.md#coloured-shadows)
+- **A pane lets by what a camera behind it would see of the lamp** (2026-12-30, J209), so what is drawn and what it throws agree, and there is nothing to author.
+  [Rendering](rendering.md#coloured-shadows)
+- **A plain pane is told by its geometry's record before anything else of the hit is read, and the sun's tint is in its colours before a lamp's ray is traced**
+  (2026-12-31, J209). On the RTX 5070 Ti at 2560x1440 the first takes 0.03 ms off a frame at the lounge's window, by trees built alike on the base before this one, and the
+  second 0.06 in the lounge and 0.07 at the window: held, the tint took registers across every ray that followed. Not taken: the tint in the instance itself, with no
+  record read, for 0.03 to 0.05 ms more by a trial that drew it wrong; it would want eight bits a channel in place of ten, and a way for panes of two colours in one structure.
+  [Rendering](rendering.md#coloured-shadows)
+- **Bounced light takes a pane's colour, and light shafts and mirrors do not** (2026-12-31, J209). The probes' rays hold a room for many frames, so theirs costs a frame
+  at rest nothing, and white light about a room behind red glass is seen. The shafts keep one number for the sun and would want three. [Rendering](rendering.md#coloured-shadows)
 - **Skin takes one ray a local light** (2026-12-24, J45), where the sun takes up to three, so the bound on lights
   is a bound on rays; its shadows' edges are not coloured by it. [Rendering](rendering.md#local-shadows-by-rays)
 - **Ambient occlusion by rays has a path and a setting of its own, `rayOcclusion`** (2026-12-24, J46), on where

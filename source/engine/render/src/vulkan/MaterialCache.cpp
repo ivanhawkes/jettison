@@ -644,6 +644,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	binding.restless = definition.restless;
 	binding.doubleSided = Geometry::DoubleSided(definition, variants);
 	binding.leaf = material.hit == Geometry::ProgramHit::Leaf;
+	binding.tints = Geometry::TintsLight(definition, material);
 	for (std::size_t bit = 0; bit < definition.variants.size(); ++bit)
 		if ((variants & (1u << bit)) != 0 &&
 		    (definition.variants[bit].name == "skin" || definition.variants[bit].name == "hair"))

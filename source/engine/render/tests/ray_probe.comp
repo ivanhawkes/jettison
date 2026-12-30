@@ -15,18 +15,20 @@
 
 layout(local_size_x = 1) in;
 
-// Each ray's origin and then its direction, whose fourth is 1 for a ray that only what is whole stops.
+// Each ray's origin and then its direction, whose fourth is 1 for a ray that only what is whole stops, and 2 for a
+// light's, which goes through panes.
 layout(std430, set = 1, binding = 0) readonly buffer Rays
 {
 	vec4 rays[];
 };
 
 // Each ray's draw, geometry and triangle, each 0 for a miss, and 1 for a hit; and its distance, and whether what
-// stopped it was cut out.
+// stopped it was cut out; and what panes in a light's way leave of it.
 struct Found
 {
 	uvec4 hit;
 	vec4 distance;
+	vec4 tint;
 };
 
 layout(std430, set = 1, binding = 1) writeonly buffer Finds
@@ -38,10 +40,16 @@ void main()
 {
 	uint ray = gl_GlobalInvocationID.x;
 	RayHit hit;
-	uint whole = rays[ray * 2u + 1u].w == 1.0 ? gl_RayFlagsCullNoOpaqueEXT : gl_RayFlagsNoneEXT;
-	bool found = TraceNearest(
-	    rays[ray * 2u].xyz, rays[ray * 2u + 1u].xyz, 0.0, kFarthestRay,
-	    gl_RayFlagsCullBackFacingTrianglesEXT | whole, hit);
+	float kind = rays[ray * 2u + 1u].w;
+	bool light = kind == 2.0;
+	uint flags = light         ? gl_RayFlagsTerminateOnFirstHitEXT
+	             : kind == 1.0 ? gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsCullNoOpaqueEXT
+	                           : gl_RayFlagsCullBackFacingTrianglesEXT;
+	vec3 origin = rays[ray * 2u].xyz;
+	bool found = TraceRay(
+	    origin, rays[ray * 2u + 1u].xyz, 0.0, kFarthestRay, flags, light ? kLightInstances : kEveryInstance,
+	    length(origin) * frame.environment.y, 1.0, hit);
 	finds[ray].hit = found ? uvec4(hit.draw, hit.geometry, hit.triangle, 1u) : uvec4(0u);
 	finds[ray].distance = vec4(found ? hit.distance : 0.0, stoppedByCutOut ? 1.0 : 0.0, 0.0, 0.0);
+	finds[ray].tint = vec4(paneTint, 1.0);
 }

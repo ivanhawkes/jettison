@@ -104,6 +104,7 @@ const uint kHitTriplanar = 2u;
 const uint kHitGlow = 3u;
 const uint kHitGround = 4u;
 const uint kHitLeaf = 5u;
+const uint kHitPane = 6u;
 
 // Each slot's texture coordinate set, a nibble a slot, slot 0 lowest, the slot sets' vectors after the
 // slots.

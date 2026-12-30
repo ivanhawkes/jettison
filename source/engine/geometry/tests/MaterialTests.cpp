@@ -255,6 +255,40 @@ TEST_CASE("Material: what a ray hits is read by the layout the program's descrip
 	CHECK(
 	    hit("version: 1\nprogram: mesh\nparameters:\n  - {name: through, value: [0.5, 0, 0, 0]}\n") ==
 	    ProgramHit::Leaf);
+
+	// What a light's ray reads of a pane, by rays.glsl's places.
+	const ProgramDefinition glass = read("glass.program.yaml");
+	CHECK(glass.hit == ProgramHit::Pane);
+	CHECK(glass.parameters[0].name == "tint");
+	CHECK(glass.textures[0].name == "tint");
+	CHECK(mesh.parameters[6].name == "specular");
+	CHECK(mesh.parameters[10].name == "transmission");
+	CHECK(mesh.parameters[11].name == "thickness");
+	CHECK(mesh.parameters[12].name == "volume");
+	CHECK(mesh.parameters[17].name == "alphaBlend");
+	CHECK(mesh.parameters[18].name == "alphaTest");
+	CHECK(mesh.parameters[19].name == "doubleSided");
+	CHECK(mesh.textures[12].name == "transmission");
+
+	// Which tint one: glass, what covers a share and what transmits, but not what is whole, nor a
+	// shadow painted on.
+	CHECK(TintsLight(glass, ResolveDefaults(glass)));
+	CHECK_FALSE(TintsLight(unlit, ResolveDefaults(unlit)));
+	const auto tints = [&](const std::string &parameters)
+	{
+		return TintsLight(
+		    mesh,
+		    ResolveMaterial(
+		        mesh, ReadMaterial("version: 1\nprogram: mesh\nparameters:\n" + parameters, "pane"),
+		        "pane"));
+	};
+	const std::string blended = "  - {name: alphaBlend, value: [1, 0, 0, 0]}\n";
+	const std::string black = "  - {name: baseColor, value: [0, 0, 0, 0.5]}\n";
+	CHECK_FALSE(tints("  - {name: baseColor, value: [1, 1, 1, 0.5]}\n"));
+	CHECK(tints(blended));
+	CHECK(tints(blended + black));
+	CHECK_FALSE(tints(blended + black + "  - {name: specular, value: [1, 1, 1, 0]}\n"));
+	CHECK(tints("  - {name: transmission, value: [1, 0, 0, 0]}\n"));
 	CHECK(triplanar.parameters[3].name == "triplanar");
 	CHECK(unlit.parameters[0].name == "color");
 	CHECK(unlit.textures[0].name == "color");

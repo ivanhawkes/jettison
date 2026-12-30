@@ -3952,7 +3952,7 @@ void Renderer::WriteRays(
 	m_pRays->SetObjects(m_outputSampler, m_pView->targets.objectIds.view);
 	m_pRays->Write(
 	    m_currentFrame, draws, m_pView->drawLods, whole, lifts, stillLift, m_pView->deformRanges,
-	    frame.deformed, m_pView->frameTowardsSun,
+	    frame.deformed, m_materialParameters, m_pView->frameTowardsSun,
 	    m_pView->frameLightsCast || m_pView->frameRayReflections || m_frameTracesProbes ||
 	        !m_otherViews.empty(),
 	    m_rayRoom);
@@ -5570,7 +5570,7 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	if (window && m_pRays && (viewed || shadows || occlusion || m_frameTracesProbes || forOthers))
 		m_pRays->Gather(
 		    draws, m_pView->drawMaterials, m_pView->pStills->Traced(),
-		    m_plantDetail == PlantDetail::High);
+		    m_plantDetail == PlantDetail::High, shadows || m_frameTracesProbes || forOthers);
 
 	m_pView->frameRayShadows = shadows && m_debugView != DebugView::ShadowCascades;
 	m_pView->frameRayReflections = m_pView->frameRayShadows && reflections;
@@ -6149,6 +6149,8 @@ bool Renderer::Render(
 		fits |= kFitsFogs;
 	if (m_seesAir)
 		fits |= kFitsAir;
+	if (m_pRays && m_pRays->HasPanes())
+		fits |= m_pRays->HasPanePictures() ? kFitsPanes | kFitsPanePictures : kFitsPanes;
 	if (WantsShafts(scene.Registry()))
 	{
 		fits |= kFitsShafts;

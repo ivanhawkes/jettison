@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <format>
 #include <iterator>
 #include <limits>
@@ -10,6 +11,7 @@
 
 #include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
+#include <jettison/geometry/Material.h>
 #include <jettison/math/Integer.h>
 #include <jettison/render/PostProcess.h>
 
@@ -22,6 +24,12 @@ namespace Jettison::Render
 {
 namespace
 {
+namespace Glsl
+{
+using namespace glm;
+#include "panes.glsl"
+} // namespace Glsl
+
 // Set 2's bindings (rays.glsl, ray_check.comp).
 constexpr std::uint32_t kStructureBinding = 0;
 constexpr std::uint32_t kInstanceBinding = 1;
@@ -81,6 +89,41 @@ Owned<VkPipelineLayout> MakeLayout(
 } // namespace
 
 
+std::optional<std::uint32_t> PlainPane(std::span<const glm::vec4> block)
+{
+	const auto textured = [&](std::uint32_t slot)
+	{
+		constexpr std::uint32_t kSlotsAVector = 4;
+		const float word =
+		    block[slot / kSlotsAVector][static_cast<glm::length_t>(slot % kSlotsAVector)];
+		return std::bit_cast<std::uint32_t>(word) !=
+		       static_cast<std::uint32_t>(Geometry::TextureFallback::White);
+	};
+	const auto parameter = [&](std::uint32_t index)
+	{ return block[MaterialCache::kBlockParameters + index]; };
+
+	// The colour set it multiplies by, and how a ray reads it (material_block.glsl's MaterialSetsOf).
+	const glm::vec4 &sets = block[MaterialCache::kBlockParameters - 1];
+	const auto hit = static_cast<Geometry::ProgramHit>(std::bit_cast<std::uint32_t>(sets.w));
+	const glm::vec4 colour = parameter(Glsl::kPaneColour);
+	if (textured(Glsl::kPaneColourTexture))
+		return std::nullopt;
+	if (hit == Geometry::ProgramHit::Pane)
+		return Glsl::PackPane(glm::vec3{colour}, true);
+	const float transmission = parameter(Glsl::kPaneTransmission).x;
+	if (std::bit_cast<std::uint32_t>(sets.y) != 0 || parameter(Glsl::kPaneAlphaTest).x > 0.0f ||
+	    (transmission > 0.0f && textured(Glsl::kPaneTransmissionTexture)))
+		return std::nullopt;
+	return Glsl::PackPane(
+	    Glsl::PaneThrough(
+	        glm::vec3{colour},
+	        parameter(Glsl::kPaneAlphaBlend).x > 0.0f ? glm::clamp(colour.a, 0.0f, 1.0f) : 1.0f,
+	        transmission, parameter(Glsl::kPaneVolume),
+	        std::max(parameter(Glsl::kPaneThickness).x, 0.0f)),
+	    transmission <= 0.0f && parameter(Glsl::kPaneDoubleSided).x != 0.0f);
+}
+
+
 void WriteRayInstances(
     const RayInstancePlan &plan, std::size_t begin, std::size_t end,
     std::span<TracedInstance> instances, std::span<GpuRayInstance> records)
@@ -103,7 +146,7 @@ void WriteRayInstances(
 		instance.transform = draw.renderTransform;
 		instance.draw = static_cast<std::uint32_t>(index);
 		instance.bothFaces = source.bothFaces;
-		instance.cutOut = source.cutOut;
+		instance.part = source.part;
 		instance.passedBy = (source.record.flags & kRayPassedBy) != 0;
 		if (range.vertices != 0)
 		{
@@ -112,13 +155,14 @@ void WriteRayInstances(
 			    plan.deformed + (VkDeviceSize{range.firstVertex} * sizeof(GpuDeformedVertex));
 			instance.vertexCount = range.vertices;
 		}
-		if (source.restFrom != 0)
+		std::uint32_t firstGeometry = source.nextFrom;
+		for (std::uint32_t next = 1; firstGeometry != 0; ++next)
 		{
-			TracedInstance &rest = instances[planned.place + 1];
-			rest = instance;
-			++rest.source;
-			rest.cutOut = false;
-			rest.firstGeometry = source.restFrom;
+			TracedInstance &other = instances[planned.place + next];
+			other = instance;
+			other.source += next;
+			other.part = plan.sources[other.source].part;
+			other.firstGeometry = std::exchange(firstGeometry, plan.sources[other.source].nextFrom);
 		}
 		record = source.record;
 		record.deformed = instance.vertices;
@@ -218,6 +262,8 @@ RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBindin
 	std::size_t doubleSided = 0;
 	std::vector<std::uint32_t> rest;
 	std::vector<std::uint32_t> restMaterials;
+	std::vector<std::uint32_t> panes;
+	std::vector<std::uint32_t> paneMaterials;
 	const auto places = static_cast<std::uint32_t>(model.MaterialPrimitiveCount());
 	for (std::uint32_t place = 0; place < places; ++place)
 	{
@@ -226,6 +272,11 @@ RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBindin
 		if (material.transparent)
 		{
 			surface.whole = false;
+			if (m_panesTint && material.tints)
+			{
+				panes.push_back(place);
+				paneMaterials.push_back(material.parameterOffset);
+			}
 			continue;
 		}
 		doubleSided += material.doubleSided ? 1 : 0;
@@ -245,15 +296,19 @@ RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBindin
 	surface.bothFaces = doubleSided != 0;
 	surface.whole = surface.whole && surface.cutOut == 0 &&
 	                (doubleSided == 0 || doubleSided == surface.places.size());
+	surface.panes = static_cast<std::uint32_t>(panes.size());
+	surface.places.insert(surface.places.end(), panes.begin(), panes.end());
+	surface.materials.insert(surface.materials.end(), paneMaterials.begin(), paneMaterials.end());
 	return surface;
 }
 
 
 void RayScene::Gather(
     std::span<const SceneDrawCommand> draws, std::span<const MaterialBinding *const> materials,
-    std::span<const StillInstances> stills, bool plantsOcclude)
+    std::span<const StillInstances> stills, bool plantsOcclude, bool panesTint)
 {
 	m_plantsOcclude = plantsOcclude;
+	m_panesTint = panesTint;
 	m_surfaces.clear();
 	m_candidates.clear();
 	m_bodies.clear();
@@ -297,6 +352,7 @@ void RayScene::Gather(
 		const std::uint32_t surface = surfaceOf(*draw.model, materials[index]);
 		if (m_surfaces[surface].places.empty())
 			continue;
+		m_hasPanes = m_hasPanes || m_surfaces[surface].panes != 0;
 		m_surfaceOf[index] = surface;
 		m_candidates.push_back(
 		    {static_cast<std::uint32_t>(index), surface, draw.distance, draw.deformed});
@@ -312,8 +368,8 @@ void RayScene::Gather(
 		if (m_surfaces[surface].places.empty())
 			continue;
 
-		// The GPU chooses nothing cut out, so each is one instance.
-		JETTISON_ASSERT(m_surfaces[surface].cutOut == 0);
+		// The GPU chooses nothing cut out or transparent, so each is one instance.
+		JETTISON_ASSERT(m_surfaces[surface].Instances() == 1);
 		m_stills.push_back({static_cast<std::uint32_t>(index), surface, still.things, still.distance});
 	}
 }
@@ -344,11 +400,12 @@ std::vector<StructureSource> RayScene::SourcesOf(const Surface &surface, std::ui
 {
 	const Model &model = *surface.model;
 	const auto split = surface.places.begin() + surface.cutOut;
+	const auto panes = surface.places.end() - surface.panes;
 	std::vector<StructureSource> sources;
 	if (surface.cutOut != 0)
 	{
 		StructureSource &cutOut = sources.emplace_back();
-		cutOut = {&model, lod, {surface.places.begin(), split}, true, {}};
+		cutOut = {&model, lod, {surface.places.begin(), split}, RayPart::CutOut, {}};
 
 		// A bake is of its own material and texture alone: a draw's own material may be another.
 		std::vector<bool> micromaps;
@@ -363,8 +420,10 @@ std::vector<StructureSource> RayScene::SourcesOf(const Surface &surface, std::ui
 		if (std::ranges::find(micromaps, true) != micromaps.end())
 			cutOut.micromaps = std::move(micromaps);
 	}
-	if (split != surface.places.end())
-		sources.push_back({&model, lod, {split, surface.places.end()}, false, {}});
+	if (split != panes)
+		sources.push_back({&model, lod, {split, panes}, RayPart::Whole, {}});
+	if (panes != surface.places.end())
+		sources.push_back({&model, lod, {panes, surface.places.end()}, RayPart::Pane, {}});
 	return sources;
 }
 
@@ -372,8 +431,9 @@ std::vector<StructureSource> RayScene::SourcesOf(const Surface &surface, std::ui
 RayScene::Measured &RayScene::MeasuredOf(const Surface &surface, bool deformed)
 {
 	// By reference, so that a frame that has them all copies no list.
-	const auto key =
-	    std::tie(surface.model->m_serial, deformed, surface.places, surface.cutOut, surface.cutOutBy);
+	const auto key = std::tie(
+	    surface.model->m_serial, deformed, surface.places, surface.cutOut, surface.panes,
+	    surface.cutOutBy);
 	if (const auto found = m_measured.find(key); found != m_measured.end())
 		return found->second;
 	return m_measured.try_emplace(key, surface.model->m_lods.size()).first->second;
@@ -511,7 +571,8 @@ void RayScene::Write(
     std::uint32_t slotIndex, std::span<const SceneDrawCommand> draws,
     std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
     std::span<const glm::vec2> lifts, const glm::vec2 &stillLift, std::span<const DeformRange> ranges,
-    const Buffer &deformed, const glm::dvec3 &towardsSun, bool lightsCast, std::uint64_t room)
+    const Buffer &deformed, std::span<const glm::vec4> blocks, const glm::dvec3 &towardsSun,
+    bool lightsCast, std::uint64_t room)
 {
 	Slot &slot = m_slots.at(slotIndex);
 
@@ -612,29 +673,39 @@ void RayScene::Write(
 		const Surface &surface = m_surfaces[surfaceIndex];
 		const Model &model = *surface.model;
 		std::vector<StructureSource> made = SourcesOf(surface, lod);
-		raySources.push_back(
-		    {.record =
-		         {.vertices = model.m_vertexAddress,
-		          .indices = m_pDeviceContext->GetBufferAddress(model.m_indexBuffer),
-		          .streams = model.m_streamAddress,
-		          .firstGeometry = static_cast<std::uint32_t>(geometries.size()),
-		          .flags = kRayTraced | (surface.passedBy ? kRayPassedBy : 0)},
-		     .lod = lod,
-		     .whole = surface.whole,
-		     .bothFaces = surface.bothFaces,
-		     .cutOut = surface.cutOut != 0,
-		     .restFrom = made.size() > 1 ? surface.cutOut : 0});
-
-		// The rest's own is never read: its instances are written from the cut-out part's.
-		if (made.size() > 1)
-			raySources.push_back(raySources.back());
+		const RaySource like{
+		    .record =
+		        {.vertices = model.m_vertexAddress,
+		         .indices = m_pDeviceContext->GetBufferAddress(model.m_indexBuffer),
+		         .streams = model.m_streamAddress,
+		         .firstGeometry = static_cast<std::uint32_t>(geometries.size()),
+		         .flags = kRayTraced | (surface.passedBy ? kRayPassedBy : 0)},
+		    .lod = lod,
+		    .whole = surface.whole,
+		    .bothFaces = surface.bothFaces};
+		std::uint32_t before = 0;
+		for (const StructureSource &source : made)
+		{
+			RaySource &part = raySources.emplace_back(like);
+			part.part = source.part;
+			before += static_cast<std::uint32_t>(source.places.size());
+			if (&source != &made.back())
+				part.nextFrom = before;
+		}
 		std::ranges::move(made, std::back_inserter(sources));
 		for (std::size_t place = 0; place < surface.places.size(); ++place)
 		{
 			const ModelPrimitive &primitive =
 			    model.m_primitives.at(model.m_lods.at(lod).firstPrimitive + surface.places[place]);
+			std::uint32_t material = surface.materials[place];
+			if (place >= surface.places.size() - surface.panes)
+			{
+				const std::optional<std::uint32_t> plain = PlainPane(blocks.subspan(material));
+				m_hasPanePictures = m_hasPanePictures || !plain;
+				material = plain.value_or(material);
+			}
 			geometries.push_back(
-			    {static_cast<std::uint32_t>(primitive.firstIndex), surface.materials[place],
+			    {static_cast<std::uint32_t>(primitive.firstIndex), material,
 			     static_cast<std::uint32_t>(primitive.indexCount / kTriangleVertices),
 			     primitive.texCoordDensity});
 		}

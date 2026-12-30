@@ -193,6 +193,9 @@ struct MaterialBinding
 	// cones.
 	bool doubleSided{false};
 
+	// It is transparent, and a light's ray takes its colour (Geometry::TintsLight).
+	bool tints{false};
+
 	// It is a leaf's, which light comes through (Geometry::ProgramHit::Leaf).
 	bool leaf{false};
 

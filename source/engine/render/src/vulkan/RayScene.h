@@ -58,25 +58,25 @@ inline constexpr std::uint32_t kRayPassedBy = 4;
 
 // What the instances of a source share (StructureSource): their records' fields, the level it is
 // traced at, and of its surface whether every triangle is drawn and by none of its own rules
-// (kRayExact), and whether its back faces are. One partly cut out is two sources: that part, and after
-// it the rest, whose geometries follow.
+// (kRayExact), and whether its back faces are. A surface of more than one part is a source for each,
+// one after another, as their geometries are.
 struct RaySource
 {
 	GpuRayInstance record;
 	std::uint32_t lod{0};
 	bool whole{false};
 	bool bothFaces{false};
-	bool cutOut{false};
+	RayPart part{RayPart::Whole};
 
-	// The cut-out part's geometries, where the next source is the rest of the surface; 0 where this is
-	// all of it.
-	std::uint32_t restFrom{0};
+	// Where the next part's geometries start among the surface's, which is the next source; 0 for the
+	// last.
+	std::uint32_t nextFrom{0};
 };
 
 inline constexpr std::uint32_t kNotTraced = ~std::uint32_t{0};
 
 // Where a draw's instance goes among the frame's, or kNotTraced, and its source among the sources; the
-// rest of one partly cut out is at the next of each (RaySource::restFrom).
+// other parts of one that has more are at the next of each (RaySource::nextFrom).
 struct PlannedInstance
 {
 	std::uint32_t place{kNotTraced};
@@ -150,6 +150,11 @@ static_assert(offsetof(GpuRayCheck, drawnDepth) == 32);
 static_assert(offsetof(GpuRayCheck, tracedDepth) == 36);
 static_assert(offsetof(GpuRayCheck, rule) == 40);
 
+// What a pane leaves of a light, for GpuRayGeometry::materialOffset (panes.glsl's PackPane), by its
+// material's block in the frame's; none where it is read from a texture, the vertices' colours or an
+// alpha test, which a ray does itself.
+std::optional<std::uint32_t> PlainPane(std::span<const glm::vec4> block);
+
 // The scene as rays are traced against it (docs/rendering.md, "Ray tracing"), on a device whose
 // ray-tracing path is on, and only in a frame that something traces in: which of the frame's draws are
 // in the structures and at which level, within the ray-tracing range and the geometry budget; the
@@ -187,10 +192,22 @@ class RayScene
 	// model's own): not a stand-in that is giving way (StandIn), whose place what it stands for has;
 	// and its still things that could, their models drawn with their own. Without plantsOcclude every
 	// other ray of ambient occlusion's passes by the draws with a leaf's material, but not such still
-	// things.
+	// things. With panesTint what tints a light is in the structures too, for the lights' rays alone.
 	void Gather(
 	    std::span<const SceneDrawCommand> draws, std::span<const MaterialBinding *const> materials,
-	    std::span<const StillInstances> stills, bool plantsOcclude);
+	    std::span<const StillInstances> stills, bool plantsOcclude, bool panesTint);
+
+	// Whether a frame so far had a pane a light's ray may meet (PipelineCache.h's kFitsPanes).
+	bool HasPanes() const
+	{
+		return m_hasPanes;
+	}
+
+	// And one that reads a texture, or its vertices' colours, for what it lets by (kFitsPanePictures).
+	bool HasPanePictures() const
+	{
+		return m_hasPanePictures;
+	}
 
 	// The level each model gathered is traced at, for the structures and the deformed vertices to take
 	// at most room bytes together, the models' giving way first; the levels are asked of the model
@@ -215,15 +232,16 @@ class RayScene
 	// The frame's instances, those room bytes hold, planned (AccelerationStructures::Plan) and their
 	// records written, after PlanLevels and the deforms' plan: their ranges, their vertices' buffer,
 	// the levels the draws are drawn at, how the view draws each, and how far off each an
-	// ambient-occlusion ray starts (GpuRayInstance::lift); and the bodies that may stand before the
+	// ambient-occlusion ray starts (GpuRayInstance::lift); the materials' blocks, by which panes are
+	// tinted; and the bodies that may stand before the
 	// sun, in this direction (MayShade), or any way, where local lights cast shadows or reflections are
 	// traced (lightsCast). The still things' lift is the most of any's.
 	void Write(
 	    std::uint32_t slot, std::span<const SceneDrawCommand> draws,
 	    std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
 	    std::span<const glm::vec2> lifts, const glm::vec2 &stillLift,
-	    std::span<const DeformRange> ranges, const Buffer &deformed, const glm::dvec3 &towardsSun,
-	    bool lightsCast, std::uint64_t room);
+	    std::span<const DeformRange> ranges, const Buffer &deformed, std::span<const glm::vec4> blocks,
+	    const glm::dvec3 &towardsSun, bool lightsCast, std::uint64_t room);
 
 	// What the device is to write of each of the still things gathered, after Write: a count of none
 	// for those not traced.
@@ -265,7 +283,7 @@ class RayScene
 
   private:
 	// What rays hit of a model drawn with a material, or its own: the primitives that are not
-	// transparent, by their places in a level, and each one's material's block.
+	// transparent, or that tint a light, by their places in a level, and each one's material's block.
 	struct Surface
 	{
 		const Model *model{nullptr};
@@ -277,8 +295,10 @@ class RayScene
 		// or double-sided beside one that is not.
 		bool whole{true};
 
-		// How many of the places are cut out, which come first, a structure of their own.
+		// How many of the places are cut out, which come first, and how many are panes, which come
+		// last: each a structure of its own.
 		std::uint32_t cutOut{0};
+		std::uint32_t panes{0};
 
 		// What cuts each of those out (MaterialBinding::cutOut); empty where the budget has no room for
 		// micromaps.
@@ -287,7 +307,8 @@ class RayScene
 		// The instances a draw of it is traced as.
 		std::uint32_t Instances() const
 		{
-			return (cutOut != 0 ? 1 : 0) + (cutOut != places.size() ? 1 : 0);
+			return (cutOut != 0 ? 1 : 0) + (cutOut + panes != places.size() ? 1 : 0) +
+			       (panes != 0 ? 1 : 0);
 		}
 
 		// The level it is traced at where nothing deforms it.
@@ -328,11 +349,11 @@ class RayScene
 
 	Surface MakeSurface(const Model &model, const MaterialBinding *pMaterial) const;
 
-	// The surface's structures at a level: of what is cut out, and of the rest.
+	// The surface's structures at a level: of what is cut out, of what is whole, and of its panes.
 	static std::vector<StructureSource> SourcesOf(const Surface &surface, std::uint32_t lod);
 
-	// The two together, by AccelerationStructures::Measure, kept: by level, those of a surface found
-	// once for all its levels.
+	// All of them together, by AccelerationStructures::Measure, kept: by level, those of a surface
+	// found once for all its levels.
 	using Measured = std::vector<std::optional<StructureBytes>>;
 	Measured &MeasuredOf(const Surface &surface, bool deformed);
 
@@ -363,6 +384,9 @@ class RayScene
 	std::uint64_t m_frame{0};
 	std::vector<Surface> m_surfaces;
 	bool m_plantsOcclude{true};
+	bool m_panesTint{false};
+	bool m_hasPanes{false};
+	bool m_hasPanePictures{false};
 	std::map<std::pair<const Model *, const MaterialBinding *>, std::uint32_t> m_known;
 	std::vector<Candidate> m_candidates;
 	std::vector<Reached> m_reached;
@@ -389,7 +413,8 @@ class RayScene
 	std::vector<GpuRayInstance> m_records;
 	std::map<
 	    std::tuple<
-	        std::uint64_t, bool, std::vector<std::uint32_t>, std::uint32_t, std::vector<std::uint64_t>>,
+	        std::uint64_t, bool, std::vector<std::uint32_t>, std::uint32_t, std::uint32_t,
+	        std::vector<std::uint64_t>>,
 	    Measured, std::less<>>
 	    m_measured;
 

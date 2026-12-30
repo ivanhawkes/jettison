@@ -161,18 +161,27 @@ vec3 RayStart(vec3 renderPosition, vec3 normal, vec3 toLight, float away, float 
 	return renderPosition + raySurface.normal * (side * lift);
 }
 
+// The end of the range a light's ray is taken over, across which its shadow fades out, and what panes made of it.
+float FadeOutOfRange(float lit, float away)
+{
+	float fade = ShadowCascadeBlend(away, kShadowRayRange);
+	if (kPanes)
+		paneTint = mix(paneTint, vec3(1.0), fade);
+	return mix(lit, 1.0, fade);
+}
+
 // How much of the sun reaches a place at a view depth, by one ray: all or none of it, but across the end
-// of the range the shadow fades out over. One where it casts no shadow, as the cascades have it: past the
-// range, and for a surface facing away.
+// of the range the shadow fades out over; what panes leave of that is in paneTint. One where it casts no shadow, as the
+// cascades have it: past the range, and for a surface facing away.
 float SunShadow(vec3 renderPosition, vec3 normal, float depth)
 {
+	paneTint = vec3(1.0);
 	float away = length(renderPosition);
 	vec3 toSun = frame.sunDirection.xyz;
 	if (dot(normal, toSun) <= 0.0 || away >= kShadowRayRange)
 		return 1.0;
 	vec3 origin = RayStart(renderPosition, normal, toSun, away, 0.0);
-	float lit = LightReaching(origin, toSun, kNoEnd);
-	return mix(lit, 1.0, ShadowCascadeBlend(away, kShadowRayRange));
+	return FadeOutOfRange(LightReaching(origin, toSun, kNoEnd, kLightInstances), away);
 }
 
 // A light's ray: where it starts, its way, unit length, and how far it goes.
@@ -205,14 +214,15 @@ bool LocalRay(vec3 renderPosition, vec3 normal, Light light, float past, out Lig
 }
 
 // How much of a local light reaches a place, by one ray: all or none of it, fading out at the end of the
-// range as the sun's does.
+// range as the sun's does, and paneTint as there.
 float LocalShadow(vec3 renderPosition, vec3 normal, Light light, float past)
 {
+	paneTint = vec3(1.0);
 	LightRay ray;
 	if (!LocalRay(renderPosition, normal, light, past, ray))
 		return 1.0;
-	float lit = LightReaching(ray.origin, ray.way, ray.end);
-	return mix(lit, 1.0, ShadowCascadeBlend(length(renderPosition), kShadowRayRange));
+	return FadeOutOfRange(
+	    LightReaching(ray.origin, ray.way, ray.end, kLightInstances), length(renderPosition));
 }
 
 // A light of a surface's cluster sorted by its shadow: the light to add now, unshadowed, or kNoLight. One
@@ -278,6 +288,9 @@ float CascadeShadow(
 }
 
 #ifndef RAY_QUERY
+// The maps hold no panes.
+const vec3 paneTint = vec3(1.0);
+
 // How much of the sun reaches a surface at a view depth: one where it casts no shadow (none this
 // frame, past the shadow distance, or a surface facing away, which the sun lights only through a
 // surface that lets light through, looked up by its back's normal, or past skin's terminator, looked

@@ -1,7 +1,7 @@
 # Every kind of surface a ray's hit is lit as, by every shape of lamp, in every program that lights one (docs/rendering.md,
 # "Reflections by rays"): a check of drivers and not a picture, which the smoke test draws (docs/build-and-gates.md). There
 # is a box that stands still and a posed leaf of each kind (Geometry::ProgramHit), and over them each shape of lamp twice,
-# casting shadows and not. Behind them a ball of each program that mirrors has them all in it: sharp, glossy, and glass.
+# casting shadows and not, with a pane of each kind that tints them between. Behind them a ball of each program that mirrors has them all in it: sharp, glossy, and glass.
 # Probes fill the room.
 version: 3
 entities:
@@ -78,6 +78,15 @@ entities:
     transform: {translation: [-0.2, 0, 0.2], rotation: [0, 3.6, 0]}
     mesh: {model: models/rooms/pot-leaf.glb, material: materials/rooms/pot-lily.material.yaml}
     animation: {clip: Sway, loop: true, playing: true}
+  - id: pane-glass
+    transform: {translation: [-0.55, 0.8, -0.1], scale: [0.2, 0.005, 0.2]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/effects/glass-amber.material.yaml}
+  - id: pane-refracting
+    transform: {translation: [0, 0.8, -0.1], scale: [0.2, 0.005, 0.2]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/debug/lobe-transmission-tinted.material.yaml}
+  - id: pane-blended
+    transform: {translation: [0.55, 0.8, -0.1], scale: [0.2, 0.005, 0.2]}
+    mesh: {shape: box, color: [1, 1, 1], material: materials/debug/haze-pane.material.yaml}
   - id: point-casting
     transform: {translation: [-0.45, 1.1, -0.3]}
     light: {type: point, color: [1, 0.9, 0.8], lumens: 300, range: 5, castsShadows: true}

@@ -35,7 +35,7 @@ void AddPuffLight(inout PuffLight light, vec3 radiance, vec3 direction)
 
 // A local light's on a puff of a radius, before its shadow. One within it lights it from all round, and by the mean
 // over the puff of how near it is, or a lamp's own middle would light it without end.
-void AddLocalLight(inout PuffLight puff, Light light, vec3 at, float radius, float lit)
+void AddLocalLight(inout PuffLight puff, Light light, vec3 at, float radius, vec3 lit)
 {
 	vec3 toLight = light.positionRange.xyz - at;
 	float away = length(toLight);
@@ -78,11 +78,12 @@ PuffLight PuffLightAt(vec3 at, float radius, uint cluster, uint points)
 	if (frame.sunDirection.w != 0.0)
 	{
 		vec3 toSun = frame.sunDirection.xyz;
-		float lit = 0.0;
+		vec3 lit = vec3(0.0);
 		for (uint point = 0u; point < points; ++point)
 		{
 			vec3 from = points == 1u ? at : at + kPuffShadowOffsets[point] * radius;
-			lit += SunShadow(from, toSun, ViewDepth(from));
+			float reaches = SunShadow(from, toSun, ViewDepth(from));
+			lit += reaches * paneTint;
 		}
 		lit *= SunPastHills(at);
 		AddPuffLight(puff, frame.sunColorLux.rgb * (frame.sunColorLux.a * lit / float(points)), toSun);
@@ -102,16 +103,19 @@ PuffLight PuffLightAt(vec3 at, float radius, uint cluster, uint points)
 		if (light == kNoLight)
 			continue;
 #endif
-		AddLocalLight(puff, lights[light], at, radius, 1.0);
+		AddLocalLight(puff, lights[light], at, radius, vec3(1.0));
 	}
 #ifdef RAY_QUERY
 	for (uint index = 0u; index < shadowed.count; ++index)
 	{
 		Light light = lights[shadowed.light[index]];
-		float lit = 0.0;
+		vec3 lit = vec3(0.0);
 		for (uint point = 0u; point < points; ++point)
-			lit += LocalShadow(
+		{
+			float reaches = LocalShadow(
 			    points == 1u ? at : at + kPuffShadowOffsets[point] * radius, vec3(0.0), light, 0.0);
+			lit += reaches * paneTint;
+		}
 		AddLocalLight(puff, light, at, radius, lit / float(points));
 	}
 #endif

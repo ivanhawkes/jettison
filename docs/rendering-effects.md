@@ -1292,7 +1292,7 @@ canopy in each outline style's shape), which the `canopy` frame holds.
   is left to the depths and the bounds.
   Small lettering is softer while the view moves, and a thing that moves past a still mirror is not followed in it
   ([J49a](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49a-motion-history-and-temporal-aa.md)).
-- No tinted transparent shadows: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md).
+- A transparent surface [tints light](rendering.md#coloured-shadows) only where shadows are by rays, and with a hard edge.
   Particles are sorted within an emitter, not across emitters, which are sorted by their bounds'
   centres among the transparent draws: [particles](#particles). Blended draws are sorted by their centres, not their surfaces, so two that
   interleave can be drawn in the wrong order where they cross: [blended surfaces](#transparency). Mist behind hair, of an
