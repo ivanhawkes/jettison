@@ -230,6 +230,9 @@ struct RendererOptions
 	// IRenderer::SetFineSmoke, as the renderer starts.
 	bool fineSmoke{false};
 
+	// IRenderer::SetFineWater, as the renderer starts.
+	bool fineWater{false};
+
 	// IRenderer::SetMotionBlur, as the renderer starts.
 	bool motionBlur{false};
 
@@ -392,6 +395,12 @@ class IRenderer
 	virtual void SetFineSmoke(bool enabled) = 0;
 
 	virtual bool GetFineSmoke() const = 0;
+
+	// Water's rays traced at each of its pixels, and not for one in each two by two, which is much the
+	// cheaper (docs/rendering.md, "Water"). From the next frame.
+	virtual void SetFineWater(bool enabled) = 0;
+
+	virtual bool GetFineWater() const = 0;
 
 	// Whether what moves is blurred in play too, as through a shutter open for half of each frame, and
 	// not only in a sequence's shot that has one (docs/rendering-effects.md, "Motion blur"). From the

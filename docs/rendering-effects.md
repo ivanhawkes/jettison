@@ -138,15 +138,16 @@ Such a material is **refractive** (`ProgramBlend::Refractive`, a variant's `blen
 among the transparent draws, sorted with them, testing the depth and writing none and casting no
 shadow, but with its back faces culled, so a closed shape is seen through its front alone, and with
 no blending, since what is behind it is already in what it draws. A frame with one runs a second
-plan of the pass list (`Renderer::CreatePassList`), with two passes the first leaves out:
+plan of the pass list (`Renderer::CreatePassList`), with three passes the first leaves out:
 
 1. **`opaque`** draws the surfaces, the sky and the air.
 2. **`opaque-copy`** (transfer) copies the colour into an image of the frame's size with a
    mip chain down to one texel, each level filtered from the one above.
-3. **`transparent`** loads what `opaque` left and draws the transparent draws, refractive or
+3. **`laid-rays`** (graphics) traces at half size what [water](rendering.md#water) mirrors, where there is any and it is by rays.
+4. **`transparent`** loads what `opaque` left and draws the transparent draws, refractive or
    not, then the debug lines.
 
-A frame without a refractive draw runs the plan without the two, recording the opaque pass as
+A frame without a refractive draw runs the plan without the three, recording the opaque pass as
 before, so it costs no GPU time, and a pass left out of a plan keeps its place in it with no barriers
 (`PassList::Compile`). The copy's image, 8 bytes a texel and its mips (21.1 MiB at 1920 × 1080,
 84.4 MiB at 3840 × 2160), is made by the first frame with a refractive draw (`EnsureOpaqueCopy`),

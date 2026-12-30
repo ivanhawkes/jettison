@@ -95,7 +95,7 @@ void TakeBest(AppArguments &arguments)
 	for (std::optional<bool> *pPart :
 	     {&arguments.ambientOcclusion, &arguments.rayShadows, &arguments.rayOcclusion,
 	      &arguments.rayReflections, &arguments.softShadows, &arguments.fineOcclusion,
-	      &arguments.cinematicHair, &arguments.fineSmoke})
+	      &arguments.cinematicHair, &arguments.fineSmoke, &arguments.fineWater})
 		*pPart = pPart->value_or(true);
 	if (!arguments.glossyReflections)
 		arguments.glossyReflections = Render::GlossyReflections::High;
@@ -173,6 +173,7 @@ void PrintUsage(const char *argv0)
 	             "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
 	             "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
 	             "[--[no-]fine-occlusion] [--[no-]cinematic-hair] [--[no-]fine-smoke] "
+	             "[--[no-]fine-water] "
 	             "[--[no-]motion-blur] [--plants <off | on | high>] "
 	             "[--probe-updates <off | on | high>] [--one-step-probes] "
 	             "[--light-shafts <off | on | high>] "
@@ -341,6 +342,10 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.fineSmoke = true;
 		else if (argument == "--no-fine-smoke")
 			arguments.fineSmoke = false;
+		else if (argument == "--fine-water")
+			arguments.fineWater = true;
+		else if (argument == "--no-fine-water")
+			arguments.fineWater = false;
 		else if (argument == "--motion-blur")
 			arguments.motionBlur = true;
 		else if (argument == "--no-motion-blur")

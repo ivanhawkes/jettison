@@ -88,6 +88,11 @@ inline constexpr const char *kGlossyVariantSuffix = "_glossy";
 // Its variant that leaves depth of field a transparent draw's own depth (lens_layer.glsl).
 inline constexpr const char *kLensVariantSuffix = "_lens";
 
+// Its two variants that share a refractive surface's work where shadows are by rays: one traces, at
+// half the size, and one draws the surface with what that met (Renderer::RecordLaidRays).
+inline constexpr const char *kTracedVariantSuffix = "_traced";
+inline constexpr const char *kLaidVariantSuffix = "_laid";
+
 // The depth prepass's program, which lays down each surface's motion too.
 inline constexpr const char *kPrepassProgram = "depth_prepass";
 

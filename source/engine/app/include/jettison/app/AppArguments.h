@@ -162,6 +162,10 @@ struct AppArguments
 	// over the setting render.fineSmoke; empty for the setting's (Render::IRenderer::SetFineSmoke).
 	std::optional<bool> fineSmoke;
 
+	// Water's rays traced at each pixel or for one in four (--fine-water, --no-fine-water), over
+	// the setting render.fineWater; empty for the setting's (Render::IRenderer::SetFineWater).
+	std::optional<bool> fineWater;
+
 	// What moves blurred in play (--motion-blur, --no-motion-blur), over the setting render.motionBlur;
 	// empty for the setting's (Render::IRenderer::SetMotionBlur). A look and no quality, so --best
 	// leaves it.

@@ -599,6 +599,10 @@ struct ViewState
 	// transparent has a pass of its own without one: the plan it runs (Renderer::Plans).
 	bool frameRays{false};
 	bool frameRefraction{false};
+
+	// Whether some of its refractive draws' rays are laid at half the size, where it has shadows by
+	// rays (Renderer::RecordLaidRays).
+	bool frameLaidRays{false};
 	bool frameSoft{false};
 
 	// The opaque copy was made this frame, undefined, and its first frame's commands put it in the

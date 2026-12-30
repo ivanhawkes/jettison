@@ -131,6 +131,7 @@ TEST_CASE("a run at its best has every costly part on, but what a flag of its ow
 	CHECK(best->fineOcclusion == true);
 	CHECK(best->cinematicHair == true);
 	CHECK(best->fineSmoke == true);
+	CHECK(best->fineWater == true);
 	CHECK_FALSE(best->motionBlur);
 	CHECK(best->glossyReflections == Jettison::Render::GlossyReflections::High);
 	CHECK(best->plants == Jettison::Render::PlantDetail::High);
@@ -210,6 +211,10 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK_FALSE(defaults->fineSmoke);
 	CHECK(Parse({"--fine-smoke"})->fineSmoke == true);
 	CHECK(Parse({"--no-fine-smoke"})->fineSmoke == false);
+
+	CHECK_FALSE(defaults->fineWater);
+	CHECK(Parse({"--fine-water"})->fineWater == true);
+	CHECK(Parse({"--no-fine-water"})->fineWater == false);
 	CHECK_FALSE(defaults->motionBlur);
 	CHECK(Parse({"--motion-blur"})->motionBlur == true);
 	CHECK(Parse({"--no-motion-blur"})->motionBlur == false);

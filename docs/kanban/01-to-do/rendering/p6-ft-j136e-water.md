@@ -22,16 +22,21 @@ Lakes, rivers and seas: a surface with waves, a shore, and what is seen through 
 **A lake seen from above, the everyday level** (2026-12-30): waves in the normal, a soft shore, what it mirrors by the cube or by rays, and its bed bent and coloured by depth. How it works is in
 [rendering](../../../rendering.md#water), and its scene is `scene/lake.yaml`. Drawn on lavapipe and on the RTX 5070 Ti, by rays and without, hazed and through a lens, with nothing from the validation layer.
 
+**Two levels, and a mirror with no dots** (2026-12-31): everyday the rays are traced for one pixel in four, at its best for each (`--fine-water`), and what is mirrored is blurred by the waves too fine to mirror by. What it is and
+costs is in [rendering](../../../rendering.md#water).
+
 ## The budget
 
-At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one. **It is not measured there yet.** On the RTX 5070 Ti, the faster card, it is
-[0.88](../../../rendering.md#water) by rays, so the everyday mark is not met: as built it is nearer the full level, and what would make it cheaper is no mirrored ray, which is 0.23 of 0.57 from the shore.
+At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **The levels are not measured there yet.** By their
+[times on the RTX 5070 Ti](../../../rendering.md#water), the faster card, neither level meets its marks. The opaque copy's smaller levels, which water never reads, are 0.04 ms of it, and a search for the bed that stops where it has met it saves 0.01 to 0.03.
 
 ## What remains
 
-- **The timings on the RTX 5060 Ti.**
+- **The levels' timings on the RTX 5060 Ti.**
+- **Waves without a pattern:** seen from above the 14 straight trains cross in diamonds.
+- **How much it reflects:** far off the tower's mirror is 6 to 27% paler than by 32 rays a pixel, which the engine's term for rough surfaces may be the cause of; not shown by a test.
 - **Waves that rise,** to a sea's swell: vertices moved, each one's place last frame given with it for the motion. A river's flow.
-- **The two levels,** and the switch between them: the everyday one within its mark, and the full one with the view into the water by a ray. Now it is found by the depth on the screen, which has no bed behind a thing wider
+- **The view into the water by a ray,** at its best. Now what is seen there is found by the depth on the screen, which has no bed behind a thing wider
   than 0.75 m, none past the frame's edge, and leaves a ragged edge by a post's sides.
 - **Seen from close to the surface** the edges of what is bent leave fine lines for a few frames, since temporal anti-aliasing does not know how they moved.
 - **A lake in pieces,** or bounds closer than a ball: beside one, with none in view, the copy still costs 0.08 ms.

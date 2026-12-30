@@ -136,6 +136,7 @@ constexpr std::array kRules{
     Rule{.key = kFineOcclusionKey, .name = "display.setting.fine_occlusion", .standard = kOff},
     Rule{.key = kCinematicHairKey, .name = "display.setting.cinematic_hair", .standard = kOff},
     Rule{.key = kFineSmokeKey, .name = "display.setting.fine_smoke", .standard = kOff},
+    Rule{.key = kFineWaterKey, .name = "display.setting.fine_water", .standard = kOff},
     Rule{.key = kMotionBlurKey, .name = "display.setting.motion_blur", .standard = kOff},
     Rule{
         .key = kPlantsKey,
@@ -397,6 +398,8 @@ std::optional<std::string> DisplayControl::Held(std::string_view key) const
 		return either(m_arguments.cinematicHair);
 	if (key == kFineSmokeKey)
 		return either(m_arguments.fineSmoke);
+	if (key == kFineWaterKey)
+		return either(m_arguments.fineWater);
 	if (key == kMotionBlurKey)
 		return either(m_arguments.motionBlur);
 	if (key == kPlantsKey)
@@ -488,6 +491,7 @@ void DisplayControl::Fill(Render::RendererOptions &options) const
 	options.fineOcclusion = AskedSwitch(kFineOcclusionKey).value_or(false);
 	options.cinematicHair = AskedSwitch(kCinematicHairKey).value_or(false);
 	options.fineSmoke = AskedSwitch(kFineSmokeKey).value_or(false);
+	options.fineWater = AskedSwitch(kFineWaterKey).value_or(false);
 	options.motionBlur = AskedSwitch(kMotionBlurKey).value_or(false);
 	options.plants =
 	    *Named(Render::kPlantDetailNames, Asked(kPlantsKey).value_or(std::string{kOnByName}));
@@ -713,6 +717,8 @@ std::string DisplayControl::Set(
 		renderer.SetCinematicHair(*AskedSwitch(key));
 	else if (key == kFineSmokeKey)
 		renderer.SetFineSmoke(*AskedSwitch(key));
+	else if (key == kFineWaterKey)
+		renderer.SetFineWater(*AskedSwitch(key));
 	else if (key == kMotionBlurKey)
 		renderer.SetMotionBlur(*AskedSwitch(key));
 	else if (key == kPlantsKey)

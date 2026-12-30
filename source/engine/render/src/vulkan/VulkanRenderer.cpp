@@ -78,6 +78,7 @@ class VulkanRenderer final : public IRenderer
 		m_pRenderer->SetFineOcclusion(m_options.fineOcclusion);
 		m_pRenderer->SetCinematicHair(m_options.cinematicHair);
 		m_pRenderer->SetFineSmoke(m_options.fineSmoke);
+		m_pRenderer->SetFineWater(m_options.fineWater);
 		m_pRenderer->SetMotionBlur(m_options.motionBlur);
 		m_pRenderer->SetPlants(m_options.plants);
 		m_pRenderer->SetProbeUpdates(m_options.probeUpdates);
@@ -257,6 +258,18 @@ class VulkanRenderer final : public IRenderer
 	bool GetFineOcclusion() const override
 	{
 		return m_pRenderer->GetFineOcclusion();
+	}
+
+
+	void SetFineWater(bool enabled) override
+	{
+		m_pRenderer->SetFineWater(enabled);
+	}
+
+
+	bool GetFineWater() const override
+	{
+		return m_pRenderer->GetFineWater();
 	}
 
 

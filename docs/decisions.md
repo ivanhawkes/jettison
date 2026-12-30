@@ -1619,6 +1619,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   [Rendering](rendering.md#water)
 - **The bed under water is looked for by the screen's depth, four reads by the secant rule** (2026-12-30, J136e). One guess left a post broken in two under water, and eight plain corrections looked no better than these four, which cost 0.02 ms.
   Rejected: the picture turned over past the frame's edge, as it is bed from far off, dark and with stones upside down. [Rendering](rendering.md#water)
+- **Water's rays are traced at half size everyday, and nothing else of it is** (2026-12-31, J136e): with its light at half size too the waves went soft for no less time, and the pass gave nothing without rays. Each small square of
+  pixels shares out the slopes of the waves too fine to mirror by and is averaged over itself. Rejected: soft shadows' pattern of directions, which stood in the picture as a grid, and no blur, which printed a tower's edge in dots. That the mirror is
+  softer for it is accepted (the user's, 2026-12-31). [Rendering](rendering.md#water)
 - **The numbers of water** (2026-12-30, J136e, best guesses, open to change): 14 waves, four frames of history, and a budget set beforehand of 0.5 ms for the everyday level and 1.5 ms for the full one at 1440p on the RTX 5060 Ti.
 - **Its nearer half keeps the materials' fine light and dark** (2026-12-27, J136h, best guesses, open to change), what is finer than its texels alone, gone from 400 to 800 m. Without it the
   ground at 160 m looked out of focus, and all of the materials' light and dark would bring the repeats back.

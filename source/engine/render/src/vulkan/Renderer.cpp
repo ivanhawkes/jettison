@@ -216,6 +216,9 @@ constexpr VkDeviceSize kDecalIndicesPerCluster = 4;
 // What the probe-light pass leaves the lit programs (lighting.glsl), two images.
 constexpr std::uint32_t kLaidProbesBinding = 46;
 
+// And what the laid-rays pass leaves the refractive draws that read it (water.frag), two images.
+constexpr std::uint32_t kLaidRaysBinding = 51;
+
 // The instances and their motions, which the still things' pass writes by address (StillRenderer).
 constexpr VkBufferUsageFlags kInstanceUsage =
     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
@@ -732,7 +735,8 @@ void Renderer::CreateLayouts()
 	for (const std::uint32_t binding : {kDecalsBinding, kDecalClustersBinding, kDecalSlabsBinding})
 		frameBindings.push_back(
 		    {binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr});
-	for (const std::uint32_t binding : {kLaidProbesBinding, kLaidProbesBinding + 1})
+	for (const std::uint32_t binding :
+	     {kLaidProbesBinding, kLaidProbesBinding + 1, kLaidRaysBinding, kLaidRaysBinding + 1})
 		frameBindings.push_back(
 		    {binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
 		     nullptr});
@@ -1408,12 +1412,24 @@ void Renderer::CreatePassList()
 	    {m_particleOrderResource, Usage::StorageReadVertex},
 	    {m_deformedResource, deformedUse}};
 	std::vector<PassUse> lensUses = transparentUses;
+	std::vector<PassUse> laidRaysUses{transparentUses.begin() + 1, transparentUses.end()};
 	lensUses.push_back({m_motionResource, Usage::ColorAttachment});
 	transparentUses.push_back({m_sceneColourResource, Usage::ColorAttachment});
 	transparentUses.push_back({m_stencilResource, Usage::StencilAttachment});
 	if (m_rayShadows)
+	{
 		transparentUses.push_back({m_structuresResource, Usage::StructuresReadGraphics});
+		laidRaysUses.push_back(transparentUses.back());
+	}
 	m_softTransparentPass = m_passes.AddPass("soft-transparent", PassKind::Graphics, transparentUses);
+
+	// What refractive surfaces' rays meet, first, for one pixel in four, in two images that are free
+	// until the frame is drawn.
+	laidRaysUses.push_back({m_bloomResources[0], Usage::ColorAttachment});
+	laidRaysUses.push_back({m_depthOfFieldResource, Usage::ColorAttachment});
+	m_laidRaysPass = m_passes.AddPass("laid-rays", PassKind::Graphics, std::move(laidRaysUses));
+	transparentUses.push_back({m_bloomResources[0], Usage::SampledFragment});
+	transparentUses.push_back({m_depthOfFieldResource, Usage::SampledFragment});
 	transparentUses.push_back({m_opaqueCopyResource, Usage::SampledFragment});
 	m_transparentPass = m_passes.AddPass("transparent", PassKind::Graphics, std::move(transparentUses));
 
@@ -1668,9 +1684,10 @@ void Renderer::CreatePassList()
 			};
 			return Plans{
 			    plan(
-			        {m_hazePass, m_shaftsPass, m_opaqueCopyPass, m_softTransparentPass,
+			        {m_hazePass, m_shaftsPass, m_opaqueCopyPass, m_laidRaysPass, m_softTransparentPass,
 			         m_transparentPass}),
-			    plan({m_opaqueCopyPass, m_transparentPass}), plan({m_softTransparentPass})};
+			    plan({m_opaqueCopyPass, m_laidRaysPass, m_transparentPass}),
+			    plan({m_softTransparentPass})};
 		};
 		return std::array{plans({m_landingParticlePass, m_debrisPrepassPass}), plans({m_particlePass})};
 	};
@@ -1684,8 +1701,10 @@ void Renderer::CreatePassList()
 	{ return m_passes.Compile(std::vector<std::uint32_t>{without}, m_sharedPasses); };
 	m_viewPlans = {
 	    viewPlan(
-	        {m_hazePass, m_shaftsPass, m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
-	    viewPlan({m_opaqueCopyPass, m_transparentPass}), viewPlan({m_softTransparentPass})};
+	        {m_hazePass, m_shaftsPass, m_opaqueCopyPass, m_laidRaysPass, m_softTransparentPass,
+	         m_transparentPass}),
+	    viewPlan({m_opaqueCopyPass, m_laidRaysPass, m_transparentPass}),
+	    viewPlan({m_softTransparentPass})};
 	if (!rays)
 	{
 		m_plans = compile({});
@@ -2374,6 +2393,17 @@ void Renderer::WriteFrameSet(ViewFrame &frame)
 	{
 		image.dstBinding = kLaidProbesBinding + index;
 		image.pImageInfo = &laidProbes[index];
+		writes.push_back(image);
+	}
+
+	const std::array<VkDescriptorImageInfo, 2> laidRays{{
+	    {m_linearSampler, m_pView->targets.bloom[0].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+	    {m_linearSampler, m_pView->targets.depthOfField.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+	}};
+	for (std::uint32_t index = 0; index < laidRays.size(); ++index)
+	{
+		image.dstBinding = kLaidRaysBinding + index;
+		image.pImageInfo = &laidRays[index];
 		writes.push_back(image);
 	}
 
@@ -3422,12 +3452,13 @@ void Renderer::WriteFrame(
 		WriteInstances(frame, draws);
 	}
 
+	constants.glossy.x = static_cast<float>(m_pView->jitterIndex % Glsl::kGlossyTurns);
 	if (m_pView->frameGlossy)
 	{
 		const GlossyQuality quality = GlossyQualityOf(m_paths.glossyLevel);
-		constants.glossy = {
-		    static_cast<float>(m_pView->jitterIndex % Glsl::kGlossyTurns), kGlossyReach,
-		    static_cast<float>(quality.raySide), static_cast<float>(quality.blurTaps)};
+		constants.glossy.y = kGlossyReach;
+		constants.glossy.z = static_cast<float>(quality.raySide);
+		constants.glossy.w = static_cast<float>(quality.blurTaps);
 	}
 	if (window)
 		WriteRays(m_frames[m_currentFrame], draws, pixelAngle);
@@ -4882,22 +4913,29 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 	PlanStills(frame);
 
 	// A refractive draw among them puts the frame on the plan with the opaque copy.
-	const auto refracts = [&](const SortedBatch &sorted)
+	m_pView->frameRefraction = false;
+	m_pView->frameLaidRays = false;
+	const auto count = [&](const MaterialBinding &material)
+	{
+		m_pView->frameRefraction = m_pView->frameRefraction || material.refractive;
+		m_pView->frameLaidRays = m_pView->frameLaidRays ||
+		                         (!m_fineWater && VkPipeline{material.laidPipeline} != VK_NULL_HANDLE);
+	};
+	for (const SortedBatch &sorted : m_pView->transparentBatches)
 	{
 		if (sorted.particles)
-			return false;
+			continue;
 		const BatchKey &key = sorted.batch.key;
 		if (key.material != nullptr)
-			return static_cast<const MaterialBinding *>(key.material)->refractive;
+		{
+			count(*static_cast<const MaterialBinding *>(key.material));
+			continue;
+		}
 		const ModelLod &lod = key.model->m_lods[key.lod];
 		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
-			if (m_pMaterials
-			        ->Ensure(*key.model, key.model->MaterialPrimitive(lod.firstPrimitive + index))
-			        .refractive)
-				return true;
-		return false;
-	};
-	m_pView->frameRefraction = std::ranges::any_of(m_pView->transparentBatches, refracts);
+			count(m_pMaterials->Ensure(
+			    *key.model, key.model->MaterialPrimitive(lod.firstPrimitive + index)));
+	}
 	if (m_pView->frameRefraction)
 		EnsureOpaqueCopy(frame);
 
@@ -6837,6 +6875,8 @@ void Renderer::RecordPasses(
 			RecordTemporalResolve(viewFrame, commandBuffer);
 		else if (planned.pass == m_opaqueCopyPass && m_pView->frameRefraction)
 			RecordOpaqueCopy(commandBuffer);
+		else if (planned.pass == m_laidRaysPass)
+			RecordLaidRays(viewFrame, commandBuffer);
 		else if (
 		    (planned.pass == m_transparentPass && m_pView->frameRefraction) ||
 		    (planned.pass == m_softTransparentPass && m_pView->frameSoft && !m_pView->frameRefraction))
@@ -7373,6 +7413,58 @@ void Renderer::RecordOverlaidMotion(const ViewFrame &frame, VkCommandBuffer comm
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
 
 	// Furthest first, as they are blended, so the nearest's movement stands.
+	RecordOverlaid(commandBuffer, &MaterialBinding::overlaidMotionPipeline);
+	vkCmdEndRendering(commandBuffer);
+}
+
+
+void Renderer::RecordLaidRays(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
+{
+	if (!m_pView->frameLaidRays || !m_pView->frameRayShadows)
+		return;
+	const VkExtent2D extent = m_pView->targets.bloomExtents[0];
+	VkRenderingAttachmentInfo color{};
+	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+	color.imageView = m_pView->targets.bloom[0].view;
+	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+	color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	std::array<VkRenderingAttachmentInfo, 2> colors{color, color};
+	colors[1].imageView = m_pView->targets.depthOfField.view;
+
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, extent};
+	rendering.layerCount = 1;
+	rendering.colorAttachmentCount = static_cast<std::uint32_t>(colors.size());
+	rendering.pColorAttachments = colors.data();
+
+	vkCmdBeginRendering(commandBuffer, &rendering);
+
+	// Half the frame's own size, which an odd one's is not a whole number of.
+	const VkViewport viewport{
+	    0.0f,
+	    0.0f,
+	    0.5f * static_cast<float>(m_pView->targets.extent.width),
+	    0.5f * static_cast<float>(m_pView->targets.extent.height),
+	    0.0f,
+	    1.0f};
+	const VkRect2D scissor{{0, 0}, extent};
+	vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+	vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+	const std::array<VkDescriptorSet, 2> sceneSets{frame.frameSet, m_pMaterials->GetTextureSet()};
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
+	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
+	BindRays(commandBuffer);
+	RecordOverlaid(commandBuffer, &MaterialBinding::tracedPipeline);
+	vkCmdEndRendering(commandBuffer);
+}
+
+
+void Renderer::RecordOverlaid(
+    VkCommandBuffer commandBuffer, PipelineRef MaterialBinding::*pipeline) const
+{
 	for (const SortedBatch &sorted : m_pView->transparentBatches)
 	{
 		if (sorted.particles)
@@ -7388,10 +7480,9 @@ void Renderer::RecordOverlaidMotion(const ViewFrame &frame, VkCommandBuffer comm
 			    batch.key.material != nullptr
 			        ? *static_cast<const MaterialBinding *>(batch.key.material)
 			        : m_pMaterials->Ensure(model, model.MaterialPrimitive(primitiveIndex));
-			if (VkPipeline{material.overlaidMotionPipeline} == VK_NULL_HANDLE)
+			if (VkPipeline{material.*pipeline} == VK_NULL_HANDLE)
 				continue;
-			vkCmdBindPipeline(
-			    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, material.overlaidMotionPipeline);
+			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, material.*pipeline);
 			vkCmdBindVertexBuffers(commandBuffer, 0, 1, &model.m_vertexBuffer.handle, &offset);
 			vkCmdBindIndexBuffer(commandBuffer, model.m_indexBuffer.handle, 0, VK_INDEX_TYPE_UINT32);
 			vkCmdSetFrontFace(commandBuffer, FrontFace(batch.key));
@@ -7405,7 +7496,6 @@ void Renderer::RecordOverlaidMotion(const ViewFrame &frame, VkCommandBuffer comm
 			    batch.firstInstance);
 		}
 	}
-	vkCmdEndRendering(commandBuffer);
 }
 
 
@@ -7964,8 +8054,11 @@ void Renderer::RecordMeshBatch(
 		if (opaque && m_pView->frameGlossy && material.Glossy() != glossy)
 			continue;
 		const bool fringe = !opaque && !material.transparent;
+		const bool laid = m_pView->frameLaidRays && m_pView->frameRayShadows &&
+		                  VkPipeline{material.laidPipeline} != VK_NULL_HANDLE;
 		const VkPipeline pipeline =
 		    lens     ? material.lensPipeline
+		    : laid   ? material.laidPipeline
 		    : glossy ? (batch.key.meshlets ? material.glossyMeshletPipeline : material.glossyPipeline)
 		    : fringe ? (m_pView->frameRayShadows ? material.rayFringePipeline : material.fringePipeline)
 		    : m_pView->frameRayShadows

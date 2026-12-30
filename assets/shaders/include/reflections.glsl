@@ -44,6 +44,19 @@ float NormalTurn(vec3 normal)
 	return max(length(dFdx(normal)), length(dFdy(normal)));
 }
 
+#ifdef MIRRORS_SCATTERED
+// The normal the ray goes by, which is not the one the surface is lit by.
+vec3 mirrorsBy = vec3(0.0);
+
+// The mean of a value over the two by two pixels that are shaded together.
+vec4 QuadMean(vec4 value)
+{
+	vec2 other = 0.5 - vec2(ivec2(gl_FragCoord.xy) & 1);
+	value += other.x * dFdxFine(value);
+	return value + other.y * dFdyFine(value);
+}
+#endif
+
 // Takes derivatives, so it is called where the whole quad calls it.
 void Mirror(float roughness, float cavity, vec3 normal, vec3 coatNormal)
 {
@@ -529,6 +542,9 @@ void MirrorScene(
 
 	// A bent normal may send the reflection into the triangle it leaves: it is turned back up out of it.
 	vec3 face = dot(raySurface.normal, normal) < 0.0 ? -raySurface.face : raySurface.face;
+#ifdef MIRRORS_SCATTERED
+	reflected = reflect(renderPosition / away, mirrorsBy);
+#endif
 	vec3 direction = normalize(reflected - 2.0 * min(dot(reflected, face), 0.0) * face);
 	vec3 origin = RayStart(renderPosition, normal, direction, away, 0.0);
 	vec3 way = direction;
@@ -550,10 +566,24 @@ void MirrorScene(
 	}
 	else
 	{
+#ifdef MIRRORS_SCATTERED
+		mirrored = vec3(0.0);
+#else
 		mirrored = PrefilteredRadiance(direction, roughness);
 		if (kHazed)
 			mirrored = Veiled(VeilOfSky(origin, direction), mirrored);
+#endif
 	}
+#ifdef MIRRORS_SCATTERED
+	// What sky there is besides is by the normal the surface is lit by.
+	laidMirror = reach < kMirroredFar ? vec4(mirrored, 1.0) * share : vec4(0.0);
+#ifndef TRACED_ALONE
+	laidMirror = QuadMean(laidMirror);
+	radiance = radiance * access * (1.0 - laidMirror.a) + laidMirror.rgb * mirrorCavity;
+	access = 1.0;
+#endif
+	return;
+#endif
 	if (share >= 0.5)
 		mirroredBehind = MirroredBehind(reach, away, frame.environment.y, turn);
 	radiance = mix(radiance * access, mirrored * mirrorCavity, share);

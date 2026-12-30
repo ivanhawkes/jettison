@@ -17,6 +17,7 @@ display:
     fine_occlusion: "Fine ambient occlusion"
     cinematic_hair: "Cinematic hair"
     fine_smoke: "Fine smoke"
+    fine_water: "Fine water"
     motion_blur: "Motion blur"
     plants: "Plants"
     probe_updates: "Bounced light in rooms"

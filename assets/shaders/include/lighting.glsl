@@ -23,6 +23,9 @@
 const vec4 kPixelAt = vec4(0.0);
 #define dFdx(value) (value)
 #define dFdy(value) (value)
+#elif defined(TRACED_ALONE)
+// Its rays are those of a pixel in each two by two, where the four meet.
+#define kPixelAt vec4(2.0 * gl_FragCoord.xy, gl_FragCoord.zw)
 #else
 #define kPixelAt gl_FragCoord
 #endif
@@ -77,7 +80,7 @@ vec3 SurroundingRadiance(Surroundings around, vec3 direction, float roughness)
 	return light * kNitsPerWhite;
 }
 
-#ifndef NO_PIXEL
+#if !defined(NO_PIXEL) && !defined(TRACED_ALONE)
 // The light by probes of the opaque surfaces, at half size, as its pass left it (probe_light.frag).
 layout(set = 0, binding = 46) uniform sampler2D laidProbeLight;
 layout(set = 0, binding = 47) uniform sampler2D laidProbePlaces;
@@ -111,7 +114,7 @@ bool readsLaidProbes = true;
 // What surrounds the surface in this pixel, as the camera sees it.
 Surroundings SeenSurroundings(vec3 renderPosition, vec3 normal, vec3 facing, vec3 mirrored)
 {
-#ifndef NO_PIXEL
+#if !defined(NO_PIXEL) && !defined(TRACED_ALONE)
 	if (kDepthLaid && readsLaidProbes)
 	{
 		Surroundings around = Surroundings(
@@ -184,6 +187,15 @@ layout(set = 0, binding = 29) uniform sampler2D lampShadowMask;
 layout(set = 0, binding = 30) uniform sampler2D shadowLamps;
 #endif
 
+#if defined(MIRRORS_SCATTERED) || defined(TRACED_LAID)
+// What a surface's rays met, averaged over a few pixels, as each went its own way; where they are traced by one program and
+// read by another (Renderer::RecordLaidRays) it is what the one hands the other: the scene it mirrors with
+// how far that is of what it mirrors, 0 where the ray met nothing, and the share of the sun that reaches it, by colour. The lamps are
+// with the first, their light on the surface over what it reflects.
+vec4 laidMirror = vec4(0.0);
+vec3 laidSun = vec3(1.0);
+#endif
+
 #ifdef REFLECTIONS
 #include "glossy.glsl"
 
@@ -247,6 +259,13 @@ vec3 EnvironmentLighting(
 	vec2 scaleBias = textureLod(brdfLut, vec2(nDotV, surface.roughness), 0.0).rg;
 	vec3 mirrored = SurroundingRadiance(around, reflected, surface.roughness);
 	float mirroredAccess = SpecularAccess(nDotV, access, surface.roughness);
+#if defined(MIRRORS_SCATTERED) || defined(TRACED_LAID)
+	if (kHazed)
+		mirrored = Veiled(VeilOfSky(renderPosition, reflected), mirrored);
+#endif
+#ifdef TRACED_LAID
+	mirrored = mirrored * (1.0 - laidMirror.a) + laidMirror.rgb;
+#endif
 #ifdef REFLECTIONS
 	// An anisotropic lobe is as rough as it is where it is roughest, so a brushed surface keeps the cube.
 	float roughest = surface.roughness;
@@ -956,7 +975,9 @@ vec3 ShadeSurfaceSunlit(
 	float pastHills = 1.0;
 	if (sunShines)
 	{
+#ifndef TRACED_LAID
 		pastHills = SunPastHills(renderPosition);
+#endif
 		sunlight *= pastHills;
 		vec3 toSun = frame.sunDirection.xyz;
 		if ((lobes.mask & kLobeSkin) != 0u)
@@ -1000,6 +1021,10 @@ vec3 ShadeSurfaceSunlit(
 	}
 	local += traced.local;
 #endif
+#ifdef TRACED_ALONE
+	laidSun = traced.sun.tint * (traced.sun.lit * pastHills);
+	return local;
+#endif
 	if (sunShines)
 	{
 #ifdef RAY_QUERY
@@ -1012,6 +1037,8 @@ vec3 ShadeSurfaceSunlit(
 			sun.past = mix(sun.past, map.past, close);
 		}
 		sunlight *= sun.tint;
+#elif defined(TRACED_LAID)
+		LightReach sun = LightReach(laidSun.g, laidSun, 0.0, vec3(1.0));
 #else
 		LightReach sun = SunReachByMaps(lobes, renderPosition, shadowNormal, depth);
 #endif
@@ -1055,6 +1082,7 @@ vec3 ShadeSurfaceSunlit(
 	uint shadowRays = shadowed.count;
 #else
 	uint shadowRays = 0u;
+#ifndef TRACED_LAID
 	if (cluster < kClusterCount)
 	{
 		uvec2 entry = clusterLights[cluster];
@@ -1064,6 +1092,7 @@ vec3 ShadeSurfaceSunlit(
 			    surface, lampLobes, lampNormal, toViewer, renderPosition,
 			    lights[ClusterLight(entry, index)]);
 	}
+#endif
 #endif
 	if (frame.counts.y == kDebugViewShadowRays)
 		return HeatColor(shadowRays, kShadowedLightsPerPixel) *

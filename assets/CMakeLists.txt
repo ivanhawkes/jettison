@@ -288,6 +288,16 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/output.frag OUTPUT shaders/frame_mean.frag DEFINES ADDS_SAMPLE)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/output.frag OUTPUT shaders/output_mean.frag DEFINES SHOWS_MEAN)
+# Water's rays at half the size, and water that reads what they met, under its name with _traced and _laid
+# (Render::kTracedVariantSuffix, kLaidVariantSuffix; docs/rendering.md, "Water").
+foreach(variant IN ITEMS "traced TRACED_ALONE RAY_QUERY" "laid TRACED_LAID")
+	separate_arguments(variant)
+	list(POP_FRONT variant program)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/mesh.vert OUTPUT shaders/water_${program}.vert DEFINES WATER ${variant})
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/water.frag OUTPUT shaders/water_${program}.frag DEFINES ${variant})
+endforeach()
 # What may be transparent again with LENS_LAYER, under its name with _lens (Render::kLensVariantSuffix): the depth
 # depth of field counts it by (lens_layer.glsl).
 foreach(variant IN ITEMS "glass GLASS" "mesh" "water WATER")

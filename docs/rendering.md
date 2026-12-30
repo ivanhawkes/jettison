@@ -85,7 +85,7 @@ Every pass is in every frame's plan, except `screenshot`, which is there only wh
 be read back; `depth-pyramid` and `depth-prepass-late`, only where the meshlet path is on;
 `acceleration-structures`, `probes`, `ray-check` and `rays-view`, only in a frame that something
 [traces rays](#ray-tracing) in, its plans compiled beside the others;
-`opaque-copy` and `transparent`, which only a frame with a refractive draw runs, a second plan the list
+`opaque-copy`, `laid-rays` and `transparent`, which only a frame with a refractive draw runs, a second plan the list
 compiles ([refraction](rendering-effects.md#refraction)); and
 `soft-transparent`, which only a frame with a soft emitter in view and no refractive draw runs, a
 third ([particles](rendering-effects.md#particles)); and `particles-landing`, which takes the place of `particles` in a frame with an emitter whose particles
@@ -110,7 +110,7 @@ flowchart TD
     shafts["light-shafts<br/>(a haze lit)"]
     ao["ambient-occlusion,<br/>-half-blur, -blur"]
     opaque["opaque: surfaces, sky, air,<br/>transparent draws"]
-    copy["opaque-copy, transparent<br/>(a refracting frame);<br/>soft-transparent (a soft frame)"]
+    copy["opaque-copy, laid-rays,<br/>transparent<br/>(a refracting frame);<br/>soft-transparent (a soft frame)"]
     bloom["bloom-down, bloom-up"]
     outlines["outline-seeds, -flood, outlines"]
     temporal["temporal-depths to<br/>temporal-resolve, particle-light,<br/>exposure-meter"]
@@ -165,8 +165,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
     the bodies' air and rings, then the transparent draws back to front. **`depth-copy`** (transfer)
     then copies the depth and stencil, for the passes that read them with the targets themselves
     attached. In a frame with a refractive draw, **`opaque-copy`** (transfer)
-    copies the colour with its mips and **`transparent`** (graphics) draws the
-    transparent draws over the targets the opaque pass left ([refraction](rendering-effects.md#refraction)). In a frame with a soft emitter in view and no
+    copies the colour with its mips, **`laid-rays`** (graphics) traces what [water](#water) mirrors at half size, and
+    **`transparent`** (graphics) draws the transparent draws over the targets the opaque pass left ([refraction](rendering-effects.md#refraction)). In a frame with a soft emitter in view and no
     refractive draw, **`soft-transparent`** (graphics) does so without the copy, its particles faded
     by the copied depth ([particles](rendering-effects.md#particles)).
     Where [glossy reflections](#glossy-reflections) are on, **`glossy-rays`** to **`glossy-blur`** (graphics) lay them
@@ -3373,7 +3373,13 @@ copy of the opaque surfaces and their depth. It is made to be seen from above.
   goes at the speed deep water gives its length, brought to whole times in the slow turn of 24 s that trees swing by, so nothing jumps as that comes round. They turn the normal
   and move no vertex, so the line where a post stands in the water is straight.
 - **Far off** a wave finer than a pixel is not drawn, and its slope is added to the roughness instead, so the sun's path widens and nothing shimmers.
-- **What it mirrors** is the room's or the sky's cube, or the scene by [rays](#reflections-by-rays) where they are traced. Without rays the far bank is not in it.
+- **What it mirrors** is the room's or the sky's cube, or the scene by [rays](#reflections-by-rays) where they are traced. Without rays the far bank is not in it. A ray goes by the waves that are 1.5 times as broad as the finest drawn, and by
+  one of the slopes that the rest have together, which blurs what it meets: by a wave a few pixels broad the side of a tower was printed in dots. It leans towards the waves that turn from the eye, since those reflect the most.
+- **Those slopes** are shared out evenly over each small square of pixels, and what the rays of a square meet is averaged over just as many (`WaterScatter`), so the pattern they are shared by is not in the picture. Taken from the pattern
+  that soft shadows use they showed as a grid, as the four frames of water's history are too few to average it away.
+- **Two levels**, where shadows are by rays. Everyday the rays, for what it mirrors, the sun's shadow and the lamps, are traced for one pixel in four (`laid-rays`, in the images that bloom and depth of field use later in the frame) and averaged over four by
+  four of those, while the waves, the bed and the light are worked out at every pixel. At its best (`--fine-water`, `render.fineWater`, `--best`) every pixel has its own, averaged over two by two. Without rays the two are the same.
+- **Against the truth,** 32 rays a pixel with every wave whole, a tower takes 0.73 to 0.94 as much of the light from the water that mirrors it, and is as broad (2026-12-31).
 - **What lies in it** is read where the view, bent into the water, meets the bed. That place is looked for in four reads of the depth, the first by how deep it is straight behind and the rest by how
   far the last two missed, so that a post is as short under water as it should be and its shadow starts at its foot. Where the place is hidden by something before the water, the bed is read beside it, 0.25 or
   0.75 m to a side; behind a thing wider than that the view is left straight. Past the frame's edge it is the edge that is read.
@@ -3382,20 +3388,22 @@ copy of the opaque surfaces and their depth. It is made to be seen from above.
 - **Its history** in [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing) is four frames (the descriptor's `restless`), since its waves change it while its mesh is still: kept as long as a wall's, it
   left a grain where the glints had been.
 
-**What it costs** at 2560 x 1440 on the RTX 5070 Ti, the whole frame against the same view with the lake taken out (2026-12-30, medians of three runs, none off by more than 0.01 ms):
+**What it costs** at 2560 x 1440 on the RTX 5070 Ti, in milliseconds: the whole frame less the same view with the lake taken out (2026-12-31, medians of three runs, the machine busy beside them):
 
-| View | With the lake | Without | The lake |
-| --- | --- | --- | --- |
-| From its shore, water over 55% of the frame | 1.63 | 0.96 | 0.67 |
-| The same, no rays traced | 1.69 | 1.18 | 0.51 |
-| Looking down, water over all of it | 1.96 | 1.08 | 0.88 |
-| Inland, the lake behind the camera | | | 0.08 |
-| Inland, out of the ball round the lake | | | 0 |
+| View | Everyday | At its best |
+| --- | --- | --- |
+| From its shore, water over 55% of the frame | 0.44 | 0.75 |
+| The same, no rays traced | 0.29 | 0.29 |
+| Looking down, water over all of it | 0.62 | 0.96 |
+| The same, no rays traced | 0.43 | 0.43 |
+| Inland, the lake behind the camera (2026-12-30) | 0.08 | 0.08 |
+| Inland, out of the ball round the lake (2026-12-30) | 0 | 0 |
 
-Of the first, the copy of the opaque surfaces is 0.07, and of the 0.57 of the transparent pass the mirrored ray is 0.23, the waves 0.07 and the search for the bed 0.02. What is not in view is known by a ball round the whole
+Of the first, the copy of the opaque surfaces is 0.07, the rays at half size 0.15 and the water itself 0.20, of which the waves are 0.07 and the search for the bed 0.02. On the RTX 5060 Ti, before the levels were made (2026-12-30), it was 1.28 from
+the shore and 1.70 looking down; the levels are not measured there. What is not in view is known by a ball round the whole
 mesh, and the copy is made for any lake that may be, so a large one is better in several pieces.
 
-The `lake` and `lake-rays` reference views draw `scene/lake.yaml`, and the sequence `lake` goes over it. What it has still to do is in [J136e](kanban/01-to-do/rendering/p6-ft-j136e-water.md).
+The `lake`, `lake-rays` and `lake-fine-rays` reference views draw `scene/lake.yaml`, and the sequence `lake` goes over it. What it has still to do is in [J136e](kanban/01-to-do/rendering/p6-ft-j136e-water.md).
 
 ### Cameras
 

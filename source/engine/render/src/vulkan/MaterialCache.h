@@ -168,6 +168,11 @@ struct MaterialBinding
 	// has none.
 	PipelineRef lensPipeline;
 
+	// What traces a refractive one's rays at half the size, and what draws it with what they met
+	// (Renderer::RecordLaidRays); empty for others, and where the program has not both.
+	PipelineRef tracedPipeline;
+	PipelineRef laidPipeline;
+
 	// Whether the opaque pass and the cascades, or the transparent pass, draw something of it.
 	bool DrawnIn(bool transparentPass) const
 	{
@@ -600,6 +605,10 @@ class MaterialCache
 		// And, of one that may be transparent, one that leaves depth of field its depth
 		// (kLensVariantSuffix).
 		bool lensVariant{false};
+
+		// And, of a refractive one, the two that trace at half the size and draw with what that met
+		// (kTracedVariantSuffix, kLaidVariantSuffix).
+		bool tracedVariants{false};
 
 		// What a primitive with no material binds, but its block: the default program's alone.
 		Binding pipelines;

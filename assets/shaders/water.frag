@@ -6,6 +6,7 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_ray_query : require
 #define REFLECTIONS
+#define MIRRORS_SCATTERED
 #endif
 
 #include "alpha_test.glsl"
@@ -30,6 +31,10 @@
 // lighting include, with the waves (water.glsl) for its normal. What it does not reflect it lets through: the opaque
 // surfaces, read from their copy where the view, bent into the water, meets the bed, less what the water between takes, by
 // colour, and with the light the water itself sends back. Its vertex stage is mesh.vert, built as water.vert.
+
+//
+// Everyday its rays are traced at half the size (docs/rendering.md, "Water"): built with TRACED_ALONE this traces them, and with
+// TRACED_LAID draws the surface with what they met.
 
 // The parameters' places in water.program.yaml.
 const uint kWaves = 0u;
@@ -70,8 +75,25 @@ const float kNearerShare = 0.01;
 // The least a wave's mirrored view goes up, of a unit: one that went down would show the bed as if it were the sky.
 const float kLeastUp = 0.02;
 
+// How much of the way from one pixel shaded to the next a pixel of the frame is, and how many of those are on a side of the square whose rays share
+// out the finer waves' slopes, which what they meet is averaged over.
+#ifdef TRACED_ALONE
+const float kOfPixels = 0.5;
+const int kScatterSide = 4;
+#else
+const float kOfPixels = 1.0;
+const int kScatterSide = 2;
+#endif
+
 layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
 layout(set = 0, binding = 22) uniform sampler2D sceneDepth;
+#ifdef TRACED_LAID
+layout(set = 0, binding = 51) uniform sampler2D laidMirrors;
+layout(set = 0, binding = 52) uniform sampler2D laidShade;
+
+// The least share traced of those a pixel reads that there is any of.
+const float kLeastLaid = 0.001;
+#endif
 
 layout(location = 2) in vec3 fragNormal;
 layout(location = 3) in vec3 fragRenderPosition;
@@ -83,6 +105,10 @@ layout(location = 1) in vec2 fragRayLeave;
 
 #ifndef LENS_LAYER
 layout(location = 0) out vec4 outColor;
+#endif
+#ifdef TRACED_ALONE
+// How much of the sun reaches it, by colour, and that it was traced at all.
+layout(location = 1) out vec4 outShade;
 #endif
 
 // The opaque surface seen at a place on the screen, in render space.
@@ -112,19 +138,30 @@ float DeepAt(vec3 place, vec3 up, vec3 toViewer)
 	return dot(above, level) > -kNearerShare * deep ? deep : 0.0;
 }
 
+// The normal of the surface where it is so steep, which mirrors no less than the least way up.
+vec3 Mirrors(vec3 up, vec3 toViewer, vec2 slope)
+{
+	vec3 normal = normalize(up - vec3(slope.x, 0.0, slope.y));
+	vec3 mirrored = reflect(-toViewer, normal);
+	float rises = dot(mirrored, up);
+	return rises < kLeastUp ? normalize(normalize(mirrored + up * (kLeastUp - rises)) + toViewer) : normal;
+}
+
 void main()
 {
+#ifdef TRACED_ALONE
+	// Not where all four of its pixels are of something before it.
+	vec4 before = textureGather(sceneDepth, kPixelAt.xy / frame.clusterTile.zw);
+	if (min(min(before.x, before.y), min(before.z, before.w)) > gl_FragCoord.z)
+		discard;
+#endif
 	vec3 up = normalize(fragNormal);
 	vec3 toViewer = normalize(-fragRenderPosition);
 	vec4 waves = MaterialParameter(kWaves);
 	WaterSurface water = WaterAt(
-	    fragWaterPlace.xz, dFdx(fragWaterPlace.xz), dFdy(fragWaterPlace.xz), max(waves.x, 0.01), waves.y,
-	    radians(waves.z), frame.wind.way.z);
-	vec3 normal = normalize(up - vec3(water.slope.x, 0.0, water.slope.y));
-	vec3 mirrored = reflect(-toViewer, normal);
-	float rises = dot(mirrored, up);
-	if (rises < kLeastUp)
-		normal = normalize(normalize(mirrored + up * (kLeastUp - rises)) + toViewer);
+	    fragWaterPlace.xz, kOfPixels * dFdx(fragWaterPlace.xz), kOfPixels * dFdy(fragWaterPlace.xz), max(waves.x, 0.01),
+	    waves.y, radians(waves.z), frame.wind.way.z);
+	vec3 normal = Mirrors(up, toViewer, water.slope);
 
 	float roughness = clamp(MaterialParameter(kSurface).x, 0.0, 1.0);
 	float alpha = roughness * roughness;
@@ -133,8 +170,26 @@ void main()
 	lobes.dielectricF0 = vec3(kWaterF0);
 #ifdef RAY_QUERY
 	LeaveSurface(fragRenderPosition, fragNormal, fragRayLeave);
-	Mirror(MaterialParameter(kReflectionRoughness).x, 1.0, normal, normal);
+	// By one of the slopes that the finer waves have there, another at each pixel and in each frame, so they blur it.
+	float facing = dot(toViewer, normalize(up - vec3(water.broad.x, 0.0, water.broad.y)));
+	vec2 finer = WaterLean(facing, water.rough) * toViewer.xz +
+	             WaterScatter(
+	                 int(gl_FragCoord.x), int(gl_FragCoord.y), kScatterSide, int(frame.glossy.x), water.rough);
+	mirrorsBy = Mirrors(up, toViewer, water.broad + finer);
+	Mirror(MaterialParameter(kReflectionRoughness).x, 1.0, mirrorsBy, mirrorsBy);
 #endif
+	vec2 scaleBias = textureLod(
+	    brdfLut, vec2(clamp(dot(normal, toViewer), 0.0001, 1.0), surface.roughness), 0.0).rg;
+	float reflects = kWaterF0 * scaleBias.x + scaleBias.y;
+#ifdef TRACED_ALONE
+	vec3 lamps = ShadeSurfaceSunlit(surface, lobes, normal, fragRenderPosition, vec3(1.0), 1.0);
+	vec3 mirrored = vec3(0.0);
+	float access = 1.0;
+	MirrorScene(
+	    reflect(-toViewer, normal), normal, surface.roughness, mirrorTurn, fragRenderPosition, mirrored, access);
+	outColor = vec4(Exposed(laidMirror.rgb + lamps / reflects), laidMirror.a);
+	outShade = vec4(laidSun, 1.0);
+#else
 
 	// Where the bent view meets the bed: first by how deep it is where the straight one does, then by how deep it was where
 	// that led. What stands before the water there is not in it: the bed beside is read for what it hides, or at last what
@@ -183,13 +238,34 @@ void main()
 	// The light from the bed has come down through the water too, and the water's own only from as far as it is seen into.
 	vec4 volume = MaterialParameter(kVolume);
 	vec3 crossed = VolumeAttenuation(volume.rgb, volume.a, deep / down);
+#ifdef TRACED_LAID
+	// The mean of as many as a square of the scatter has, wherever that begins: of five each way the outer two in part, by
+	// three reads.
+	vec2 texel = 1.0 / vec2(textureSize(laidMirrors, 0));
+	vec2 corner = 0.5 * gl_FragCoord.xy - 2.0;
+	vec2 first = floor(corner);
+	vec2 past = corner - first;
+	vec2 places[3] = vec2[](first + 0.5 + 1.0 / (2.0 - past), first + 3.0, first + 4.5);
+	vec2 shares[3] = vec2[](0.25 * (2.0 - past), vec2(0.5), 0.25 * past);
+	vec4 shade = vec4(0.0);
+	for (int index = 0; index < 9; ++index)
+	{
+		vec2 at = vec2(places[index % 3].x, places[index / 3].y) * texel;
+		float share = shares[index % 3].x * shares[index / 3].y;
+		laidMirror += share * textureLod(laidMirrors, at, 0.0);
+		shade += share * textureLod(laidShade, at, 0.0);
+	}
+	// Of those traced: beside what stands before the water some are not.
+	shade.a = max(shade.a, kLeastLaid);
+	laidMirror /= shade.a;
+	laidMirror.rgb /= exposure.scale;
+	laidSun = shade.rgb / shade.a;
+#endif
 	surface.baseColor = MaterialParameter(kDeep).rgb * (1.0 - crossed);
 	vec3 light =
 	    ShadeSurfaceSunlit(surface, lobes, normal, fragRenderPosition, vec3(1.0), 1.0);
-	vec2 scaleBias = textureLod(
-	    brdfLut, vec2(clamp(dot(normal, toViewer), 0.0001, 1.0), surface.roughness), 0.0).rg;
 	vec3 through = crossed * VolumeAttenuation(volume.rgb, volume.a, deep) *
-	               (1.0 - (kWaterF0 * scaleBias.x + scaleBias.y));
+	               (1.0 - reflects);
 	float comesIn = smoothstep(0.0, max(MaterialParameter(kShore).x, 0.001), shallow);
 #ifdef LENS_LAYER
 	LayLens(gl_FragCoord.z, light * comesIn, comesIn * (1.0 - max(max(through.r, through.g), through.b)));
@@ -210,6 +286,7 @@ void main()
 	if (kHazed)
 		colour = Hazed(veil, colour, vec3(0.0));
 	outColor = vec4(colour, 1.0 + LaidOver(colour));
+#endif
 #endif
 	if (FadedOut(fragFade))
 		discard;

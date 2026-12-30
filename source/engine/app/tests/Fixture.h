@@ -162,6 +162,18 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetFineWater(bool enabled) override
+	{
+		fineWater = enabled;
+	}
+
+
+	bool GetFineWater() const override
+	{
+		return fineWater;
+	}
+
+
 	void SetFineSmoke(bool enabled) override
 	{
 		fineSmoke = enabled;
@@ -408,6 +420,7 @@ class QuietRenderer final : public Render::IRenderer
 		cinematicHair = options.cinematicHair;
 		fineOcclusion = options.fineOcclusion;
 		fineSmoke = options.fineSmoke;
+		fineWater = options.fineWater;
 		motionBlur = options.motionBlur;
 		plants = options.plants;
 		probeUpdates = options.probeUpdates;
@@ -511,6 +524,7 @@ class QuietRenderer final : public Render::IRenderer
 	bool cinematicHair{false};
 	bool fineOcclusion{false};
 	bool fineSmoke{false};
+	bool fineWater{false};
 	bool motionBlur{false};
 	Render::PlantDetail plants{Render::PlantDetail::Off};
 	Render::ProbeUpdates probeUpdates{Render::ProbeUpdates::Off};

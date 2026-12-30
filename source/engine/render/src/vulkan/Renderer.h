@@ -452,6 +452,17 @@ class Renderer : private GradeTables
 		return m_cinematicHair;
 	}
 
+	// IRenderer::SetFineWater.
+	void SetFineWater(bool enabled)
+	{
+		m_fineWater = enabled;
+	}
+
+	bool GetFineWater() const
+	{
+		return m_fineWater;
+	}
+
 	// IRenderer::SetFineSmoke.
 	void SetFineSmoke(bool enabled)
 	{
@@ -1030,6 +1041,15 @@ class Renderer : private GradeTables
 	// The movement of what lays no depth, over that of the surfaces behind it
 	// (MaterialBinding::overlaidMotionPipeline).
 	void RecordOverlaidMotion(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
+
+	// What the rays of refractive surfaces that have programs for it meet, at half the size, for their
+	// draws in the transparent pass to read (MaterialBinding::tracedPipeline). It is laid in two images
+	// that the frame has no other use for until it is drawn, bloom's and depth of field's.
+	void RecordLaidRays(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
+
+	// The transparent batches' meshes, furthest first, each by the pipeline of its material's named,
+	// and none of one that has it empty.
+	void RecordOverlaid(VkCommandBuffer commandBuffer, PipelineRef MaterialBinding::*pipeline) const;
 
 	void RecordTemporalResolve(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
@@ -1635,6 +1655,7 @@ class Renderer : private GradeTables
 	bool m_fineOcclusion{false};
 	bool m_cinematicHair{false};
 	bool m_fineSmoke{false};
+	bool m_fineWater{false};
 	bool m_motionBlur{false};
 	PlantDetail m_plantDetail{PlantDetail::On};
 	LightShafts m_lightShafts{LightShafts::Off};
@@ -1850,6 +1871,7 @@ class Renderer : private GradeTables
 	uint32_t m_debrisReadbackPass{0};
 	uint32_t m_opaquePass{0};
 	uint32_t m_opaqueCopyPass{0};
+	uint32_t m_laidRaysPass{0};
 	uint32_t m_transparentPass{0};
 	uint32_t m_softTransparentPass{0};
 	uint32_t m_ssaoPass{0};

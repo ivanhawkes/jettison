@@ -478,6 +478,10 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 	    (blends(program.definition.blend) ||
 	     std::ranges::any_of(program.definition.variants, blends, &Geometry::ProgramVariant::blend)) &&
 	    HasVariant(name, kLensVariantSuffix, "depth of field blurs it as what is behind it");
+	program.tracedVariants =
+	    program.rayVariant && program.definition.blend == Geometry::ProgramBlend::Refractive &&
+	    HasVariant(name, kTracedVariantSuffix, "it traces its rays at every pixel") &&
+	    HasVariant(name, kLaidVariantSuffix, "it traces its rays at every pixel");
 	return program;
 }
 
@@ -666,6 +670,19 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		if (program.lensVariant)
 			binding.lensPipeline =
 			    ask({name + kLensVariantSuffix, LensState(state.cullMode), m_sceneLayout, variants});
+		if (program.tracedVariants)
+		{
+			binding.laidPipeline = ask({name + kLaidVariantSuffix, state, m_sceneLayout, variants});
+
+			// It tests the depth copy itself, whose size is not its targets'.
+			RenderState traced = state;
+			traced.depthTest = false;
+			traced.depthFormat = VK_FORMAT_UNDEFINED;
+			traced.stencilFormat = VK_FORMAT_UNDEFINED;
+			traced.secondColorFormat = traced.colorFormat;
+			binding.tracedPipeline =
+			    ask({name + kTracedVariantSuffix, traced, m_rayLayout, variants, false, mirrors});
+		}
 		return binding;
 	}
 
