@@ -186,6 +186,10 @@ struct CameraComponent
 	float verticalFovDegrees{kDefaultVerticalFovDegrees};
 	float nearPlane{kDefaultNearPlane};
 	bool active{true};
+
+	// How strongly bright lights flare in its lens, from 0 to 1 (docs/rendering-effects.md, "Lens
+	// flares"): for a camera that is one, in a level or on a screen, and none for a pilot's eye.
+	float flares{0.0f};
 };
 
 // Where a camera is this frame, when something other than its authored pose moves it: a camera
@@ -1223,6 +1227,13 @@ struct SequencePlayerComponent
 	float fNumber{0.0f};
 	float depthOfField{0.0f};
 
+	// How long the shot's shutter is open, as a share of the frame, and how strongly its lens flares
+	// (SequenceView); and whether the frame is the first of a shot cut to, which nothing before it
+	// moved to.
+	float shutter{0.0f};
+	float flares{0.0f};
+	bool cut{false};
+
 	// Whether the shot has hair at its best (SequenceView).
 	bool cinematicHair{false};
 
@@ -1237,8 +1248,10 @@ struct SequencePlayerComponent
 	CameraPose pose;
 	float verticalFovDegrees{0.0f};
 
-	// Runtime: whether the update has shown its first frame, from which its time runs.
+	// Runtime: whether the update has shown its first frame, from which its time runs, and the shot it
+	// last showed.
 	bool started{false};
+	std::size_t shot{0};
 
 	// Runtime: whether it is on its way back to its start, what its first shot blends in from, by how
 	// it last came to its start, and its shots' lags.

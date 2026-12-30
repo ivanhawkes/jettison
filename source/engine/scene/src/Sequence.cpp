@@ -150,6 +150,8 @@ struct ShotRecord
 	std::vector<FocusKeyRecord> focus;
 	std::optional<HandheldRecord> handheld;
 	std::string camera;
+	float shutter{};
+	float flares{};
 	bool cinematicHair{};
 	std::optional<float> exposure;
 };
@@ -269,6 +271,8 @@ void RegisterTypes()
 		    .Field<&ShotRecord::focus>("focus", Attribute::Saved)
 		    .Field<&ShotRecord::handheld>("handheld", Attribute::Saved)
 		    .Field<&ShotRecord::camera>("camera", Attribute::Saved)
+		    .Field<&ShotRecord::shutter>("shutter", Attribute::Saved, Reflect::kShare)
+		    .Field<&ShotRecord::flares>("flares", Attribute::Saved, Reflect::kShare)
 		    .Field<&ShotRecord::cinematicHair>("cinematicHair", Attribute::Saved)
 		    .Field<&ShotRecord::exposure>("exposure", Attribute::Saved);
 		RegisterType<TagRecord>("Scene.SequenceTag")
@@ -550,6 +554,8 @@ SequenceShot ToShot(
 		    file, std::format(
 		              "{} has an exposure other than a value from {} to {}", where, kLeastExposureValue,
 		              kMostExposureValue));
+	shot.shutter = record.shutter;
+	shot.flares = record.flares;
 	shot.cinematicHair = record.cinematicHair;
 	shot.exposure = record.exposure;
 	return shot;
@@ -626,6 +632,8 @@ struct ShotPose
 	float focus{0.0f};
 	float fNumber{0.0f};
 	float depthOfField{0.0f};
+	float shutter{0.0f};
+	float flares{0.0f};
 	bool cinematicHair{false};
 
 	// The exposure value held over the scene's, and how much of it is shown.
@@ -860,6 +868,8 @@ ShotPose PoseAt(
 	    fov,
 	    up,
 	    roll};
+	pose.shutter = shot.shutter;
+	pose.flares = shot.flares;
 	pose.cinematicHair = shot.cinematicHair;
 	pose.exposure = shot.exposure.value_or(0.0f);
 	pose.exposureHeld = shot.exposure ? 1.0f : 0.0f;
@@ -964,6 +974,9 @@ ShotPose Blend(
 		blended.focus = lens.focus;
 		blended.fNumber = lens.fNumber;
 	}
+
+	blended.shutter = std::lerp(from.shutter, to.shutter, lensShare);
+	blended.flares = std::lerp(from.flares, to.flares, lensShare);
 
 	// And an exposure as a lens does.
 	blended.exposureHeld = std::lerp(from.exposureHeld, to.exposureHeld, lensShare);
@@ -1201,6 +1214,9 @@ SequenceView SampleSequence(
 	view.focus = pose.focus;
 	view.fNumber = pose.fNumber;
 	view.depthOfField = pose.depthOfField;
+	view.shutter = pose.shutter;
+	view.flares = pose.flares;
+	view.shot = index;
 	view.cinematicHair = pose.cinematicHair;
 	view.exposure = pose.exposure;
 	view.exposureHeld = pose.exposureHeld;

@@ -964,6 +964,58 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Sequence: a shot's shutter and flares are read, checked and blended, and a cut is told from a "
+    "blend")
+{
+	const std::string rail = "duration: 1\n    rail: [[0, 0, 10]]";
+	CHECK(Refusal(OneShot(rail + "\n    shutter: 1.5")).find("from 0 to 1") != std::string::npos);
+	CHECK(Refusal(OneShot(rail + "\n    flares: -1")).find("from 0 to 1") != std::string::npos);
+	const std::string shots =
+	    "version: 1\nshots:\n"
+	    "  - duration: 1\n    rail: [[0, 0, 10]]\n    shutter: 0.5\n    flares: 1\n"
+	    "  - duration: 1\n    rail: [[0, 0, 20]]\n"
+	    "  - duration: 1\n    blend: 0.5\n    rail: [[0, 0, 10]]\n    shutter: 0.25\n";
+	const Sequence sequence = ReadSequence(shots, "lens");
+	const CameraPose game{{0.0, 0.0, 50.0}, LookRotation(glm::dvec3{0.0, 0.0, -1.0})};
+	const auto at = [&](double time) { return SampleSequence(sequence, time, {}, game, 45.0f); };
+	CHECK(at(0.5).shutter == 0.5f);
+	CHECK(at(0.5).flares == 1.0f);
+	CHECK(at(1.5).shutter == 0.0f);
+	CHECK(at(1.5).flares == 0.0f);
+	CHECK(at(2.25).shutter == doctest::Approx(0.125f));
+	CHECK(at(2.75).shutter == 0.25f);
+
+	const Scratch scratch;
+	scratch.Put("cinematics/lens.sequence.yaml", shots);
+	Vfs::FileSystem files;
+	files.AddMount({"base", scratch.Directory()});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
+	RegisterSequenceLoader(resources);
+	entt::registry registry;
+	const entt::entity camera = registry.create();
+	registry.emplace<CameraComponent>(camera).position = {0.0, 0.0, 50.0};
+	registry.emplace<SequencePlayerComponent>(camera).file = "cinematics/lens.sequence.yaml";
+	SequenceSystem system{resources};
+	system.Update(registry, 0.1, nullptr);
+	worker.WaitIdle();
+	resources.Update();
+
+	// The one cut, at 1 s, in the frame that shows the second shot first.
+	std::vector<double> cuts;
+	for (int frame = 0; frame < 28; ++frame)
+	{
+		system.Update(registry, 0.1, nullptr);
+		const auto &player = registry.get<SequencePlayerComponent>(camera);
+		if (player.cut)
+			cuts.push_back(player.time);
+	}
+	REQUIRE(cuts.size() == 1);
+	CHECK(cuts[0] == doctest::Approx(1.05).epsilon(0.06));
+}
+
+
 TEST_CASE("Sequence: a player starts from, shows and hands back the zoom the camera's rig has")
 {
 	const Scratch scratch;

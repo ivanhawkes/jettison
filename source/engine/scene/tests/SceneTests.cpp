@@ -491,6 +491,7 @@ entities:
       fov: 50
       near: 0.5
       active: true
+      flares: 0.25
       orbit:
         target: station
         distance: 150
@@ -514,6 +515,7 @@ entities:
 	const std::string first = scene.SaveText();
 	scene.LoadText(first);
 	CHECK(scene.SaveText() == first);
+	CHECK(registry.get<CameraComponent>(ActiveCamera(registry)).flares == 0.25f);
 	CHECK(first.find("body: Dock") != std::string::npos);
 	CHECK(first.find("1e+11") == std::string::npos);
 	CHECK(first.find("100000000000") == std::string::npos);
@@ -529,6 +531,7 @@ TEST_CASE("Scene: references, paths, cameras and meshes are checked as the file 
 	CheckRefused(scene, "  - id: a\n    parent: a\n", "Invalid parent 'a'");
 	CheckRefused(scene, "  - id: a\n  - id: a\n", "unique");
 	CheckRefused(scene, "  - id: c\n    camera:\n      fov: 180\n", "above 0 to below 180");
+	CheckRefused(scene, "  - id: c\n    camera:\n      flares: 2\n", "from 0 to 1");
 	CheckRefused(
 	    scene, "  - id: a\n    camera: {}\n  - id: b\n    camera: {}\n", "only one active camera");
 	CheckRefused(scene, "  - id: m\n    mesh: {}\n", "a model or a shape, not both");

@@ -101,6 +101,7 @@ struct CameraRecord
 	float fov{CameraComponent{}.verticalFovDegrees};
 	float nearPlane{CameraComponent{}.nearPlane};
 	bool active{CameraComponent{}.active};
+	float flares{CameraComponent{}.flares};
 	std::optional<OrbitRecord> orbit;
 };
 
@@ -372,6 +373,7 @@ void RegisterTypes()
 		        Limits{.least = 0.0, .most = 180.0, .leastIsOut = true, .mostIsOut = true})
 		    .Field<&CameraRecord::nearPlane>("near", kSaved, kPositive)
 		    .Field<&CameraRecord::active>("active", kSaved)
+		    .Field<&CameraRecord::flares>("flares", kSaved, kShare)
 		    .Field<&CameraRecord::orbit>("orbit", kSaved);
 		RegisterType<SunComponent>("Scene.Sun")
 		    .Field<&SunComponent::color>("color", kSaved)
@@ -2240,7 +2242,7 @@ bool Scene::Make(File &file, std::size_t &steps)
 			{
 				m_registry.emplace<CameraComponent>(
 				    entity, camera->position, camera->rotation, camera->fov, camera->nearPlane,
-				    camera->active);
+				    camera->active, camera->flares);
 				if (const auto &orbit = camera->orbit)
 				{
 					OrbitCameraComponent component;
@@ -2714,6 +2716,7 @@ Scene::File Scene::Records() const
 			out.fov = camera->verticalFovDegrees;
 			out.nearPlane = camera->nearPlane;
 			out.active = camera->active;
+			out.flares = camera->flares;
 			if (const auto *orbit = m_registry.try_get<OrbitCameraComponent>(entity))
 				out.orbit = OrbitRecord{
 				    orbit->targetId, orbit->distance, orbit->yaw, orbit->pitch, orbit->minDistance};

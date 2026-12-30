@@ -1272,6 +1272,13 @@ void SequenceSystem::Update(
 		player.focus = view.focus;
 		player.fNumber = view.fNumber;
 		player.depthOfField = view.depthOfField;
+		player.shutter = view.shutter;
+		player.flares = view.flares;
+
+		// A sequence that goes round without a blend comes back to its first shot, or its only one.
+		const std::size_t shown = std::exchange(player.shot, view.shot);
+		player.cut = (view.shot != shown || (player.time < before && !player.backward)) &&
+		             !(sequence.shots[view.shot].blend > 0.0);
 		player.cinematicHair = view.cinematicHair;
 		player.exposure = view.exposure;
 		player.exposureHeld = view.exposureHeld;

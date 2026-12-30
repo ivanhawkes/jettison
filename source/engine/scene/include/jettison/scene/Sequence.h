@@ -69,6 +69,10 @@ namespace Jettison::Scene
 //       aperture: 2.8         # the lens's f-number, for a depth of field; none for everything sharp
 //       focus: [12, 4]        # metres the lens is focused at, from the shot's start to its end;
 //                             # none for the distance to what it looks at
+//       shutter: 0.5          # how long the shutter is open, as a share of the frame, up to 1: what
+//                             # moves is blurred by that much of its way; none for the player's own
+//       flares: 0.6           # how strongly bright lights flare in the lens, up to 1; none for the
+//                             # camera's own (CameraComponent::flares)
 //       exposure: 9           # the exposure value the shot holds (Scene::ExposureComponent); none for
 //                             # the scene's own
 
@@ -242,6 +246,10 @@ struct SequenceShot
 	// The depth of field's f-number, 0 for none, and its focus, none for the point looked at.
 	float fNumber{0.0f};
 	SequenceTrack<SequenceFocus> focus;
+
+	// The share of the frame the shutter is open for, and how strongly the lens flares, 0 for none.
+	float shutter{0.0f};
+	float flares{0.0f};
 	SequenceHandheld handheld;
 
 	// The virtual path of the glTF whose camera and clip move the shot's; empty for none.
@@ -356,6 +364,13 @@ struct SequenceView
 	float focus{0.0f};
 	float fNumber{0.0f};
 	float depthOfField{0.0f};
+
+	// The shutter's share of the frame and the lens's flares, blended as the camera is.
+	float shutter{0.0f};
+	float flares{0.0f};
+
+	// Which of the sequence's shots it is of, or is blended to.
+	std::size_t shot{0};
 
 	// Whether hair is at its best: for a shot that asks, and all of a blend to or from it.
 	bool cinematicHair{false};
