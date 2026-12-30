@@ -28,12 +28,8 @@ The user asked for it (2026-12-29). A person's clothes are skinned to the bones 
 
 ## What remains
 
-To settle first, by a trial of one coat on the walker:
+**For the picture alone.** The simulation does not know of it, so no save, no hash and no other player's machine depends on it, and a game may leave it out. It is stepped beside the animation, on the worker pool, by a solver of our own ([the trial](#the-trial)).
 
-- **For the picture alone.** The simulation does not know of it, so no save, no hash and no other player's machine depends on it, and a game may leave it out. It is stepped beside the animation, on the worker pool.
-- **Jolt's solver or one on the GPU:** measured with one person close up and with twenty about.
-
-Then:
 
 - **Authored in Blender**, or [cut in Marvelous Designer](#clothes-from-marvelous-designer) and finished there: the garment is its own mesh, and a painted layer says how free each vertex is, from held to the skin to hanging. How stiff, how heavy and how airy it is are a few plain numbers in a file, with some cloths to start from: wool, silk, leather, canvas.
 - **A coarse mesh is simulated** and the fine one follows it, as the detail of a garment is far more than a solver needs.
@@ -42,6 +38,25 @@ Then:
 - **Two levels:** full for whoever is close, and skinned as now for the rest, with no step on going from one to the other. Off by a setting.
 - **What breaks cloth:** a teleport, a camera's cut, a long frame, a pause and a clip that starts elsewhere each leave it hanging right, and none makes it burst.
 - **Flags and curtains** are the same work with no body, if they come nearly free.
+
+## The trial
+
+2026-12-30, one coat (`models/person-coat.glb`, `scripts/make-coat.py`: 1,216 vertices, 540 of them loose) on the walker of boxes, standing, walking, running, turning about in 0.3 s, stopping and sitting, then a teleport and a frame of a quarter of a second. Jolt's soft body and a small solver of our own (position based, small steps, one pass each) had the same coat, stiffness, reach, backstop and five capsules. *Inside* is the most of the coat's triangles, in any one of those parts, whose middle is over 5 mm inside a capsule; *stretch* is what one edge in a hundred passes in the run.
+
+| Solver | Steps a frame | CPU a frame | Inside | Deepest | Stretch |
+| --- | --- | --- | --- | --- | --- |
+| Ours | 4 | 0.30 ms | 0% | 0.3 cm | 1.17 |
+| Ours | 8 | 0.56 ms | 0% | 0 cm | 1.10 |
+| Jolt | 8 | 0.52 ms | 1.5% | 7.4 cm | 2.08 |
+| Jolt, 4 updates of 2 | 8 | 0.81 ms | 0.6% | 7.3 cm | 1.37 |
+| Jolt, 8 updates of 1 | 8 | 1.2 ms | 0.6% | 7.5 cm | 1.27 |
+
+**A solver of our own, at 4 steps.** With Jolt a running leg goes through the coat and leaves it caught behind, and it costs no less. Its source gives the likely reason: each vertex has one plane to keep to, found once an update from the body where it ends, so a fast leg is already past the cloth, and a vertex between two legs knows of one. Ours takes each capsule from where it was to where it is, step by step. It also keeps Jolt inside the physics.
+
+- **Times are rough**, one thread's CPU time on a machine under heavy load, the solver and its skinning only. Owed: the same on a quiet one, and twenty on the worker pool.
+- **A pose that is no motion of the last** (a cut to someone sitting) leaves a leg up to 7 cm inside if it is stepped as any other. 240 small steps in that one frame settle it, at 16 to 19 ms, 120 at 8 to 10 ms and not wholly (2 cm at 8 steps after, 4 cm at 4), so a cheaper way is wanted.
+- **Sitting stretches it** most: one edge in a hundred by half, the worst 2.7 times.
+- **Not tried:** the GPU, wind, a coat against itself, a fine mesh following a coarse one, and a body that is not of boxes.
 
 ## Clothes from Marvelous Designer
 

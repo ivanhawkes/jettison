@@ -44,7 +44,7 @@ thing out, only to build it later. The rendering rows were changed that day
 - Animation state machines ([J155](../../03-done/audio-and-animation/p3-ft-j155-animation-state-machines.md)) and navigation
   meshes ([J156](../../03-done/simulation/p3-ft-j156-navigation-meshes.md)), the same day; and streaming an open world, as a
   [design](../../03-done/process/p2-dl-j154-streaming-a-world-designed.md) first.
-- Cloth on characters, by the user on 2026-12-29: [J204](../characters/p6-ft-j204-cloth-on-characters.md).
+- Cloth on characters, by the user on 2026-12-29: [J204](../../02-in-progress/characters/p6-ft-j204-cloth-on-characters.md).
 - Ruled out by the user on 2026-12-27: visual scripting. Whoever extends a game writes Rust or C
   ([scripts](../../../scripts.md)).
 
