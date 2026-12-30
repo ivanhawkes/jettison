@@ -459,14 +459,15 @@ fi
 
 # The opaque copy is made by the first frame with a refractive draw (docs/rendering-effects.md,
 # "Refraction"): the test content's three scenes and the ground sample draw none, so the transmission
-# run alone says it made one, once, and at its balls' frame or after. The renderer counts its frames
+# run says it made one, once, and at its balls' frame or after; and each run of every kind of hit makes
+# one, for the refracting pane in it. The renderer counts its frames
 # from 0 and --run's from 1, so that frame is the renderer's refraction_frame - 1.
 if [ -n "${refraction_log:-}" ] && [ -f "${refraction_log:-}" ]; then
 	made=$(grep -c 'the opaque copy is made' "$app_log" || true)
 	made_at=$(grep -oE 'the opaque copy is made at frame [0-9]+' "$refraction_log" |
 		grep -oE '[0-9]+$' | head -n 1 || true)
-	if [ "${made:-0}" -ne 1 ] || [ -z "$made_at" ] || [ "$made_at" -lt $((refraction_frame - 1)) ]; then
-		echo "smoke-test: FAIL (the opaque copy was made $made times in the runs, not once by the transmission bench at its frame $((refraction_frame - 1)) or later${made_at:+; first at frame $made_at})" >&2
+	if [ "${made:-0}" -ne $((1 + every_hit_runs)) ] || [ -z "$made_at" ] || [ "$made_at" -lt $((refraction_frame - 1)) ]; then
+		echo "smoke-test: FAIL (the opaque copy was made $made times in the runs, not $((1 + every_hit_runs)): by each run of every kind of hit, and by the transmission bench at its frame $((refraction_frame - 1)) or later${made_at:+; first at frame $made_at})" >&2
 		grep 'the opaque copy is made' "$app_log" | head -5 >&2
 		status=1
 	fi
