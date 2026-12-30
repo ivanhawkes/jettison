@@ -537,9 +537,7 @@ float MapShadowThroughSkin(uint map, vec3 renderPosition, float thickness, float
 {
 	vec3 past = renderPosition + frame.sunDirection.xyz * (thickness + texel * kShadowNormalOffset);
 	vec3 coordinate = ShadowMapCoordinate(frame.shadowMatrices[map], past);
-	// With explicit gradients: the lookup is in control flow that differs between fragments.
-	return textureGrad(
-	    sunShadowMap, vec4(coordinate.xy, float(map), coordinate.z), vec2(0.0), vec2(0.0));
+	return textureLod(sunShadowMap, vec4(coordinate.xy, float(map), coordinate.z), 0.0);
 }
 
 #ifndef RAY_QUERY

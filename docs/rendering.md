@@ -712,7 +712,11 @@ frame; `shadows.glsl`, compiled as C++ the same way, selects and samples them.
 - **Lookup.** A fragment selects its cascade by view depth and takes nine bilinear comparison taps a
   texel apart, a 4 x 4 texel neighbourhood. Across the last tenth of each cascade it blends into the
   next, or out of shadow past the last. Each cascade is fitted from the start of the previous one's
-  blend band, so the blend's second lookup lands inside its map.
+  blend band, so the blend's second lookup lands inside its map. The taps name the map's one level
+  (`textureLod`, GL_EXT_texture_shadow_lod) and not gradients of nothing, which read the same texels
+  for far more time: the frame without rays went at 2560 x 1440 on an RTX 5070 Ti from 1.50 to 1.08 ms
+  in the kit, 0.87 to 0.74 with the figures, 2.90 to 2.65 in the two rooms and 1.69 to 1.18 at the
+  lake (2026-12-31).
 - <a id="close-map"></a>**The close map.** The first cascade spans some 20 m from a 0.1 m near
   plane, a texel of a centimetre or more, coarser than a hair card and as wide as an eyelid. A fifth
   layer covers the view from the near plane to `ShadowSettings::closeDistance`, 1.5 m, held within

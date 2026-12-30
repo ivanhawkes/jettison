@@ -5,6 +5,8 @@
 #ifndef JETTISON_LIGHT_REACH_GLSL
 #define JETTISON_LIGHT_REACH_GLSL
 
+#extension GL_EXT_texture_shadow_lod : require
+
 #include "canopy_map.glsl"
 #include "light_list.glsl"
 #include "probes.glsl"
@@ -255,24 +257,23 @@ float CascadeShadow(
 	{
 		float corners = 0.0;
 		for (uint corner = 0u; corner < 4u; ++corner)
-			corners += textureGrad(
+			corners += textureLod(
 			    sunShadowMap,
 			    vec4(
 			        coordinate.xy + (2.0 * vec2(corner & 1u, corner >> 1u) - 1.0) * texel,
 			        float(cascade), coordinate.z),
-			    vec2(0.0), vec2(0.0));
+			    0.0);
 		return 0.25 * corners;
 	}
 #endif
 	float lit = 0.0;
-	// With explicit gradients: the lookups are in control flow that differs between fragments, where
-	// implicit ones are undefined, and the maps have one level.
+	// By the level, which the maps have one of: the lookups are in control flow that differs between fragments, where
+	// implicit gradients are undefined, and explicit ones, of nothing, take far longer (docs/rendering.md, "Sun shadows").
 	for (int y = -1; y <= 1; ++y)
 		for (int x = -1; x <= 1; ++x)
-			lit += textureGrad(
+			lit += textureLod(
 			    sunShadowMap,
-			    vec4(coordinate.xy + vec2(x, y) * texel, float(cascade), coordinate.z), vec2(0.0),
-			    vec2(0.0));
+			    vec4(coordinate.xy + vec2(x, y) * texel, float(cascade), coordinate.z), 0.0);
 	return lit / 9.0;
 }
 
