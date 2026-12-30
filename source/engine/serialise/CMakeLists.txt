@@ -7,17 +7,20 @@ jettison_add_module(serialise
 		include/jettison/serialise/Archive.h
 		include/jettison/serialise/Binary.h
 		include/jettison/serialise/Describe.h
+		include/jettison/serialise/Json.h
 		include/jettison/serialise/Migration.h
 	SOURCES
 		src/Archive.cpp
 		src/BinaryArchive.cpp
 		src/Describe.cpp
+		src/Json.cpp
 		src/Shape.cpp
 		src/Shape.h
 		src/YamlArchive.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/DescribeTests.cpp
+		tests/JsonTests.cpp
 		tests/LayerTests.cpp
 		tests/MigrationTests.cpp
 		tests/SerialiseTests.cpp

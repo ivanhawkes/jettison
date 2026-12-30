@@ -13,7 +13,6 @@
 #include <array>
 #include <cctype>
 #include <charconv>
-#include <cmath>
 #include <cstring>
 #include <format>
 #include <limits>
@@ -57,17 +56,6 @@ constexpr std::size_t kMaxValues = 4'000'000;
 
 // Numbers are formatted and parsed by Core::FormatShortest and Core::ParseNumber rather than by
 // yaml-cpp, whose stream conversions write a fixed precision and accept what a stream accepts.
-
-
-template <typename T> std::string FormatFloat(T value)
-{
-	// YAML's spellings, which from_chars would not produce or accept.
-	if (std::isnan(value))
-		return ".nan";
-	if (std::isinf(value))
-		return value < 0 ? "-.inf" : ".inf";
-	return Core::FormatShortest(value);
-}
 
 
 // YAML takes a leading '+', which from_chars does not.
@@ -299,7 +287,8 @@ class Writer
 		const auto *bytes = static_cast<const std::byte *>(components);
 		for (std::uint8_t index = 0; index < shape.count; ++index)
 		{
-			const std::string text = Component(shape, bytes + std::size_t{index} * shape.width);
+			const std::string text =
+			    Detail::ComponentText(shape, bytes + std::size_t{index} * shape.width);
 			if (const std::string problem = LimitProblem(m_field, shape, text);
 			    !m_oneLine && !problem.empty())
 				throw FormatError{std::format("YamlArchive: {}: {}", m_path.Text(), problem)};
@@ -307,38 +296,6 @@ class Writer
 		}
 		if (shape.count > 1)
 			m_emitter << YAML::EndSeq;
-	}
-
-
-	static std::string Component(const Shape &shape, const std::byte *bytes)
-	{
-		const auto load = [bytes]<typename T>(T value)
-		{
-			std::memcpy(&value, bytes, sizeof(T));
-			return value;
-		};
-		switch (shape.kind)
-		{
-			case Kind::Bool: return load(bool{}) ? "true" : "false";
-			case Kind::Float:
-				return shape.width == 4 ? FormatFloat(load(float{})) : FormatFloat(load(double{}));
-			case Kind::Signed:
-				switch (shape.width)
-				{
-					case 1: return Core::FormatShortest(load(std::int8_t{}));
-					case 2: return Core::FormatShortest(load(std::int16_t{}));
-					case 4: return Core::FormatShortest(load(std::int32_t{}));
-					default: return Core::FormatShortest(load(std::int64_t{}));
-				}
-			default:
-				switch (shape.width)
-				{
-					case 1: return Core::FormatShortest(load(std::uint8_t{}));
-					case 2: return Core::FormatShortest(load(std::uint16_t{}));
-					case 4: return Core::FormatShortest(load(std::uint32_t{}));
-					default: return Core::FormatShortest(load(std::uint64_t{}));
-				}
-		}
 	}
 
 

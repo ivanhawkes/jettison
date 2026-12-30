@@ -373,6 +373,7 @@ model_server.main("small", INSTRUCTIONS, TOOLS, "the player is to start small wi
 ```
 
 - **The name** is the game's directory under the state directory, where its socket is; the script's one argument is another socket.
+- **What a command tells** is a reflected struct by `Serialise::ToJson` ([persistence](persistence.md#describing-a-type)): `console.Print(Serialise::ToJson(now))`.
 - **Few tools, and not one a command.** `command_tool` sends those of a list by name, and nothing else. Nothing that quits, writes a
   file by a path or deletes is to be on it.
 - **The list holds the model and nobody else,** as any program of the user's can reach the socket.

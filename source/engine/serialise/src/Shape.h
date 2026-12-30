@@ -83,6 +83,9 @@ bool IsEmptyOptional(const entt::meta_any &value);
 // registered with Reflect.
 Shape ShapeOf(const entt::meta_type &type, const Path &path);
 
+// A leaf's component as YAML has it: true, 0.5, .inf.
+std::string ComponentText(const Shape &shape, const std::byte *bytes);
+
 // The widest leaf: four components of eight bytes, a glm::dvec4.
 inline constexpr std::size_t kMaxLeafBytes = 32;
 

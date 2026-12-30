@@ -86,6 +86,9 @@ serialise suite tests for every prefix.
 fields hold: each field's name, type, limits and default, from the registrations alone, so there is no document to
 keep. A program in the shell tells all it reads by [`--describe`](app-shell.md#a-description-of-what-is-read).
 
+`Serialise::ToJson` (`serialise/Json.h`) writes a reflected value as JSON on one line, for a program or a model that asks a game what it
+knows ([a model at a game](app-shell.md#a-model-at-a-game)). Every field registered is there, saved or not. Nothing reads it back: files are YAML and saves are binary.
+
 `BinaryWriter` and `BinaryReader` (`serialise/Binary.h`), the streams `BinaryArchive` is made of,
 are public for a format that is a sequence of values, as the world's save is. `WriteBytes` puts
 one archive inside another, as the save game holds the world's.
@@ -545,6 +548,7 @@ The settled choices are in [decisions](decisions.md#persistence); a save naming 
 | `serialise` | `serialise/Archive.h` | `YamlArchive`, `BinaryArchive`, `FormatVersion`, the errors |
 | | `serialise/Binary.h` | `BinaryWriter`, `BinaryReader`, `BinaryRecord` |
 | | `serialise/Describe.h` | `DescribeTypes` |
+| | `serialise/Json.h` | `ToJson` |
 | | `serialise/Migration.h` | `Migrations`, `BinaryDocument`, `Migrate`, `PeekVersion` |
 | `sim` | `sim/SaveGame.h` | `SaveGame`, `SaveInfo`, `SaveSection`, `ModDifferences` |
 | | `sim/Authored.h` | `Authored`, `AuthoredThing`, `AuthoredThings` |

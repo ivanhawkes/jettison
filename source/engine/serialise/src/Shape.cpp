@@ -4,6 +4,8 @@
 #include <jettison/serialise/Archive.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <format>
 #include <optional>
 #include <stdexcept>
@@ -27,6 +29,17 @@ Kind KindOf(Reflect::LeafKind kind)
 		case Reflect::LeafKind::Entity: return Kind::Unsigned;
 	}
 	return Kind::Unsigned;
+}
+
+
+template <typename T> std::string FormatFloat(T value)
+{
+	// YAML's spellings, which from_chars would not produce or accept.
+	if (std::isnan(value))
+		return ".nan";
+	if (std::isinf(value))
+		return value < 0 ? "-.inf" : ".inf";
+	return Core::FormatShortest(value);
 }
 } // namespace
 
@@ -62,6 +75,38 @@ Shape ShapeOf(const entt::meta_type &type, const Path &path)
 	throw UnsupportedTypeError{std::format(
 	    "Serialise: {}: type '{}' is neither registered with Reflect nor one an archive writes",
 	    path.Text(), type.info().name())};
+}
+
+
+std::string ComponentText(const Shape &shape, const std::byte *bytes)
+{
+	const auto load = [bytes]<typename T>(T value)
+	{
+		std::memcpy(&value, bytes, sizeof(T));
+		return value;
+	};
+	switch (shape.kind)
+	{
+		case Kind::Bool: return load(bool{}) ? "true" : "false";
+		case Kind::Float:
+			return shape.width == 4 ? FormatFloat(load(float{})) : FormatFloat(load(double{}));
+		case Kind::Signed:
+			switch (shape.width)
+			{
+				case 1: return Core::FormatShortest(load(std::int8_t{}));
+				case 2: return Core::FormatShortest(load(std::int16_t{}));
+				case 4: return Core::FormatShortest(load(std::int32_t{}));
+				default: return Core::FormatShortest(load(std::int64_t{}));
+			}
+		default:
+			switch (shape.width)
+			{
+				case 1: return Core::FormatShortest(load(std::uint8_t{}));
+				case 2: return Core::FormatShortest(load(std::uint16_t{}));
+				case 4: return Core::FormatShortest(load(std::uint32_t{}));
+				default: return Core::FormatShortest(load(std::uint64_t{}));
+			}
+	}
 }
 
 
