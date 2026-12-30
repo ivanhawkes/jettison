@@ -932,8 +932,11 @@ vec3 ShadeSurfaceSunlit(
 	// or the sun is behind it, past the flesh, so a backlit rim has no seam at its terminator.
 	vec3 through = vec3(0.0);
 	float crossed = kNoFlesh;
+	float pastHills = 1.0;
 	if (sunShines)
 	{
+		pastHills = SunPastHills(renderPosition);
+		sunlight *= pastHills;
 		vec3 toSun = frame.sunDirection.xyz;
 		if ((lobes.mask & kLobeSkin) != 0u)
 			lobes.skinDiffusion = SkinDiffusion(lobes, normal, toSun);
@@ -967,7 +970,7 @@ vec3 ShadeSurfaceSunlit(
 		masked = false;
 	TracedLights traced = TraceLights(
 	    surface, lampLobes, lampNormal, toViewer, renderPosition, shadowNormal,
-	    sunShines && close < 1.0 && !masked, crossed, shadowed);
+	    sunShines && pastHills > 0.0 && close < 1.0 && !masked, crossed, shadowed);
 	if (masked)
 	{
 		traced.sun.lit = texelFetch(sunShadowMask, ivec2(kPixelAt.xy), 0).r;
@@ -990,7 +993,7 @@ vec3 ShadeSurfaceSunlit(
 		LightReach sun = SunReachByMaps(lobes, renderPosition, shadowNormal, depth);
 #endif
 		if (frame.counts.y == kDebugViewSunShadow)
-			return vec3(sun.lit);
+			return vec3(sun.lit * pastHills);
 		// Hair shadowed by hair still has the light scattered through the strands between
 		// (HairScatteringShadowed).
 		if ((lobes.mask & kLobeHair) != 0u)
@@ -1096,7 +1099,8 @@ vec3 ShadeVolume(vec3 renderPosition)
 		// particle has no surface to keep off.
 		vec3 toSun = frame.sunDirection.xyz;
 		radiance += frame.sunColorLux.rgb *
-		            (frame.sunColorLux.a * SunShadow(renderPosition, toSun, depth) *
+		            (frame.sunColorLux.a * SunPastHills(renderPosition) *
+		             SunShadow(renderPosition, toSun, depth) *
 		             LambertSpherePhase(dot(toSun, toViewer)) / kPi);
 	}
 	uint cluster = FragmentCluster(depth);

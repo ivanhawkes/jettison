@@ -243,7 +243,7 @@ entt::entity AddTerrain(
 {
 	entt::registry &registry = scene.Registry();
 	const entt::entity terrain = Build(registry, entt::null, origin);
-	registry.emplace<TerrainComponent>(terrain, index);
+	registry.emplace<TerrainComponent>(terrain, index, Geometry::ReliefOf(index));
 	for (std::size_t cluster = 0; cluster < index.clusters.size(); ++cluster)
 	{
 		const entt::entity entity =

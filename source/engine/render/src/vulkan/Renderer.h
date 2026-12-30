@@ -45,6 +45,7 @@
 #include <jettison/render/Decals.h>
 #include <jettison/render/DepthPyramid.h>
 #include <jettison/render/DrawBatches.h>
+#include <jettison/render/FarHills.h>
 #include <jettison/render/FrameData.h>
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/GeometryBudget.h>
@@ -147,6 +148,9 @@ class Renderer : private GradeTables
 
 	// Canopy's texels.
 	static constexpr VkFormat kCanopyFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+
+	// FarHills' texels: every device filters it, as not every one need R16G16_UNORM.
+	static constexpr VkFormat kFarHillsFormat = VK_FORMAT_R16G16_SFLOAT;
 
 	// The soft shadows' (soft_shadows.glsl): each pixel's ray, its light and its shadow's width, and
 	// the history it is held against; the tiles that say what has changed; and the history, a mean, its
@@ -638,6 +642,9 @@ class Renderer : private GradeTables
 		Buffer canopy{};
 		std::uint64_t canopyVersion{0};
 
+		// The far hills' shadows on their way to the image, once there has been a terrain.
+		Buffer farHills{};
+
 		// A screenshot: the swapchain image as this slot's frame left it, copied out to be written
 		// to its files once the slot's fence is next waited on (or as the renderer is destroyed).
 		Buffer screenshotReadback{};
@@ -704,6 +711,8 @@ class Renderer : private GradeTables
 	void CreateShadowMap();
 
 	void CreateCanopy();
+
+	void CreateFarHills();
 
 	void CreateFrames();
 
@@ -1229,6 +1238,13 @@ class Renderer : private GradeTables
 
 	void RecordCanopy(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
+	// The shadows of far hills (Render::FarHills), once how the sun shadows the frame is chosen: the
+	// window's view has them made on.
+	void PlaceFarHills(
+	    FrameUBO &constants, const entt::registry &sceneRegistry, const CameraView &camera);
+
+	void RecordFarHills(const FrameData &frame, VkCommandBuffer commandBuffer);
+
 	// One of ambient occlusion's passes, in a frame that has it at the level that pass is of.
 	void RecordAmbientOcclusion(
 	    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const;
@@ -1562,6 +1578,14 @@ class Renderer : private GradeTables
 	Owned<VkImageView> m_canopyView;
 	Owned<VkSampler> m_canopySampler;
 
+	// The shadows of far hills, and their image, which is read with the canopy's sampler; the layer
+	// this frame is to write, and whether the image holds nothing of the terrain there is.
+	FarHills m_farHills;
+	Image m_farHillsImage{};
+	Owned<VkImageView> m_farHillsView;
+	std::optional<std::uint32_t> m_farHillsLayer;
+	bool m_farHillsFresh{true};
+
 	// The sun's shadow map: one layer per cascade, a view of the whole array for the lighting
 	// include, one of each layer to render into, and the comparison sampler. Shared by the frames in
 	// flight; its size does not depend on the window's.
@@ -1834,6 +1858,7 @@ class Renderer : private GradeTables
 	uint32_t m_temporalClearPass{kNoPass};
 	uint32_t m_temporalDepthsPass{kNoPass};
 	uint32_t m_canopyPass{kNoPass};
+	uint32_t m_farHillsPass{kNoPass};
 	uint32_t m_probesPass{kNoPass};
 	uint32_t m_probeLightPass{kNoPass};
 	uint32_t m_exposurePass{kNoPass};

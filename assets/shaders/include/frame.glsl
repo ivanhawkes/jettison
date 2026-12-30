@@ -98,6 +98,10 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// mirror's rays.
 	uvec4 fogCount;
 	Fog fogs[kMostFogs];
+	// The shadows of far hills (far_hills_map.glsl). The first, xyz: the map's corner, whose height is the one its 0
+	// stands for, w: one over its side in metres, 0 in a frame with none. The second, x and y: the metres its 1 stands
+	// for, of height and of distance; z: its newer layer, w: how far that has taken over from the other.
+	vec4 farHills[2];
 } frame;
 
 // The exposure, which exposure.comp makes before anything is lit, and meter.comp counts the finished frame's light

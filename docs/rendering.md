@@ -156,7 +156,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    ([particles that land](rendering-effects.md#particles-that-land)), and then **`debris-prepass`** (graphics), which lays the depth of any
    [debris](rendering-effects.md#debris). In a frame with [light shafts](#light-shafts), **`light-shafts`** (compute) then lights the haze, in a
    grid of its own.
-9. **`canopy`** (transfer), in a frame with trees: [the leaves over each place](#light-under-trees) copied to their image. **`ambient-occlusion`**, **`ambient-occlusion-half-blur`** at [the everyday level](rendering-effects.md#two-levels-of-ambient-occlusion), **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
+9. **`canopy`** (transfer), in a frame with trees: [the leaves over each place](#light-under-trees) copied to their image. **`far-hills`** (transfer), in a frame with a new map of [the shadows of far hills](#shadows-of-far-hills). **`ambient-occlusion`**, **`ambient-occlusion-half-blur`** at [the everyday level](rendering-effects.md#two-levels-of-ambient-occlusion), **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
    each pixel, from the prepass's depth and normals, [by rays](rendering-effects.md#ambient-occlusion-by-rays)
    where the frame traces them. Where [soft shadows](#soft-shadows) are on, **`shadow-rays`** to **`shadow-blur`**
    (graphics) then leave the sun's, and **`lamp-shadow-rays`** to **`lamp-shadow-blur`** [a lamp's](#soft-shadows-by-a-lamp).
@@ -690,7 +690,7 @@ cascades otherwise: on a device without ray queries, with the path turned off, a
 The cascades are four shadow maps (`render/Shadows.h`): the layers of one
 2048 x 2048 reversed-depth array image. The view's depth is cut into four slices by the practical
 split scheme, a blend of even and logarithmic splits (0.8 towards logarithmic), from the near plane
-to the **shadow distance**, 400 m. Past it the sun casts no shadow. The CPU fits the cascades each
+to the **shadow distance**, 400 m. Past it nothing but [a far hill](#shadows-of-far-hills) shades the sun. The CPU fits the cascades each
 frame; `shadows.glsl`, compiled as C++ the same way, selects and samples them.
 
 - **Stable by construction.** A still caster lands on the same texels every frame, however the
@@ -759,7 +759,7 @@ skin it reaches:
   may stand between the sun and anything within the range (`MayShade`), from a buffer in the rays' set:
   so a planet or a moon shadows a ship, as its mesh does in the cascades, its edge as hard.
 - **What receives** is everything within 2 km, where the cascades end at 400 m, the shadow fading out
-  over the last tenth: opaque surfaces, planets, glass, refracting and blended ones, and particles,
+  over the last tenth, past which there are [the hills'](#shadows-of-far-hills): opaque surfaces, planets, glass, refracting and blended ones, and particles,
   whose fragments each trace a ray from the particle's own place.
 - **Where the ray starts.** A draw may be rasterised at one level of detail, or by a cut of its
   meshlets, and traced at another, so its two surfaces cross. The ray starts off the surface, along the
@@ -844,6 +844,39 @@ runs none of them, and draws as it did to the byte.
 `FrameStats::softLights`, the Renderer panel and the benchmark's report say when it is on. At 1440p its images take
 another 74 MiB or so, made with the sun's: the lamps' histories, which lamp each is of, its mask, and the wider object IDs. The `lamps-soft` reference view draws
 the `lamps` bench by it.
+
+#### Shadows of far hills
+
+A terrain's hills shade what is further from them than rays or the cascades reach, at sunset most of all (J136l,
+`Render::FarHills`, `far_hills.glsl`). One map of the whole field holds, for each square of 16 m, the height below which it is
+in shadow and how far off the hill is that throws it, as The Witcher 3 and Red Dead Redemption 2 [do](terrain.md#light).
+
+- **What is shaded** is whatever stands there and not the ground alone, by its own height: every lit surface, a particle, a puff of smoke,
+  what a mirror's ray meets, and the haze a [shaft](#light-shafts) is in. A tower has its foot in the shadow and its top in the sun.
+- **What casts** is the ground alone, by its mean height in each square (`Geometry::TerrainRelief`), which the cook writes in the
+  terrain's index. A bridge, a tree or a landform far off casts nothing, and ground cooked before there was a relief has no such shadow. A
+  running game reads the index as it starts, so ground sculpted since throws the shadow it threw then.
+- **The edge** is as soft as the sun is broad at that distance: 46 m from light to dark at 5 km. The least is 2 m, about what so coarse a height
+  is out by.
+- **No line where the others end.** It comes in between 0.8 and 0.9 of their reach (1.6 to 1.8 km by rays, 320 to 360 m by the cascades), where they are
+  still whole, and it multiplies them, so over the change a place has both, which agree.
+- **Nearer the camera** a hill past the rays' reach still shades a place: by the map, since no ray meets it. A hill the rays do meet is
+  theirs. The map holds only the highest shadow over a place, which is enough: what is under a lower one is under that too. The cascades take casters any distance
+  sunwards, so within their reach they need none of it.
+- **It is made of lines** away from the sun, one for each square across the field, each carrying the highest shadow it has met and
+  letting it fall as the sun is high. So a square costs the same however low the sun is, where marching from each would cost by the length of the shadows,
+  and nothing blurs on its way, as it would if each square asked the one before it.
+- **As the sun moves** 32 rows are made a frame on the CPU, some 0.1 ms, so a field of 8 km is made anew in 16 frames, and what is drawn goes evenly from the last whole
+  map to the next, over as many again. Each is made for where the sun will be when it is drawn alone, so the shadow keeps with the sun and does not
+  step. A sun that turns by three degrees at once has the whole map in that frame; one that stands still costs nothing, nor does one that has moved by less
+  than a hundredth of its disc.
+- **Nothing is looked up,** and the frame is the same to the byte, in a scene with no terrain; under a sun high enough that no hill shades another; and where all of the terrain is
+  within 0.8 of the other shadows' reach, as the ground sample's is by rays.
+- **Where a far hill stands in the sun's way** no ray is traced towards it.
+
+8 km has squares of 16 m; 16 km would have 32 (`Geometry::kMostReliefSide`). The image is two layers of 512 by 512, 2 MiB, made with the
+renderer. A scene's first terrain alone has one. The haze outside the light shafts' grid, and a planet's air, are lit as if there were no
+hill: along a way through them it would have to be asked many times over, and not once.
 
 ### Local shadows by rays
 

@@ -202,7 +202,7 @@ void AddHitLights(
 	if (sunLit > 0.0)
 		radiance += (EvaluatePrincipled(surface, lobes, normal, toViewer, toSun) +
 		             EvaluateThrough(surface, backThrough, normal, toSun)) *
-		            frame.sunColorLux.rgb * (frame.sunColorLux.a * sunLit);
+		            frame.sunColorLux.rgb * (frame.sunColorLux.a * sunLit * SunPastHills(at));
 }
 
 // How far past a lamp's shape, in metres, what glows is still its fitting.

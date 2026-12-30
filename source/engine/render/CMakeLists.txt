@@ -26,6 +26,7 @@ jettison_add_module(render
 		include/jettison/render/DepthPyramid.h
 		include/jettison/render/DisplayState.h
 		include/jettison/render/DrawBatches.h
+		include/jettison/render/FarHills.h
 		include/jettison/render/Fields.h
 		include/jettison/render/FontFile.h
 		include/jettison/render/FrameData.h
@@ -63,6 +64,7 @@ jettison_add_module(render
 		src/DepthPyramid.cpp
 		src/DrawBatches.cpp
 		src/Exposure.cpp
+		src/FarHills.cpp
 		src/Fields.cpp
 		src/FontFile.cpp
 		src/GeometryBudget.cpp
@@ -139,6 +141,7 @@ jettison_add_module(render
 		src/vulkan/RendererHaze.cpp
 		src/vulkan/RendererProbes.cpp
 		src/vulkan/RendererRecording.cpp
+		src/vulkan/RendererFarHills.cpp
 		src/vulkan/RendererShafts.cpp
 		src/vulkan/Renderer.h
 		src/vulkan/SceneDraws.cpp
@@ -194,6 +197,7 @@ jettison_add_module(render
 		tests/DrawBatchTests.cpp
 		tests/EnvironmentTests.cpp
 		tests/ExposureTests.cpp
+		tests/FarHillsTests.cpp
 		tests/LargeWorldTests.cpp
 		tests/LensTests.cpp
 		tests/MaterialCacheTests.cpp

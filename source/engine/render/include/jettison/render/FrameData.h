@@ -181,8 +181,12 @@ struct FrameUBO
 	// The fogs placed in it, x: how many the view sees, which are the first, y: how many there are.
 	alignas(16) glm::uvec4 fogCount{0u};
 	alignas(16) std::array<GpuFog, kMostFogs> fogs{};
+
+	// The shadows of far hills (Render::FarHills::Placed).
+	alignas(16) std::array<glm::vec4, 2> farHills{};
 };
-static_assert(sizeof(FrameUBO) == 4608);
+static_assert(sizeof(FrameUBO) == 4640);
+static_assert(offsetof(FrameUBO, farHills) == 4608);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorLux) == 144);

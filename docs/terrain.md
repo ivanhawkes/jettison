@@ -3,7 +3,7 @@
 How ground is drawn and stood on here, and how it would be painted and streamed. It is a design from
 research, agreed by the user on 2026-12-27. Its first steps are built,
 [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md), hills from heights, drawn, driven on and all
-loaded, J136f, their paint, J136q, the add-on that makes both in Blender, J136m, roads, J168, their bridges and what stands beside them, J136h, their look from far off, and J136i, [holes](#holes-and-what-is-set-into-the-ground) ([what is built](#what-is-built);
+loaded, J136f, their paint, J136q, the add-on that makes both in Blender, J136m, roads, J168, their bridges and what stands beside them, J136h, their look from far off, J136l, [their shadows](rendering.md#shadows-of-far-hills) from there, and J136i, [holes](#holes-and-what-is-set-into-the-ground) ([what is built](#what-is-built);
 [how to use it](painting-ground.md)). The rest is not. Read
 [rendering](rendering.md), [physics](physics.md) and [streaming a world](streaming-a-world.md)
 first.
@@ -81,7 +81,7 @@ over: {color: 1, normal: 1, green: up, edges: apart}   # the maps laid over it, 
 | `models/terrain/hills/far-r<row>-c<column>.glb`, `.meshlets` | A cluster's [far model](#clusters), from the same corner |
 | `groups/terrain/hills/r<row>-c<column>.yaml` | The source, if there is any: the [group](scene.md#groups) that comes and goes with a cluster, its root at the cluster's corner of least X and Z and at height 0 |
 | `collision/terrain/hills/r<row>-c<column>.collision` | A cluster's height field, a [collision file](physics.md#a-models-collision-shape), and what is solid of its bridges and beside its roads, each [as Jolt built it](physics.md#parts-kept-as-jolt-built-them) |
-| `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's lowest and highest point, far model, groups, collision, the box of all that is solid in it, and tiles. A definition, so a server has it, and a mod can add to it |
+| `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's lowest and highest point, far model, groups, collision, coarse heights for [the shadows of far hills](rendering.md#shadows-of-far-hills), the box of all that is solid in it, and tiles. A definition, so a server has it, and a mod can add to it |
 
 Two clusters that meet both hold the samples they share, and the cook refuses a pair that differ, naming
 both files. It reads every cluster into one field, then cuts it, and never writes to the source. Each
@@ -715,7 +715,6 @@ terrain asks. They come in this order; the costs are estimates at 1440p on an RT
 | Parallax ([J136k](kanban/01-to-do/rendering/p6-ft-j136k-ground-close-to-the-camera.md)) | Player | 0.4 to 0.8 ms |
 | A fourth material, and [hex tiling](#s-hex) against repeats (J136k) | Player | 0.8 to 1.2 ms |
 | Objects blended into the ground ([J136n](kanban/01-to-do/rendering/p6-ft-j136n-objects-blended-into-the-ground.md)) | Game, by object | 0.1 to 0.3 ms, 130 KB a tile |
-| Shadows of far hills ([J136l](kanban/01-to-do/rendering/p6-ft-j136l-shadows-of-far-hills.md)) | Game | 0.1 ms |
 | Relief in triangles ([J136o](kanban/01-to-do/rendering/p6-ft-j136o-ground-relief-in-triangles.md)) | Player | 0.5 to 1.5 ms |
 | A cache of blended ground ([J136p](kanban/01-to-do/rendering/p6-ft-j136p-a-cache-of-blended-ground.md)) | Game | 0.1 to 1 ms and 200 MB or more, less what the blend cost |
 
@@ -756,7 +755,7 @@ first in the low places.
 
 The [sun's rays](rendering.md#sun-shadows-by-rays) end at 2 km. For hills further off, The Witcher 3
 kept a map of the [height below which ground is in shadow](#s-witcher), and Red Dead Redemption 2 a
-[small one like it](#s-rdr-sig). We take that. A ray that hits the ground reads the far colour and
+[small one like it](#s-rdr-sig). So does the engine: [shadows of far hills](rendering.md#shadows-of-far-hills). A ray that hits the ground reads the far colour and
 never the blend, as Assassin's Creed Shadows [has an atlas](#s-acs) for it.
 
 ## Collision

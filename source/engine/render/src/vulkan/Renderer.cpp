@@ -196,6 +196,7 @@ constexpr std::uint32_t kPrepassNormalsBinding = 33;
 // And its object IDs, by which a far picture knows where it is seen (picture.frag).
 constexpr std::uint32_t kPrepassObjectsBinding = 34;
 constexpr std::uint32_t kCanopyBinding = 35;
+constexpr std::uint32_t kFarHillsBinding = 50;
 constexpr std::uint32_t kStillLiftsBinding = 36;
 constexpr std::uint32_t kLightLobesBinding = 37;
 constexpr std::uint32_t kFieldsBinding = 38;
@@ -492,6 +493,7 @@ void Renderer::Init()
 	    MemoryUse::Device, "particle-order");
 	CreateShadowMap();
 	CreateCanopy();
+	CreateFarHills();
 
 	// Before the frames: their sets name its atlases, and the environment's cubes and lookup table.
 	m_pProbes = std::make_unique<ProbeField>(m_pDeviceContext, kFramesInFlight);
@@ -714,6 +716,8 @@ void Renderer::CreateLayouts()
 	// By the vertex stage too, for what is lit from its vertices (light_reach.glsl).
 	frameBindings.push_back(
 	    {kCanopyBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kLit, nullptr});
+	frameBindings.push_back(
+	    {kFarHillsBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kLit, nullptr});
 	frameBindings.push_back(
 	    {kStillLiftsBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
 	     nullptr});
@@ -1025,6 +1029,10 @@ void Renderer::CreatePassList()
 	// Recorded in a frame with trees.
 	m_canopyPass =
 	    m_passes.AddPass("canopy", PassKind::Transfer, {{m_canopyResource, Usage::TransferWrite}});
+
+	// The shadows of far hills (docs/rendering.md, "Shadows of far hills"), in a frame that has a new
+	// map of them. The pass orders its image itself (RecordFarHills) and declares none.
+	m_farHillsPass = m_passes.AddPass("far-hills", PassKind::Transfer, {});
 
 	// Each deformed draw's vertices posed into its share of the frame's deformed vertices, before any
 	// pass draws it, so every pass reads one pose.
@@ -1665,11 +1673,11 @@ void Renderer::CreatePassList()
 		};
 		return std::array{plans({m_landingParticlePass, m_debrisPrepassPass}), plans({m_particlePass})};
 	};
-	m_sharedPasses = {m_screensPass,         m_exposureReadbackPass, m_canopyPass,
-	                  m_deformPass,          m_structuresPass,       m_probesPass,
-	                  m_landingParticlePass, m_rayCheckPass,         m_raysViewPass,
-	                  m_viewsPass,           m_outputPass,           m_clusterReadbackPass,
-	                  m_screenshotPass,      m_debrisPrepassPass,    m_debrisReadbackPass};
+	m_sharedPasses = {
+	    m_screensPass,         m_exposureReadbackPass, m_canopyPass,        m_farHillsPass,
+	    m_deformPass,          m_structuresPass,       m_probesPass,        m_landingParticlePass,
+	    m_rayCheckPass,        m_raysViewPass,         m_viewsPass,         m_outputPass,
+	    m_clusterReadbackPass, m_screenshotPass,       m_debrisPrepassPass, m_debrisReadbackPass};
 	std::erase(m_sharedPasses, kNoPass);
 	const auto viewPlan = [&](std::initializer_list<std::uint32_t> without)
 	{ return m_passes.Compile(std::vector<std::uint32_t>{without}, m_sharedPasses); };
@@ -2331,6 +2339,11 @@ void Renderer::WriteFrameSet(ViewFrame &frame)
 	    m_canopySampler, m_canopyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	image.dstBinding = kCanopyBinding;
 	image.pImageInfo = &canopy;
+	writes.push_back(image);
+	const VkDescriptorImageInfo farHills{
+	    m_canopySampler, m_farHillsView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	image.dstBinding = kFarHillsBinding;
+	image.pImageInfo = &farHills;
 	writes.push_back(image);
 	const VkDescriptorImageInfo lightLobes{
 	    sampler, m_pEnvironment->GetLightLobesView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -3372,6 +3385,7 @@ void Renderer::WriteFrame(
 	}
 	PlanHaze(constants, sceneRegistry, camera, draws);
 	ChooseRays(draws, camera);
+	PlaceFarHills(constants, sceneRegistry, camera);
 	PlanShafts(constants, sceneRegistry);
 	constants.sunDisc.w = m_pView->frameSoftShadows ? 1.0f : 0.0f;
 	constants.clusterDepth.z = m_pView->frameSoftLamps ? 1.0f : 0.0f;
@@ -6689,6 +6703,8 @@ void Renderer::RecordPasses(
 			m_pScreens->Record(commandBuffer, m_currentFrame);
 		else if (planned.pass == m_canopyPass)
 			RecordCanopy(frame, commandBuffer);
+		else if (planned.pass == m_farHillsPass)
+			RecordFarHills(frame, commandBuffer);
 		else if (planned.pass == m_deformPass)
 			RecordDeform(viewFrame, commandBuffer);
 		else if (planned.pass == m_structuresPass)

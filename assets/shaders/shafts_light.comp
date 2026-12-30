@@ -128,7 +128,7 @@ void main()
 
 	float sun = 1.0;
 	if (frame.sunDirection.w != 0.0)
-		sun = SunShadow(place, frame.sunDirection.xyz, ViewDepth(place));
+		sun = SunShadow(place, frame.sunDirection.xyz, ViewDepth(place)) * SunPastHills(place);
 
 	// A cell about a lamp has the mean of its light, and not what its middle has, which has no bound.
 	float breadthSquared = dot(size, size) / 12.0;

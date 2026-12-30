@@ -10,6 +10,7 @@
 #include "probes.glsl"
 #include "ray_start.glsl"
 #include "shadows.glsl"
+#include "far_hills_map.glsl"
 #ifdef RAY_QUERY
 #include "rays.glsl"
 #endif

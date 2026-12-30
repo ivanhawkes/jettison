@@ -4,6 +4,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 
 #include <jettison/geometry/Terrain.h>
@@ -34,6 +35,10 @@ inline constexpr std::size_t kGroupStepsAFrame = 512;
 struct TerrainComponent
 {
 	Geometry::TerrainIndex index;
+
+	// Its heights for the shadows of far hills (docs/rendering.md, "Shadows of far hills"), null where
+	// the index has none. Shared with the renderer, which tells one terrain from another by it.
+	std::shared_ptr<const Geometry::TerrainRelief> relief{};
 };
 
 // A cluster of the terrain it is under, on the entity of its far model (StandInComponent).

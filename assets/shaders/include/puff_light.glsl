@@ -84,6 +84,7 @@ PuffLight PuffLightAt(vec3 at, float radius, uint cluster, uint points)
 			vec3 from = points == 1u ? at : at + kPuffShadowOffsets[point] * radius;
 			lit += SunShadow(from, toSun, ViewDepth(from));
 		}
+		lit *= SunPastHills(at);
 		AddPuffLight(puff, frame.sunColorLux.rgb * (frame.sunColorLux.a * lit / float(points)), toSun);
 	}
 	if (cluster >= kClusterCount)
