@@ -87,6 +87,13 @@ struct ApplicationProbe
 	}
 
 
+	// As the shell is while its frame loop runs, for one that an error takes out of it.
+	static void Loop(Application &shell)
+	{
+		shell.m_state = Application::State::Running;
+	}
+
+
 	static bool Save(Application &shell, std::string_view name)
 	{
 		return shell.SaveTo(name);
@@ -685,6 +692,7 @@ TEST_CASE("Game: a state directory that cannot be written costs the crash report
 		App::Application shell{WindowlessArguments(user), "Read-only state"};
 		CHECK_NOTHROW(App::ApplicationProbe::Start(shell));
 		CHECK(capture.Contains("No crash reports: "));
+		CHECK(capture.Contains("No log file: "));
 		App::ApplicationProbe::Shutdown(shell);
 	}
 	std::filesystem::permissions(user / "state", std::filesystem::perms::owner_all);
@@ -710,6 +718,55 @@ TEST_CASE("Game: what the shell reports after its teardown is in the run's log f
 	const std::string text = Core::ReadTextFile(user / "state" / App::kRunLogFile);
 	CHECK(text.find("Reported after the teardown") != std::string::npos);
 	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a run that broke off or was killed is named on the next start, with its whole log")
+{
+	const Test::Scratch user{"game-broken-off"};
+	constexpr Core::Category kTest{"test"};
+	const auto start = [&](std::string_view line, bool breakOff)
+	{
+		const Test::LogCapture capture;
+		App::Application shell{WindowlessArguments(user.Directory()), "Broken off"};
+		App::ApplicationProbe::Start(shell);
+		Core::Log(Core::Severity::Info, kTest, "{}", line);
+		if (breakOff)
+			App::ApplicationProbe::Loop(shell);
+		std::vector<std::filesystem::path> named;
+		constexpr std::string_view kNamed{"A run before this one crashed; its log is "};
+		for (const std::string &message : capture.Messages())
+			if (message.starts_with(kNamed))
+				named.emplace_back(message.substr(kNamed.size()));
+		return named;
+	};
+	CHECK(start("the first run's line", true).empty());
+	const std::vector<std::filesystem::path> brokenOff = start("the second run's line", false);
+	REQUIRE(brokenOff.size() == 1);
+	CHECK(Core::ReadTextFile(brokenOff[0]).find("the first run's line") != std::string::npos);
+
+	// The second ended as asked: its log is the one before, and the third names nothing.
+	CHECK(start("the third run's line", false).empty());
+	CHECK(
+	    Core::ReadTextFile(user.Path("state/jettison.previous.log")).find("the second run's line") !=
+	    std::string::npos);
+
+	// A line of --run that is wrong throws out of the loop too, but is the caller's mistake.
+	{
+		App::Application shell{WindowlessArguments(user.Directory()), "Mistyped"};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::Loop(shell);
+		CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "no_such_command"));
+	}
+	CHECK(start("after the mistyped run", false).empty());
+
+	// A process killed leaves its mark and its log, and nothing else. Its ID sorts it after the first
+	// run where both are found within one second, which no player does.
+	(void)user.Put("state/jettison.running", "99999999 killed\n");
+	(void)user.Put("state/jettison.log", "the killed run's line");
+	const std::vector<std::filesystem::path> killed = start("the fourth run's line", false);
+	REQUIRE(killed.size() == 1);
+	CHECK(Core::ReadTextFile(killed[0]) == "the killed run's line");
 }
 
 

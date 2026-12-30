@@ -21,7 +21,7 @@ renderer or a game.
 | `Handle` | An index into an owner's table and the slot's generation, so a stale handle is detected. |
 | User directories | The three XDG directories for saves, settings and logs. |
 | CPU baseline | x86-64 with AVX2, BMI1, LZCNT, POPCNT and F16C. A machine below it is refused at start-up. |
-| Crash report | A text file written on a fatal signal: the signal, the stack, the build and the log tail. |
+| Crash report | A text file written on a fatal signal, or as the program ends itself: the signal, why, the stack, the build and the log tail. |
 | I/O worker | One thread that runs file reads and decodes, and hands their results back on the main thread. |
 | Zone | A named span on the profiler's timeline. |
 | Frame event | What something a frame may wait for took, by its kind and its name, kept for that frame in every build. |
@@ -71,7 +71,9 @@ None of them can throw into the code that logged: a file that cannot be written,
 dropped and the rest are told once, and a callback that throws is passed over. A flush is the same,
 whether `FlushLogging`'s, the last at `ShutdownLogging` or the old file's as `InitLogging` replaces
 it: the file goes, the replacement takes over all the same, and the failure is said once.
-Messages at `Error` and above are flushed as they are written. The stderr line has the time of
+Each line is given to the kernel as it is written (one system call, as stderr's is), so a process that
+is killed leaves its whole log. A power cut or a frozen machine costs what the kernel had not yet put on the disk, which
+may be the last half minute. The stderr line has the time of
 day, the severity in colour, the category and the message; the file line adds the date and the
 source location.
 
@@ -90,9 +92,8 @@ view ([the console](ui.md#the-console)).
 
 The shell calls `InitLogging` when it resolves the user directories (`Application::InitUser`), with
 `Info` as the general minimum and `jettison.log` in the `state` directory (`app/src/RunLog.h`):
-`~/.local/state/<game>/jettison.log`, or `<directory>/state/jettison.log` under `--user-dir`. A run
-truncates it, so it holds the run a report is about, and the player sends it with the report; the
-crash reports are beside it in `crashes/`. A file that cannot be opened costs a warning on stderr, not
+`~/.local/state/<game>/jettison.log`, or `<directory>/state/jettison.log` under `--user-dir`. The next start
+[keeps it](#the-last-five-crashes): with the crash if the run crashed, else as `jettison.previous.log` until the start after. A file that cannot be opened costs a warning on stderr, not
 the run. It then reads the settings' `log.level`, that text, before anything loads; a bad one is a
 warning, and the default stands. The console's [`log`](app-shell.md#the-console) changes the levels for
 the run. The failure report, the usage line and teardown stay on `std::cerr` ([coding
@@ -257,6 +258,14 @@ A player's machine may have no debugger, so a crash writes its own report.
 SIGILL or SIGABRT, the last covering a failed assertion and `std::terminate`. Its terminate handler
 first logs the uncaught exception at `Fatal`, so the log tail says what it was.
 
+**An end the program chooses does not wait for a signal.** `Platform::ReportAndAbort(why)` writes the report by a call
+of its own, with why at its head, and then aborts. A lost graphics device ends so (`check_vk_result`), its report naming the call
+and where it was made, the `VkResult`, the card, its driver and the driver's own account of the fault, and so does an uncaught exception.
+It is needed because NVIDIA's shader compiler takes SIGABRT for a handler that does nothing, at the first program it
+compiles in a process ([faults of others](faults-of-others.md#drivers-and-tools-gone-round)): an abort then ends the process with no report. The aborts that
+do come by the signal, an assertion's or a library's, are reported since the shell takes it back (`Platform::KeepAbortSignal`), each frame
+and after each pipeline. PulseAudio's library takes SIGBUS, for its shared memory, and aborts for any other, which is then reported as an abort.
+
 A crash can happen anywhere, inside `malloc` or with the log's lock held, so until the frames are on
 the disk the handler calls only what a signal handler may: system calls into buffers made at
 installation, glibc's `backtrace` with its unwinder loaded at installation, and `/proc/self/maps`
@@ -305,10 +314,12 @@ Each step has a reason:
 The report is `crash-<UTC time>-<process id>.txt` in the directory given, which installing the
 handler makes if it is missing, through `Core::CreateDirectoriesDurably`, and refuses with
 `std::runtime_error` if it cannot; the shell gives `<state>/crashes`, and when that cannot be made plays
-on with no handler, warning `No crash reports` once the log is open. Its layout, from `WriteReport` in `platform/src/Crash.cpp`:
+on with no handler, warning `No crash reports` once the log is open. No GPU pass is named: a lost device no longer gives its
+timestamps. Its layout, from `WriteReport` in `platform/src/Crash.cpp`:
 
 ```text
 Fatal signal SIGSEGV (11), an address that is not mapped, at 0x0
+<why, where the program ended itself>
 Thread <tid> '<name>', the main thread, of process <pid>
 Time <UTC time>
 Build <CrashOptions::build>
@@ -344,6 +355,20 @@ false, since the sanitiser's report names more, after it has made its directory,
 refused there as in any build. Tracy's crash handler is compiled out
 (`TRACY_NO_CRASH_HANDLER`), so there is only one. The console's `crash fault | assert |
 exception` command crashes the shell each way, to see a report.
+
+### The last five crashes
+
+A crash is kept whole: its report and, beside it under the same name, its run's whole log, `crash-<UTC time>-<process id>.txt` and `.log`. All of
+it is done at the next start, never in the signal handler:
+
+- **A run marks that it is on.** `Platform::RunLog` locks `jettison.running` beside the log, which names the process, and empties it as the run ends as
+  asked: its window closed, `quit`, SIGINT, SIGTERM or SIGHUP. A mark that still names a process which is gone is a crash's, whether a handler saw it or not:
+  `kill -9`, a power cut, a machine that froze. So is that of a run an error took out of its frame loop. An error in start-up is no crash, nor is a line of `--run` that fails.
+- **Its log goes to `crashes/`,** beside the report that process wrote. With no report the log is kept alone, named by when it was found; its last line says when the run ended.
+- **The newest five stay** (`Platform::kKeptCrashes`), those of before the last start removed oldest first. One that the player has not been told of is never removed, so there are
+  more than five for one start where more than five came at once.
+- **Runs at once have a log each,** `jettison.log`, `jettison-2.log` and so on, by the first mark that is free.
+- **A state directory that cannot be written, or a full disk,** costs a warning, `No log file`, and what was there stays as it was.
 
 ### Watching a directory
 
@@ -548,9 +573,9 @@ Platform::InstallCrashHandler(
 A program built on the engine without the shell calls it the same way, from the main thread, before
 it starts other threads.
 
-On its next start the shell names each report a crash left since the start before, once, as a warning
-in the log: `Platform::TakeNewCrashReports` returns the reports newer than the one a `seen` file beside
-them names, and marks the newest seen.
+On its next start the shell names each crash since the start before, once, as a warning in the log, by its report or, where it has none, its
+log: `Platform::TakeNewCrashReports` returns those newer than the one a `seen` file beside them names, marks the newest seen, and removes the
+oldest [past five](#the-last-five-crashes).
 
 ### Work on the I/O worker
 

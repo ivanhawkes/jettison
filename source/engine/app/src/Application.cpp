@@ -1500,11 +1500,16 @@ Application::~Application()
 	// The lifecycle's last word: a shell that is going out of scope has to have released
 	// everything it made, on the path that returns from Run() and on the one that throws out of
 	// it. Shutdown() is noexcept and idempotent, so a loop that already tore down costs nothing.
+	// An error that left the frame loop took the game from its player, as a crash does: its log is kept
+	// as one.
+	const bool brokeOff = m_state == State::Running;
 	Shutdown();
 
 	// The log is closed last, so what Run reports after the teardown is in the file too; then the
 	// headless run's scratch directory, which holds it, goes.
 	Core::ShutdownLogging();
+	if (m_runLog && !brokeOff)
+		m_runLog->EndedAsAsked();
 	if (!m_scratchUser.empty())
 	{
 		std::error_code ignored;
@@ -1526,7 +1531,15 @@ void Application::Run()
 		return;
 	}
 	Init();
-	RunFrameLoop();
+	try
+	{
+		RunFrameLoop();
+	}
+	catch (const std::exception &e)
+	{
+		Core::Log(Core::Severity::Fatal, kShell, "The run ended by an error: {}", e.what());
+		throw;
+	}
 	JudgeRun();
 }
 
@@ -1773,15 +1786,12 @@ void Application::InitUser()
 		noCrashReports = e.what();
 	}
 
-	// The reports a crash left since the last start, named once now that the log is open (below).
-	const std::vector<std::filesystem::path> crashed =
-	    Platform::TakeNewCrashReports(m_userPaths.state / "crashes");
-
 	// The file is the player's to send with a report, so its failure to open costs the run no more than
 	// a warning.
 	try
 	{
-		Core::InitLogging(kRunLogMinimum, RunLogPath(m_userPaths));
+		m_runLog.emplace(RunLogPath(m_userPaths), m_userPaths.state / "crashes");
+		Core::InitLogging(kRunLogMinimum, m_runLog->Path());
 	}
 	catch (const std::exception &e)
 	{
@@ -1791,10 +1801,13 @@ void Application::InitUser()
 		Core::Log(Core::Severity::Warning, kShell, "The state directory was not made: {}", noState);
 	if (!noCrashReports.empty())
 		Core::Log(Core::Severity::Warning, kShell, "No crash reports: {}", noCrashReports);
-	for (const std::filesystem::path &report : crashed)
+
+	// The crashes since the last start, named once.
+	for (const std::filesystem::path &crash :
+	     Platform::TakeNewCrashReports(m_userPaths.state / "crashes"))
 		Core::Log(
-		    Core::Severity::Warning, kShell, "A run before this one crashed; its report is {}",
-		    report.string());
+		    Core::Severity::Warning, kShell, "A run before this one crashed; its {} is {}",
+		    crash.extension() == ".log" ? "log" : "report", crash.string());
 
 	// The XDG specification has a directory it names made with mode 0700 when it does not exist yet.
 	Core::CreateDirectoriesDurably(m_userPaths.userData, std::filesystem::perms::owner_all);
@@ -2462,7 +2475,12 @@ void Application::RunCommandLine(const std::string &line)
 	const std::uint64_t errors = m_console.ErrorsPrinted();
 	m_console.Execute(line);
 	if (m_console.ErrorsPrinted() != errors)
+	{
+		// A mistake of the caller's, which is no crash to keep the log of.
+		if (m_runLog)
+			m_runLog->EndedAsAsked();
 		throw std::runtime_error(std::format("--run '{}': {}", line, m_console.LastError()));
+	}
 }
 
 
@@ -2539,6 +2557,7 @@ void Application::ServeLines()
 void Application::Tick()
 {
 	ZoneScoped;
+	Platform::KeepAbortSignal();
 
 	// What the renderer streams, it reads as it draws: a recording's ticks that draw nothing do not
 	// wait.

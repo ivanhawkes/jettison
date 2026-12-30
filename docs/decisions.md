@@ -2253,6 +2253,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   tables alone (`-gline-tables-only`, 2026-11-28), which leave its machine code unchanged and give
   `addr2line` a file and line; without a symboliser, `scripts/symbolise-crash.sh` names the offsets against the
   build. [Runtime: core and platform](runtime.md)
+- **The last five crashes are kept, each with its run's whole log, and what no handler sees is found by a mark** (the user's five, 2026-12-30, J210). A log
+  of one fixed name was written over by the next start, and three runs were lost so. The next start sorts out what the last left, since a signal
+  handler may do little and a killed process nothing. A run that ends as asked is no crash, SIGTERM's included, but its log stays for one start more, for a hang that was
+  ended by hand. Rejected: a log for each run by its time, which a player would have to choose from. [The last five
+  crashes](runtime.md#the-last-five-crashes)
+- **A lost device writes its report by a call, not by the abort's signal** (2026-12-30, J210). NVIDIA's shader compiler takes SIGABRT in every process that compiles a program, so the
+  user's two device losses had no report. SIGABRT is also taken back each frame, for the aborts that are not ours. Rejected: standing in front of `signal` for every
+  library. [Crash reports](runtime.md#crash-reports)
 - **A crash report stays on the machine until players outside development have the game**
   (2026-11-13). Each module's GNU build ID is in the report; an upload on the next start with the
   player's consent to an endpoint speaking Sentry's protocol is the plan, not built

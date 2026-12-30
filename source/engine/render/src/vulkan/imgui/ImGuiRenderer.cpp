@@ -82,7 +82,7 @@ void ImGuiRenderer::InitVulkanBackend(VkFormat colorFormat, VkFormat stencilForm
 	rendering.colorAttachmentCount = 1;
 	rendering.pColorAttachmentFormats = &colorFormat;
 	rendering.stencilAttachmentFormat = stencilFormat;
-	initInfo.CheckVkResultFn = check_vk_result;
+	initInfo.CheckVkResultFn = [](VkResult result) { check_vk_result(result, "a call of ImGui's"); };
 
 	// The style hands ImGui the palette's own bytes (devtools/Theme.h), and ImGui packs a vertex
 	// colour into 8-bit bytes. An sRGB attachment encodes what it is given, so the colour is decoded

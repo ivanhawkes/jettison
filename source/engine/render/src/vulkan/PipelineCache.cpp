@@ -494,6 +494,9 @@ void PipelineCache::Serve(const std::stop_token &stop)
 		{
 			pBuild->failure = error.what();
 		}
+
+		// NVIDIA's compiler takes SIGABRT for itself at the first program it compiles in a process.
+		Platform::KeepAbortSignal();
 		pBuild->stages = {};
 		lock.lock();
 		--m_busy;

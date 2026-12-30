@@ -8,9 +8,8 @@
 namespace Jettison::App
 {
 // The run's log file in the state directory (Platform::Paths::state), which is the logs' and the crash
-// reports' home. One fixed name, so a player finds it without being told a date, and it is truncated
-// by each run (Core::InitLogging): a report is sent with the log of the run it is about, and a
-// crash report's log tail covers the run that crashed.
+// reports' home. One fixed name, so a player finds it without being told a date. The next start keeps
+// it with the crash where the run crashed, and as the one before where it did not (Platform::RunLog).
 inline constexpr const char *kRunLogFile = "jettison.log";
 
 // What the file takes unless a level is set (log.level, the console's log): Info and above, the

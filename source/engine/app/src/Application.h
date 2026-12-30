@@ -33,6 +33,7 @@
 #include <jettison/host/Session.h>
 #include <jettison/input/Actions.h>
 #include <jettison/input/ShellActions.h>
+#include <jettison/platform/Crash.h>
 #include <jettison/platform/Paths.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/render/Clusters.h>
@@ -595,6 +596,9 @@ class Application final : private Shell
 	// (m_scratchUser) and removes it in Shutdown.
 	Platform::Paths m_userPaths;
 	std::filesystem::path m_scratchUser;
+
+	// None where the state directory cannot be written.
+	std::optional<Platform::RunLog> m_runLog;
 
 	// The settings file in the configuration directory, read in InitUser, and the joysticks' names
 	// in it, which the input feed reads its devices through.

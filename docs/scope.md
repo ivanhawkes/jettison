@@ -336,7 +336,7 @@ How: [runtime: core and platform](runtime.md).
 | Core types | In | Generational handles, hashed string IDs, durable file writes, file locks, the engine's version |
 | Configuration | In | Layers of defaults, the user's file and the command line, by dotted key |
 | Paths | In | Saves, settings, logs and caches where the XDG specification puts them |
-| Crash handling | In | A report of the stack and the log's tail on a fatal signal; more is [J11](kanban/01-to-do/runtime-and-platform/p3-ft-j11-crash-reports-sent-and-minidumps.md) |
+| Crash handling | In | A report of the stack and the log's tail on a fatal signal or a lost device, the last five kept with their whole logs; more is [J11](kanban/01-to-do/runtime-and-platform/p3-ft-j11-crash-reports-sent-and-minidumps.md) |
 | Linux | In | Wayland on the desktop, X11 for headless runs |
 | Windows | Deferred | Built near the end of this development phase (the user's, 2026-11-25); until then code is written for Linux with no design compromise made for Windows, and dependencies stay portable ([decisions](decisions.md#build-and-platform)) |
 | CPU baseline | In | x86-64 with AVX2, checked before any static initialiser runs ([decisions](decisions.md#build-and-platform)) |

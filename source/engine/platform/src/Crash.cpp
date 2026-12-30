@@ -15,6 +15,7 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
@@ -24,13 +25,16 @@
 #include <exception>
 #include <format>
 #include <fstream>
+#include <map>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Descriptor.h>
 #include <jettison/core/File.h>
+#include <jettison/core/FileLock.h>
 #include <jettison/core/Log.h>
 
 namespace Jettison::Platform
@@ -81,6 +85,12 @@ alignas(16) std::array<std::byte, kStackBytes> g_stack{};
 // The thread writing a report: a second thread's fatal signal waits for the first to end the
 // process, and the same thread's, a fault inside the handler, ends it at once.
 std::atomic<pid_t> g_reporting{0};
+
+// Why the program ends itself (ReportAndAbort), at the report's head; empty for a signal's crash.
+std::array<char, kWhyBytes> g_why{};
+
+// The mark of the run that is on (RunLog), which a signal that asks it to end empties.
+std::array<char, kPathBytes> g_mark{};
 
 // The signal being reported, which the time limit ends the process with.
 volatile std::sig_atomic_t g_signal = 0;
@@ -134,10 +144,19 @@ void CallLast() noexcept
 }
 
 
+// Empties the mark: the run ended as asked. One that cannot be emptied costs a log kept as a crash's.
+void ClearMark(const char *mark) noexcept
+{
+	if (*mark != '\0')
+		(void)::truncate(mark, 0);
+}
+
+
 // Installed to be called once, with its signal let in: raised again it ends the process.
 void OnEnded(int signal)
 {
 	CallLast();
+	ClearMark(g_mark.data());
 	::raise(signal);
 }
 
@@ -627,7 +646,8 @@ void FindModules() noexcept
 
 // The symboliser over a run of frames in one module, [first, end), its output into the report:
 // "0x...: function at file:line", with "(inlined by)" lines for the calls inlined into it. A return
-// address is the instruction after its call, so the address named is the one before it, in the call.
+// address is the instruction after its call, so the address named is the one before it, in the call;
+// the first frame is the instruction a signal stopped, but a call's too where the program ended itself.
 void Symbolise(int report, std::size_t moduleIndex, std::size_t first, std::size_t end) noexcept
 {
 	Module &module = g_scratch.modules[moduleIndex];
@@ -642,7 +662,7 @@ void Symbolise(int report, std::size_t moduleIndex, std::size_t first, std::size
 	for (std::size_t index = first; index < end; ++index)
 	{
 		const Frame &frame = g_scratch.frames[index];
-		const std::uintptr_t address = index == 0 ? frame.offset : frame.offset - 1;
+		const std::uintptr_t address = index == 0 && g_why[0] == '\0' ? frame.offset : frame.offset - 1;
 		Builder{pText, 20}.Hex(address);
 		g_scratch.arguments[argument++] = pText;
 		pText += 20;
@@ -803,6 +823,8 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 		writer.Text(", ").Text(cause);
 	if (HasAddress(signal) && info.si_code != SI_USER && info.si_code != SI_TKILL)
 		writer.Text(", at ").Hex(reinterpret_cast<std::uintptr_t>(info.si_addr));
+	if (g_why[0] != '\0')
+		writer.Text("\n").Text(g_why.data());
 	writer.Text("\nThread ").Decimal(static_cast<std::uint64_t>(thread));
 	std::array<char, 17> threadName{};
 	if (::prctl(PR_GET_NAME, threadName.data(), 0, 0, 0) == 0)
@@ -979,26 +1001,35 @@ void OnSignal(int signal, siginfo_t *pInfo, void *pContext)
 // --- The signal handler ends here. ---
 
 
+struct sigaction CrashAction() noexcept
+{
+	struct sigaction action{};
+	action.sa_sigaction = OnSignal;
+	action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+	sigemptyset(&action.sa_mask);
+	return action;
+}
+
+
 [[noreturn]] void OnTerminate() noexcept
 {
+	std::string why{"std::terminate was called with no exception"};
 	try
 	{
 		if (const std::exception_ptr exception = std::current_exception())
 			std::rethrow_exception(exception);
-		Core::Log(Core::Severity::Fatal, kCrash, "std::terminate was called with no exception");
 	}
 	catch (const std::exception &error)
 	{
-		Core::Log(Core::Severity::Fatal, kCrash, "An exception went uncaught: {}", error.what());
+		why = std::format("An exception went uncaught: {}", error.what());
 	}
 	catch (...)
 	{
-		Core::Log(
-		    Core::Severity::Fatal, kCrash,
-		    "An exception of a type that is not std::exception went uncaught");
+		why = "An exception of a type that is not std::exception went uncaught";
 	}
+	Core::Log(Core::Severity::Fatal, kCrash, "{}", why);
 	Core::FlushLogging();
-	std::abort();
+	ReportAndAbort(why);
 }
 } // namespace
 
@@ -1056,10 +1087,7 @@ bool InstallCrashHandler(const CrashOptions &options)
 		stack.ss_size = g_stack.size();
 		::sigaltstack(&stack, nullptr);
 
-		struct sigaction action{};
-		action.sa_sigaction = OnSignal;
-		action.sa_flags = SA_SIGINFO | SA_ONSTACK;
-		sigemptyset(&action.sa_mask);
+		const struct sigaction action = CrashAction();
 		for (const int number : kSignals)
 			::sigaction(number, &action, nullptr);
 		std::set_terminate(OnTerminate);
@@ -1073,6 +1101,56 @@ bool InstallCrashHandler(const CrashOptions &options)
 }
 
 
+void KeepAbortSignal() noexcept
+{
+	if (!g_installed)
+		return;
+	const struct sigaction action = CrashAction();
+	::sigaction(SIGABRT, &action, nullptr);
+}
+
+
+// Not inlined, so the address it returns to is its caller's, where the report's frames begin.
+[[gnu::noinline]] void ReportAndAbort(std::string_view why) noexcept
+{
+	if (g_installed)
+	{
+		// Another thread's crash is the one reported, and OnSignal waits for it to end the process.
+		if (g_reporting == 0)
+			Builder{g_why.data(), g_why.size()}.Text(why);
+		ucontext_t context{};
+		::getcontext(&context);
+		context.uc_mcontext.gregs[REG_RIP] = reinterpret_cast<greg_t>(__builtin_return_address(0));
+		siginfo_t info{};
+		info.si_signo = SIGABRT;
+		info.si_code = SI_KERNEL; // no process sent it
+		OnSignal(SIGABRT, &info, &context);
+	}
+
+	// Where SIGABRT is blocked, or there is no handler.
+	std::abort();
+}
+
+
+namespace
+{
+// Where nobody else has taken what asks the program to end.
+void TakeAskedEnds() noexcept
+{
+	for (const int number : {SIGINT, SIGTERM, SIGHUP})
+	{
+		struct sigaction action{};
+		::sigaction(number, nullptr, &action);
+		if ((action.sa_flags & SA_SIGINFO) != 0 || action.sa_handler != SIG_DFL)
+			continue;
+		action.sa_handler = OnEnded;
+		action.sa_flags = static_cast<int>(SA_RESETHAND | SA_NODEFER);
+		::sigaction(number, &action, nullptr);
+	}
+}
+} // namespace
+
+
 void AtSuddenEnd(void (*last)() noexcept)
 {
 	const auto taken = std::ranges::find_if(
@@ -1084,16 +1162,7 @@ void AtSuddenEnd(void (*last)() noexcept)
 	    });
 	if (taken == g_last.end())
 		throw std::logic_error("Too many are to be called as the program is ended");
-	for (const int number : {SIGINT, SIGTERM, SIGHUP})
-	{
-		struct sigaction action{};
-		::sigaction(number, nullptr, &action);
-		if ((action.sa_flags & SA_SIGINFO) != 0 || action.sa_handler != SIG_DFL)
-			continue;
-		action.sa_handler = OnEnded;
-		action.sa_flags = static_cast<int>(SA_RESETHAND | SA_NODEFER);
-		::sigaction(number, &action, nullptr);
-	}
+	TakeAskedEnds();
 }
 
 
@@ -1119,24 +1188,72 @@ ThreadCrashStack::~ThreadCrashStack()
 }
 
 
-std::vector<std::filesystem::path> TakeNewCrashReports(const std::filesystem::path &directory)
+namespace
 {
-	std::error_code error;
-	std::vector<std::filesystem::path> reports;
+constexpr std::string_view kReportEnding = ".txt";
+constexpr std::string_view kLogEnding = ".log";
+
+
+// The crashes in the directory by name, crash-<UTC time>-<process id>, so in the order they were
+// written, each with its report, or its log where it has none. A directory that is not there has none.
+std::map<std::string, std::filesystem::path> CrashesIn(
+    const std::filesystem::path &directory, std::error_code &error)
+{
+	std::map<std::string, std::filesystem::path> crashes;
 	std::filesystem::directory_iterator entry{directory, error};
 	if (error == std::errc::no_such_file_or_directory)
-		return reports;
+		error.clear();
 	for (; !error && entry != std::filesystem::directory_iterator{}; entry.increment(error))
 	{
-		const std::string name = entry->path().filename().string();
-		if (!name.starts_with("crash-") || !name.ends_with(".txt"))
+		const std::filesystem::path &path = entry->path();
+		const bool isReport = path.extension() == kReportEnding;
+		if (!path.filename().string().starts_with("crash-") ||
+		    (!isReport && path.extension() != kLogEnding))
 			continue;
 		const bool isFile = entry->is_regular_file(error);
 		if (error)
 			break;
-		if (isFile)
-			reports.push_back(entry->path());
+		if (!isFile)
+			continue;
+		std::filesystem::path &named = crashes[path.stem().string()];
+		if (named.empty() || isReport)
+			named = path;
 	}
+	return crashes;
+}
+
+
+std::filesystem::path Beside(const std::filesystem::path &log, std::string_view ending)
+{
+	return log.parent_path() / (log.stem().string() + std::string{ending});
+}
+
+
+// Moves a crashed run's log to beside the report the run wrote, or under a name of its own where it
+// wrote none, by when it was found, so it is newer than what has been named.
+void KeepLog(
+    const std::filesystem::path &log, const std::string &holder, const std::filesystem::path &crashes)
+{
+	if (!std::filesystem::exists(log))
+		return;
+	const std::string process = holder.substr(0, holder.find_first_not_of("0123456789"));
+	std::string name = std::format(
+	    "crash-{:%Y%m%dT%H%M%SZ}-{}",
+	    std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), process);
+	std::error_code unlisted; // Then it has the name of its own.
+	for (const auto &[crash, file] : CrashesIn(crashes, unlisted))
+		if (crash.ends_with("-" + process) &&
+		    !std::filesystem::exists(crashes / (crash + std::string{kLogEnding})))
+			name = crash;
+	std::filesystem::rename(log, crashes / (name + std::string{kLogEnding}));
+}
+} // namespace
+
+
+std::vector<std::filesystem::path> TakeNewCrashReports(const std::filesystem::path &directory)
+{
+	std::error_code error;
+	std::map<std::string, std::filesystem::path> crashes = CrashesIn(directory, error);
 
 	// Marking what was listed as seen would pass over an older report that was not.
 	if (error)
@@ -1146,23 +1263,31 @@ std::vector<std::filesystem::path> TakeNewCrashReports(const std::filesystem::pa
 		    directory.string(), error.message());
 		return {};
 	}
-	if (reports.empty())
-		return reports;
-
-	// A report's name begins with its UTC time, so the names sort as they were written.
-	std::ranges::sort(reports);
 	const std::filesystem::path mark = directory / kSeenReportsFile;
 	std::string seen;
 	if (std::ifstream in{mark}; in)
 		std::getline(in, seen);
-	std::erase_if(
-	    reports,
-	    [&](const std::filesystem::path &report) { return report.filename().string() <= seen; });
-	if (reports.empty())
-		return reports;
+	seen = std::filesystem::path{seen}.stem().string();
+
+	std::vector<std::filesystem::path> unseen;
+	for (const auto &[name, file] : crashes)
+		if (name > seen)
+			unseen.push_back(file);
+	while (crashes.size() > kKeptCrashes && crashes.begin()->first <= seen)
+	{
+		const std::string oldest = crashes.begin()->first;
+		for (const std::string_view ending : {kReportEnding, kLogEnding})
+			if (!std::filesystem::remove(directory / (oldest + std::string{ending}), error) && error)
+				Core::Log(
+				    Core::Severity::Warning, kCrash, "The old crash {} could not be removed: {}",
+				    oldest, error.message());
+		crashes.erase(crashes.begin());
+	}
+	if (unseen.empty())
+		return unseen;
 	try
 	{
-		const std::string newest = reports.back().filename().string() + "\n";
+		const std::string newest = unseen.back().filename().string() + "\n";
 		Core::WriteFileDurably(mark, newest);
 	}
 	catch (const std::exception &problem)
@@ -1171,7 +1296,49 @@ std::vector<std::filesystem::path> TakeNewCrashReports(const std::filesystem::pa
 		    Core::Severity::Warning, kCrash, "The crash reports are not marked seen: {}",
 		    problem.what());
 	}
-	return reports;
+	return unseen;
+}
+
+
+RunLog::RunLog(const std::filesystem::path &log, const std::filesystem::path &crashes)
+{
+	for (int run = 1; run <= kMostRunsAtOnce; ++run)
+	{
+		const std::filesystem::path path =
+		    run == 1 ? log : Beside(log, std::format("-{}{}", run, log.extension().string()));
+		const std::filesystem::path mark = Beside(path, ".running");
+		if (m_lock && !std::filesystem::exists(mark))
+			continue;
+
+		// Read first: taking the lock writes this run's name over it.
+		const std::string holder = Core::FileLock::HolderOf(mark);
+		std::optional<Core::FileLock> lock = Core::FileLock::TryAcquire(mark);
+		if (!lock)
+			continue;
+		if (!holder.empty())
+			KeepLog(path, holder, crashes);
+		if (m_lock)
+		{
+			ClearMark(mark.c_str());
+			continue;
+		}
+		if (std::filesystem::exists(path))
+			std::filesystem::rename(path, Beside(path, ".previous.log"));
+		m_path = path;
+		m_mark = mark;
+		m_lock = std::move(lock);
+	}
+	if (!m_lock)
+		throw std::runtime_error(
+		    std::format("{} other runs have their logs beside {}", kMostRunsAtOnce, log.string()));
+	Copy(g_mark, std::filesystem::absolute(m_mark).string(), "run's mark");
+	TakeAskedEnds();
+}
+
+
+void RunLog::EndedAsAsked() const noexcept
+{
+	ClearMark(m_mark.c_str());
 }
 
 } // namespace Jettison::Platform

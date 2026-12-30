@@ -135,8 +135,10 @@ void InitLogging(Severity minimum, const std::filesystem::path &file = {});
 // Callbacks stay registered: their owners remove them.
 void ShutdownLogging() noexcept;
 
-// Writes out whatever the sinks have buffered. Messages at Error and above are flushed as they
-// are written. A file whose flush fails is dropped and said once, as for a message.
+// Writes out whatever the sinks have buffered, which is nothing of a file's: each line is given to the
+// kernel as it is logged, so a process that is killed leaves them all, and a power cut costs what the
+// kernel had yet to write to the disk. A file whose flush fails is dropped and said once, as for a
+// message.
 void FlushLogging() noexcept;
 
 // The log's tail: the last kLogTailBytes of what reached the sinks, as the file has each line (the

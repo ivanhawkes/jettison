@@ -14,6 +14,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -28,6 +29,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/test/Checks.h>
 #include <jettison/test/LogCapture.h>
+#include <jettison/test/Scratch.h>
 
 #include "FailingDirectory.h"
 
@@ -497,6 +499,250 @@ TEST_CASE("Crash: reports that cannot be listed to the end are left for the next
 	}
 	CHECK(Jettison::Platform::TakeNewCrashReports(directory).size() == 2);
 	std::filesystem::remove_all(directory);
+}
+
+
+TEST_CASE("Crash: an end of the program's own is reported whoever has SIGABRT, with why")
+{
+	for (const char *how : {"taken", "ignored", "blocked"})
+	{
+		CAPTURE(how);
+		const std::string_view taking{how};
+		const Crashed crashed = CrashInChild(
+		    how,
+		    [taking]
+		    {
+			    if (taking == "taken")
+				    std::signal(SIGABRT, [](int) {});
+			    else if (taking == "ignored")
+				    std::signal(SIGABRT, SIG_IGN);
+			    else
+			    {
+				    sigset_t abort{};
+				    sigemptyset(&abort);
+				    sigaddset(&abort, SIGABRT);
+				    pthread_sigmask(SIG_BLOCK, &abort, nullptr);
+			    }
+			    Jettison::Platform::ReportAndAbort("The device was lost\nto a test");
+		    });
+		if (crashed.exitStatus == kNotInstalled)
+			return;
+		INFO("The report:\n", crashed.report);
+		CHECK(crashed.signal == SIGABRT);
+		REQUIRE(crashed.reports == 1);
+		CHECK(
+		    Jettison::Test::Contains(
+		        crashed.report, "Fatal signal SIGABRT (6)\nThe device was lost\nto a test\nThread "));
+		CHECK(Jettison::Test::Contains(crashed.report, "the line before the "));
+		const std::size_t first = crashed.report.find("\n  #00 ");
+		REQUIRE(first != std::string::npos);
+		CHECK(
+		    Jettison::Test::Contains(
+		        crashed.report.substr(first, crashed.report.find('\n', first + 1) - first),
+		        "/jettison_platform_tests+0x"));
+		CHECK(!Jettison::Test::Contains(crashed.report, "WriteReport"));
+	}
+}
+
+
+TEST_CASE("Crash: an abort is reported once SIGABRT is taken back from who took it")
+{
+	const Crashed crashed = CrashInChild(
+	    "taken-back",
+	    []
+	    {
+		    std::signal(SIGABRT, [](int) {});
+		    Jettison::Platform::KeepAbortSignal();
+		    JETTISON_VERIFY(1 + 1 == 3);
+	    });
+	if (crashed.exitStatus == kNotInstalled)
+		return;
+	CHECK(crashed.signal == SIGABRT);
+	REQUIRE(crashed.reports == 1);
+	CHECK(Jettison::Test::Contains(crashed.report, "Assertion failed: 1 + 1 == 3"));
+}
+
+
+TEST_CASE("Crash: the newest five are kept whole, and none that has not been named goes")
+{
+	const Jettison::Test::Scratch scratch{"platform-kept-crashes"};
+	const std::filesystem::path &directory = scratch.Directory();
+	const auto put = [&](int hour)
+	{
+		const std::string name = std::format("crash-20261127T{:02}1500Z-{}", hour, 100 + hour);
+		std::ofstream{directory / (name + ".txt")} << "Fatal signal";
+		std::ofstream{directory / (name + ".log")} << "the whole log";
+	};
+	for (int crash = 1; crash <= 6; ++crash)
+	{
+		put(crash);
+		CHECK(Jettison::Platform::TakeNewCrashReports(directory).size() == 1);
+	}
+	const auto kept = [&]
+	{
+		std::vector<std::string> names;
+		for (const auto &entry : std::filesystem::directory_iterator{directory})
+			if (entry.path().filename() != Jettison::Platform::kSeenReportsFile)
+				names.push_back(entry.path().filename().string());
+		std::ranges::sort(names);
+		return names;
+	};
+	REQUIRE(kept().size() == 2 * Jettison::Platform::kKeptCrashes);
+	CHECK(kept().front() == "crash-20261127T021500Z-102.log");
+
+	// Seven with no start between: all are named before any of them goes.
+	for (int crash = 7; crash <= 13; ++crash)
+		put(crash);
+	CHECK(Jettison::Platform::TakeNewCrashReports(directory).size() == 7);
+	CHECK(kept().size() == 2 * 7);
+	CHECK(Jettison::Platform::TakeNewCrashReports(directory).empty());
+	CHECK(kept().size() == 2 * Jettison::Platform::kKeptCrashes);
+	CHECK(kept().front() == "crash-20261127T091500Z-109.log");
+}
+
+
+TEST_CASE(
+    "RunLog: the whole log of a run that crashed or was killed is kept, and not of one that was asked "
+    "to end")
+{
+	const Jettison::Test::Scratch scratch{"platform-run-log"};
+	const std::filesystem::path log = scratch.Path("game.log");
+	const std::filesystem::path crashes = scratch.Path("crashes");
+	std::filesystem::create_directories(crashes);
+
+	// Its process ID, once it has ended by the signal.
+	const auto endBy = [&](int signal)
+	{
+		const pid_t child = fork();
+		if (child == 0)
+		{
+			for (const int number : {SIGSEGV, SIGTERM, SIGINT, SIGHUP})
+				std::signal(number, SIG_DFL);
+			const int devNull = open("/dev/null", O_WRONLY);
+			if (devNull < 0 || dup2(devNull, STDERR_FILENO) < 0)
+				_exit(2);
+			const bool installed = Jettison::Platform::InstallCrashHandler({crashes, "", {}, false});
+			const Jettison::Platform::RunLog run{log, crashes};
+			Jettison::Core::InitLogging(Jettison::Core::Severity::Info, run.Path());
+			Jettison::Core::Log(Jettison::Core::Severity::Info, kTestLog, "the run of {}", getpid());
+			if (!installed && signal == SIGSEGV)
+				_exit(kNotInstalled);
+			raise(signal);
+			_exit(0);
+		}
+		int status = 0;
+		waitpid(child, &status, 0);
+		CHECK((WIFSIGNALED(status) || WEXITSTATUS(status) == kNotInstalled));
+		return child;
+	};
+	const auto said = [](pid_t process) { return std::format("the run of {}", process); };
+	const auto text = [](const std::filesystem::path &path)
+	{ return std::filesystem::exists(path) ? Jettison::Core::ReadTextFile(path) : std::string{}; };
+
+	SUBCASE("killed, which no handler sees")
+	{
+		const pid_t process = endBy(SIGKILL);
+		const Jettison::Platform::RunLog next{log, crashes};
+		CHECK(next.Path() == log);
+		CHECK(!std::filesystem::exists(log));
+		const std::vector<std::filesystem::path> named =
+		    Jettison::Platform::TakeNewCrashReports(crashes);
+		REQUIRE(named.size() == 1);
+		CHECK(named[0].filename().string().ends_with(std::format("Z-{}.log", process)));
+		CHECK(Jettison::Test::Contains(text(named[0]), said(process)));
+	}
+	SUBCASE("crashed, with a report")
+	{
+		const pid_t process = endBy(SIGSEGV);
+		const Jettison::Platform::RunLog next{log, crashes};
+		const std::vector<std::filesystem::path> named =
+		    Jettison::Platform::TakeNewCrashReports(crashes);
+		REQUIRE(named.size() == 1);
+		if (named[0].extension() == ".log")
+			return; // The sanitiser's build, which writes no report.
+		std::filesystem::path beside = named[0];
+		CHECK(Jettison::Test::Contains(text(beside.replace_extension(".log")), said(process)));
+	}
+	SUBCASE("asked to end")
+	{
+		const pid_t process = endBy(SIGTERM);
+		const Jettison::Platform::RunLog next{log, crashes};
+		CHECK(Jettison::Platform::TakeNewCrashReports(crashes).empty());
+		CHECK(Jettison::Test::Contains(text(scratch.Path("game.previous.log")), said(process)));
+	}
+	std::signal(SIGTERM, SIG_DFL);
+	std::signal(SIGINT, SIG_DFL);
+	std::signal(SIGHUP, SIG_DFL);
+}
+
+
+TEST_CASE("RunLog: a run beside another has a log of its own")
+{
+	const Jettison::Test::Scratch scratch{"platform-run-logs"};
+	const std::filesystem::path log = scratch.Path("game.log");
+	std::filesystem::create_directories(scratch.Path("crashes"));
+	const Jettison::Platform::RunLog first{log, scratch.Path("crashes")};
+	std::ofstream{first.Path()} << "the first's";
+	{
+		const Jettison::Platform::RunLog second{log, scratch.Path("crashes")};
+		CHECK(second.Path() == scratch.Path("game-2.log"));
+		std::ofstream{second.Path()} << "the second's";
+	}
+	CHECK(Jettison::Core::ReadTextFile(log) == "the first's");
+
+	// The second went without a word, which a third's start finds, the first being on.
+	const Jettison::Platform::RunLog third{log, scratch.Path("crashes")};
+	CHECK(third.Path() == scratch.Path("game-2.log"));
+	const std::vector<std::filesystem::path> named =
+	    Jettison::Platform::TakeNewCrashReports(scratch.Path("crashes"));
+	REQUIRE(named.size() == 1);
+	CHECK(Jettison::Core::ReadTextFile(named[0]) == "the second's");
+	third.EndedAsAsked();
+	first.EndedAsAsked();
+	std::signal(SIGTERM, SIG_DFL);
+	std::signal(SIGINT, SIG_DFL);
+	std::signal(SIGHUP, SIG_DFL);
+}
+
+
+TEST_CASE(
+    "RunLog: a full disk or a directory that cannot be written is refused, the crashed run's log as it "
+    "was")
+{
+	const Jettison::Test::Scratch scratch{"platform-run-log-refused"};
+	const std::filesystem::path log = scratch.Put("game.log", "the crashed run's");
+	std::filesystem::create_directories(scratch.Path("crashes"));
+
+	// What a disk that is full refuses, the mark's write, a limit on a file's size does too.
+	const pid_t child = fork();
+	if (child == 0)
+	{
+		const rlimit limit{0, 0};
+		if (std::signal(SIGXFSZ, SIG_IGN) == SIG_ERR || setrlimit(RLIMIT_FSIZE, &limit) != 0)
+			_exit(2);
+		try
+		{
+			const Jettison::Platform::RunLog run{log, scratch.Path("crashes")};
+		}
+		catch (const std::runtime_error &)
+		{
+			_exit(0);
+		}
+		_exit(1);
+	}
+	int status = 0;
+	waitpid(child, &status, 0);
+	CHECK(WIFEXITED(status));
+	CHECK(WEXITSTATUS(status) == 0);
+	CHECK(Jettison::Core::ReadTextFile(log) == "the crashed run's");
+
+	scratch.Remove("game.running");
+	std::filesystem::permissions(
+	    scratch.Directory(), std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+	if (access(scratch.Directory().c_str(), W_OK) != 0)
+		CHECK_THROWS_AS((Jettison::Platform::RunLog{log, scratch.Path("crashes")}), std::runtime_error);
+	std::filesystem::permissions(scratch.Directory(), std::filesystem::perms::owner_all);
+	CHECK(Jettison::Core::ReadTextFile(log) == "the crashed run's");
 }
 
 

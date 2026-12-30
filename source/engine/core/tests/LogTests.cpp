@@ -200,11 +200,11 @@ TEST_CASE("Log: a file that stops taking writes is dropped and said once, and no
 }
 
 
-TEST_CASE("Log: a file whose last flush fails is dropped at shutdown, and the failure said once")
+TEST_CASE("Log: a file dropped before shutdown is said once, not again as it closes")
 {
 	InitLogging(Severity::Trace, "/dev/full");
 	const Jettison::Test::LogCapture capture;
-	Log(Severity::Info, kTestLog, "buffered");
+	Log(Severity::Info, kTestLog, "a line");
 	ShutdownLogging();
 	REQUIRE(capture.Records().size() == 2);
 	CHECK(capture.Records()[1].message.starts_with("the log file stopped taking writes: "));
@@ -218,21 +218,23 @@ TEST_CASE("Log: a file whose flush fails is dropped, said once, and a new file t
 {
 	InitLogging(Severity::Trace, "/dev/full");
 	const Jettison::Test::LogCapture capture;
-	Log(Severity::Info, kTestLog, "buffered");
+	Log(Severity::Info, kTestLog, "a line");
 	FlushLogging();
 	REQUIRE(capture.Records().size() == 2);
 	CHECK(capture.Records()[1].message.starts_with("the log file stopped taking writes: "));
 	Log(Severity::Error, kTestLog, "on stderr alone");
 	CHECK(capture.Records().size() == 3);
 
-	// Retiring a file that fails does not keep its replacement out.
+	// Retiring a file that failed does not keep its replacement out, and its failure was said at its
+	// own line, before the replacement was there.
 	InitLogging(Severity::Trace, "/dev/full");
-	Log(Severity::Info, kTestLog, "buffered again");
+	Log(Severity::Info, kTestLog, "a line of its own");
+	CHECK(capture.Records().size() == 5);
 	const auto path = TemporaryPath("log/replacement.log");
 	CHECK_NOTHROW(InitLogging(Severity::Debug, path));
 	Log(Severity::Error, kTestLog, "in the new file");
 	CHECK(ReadTextFile(path).find("in the new file") != std::string::npos);
-	CHECK(ReadTextFile(path).find("the log file stopped taking writes: ") != std::string::npos);
+	CHECK(ReadTextFile(path).find("the log file stopped taking writes: ") == std::string::npos);
 	ShutdownLogging();
 	std::filesystem::remove_all(path.parent_path().parent_path());
 }
@@ -267,12 +269,12 @@ TEST_CASE("Log: a callback that throws costs the others nothing")
 }
 
 
-TEST_CASE("Log: an error is in the file as soon as it is logged")
+TEST_CASE("Log: a line is in the file as soon as it is logged, so a process that is killed leaves it")
 {
 	const auto path = TemporaryPath("log/flushed.log");
 	InitLogging(Severity::Debug, path);
-	Log(Severity::Error, kTestLog, "flushed");
-	CHECK(ReadTextFile(path).find("[error] [test] flushed") != std::string::npos);
+	Log(Severity::Debug, kTestLog, "flushed");
+	CHECK(ReadTextFile(path).find("[debug] [test] flushed") != std::string::npos);
 	ShutdownLogging();
 	std::filesystem::remove_all(path.parent_path().parent_path());
 }

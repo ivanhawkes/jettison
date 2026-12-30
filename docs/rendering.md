@@ -3400,7 +3400,7 @@ the frame is presented is made again behind it. One that is only suboptimal is d
 another format, its surface offering others: the output's, the game UI's and the dev tools' pipelines are made for it, and the
 frame is drawn. A layer the game UI [saved](ui.md) as a texture before then, a box shadow, keeps the bytes of the old format until its
 element is drawn anew, so where one of the two encodes sRGB and the other does not it is too light or too dark. A lost device says what its
-driver knows of it and ends the run, wherever it is met.
+driver knows of it, in the log and the [crash report](runtime.md#crash-reports), and ends the run, wherever it is met.
 
 What a player changes of the renderer while it runs (`IRenderer::SetVsync`, `SetFullscreen`, `SetPaths`,
 `SetTextureBudget`; `GetDisplayState` and `Paths` say what it has), which the shell offers a game as the

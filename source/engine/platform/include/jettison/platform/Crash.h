@@ -3,9 +3,12 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include <jettison/core/FileLock.h>
 
 namespace Jettison::Platform
 {
@@ -57,6 +60,19 @@ struct CrashOptions
 // after the directory is made. Call it from the main thread, before other threads are started.
 bool InstallCrashHandler(const CrashOptions &options);
 
+// Takes SIGABRT back where a library has taken it since the handler was installed, as NVIDIA's shader
+// compiler does as it makes a pipeline (docs/runtime.md, "Crash reports"): an abort would then end the
+// process unreported. One system call, so a frame makes it, and whoever has had pipelines made.
+// Does nothing with no handler installed. For any thread.
+void KeepAbortSignal() noexcept;
+
+// Ends the process as an abort does, its report written first by this call, whoever has SIGABRT, and
+// why, which may be several lines, at the report's head (kWhyBytes of it at most). For an end the
+// program chooses, such as a graphics device that is lost. With no handler installed it only aborts.
+[[noreturn]] void ReportAndAbort(std::string_view why) noexcept;
+
+inline constexpr std::size_t kWhyBytes = 4096;
+
 // Has a function called as the program is ended before its time, which leaves what it has outside
 // itself, notes that sound on an instrument say, as nobody else would: first thing in the crash
 // handler, where that is installed, and by SIGINT, SIGTERM and SIGHUP, where they would otherwise end
@@ -66,14 +82,55 @@ bool InstallCrashHandler(const CrashOptions &options);
 // Nothing is called for SIGKILL.
 void AtSuddenEnd(void (*last)() noexcept);
 
-// The reports in the directory written since this was last asked, oldest first, which it marks seen
-// (kSeenReportsFile beside them names the newest), so a program names each once, on its next start.
-// None for a directory that does not exist. One that cannot be listed to its end is logged and gives
-// none, for the next start to name; a mark that cannot be written is logged, and the reports named
-// again.
+// The crashes kept in a directory: each its report, crash-<UTC time>-<process id>.txt, and its run's
+// whole log, the same name ending in .log (RunLog), or either alone.
+inline constexpr std::size_t kKeptCrashes = 5;
+
+// The crashes in the directory since this was last asked, oldest first, each by its report, or its log
+// where it has none, which it marks seen (kSeenReportsFile beside them names the newest), so a program
+// names each once, on its next start. Of those named before, it first removes the oldest past
+// kKeptCrashes in all; one not yet named is never removed. None for a directory that does not exist.
+// One that cannot be listed to its end is logged and gives none, for the next start to name; a mark
+// that cannot be written is logged, and the reports named again.
 std::vector<std::filesystem::path> TakeNewCrashReports(const std::filesystem::path &directory);
 
 inline constexpr std::string_view kSeenReportsFile = "seen";
+
+// How many runs of one program may have a log of their own at once.
+inline constexpr int kMostRunsAtOnce = 8;
+
+// The file a run logs to, held so that no other run writes over it, and the log of a run that crashed
+// kept. A mark beside the log, <name>.running, is locked by the run and names it until it ends as asked
+// (EndedAsAsked, or SIGINT, SIGTERM or SIGHUP). One that names a run which is gone is a crash's,
+// whether or not any handler saw it, a kill or a power cut: its whole log goes to the crashes'
+// directory, beside the report that run wrote if it wrote one. The log of a run that ended as asked is
+// the one before, <name>.previous.log, until the next start.
+class RunLog
+{
+  public:
+	// Keeps what the runs before left, and takes the first free of log, <name>-2.log and so on, which
+	// is then not there, for Core::InitLogging to make. Call it once InstallCrashHandler has made the
+	// directory. Throws std::runtime_error naming the file when the mark or the logs cannot be written,
+	// or every name is taken; the logs are then as they were.
+	RunLog(const std::filesystem::path &log, const std::filesystem::path &crashes);
+
+	RunLog(const RunLog &) = delete;
+
+	RunLog &operator=(const RunLog &) = delete;
+
+	const std::filesystem::path &Path() const
+	{
+		return m_path;
+	}
+
+	// The run is over and was no crash: called last, once the log is closed.
+	void EndedAsAsked() const noexcept;
+
+  private:
+	std::filesystem::path m_path;
+	std::filesystem::path m_mark;
+	std::optional<Core::FileLock> m_lock;
+};
 
 // A stack of its own for the crash handler on the thread that makes it, so that thread's stack
 // overflowing is reported; given up as it is destroyed, on the same thread. Made first thing in a

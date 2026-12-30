@@ -260,8 +260,9 @@ std::optional<std::string> Deliver(
 	    [&](spdlog::sinks::sink &sink)
 	    {
 		    sink.log(record);
-		    if (severity >= Severity::Error)
-			    sink.flush();
+
+		    // Each line, so that a process that is killed has left them all in the file.
+		    sink.flush();
 	    });
 	for (const auto &callback : state.callbacks)
 	{

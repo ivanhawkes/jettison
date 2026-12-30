@@ -16,6 +16,7 @@
 
 #include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
+#include <jettison/platform/Crash.h>
 #include <jettison/render/Texture.h>
 
 #include "RenderLog.h"
@@ -40,31 +41,57 @@ namespace Jettison::Render
 {
 namespace
 {
-// The device ReportDeviceLost asks, the one made last and not yet destroyed: check_vk_result, which
-// finds the loss, is given no device.
+// The device check_vk_result asks of its fault, the one made last and not yet destroyed: it is given
+// a result alone.
 const DeviceContext *pFaultReporter = nullptr;
 } // namespace
 
 
-void ReportDeviceLost()
+void check_vk_result(VkResult err, std::string_view call, const std::source_location &where)
 {
+	if (err == VK_SUCCESS)
+		return;
+	std::string said =
+	    std::format("{} at {}:{} gave VkResult = {}", call, where.file_name(), where.line(), int{err});
+	if (err > 0)
+	{
+		Core::Log(Core::Severity::Warning, kRender, "{}", said);
+		return;
+	}
+	if (err == VK_ERROR_DEVICE_LOST)
+		said += ", the graphics device was lost";
 	if (pFaultReporter != nullptr)
-		pFaultReporter->ReportFault();
+	{
+		said += "\n" + pFaultReporter->DescribeDriver();
+		if (err == VK_ERROR_DEVICE_LOST)
+			said += "\n" + pFaultReporter->DescribeFault();
+	}
+	Core::Log(Core::Severity::Fatal, kRender, "{}", said);
+	Platform::ReportAndAbort(said);
 }
 
 
-void DeviceContext::ReportFault() const
+std::string DeviceContext::DescribeDriver() const
+{
+	VkPhysicalDeviceDriverProperties driver{};
+	driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+	VkPhysicalDeviceProperties2 properties{};
+	properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+	properties.pNext = &driver;
+	vkGetPhysicalDeviceProperties2(m_physicalDevice, &properties);
+	return std::format("{}, driver {} {}", m_deviceName, driver.driverName, driver.driverInfo);
+}
+
+
+std::string DeviceContext::DescribeFault() const
 {
 	if (m_pfnGetDeviceFaultInfo == nullptr)
-	{
-		std::fprintf(
-		    stderr, "[vulkan] the device was lost and has no VK_EXT_device_fault to say why\n");
-		return;
-	}
+		return "device fault: the device has no VK_EXT_device_fault to say why";
 	VkDeviceFaultCountsEXT counts{};
 	counts.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT;
-	if (m_pfnGetDeviceFaultInfo(m_logicalDevice, &counts, nullptr) != VK_SUCCESS)
-		return;
+	if (const VkResult result = m_pfnGetDeviceFaultInfo(m_logicalDevice, &counts, nullptr);
+	    result != VK_SUCCESS)
+		return std::format("device fault: the device would not say why (VkResult {})", int{result});
 	std::vector<VkDeviceFaultAddressInfoEXT> addresses(counts.addressInfoCount);
 	std::vector<VkDeviceFaultVendorInfoEXT> vendors(counts.vendorInfoCount);
 	counts.vendorBinarySize = 0;
@@ -74,28 +101,26 @@ void DeviceContext::ReportFault() const
 	info.pVendorInfos = vendors.data();
 	const VkResult result = m_pfnGetDeviceFaultInfo(m_logicalDevice, &counts, &info);
 	if (result != VK_SUCCESS && result != VK_INCOMPLETE)
-		return;
-	std::fprintf(stderr, "[vulkan] device fault: %s\n", info.description);
+		return std::format("device fault: the device would not say why (VkResult {})", int{result});
+	std::string account = std::format("device fault: {}", info.description);
 	for (const VkDeviceFaultAddressInfoEXT &address : addresses)
-		std::fprintf(
-		    stderr, "[vulkan]   address: type %d at 0x%llx, to within 0x%llx\n",
-		    static_cast<int>(address.addressType),
-		    static_cast<unsigned long long>(address.reportedAddress),
-		    static_cast<unsigned long long>(address.addressPrecision));
+		account += std::format(
+		    "\n  address: type {} at {:#x}, to within {:#x}", static_cast<int>(address.addressType),
+		    address.reportedAddress, address.addressPrecision);
 	for (const VkDeviceFaultVendorInfoEXT &vendor : vendors)
-		std::fprintf(
-		    stderr, "[vulkan]   vendor: %s (code 0x%llx, data 0x%llx)\n", vendor.description,
-		    static_cast<unsigned long long>(vendor.vendorFaultCode),
-		    static_cast<unsigned long long>(vendor.vendorFaultData));
+		account += std::format(
+		    "\n  vendor: {} (code {:#x}, data {:#x})", vendor.description, vendor.vendorFaultCode,
+		    vendor.vendorFaultData);
+	return account;
 }
 
 
-void RequireSuccess(VkResult result, std::string_view call)
+void RequireSuccess(VkResult result, std::string_view call, const std::source_location &where)
 {
 	if (result == VK_SUCCESS)
 		return;
 	if (result == VK_ERROR_DEVICE_LOST)
-		check_vk_result(result);
+		check_vk_result(result, call, where);
 	throw std::runtime_error(std::format("{} failed (VkResult {})", call, int{result}));
 }
 
@@ -929,7 +954,7 @@ void DeviceContext::EndSingleTimeCommands(Owned<VkCommandBuffer> commandBuffer)
 	const auto refuse = [&](const char *stage, VkResult result)
 	{
 		if (result == VK_ERROR_DEVICE_LOST)
-			check_vk_result(result);
+			check_vk_result(result, std::format("the {} of a one-off command buffer", stage));
 		throw std::runtime_error(
 		    std::format("failed to {} a one-off command buffer (VkResult {})", stage, int{result}));
 	};
@@ -951,7 +976,7 @@ void DeviceContext::EndSingleTimeCommands(Owned<VkCommandBuffer> commandBuffer)
 	// (Profile::ScopedEvent). Submitted, the work may still be running where the wait fails, so nothing
 	// it uses can be freed and the run stops (check_vk_result). Once the queue is idle, the command
 	// buffer goes.
-	check_vk_result(vkQueueWaitIdle(m_graphicsQueue));
+	check_vk_result(vkQueueWaitIdle(m_graphicsQueue), "waiting for a one-off command buffer");
 }
 
 

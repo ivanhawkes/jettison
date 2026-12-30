@@ -115,7 +115,7 @@ void GpuProfiler::Collect(std::uint32_t slot)
 	if (result != VK_SUCCESS)
 	{
 		if (result == VK_ERROR_DEVICE_LOST)
-			check_vk_result(result);
+			check_vk_result(result, "reading the passes' timestamps");
 		if (!std::exchange(m_readRefused, true))
 			Core::Log(
 			    Core::Severity::Warning, kRender,

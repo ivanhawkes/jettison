@@ -20,7 +20,7 @@ What a Windows build must replace, recorded as found (the user's, 2026-12-03), s
 phase's end starts from a list ([decisions](../../../decisions.md#build-and-platform)):
 
 - **`platform`, Linux by design:** crash handling (`Crash.cpp`: signals on an alternate stack,
-  its time limit by `SIGALRM`, `AtSuddenEnd` by SIGINT, SIGTERM and SIGHUP too, stderr written non-blocking by `fcntl` and `poll`, `backtrace`,
+  its time limit by `SIGALRM`, SIGABRT taken back from who took it, a run's mark emptied by `truncate` in a handler, `AtSuddenEnd` by SIGINT, SIGTERM and SIGHUP too, stderr written non-blocking by `fcntl` and `poll`, `backtrace`,
   `/proc/self/maps` and `/proc/self/cmdline`, the symboliser by `fork`/`execv`), the user's directories by XDG and the executable by `/proc/self/exe` (`Paths.cpp`), core pinning
   and thread names (`Cores.cpp`, `pthread`), the CPU's description (`Cpu.cpp`) and the directory watcher (inotify,
   `DirectoryWatcher.cpp`).

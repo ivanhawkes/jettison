@@ -4,11 +4,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,27 +29,19 @@ struct VmaAllocation_T;
 
 namespace Jettison::Render
 {
-// Inline, not static: this is a header, and a static function gives every translation
-// unit that includes it its own copy, seven of which then report it as an unused function.
-// What the device says of its fault when it is lost (VK_EXT_device_fault, where it has it), to stderr,
-// so a crash report carries the GPU's own account (J106).
-void ReportDeviceLost();
-
-inline void check_vk_result(VkResult err)
-{
-	if (err == 0)
-		return;
-	fprintf(stderr, "[vulkan] Error: VkResult = %d\n", err);
-	if (err == VK_ERROR_DEVICE_LOST)
-		ReportDeviceLost();
-	if (err < 0)
-		abort();
-}
+// Ends the run where the result is a failure, with a crash report that says what call failed and where,
+// the card and its driver, and, where the device was lost, its own account of the fault
+// (VK_EXT_device_fault, J106). The log has the same. A result that is neither is a warning.
+void check_vk_result(
+    VkResult err, std::string_view call = "a Vulkan call",
+    const std::source_location &where = std::source_location::current());
 
 
 // Throws std::runtime_error naming the call unless it succeeded, for one whose failure leaves nothing
 // safe to go on with; a lost device is reported and ends the run (check_vk_result).
-void RequireSuccess(VkResult result, std::string_view call);
+void RequireSuccess(
+    VkResult result, std::string_view call,
+    const std::source_location &where = std::source_location::current());
 
 
 // The frame's colour targets: the scene in HDR; and the depth prepass's view-space
@@ -321,9 +312,12 @@ class DeviceContext
 		return m_cpu;
 	}
 
-	// Writes the device's account of its fault to stderr: its description, the addresses it names and
-	// its vendor's codes; or that it has none to give.
-	void ReportFault() const;
+	// The card and its driver, as a line.
+	std::string DescribeDriver() const;
+
+	// The lost device's account of its fault: its description, the addresses it names and its vendor's
+	// codes, a line each; or that it has none to give.
+	std::string DescribeFault() const;
 
 	// The most anisotropy the material sampler filters with (MaterialCache): kMaterialAnisotropy, or 1
 	// on a CPU, which takes each anisotropic tap in software.
