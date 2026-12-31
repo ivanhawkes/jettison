@@ -16,11 +16,6 @@ The sun and the lamps through coloured glass throw its colour, through smoked gl
 
 ## What remains
 
-**Pale spots under soft shadows.** Light past the edge of what hides the sun's middle should have the pane's colour, and where the ray to the middle passes between two panes it has none: a moving window bar's shadow had
-pale spots along it. Most went with the beads, through which the light came; a few pixels are left. Eight more rays to the rim of the sun, and wider rings where those are stopped, mend the picture and cost far too much: with soft shadows 2.9 ms in the lounge and 1.7 at its
-window, and 0.49 and 0.36 with them off, by the code alone (RTX 5070 Ti, 2560x1440, 2026-12-31). Next to try: the one ray there is, from the nearest pixel beside that the mask has well lit. At most 0.1 ms with soft
-shadows on, and nothing with them off.
-
 **A flat pane's mirrored rays at half size,** by the pass that water's have (`laid-rays`, [water](../../../rendering.md#water)). At the lounge's window at 2560x1440 what is see-through takes 1.83 ms of a
 frame on the RTX 5070 Ti and 3.47 on the 5060 Ti. Reflections were 72% of that when the window was a slab. If they are still, a quarter of the rays saves 1.0 and 1.9 ms at most, less a second
 draw and its reads.
@@ -37,6 +32,13 @@ draw and its reads.
 
 ## Left out
 
+- **The last of the pale spots under soft shadows.** Where the ray to the sun's middle passes between two panes, behind the bar that hides it, the light past the bar's edge has no colour. It was seen only as
+  long as that light came through the beads. With those gone 28 pixels of 518,400 are off the panes' colour by more than 32 of 255 in a stained window whose sun moves, where 699 were, and none is seen in four times the size. Not worth
+  what mends them: rays to the rim of the sun cost 2.9 ms in the lounge and 1.7 at its window with soft shadows, and 0.49 and 0.36 without, by the code alone (RTX 5070 Ti, 2560x1440, 2026-12-31). The way to try first,
+  should it matter: the one ray there is, from the nearest pixel beside that the mask has well lit.
+- **The ragged edge of a thin shadow that moves.** Close up its sides go in and out by a pixel or two every eight, as each tile of 8 by 8 pixels lets the old shadow go by its own few rays. Tried: to go by the worst of the four tiles
+  about a pixel takes it away, and leaves still shadows five times as many pixels off by more than 8 of 255 (219 to 1231 of 518,400), as they lose history they should keep. Not tried: to keep that for thin shadows alone, or smaller
+  tiles, whose fewer rays tell less from chance. Either is arithmetic in passes that are there, with no ray more; none has been timed.
 - **A soft edge to the colour itself,** under soft shadows.
 - **The eye's and the hair's scenes, and the sun's shadow maps at a split blend of 0.8 and 0.9,** were not timed.
 - **The probes' hang, tried by hand,** is [J211](../../01-to-do/rendering/p2-is-j211-why-the-probes-lost-the-device.md)'s.

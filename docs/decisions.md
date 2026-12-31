@@ -1223,6 +1223,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   tell one from a jar. [Transparency](rendering-effects.md#transparency)
 - **A tile of soft shadow says how far it has changed and not which way** (2026-12-31, J209). A window bar's shadow that moved was a string of beads: its two sides fell in two tiles, and between
   those their signs cancelled, so the history was kept. The worst of the four tiles about a pixel in place of their mean mends it too, but takes the history from still shadows. [Soft shadows](rendering.md#soft-shadows)
+- **Light past a bar between two panes keeps the colour of the way to the sun's middle, or none** (2026-12-31, J209). Rays to the sun's rim have it right, for 2.9 ms in the lounge on the RTX 5070 Ti and 0.49 with
+  soft shadows off, by the code alone; without them it is a few pixels nobody sees. [Coloured shadows](rendering.md#coloured-shadows)
 - **The split blend stays 0.8** (2026-12-31, J209). 0.9 is better in rooms and a little worse out of doors, and moves nearly every sunlit view drawn by maps. [Sun shadows](rendering.md#sun-shadows)
 - **Bounced light takes a pane's colour, and light shafts and mirrors do not** (2026-12-31, J209). The probes' rays hold a room for many frames, so theirs costs a frame
   at rest nothing, and white light about a room behind red glass is seen. The shafts keep one number for the sun and would want three. [Rendering](rendering.md#coloured-shadows)
