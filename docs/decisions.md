@@ -1658,6 +1658,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   a holder, which nothing yet needs, and what textures want found a share a frame, which would have a picture depend on the frames before it. What is left goes by the models, some 8 microseconds a mesh, and is accepted. [Rendering](rendering.md#still-things-chosen-by-the-gpu)
 - **The numbers of plants** (2026-12-28, J172, best guesses, open to change): the costly level has half as many again half as far again; the grass is 36 clumps to a square metre and gone at 70 m; a breeze of
   3.5 m/s everywhere; a leaf shows 0.3 of what it would mirror alone, the rest being hidden by its neighbours. The budget was set beforehand: 1 ms and 2.5 ms at 1440p on the RTX 5060 Ti.
+- **A terrain says where its water is and of what kind, and a plant says what water it wants** (the user's, 2027-01-01, J222: "plant distribution needs to know the depth of the water and if it is salty or fresh as well"; "add brackish water now, and water in which no plant can
+  survive"; "add a dead ring of ground around poisoned water"). A plant that says nothing is of dry land. Settled by the cook, so no frame pays, and a lake drained as the game runs leaves its plants standing. The nearest shore counts, never a barren one's. Widths and
+  falling off are best guesses. Rejected: a rule by height alone, which knows one lake. [Terrain](terrain.md#water)
+- **A terrain has twelve kinds of plant, and the ground is darkened beneath the first eight** (2027-01-01, J222): a pixel of ground reads two images as before, and a third is read only where plants are placed. J223a makes it a limit of a tile.
 - **Water is a program and a material, and no component** (2026-12-30, J136e): any level mesh is a lake, drawn as a refractive surface is, so nothing new is collected, sorted or synchronised.
   [Rendering](rendering.md#water)
 - **The bed under water is looked for by the screen's depth, four reads by the secant rule** (2026-12-30, J136e). One guess left a post broken in two under water, and eight plain corrections looked no better than these four, which cost 0.02 ms.

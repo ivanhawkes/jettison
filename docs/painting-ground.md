@@ -75,7 +75,7 @@ Grass, long grass and the rest are under **Plants** in the Ground tab, by their 
   meets dirt. The tint shows only what you have changed.
 - **To change your mind** about a spot, press **As It Grows** beside the plant's name and paint there. The tint goes, and it grows as if you had never been.
 - **Half strength is half as many.** A soft brush makes a patch that thins out at its edge.
-- **None stand on a road** or its shoulder, whatever you paint.
+- **None stand on a road** or its shoulder, whatever you paint, nor under water, but for [those that live by it](#plants-by-water).
 - Only the kind you have picked is tinted. Pick a material and the tint goes.
 
 **Another kind** is a short text file in the game's `defs/plants`. Copy one of those there, give it a name of its own, and it is in the panel. What its lines say is in
@@ -89,6 +89,33 @@ Grass, long grass and the rest are under **Plants** in the Ground tab, by their 
 | `grouped` | `true` for one that stands in groups, with none between |
 | `distance` | How far off the last is drawn, in metres. Small plants need less |
 | `sway` | How far the wind moves its top |
+| `depth`, `shore`, `water` | [Where it grows by water](#plants-by-water). Without them it is a plant of dry land |
+
+### Plants by water
+
+The terrain's text file says where its lakes and pools are, and what is in them:
+
+```yaml
+water:
+  - {middle: [52, 98], size: [60, 60], height: -3}
+  - {middle: [-90, 40], size: [30, 20], height: 6, kind: barren, dead: 5, ground: dirt}
+```
+
+`middle` and `size` are a box round the lake, in metres, a little wider than the water, and `height` is its surface's. `kind` is `fresh`, `brackish`, `salt` or `barren`. These lines in a plant's file have it grow there:
+
+| Plant | Lines |
+| --- | --- |
+| A reed, from 0.6 m deep to 0.2 m above the water, at the lake's edge | `depth: [-0.2, 0.6]`, `shore: 4`, `water: [fresh, brackish]` |
+| Weed on the bottom of a lake | `depth: [0.8, 6]`, `water: [fresh]` |
+| Seagrass | `depth: [0.5, 8]`, `water: [salt]` |
+| A mangrove, in the shallows and the mud beside them | `depth: [-0.5, 1.5]`, `shore: 15`, `water: [brackish, salt]` |
+
+- **They still need somewhere to grow:** a `material`, or your paint. Paint past where the water lets them does nothing, so a broad brush along the shore will do.
+- **`shore` is how far from the water's edge,** on land and in the lake. A plant that grows above the water has to have one.
+- **Nothing thins out in a line.** Each range fades over its last part.
+- **A barren pool** is poison, acid or a hot spring. Nothing grows in it, and the ground round it is dead: `dead: 5` is 2.5 m of bare ground, and 2.5 more in which it comes back. Leave it out for 4 m, or say 0 for a pool with green up to its edge.
+  Stones stay. `ground` is the material its bed and the dead ground are laid of; without it the grass goes and the ground stays green. Your paint lies over it.
+- **The water you see is the game's to draw.** Move a lake there, and here.
 
 ## Sculpting
 
@@ -359,6 +386,7 @@ A change there shows in Blender after the next Save Ground.
 | "two roads are named" | You copied a road. Give one of them another name in the panel |
 | "the tiles do not meet along their edges" | They are from two builds, or *Y Grows North* is the wrong way round |
 | "there is no tile for a part of the cluster" | Heights have to cover whole clusters. Build the tiles that are missing, or say that each is over a cluster |
+| "it grows by salt water, and ... has none" | The game goes on. The plant wants water the terrain does not have: look at its `water` and the terrain's `kind` |
 | "there is no kind of plant" | Its file is gone from `defs/plants`. Put it back, or take its name out of the terrain's file |
 | Nothing changes in the game | Did you press Save Ground, and start the game by Show in Game? The terminal Blender was started from says what was refused, and why |
 | "the game stopped by itself" | The same terminal says why, in its last lines |

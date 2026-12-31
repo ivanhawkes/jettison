@@ -6,7 +6,7 @@
 add_library(jettison_cook_tree STATIC
 	CookLog.h CookTree.cpp CookTree.h MaterialValues.cpp MaterialValues.h MetaHuman.cpp MetaHuman.h Settings.cpp Settings.h Terrain.cpp Terrain.h
 	FarGround.cpp FarGround.h Garments.cpp Garments.h GroundMaps.cpp GroundMaps.h Landform.cpp Landform.h Pictures.cpp Pictures.h Plants.cpp Plants.h Profile.cpp Profile.h Roads.cpp Roads.h Roadside.cpp Roadside.h Texture.cpp Texture.h
-	ThreadBudget.cpp ThreadBudget.h Watch.cpp Watch.h)
+	ThreadBudget.cpp ThreadBudget.h Watch.cpp Watch.h Water.cpp Water.h)
 target_include_directories(jettison_cook_tree PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 # The far ground is blended by the ground program's own arithmetic, compiled as C++ (FarGround.cpp).
 target_include_directories(jettison_cook_tree PRIVATE "${PROJECT_SOURCE_DIR}/assets/shaders/include")

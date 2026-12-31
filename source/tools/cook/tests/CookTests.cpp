@@ -4741,6 +4741,246 @@ TEST_CASE("A terrain's plants grow by its ground, slope, height and paint")
 }
 
 
+namespace
+{
+// The hills with ground of a test's own, in metres by x and z.
+void Mould(const Hills &hills, const std::function<double(double, double)> &height)
+{
+	for (const int row : {-1, 0})
+	{
+		std::vector<std::uint16_t> heights;
+		for (int z = row * kTerrainCluster; z <= (row + 1) * kTerrainCluster; ++z)
+			for (int x = 0; x <= kTerrainCluster; ++x)
+				heights.push_back(
+				    static_cast<std::uint16_t>(
+				        std::lround((height(x * 2.0, z * 2.0) + 8.0) / 32.0 * 65535.0)));
+		WritePng16(hills.Image(row), heights, kTerrainCluster + 1);
+	}
+}
+
+
+// Cooks kinds of plant that all grow wherever the ground is grass but for the rules given, by the
+// terrain's water, and gives what it warns of them.
+std::vector<std::string> CookWaters(
+    const Hills &hills, std::span<const std::string> rules, std::string_view water)
+{
+	std::string names;
+	for (std::size_t kind = 0; kind < rules.size(); ++kind)
+	{
+		WritePlant(hills, std::format("kind{}", kind), "material: grass\n" + rules[kind] + "\n");
+		names += std::format("{}kind{}", kind == 0 ? "" : ", ", kind);
+	}
+	hills.AddMaterial("ash");
+	hills.WriteSource("[{material: grass}, {material: ash}]");
+	WriteText(
+	    hills.Source(),
+	    std::format("{}plants: [{}]\nwater: [{}]\n", ReadText(hills.Source()), names, water));
+	const Test::LogCapture log{Cook::kCook.name, Core::Severity::Warning};
+	const Cook::CookReport report = hills.fixture.Run();
+	CHECK(report.refusals == std::vector<std::string>{});
+	std::vector<std::string> warnings = log.Messages();
+	std::erase_if(
+	    warnings, [](const std::string &warning) { return !warning.ends_with("so it grows nowhere"); });
+	return warnings;
+}
+
+
+// How much of a kind grows at a place in metres, of 255, to the nearest of a texel a metre.
+int GrownAt(const Hills &hills, std::size_t kind, double x, double z)
+{
+	const double tile = kTerrainTile * 2.0;
+	const double row = std::floor(z / tile);
+	const double column = std::floor(x / tile);
+	const std::string name = std::format("r{}-c{}", static_cast<int>(row), static_cast<int>(column));
+	const std::string_view image = std::array{"plants", "plants-b", "plants-c"}.at(kind / 4);
+
+	// A tile where nothing grows has none.
+	if (ParameterOf(Laid{hills, name}, "plants").x == 0.0f)
+		return 0;
+	const std::vector<Cook::TextureLevel> cover = Texels(
+	    hills.fixture.output / "textures/terrain/hills" / std::format("{}-{}.ktx2", name, image));
+	const auto texel = [&](double at, double of) { return static_cast<std::size_t>(at - (of * tile)); };
+	return cover.at(0).pixels.at(
+	    (((texel(z, row) * cover[0].width) + texel(x, column)) * 4) + (kind % 4));
+}
+
+
+// Level ground five centimetres over a pool a metre deep, whose shore is at x 13.9 on this side.
+double PoolGround(double x, double z)
+{
+	return x >= 4.0 && x <= 12.0 && z >= 4.0 && z <= 12.0 ? -1.0 : 0.05;
+}
+
+
+constexpr std::string_view kPool = "middle: [8, 8], size: [14, 14], height: 0";
+} // namespace
+
+
+TEST_CASE("Plants grow by the depth of a terrain's water, and dry land's keep out of it")
+{
+	const Hills hills{"hills-water-depth"};
+	Mould(hills, [](double x, double /*z*/) { return (x - 16.0) * 0.25; });
+
+	// The last of them past the eighth, whose cover is the third image's.
+	std::vector<std::string> rules(9);
+	rules[1] = "depth: [-0.5, 1.5]\nshore: 50";
+	rules[8] = "depth: [1, 3]";
+	hills.Paint("plants/kind0", 0, {0, 0}, {32, 32});
+	CHECK(CookWaters(hills, rules, "{middle: [8, 0], size: [20, 64], height: 0}").empty());
+
+	const auto at = [&](double x)
+	{
+		return std::array{
+		    GrownAt(hills, 0, x, 8.5), GrownAt(hills, 1, x, 8.5), GrownAt(hills, 8, x, 8.5)};
+	};
+	CHECK(at(3.5) == std::array{0, 0, 0});
+	CHECK(at(8.5) == std::array{0, 0, 255});
+	CHECK(at(10.5) == std::array{0, 64, 191});
+	CHECK(at(13.5) == std::array{0, 255, 0});
+	CHECK(at(17.5) == std::array{255, 64, 0});
+	CHECK(at(19.5) == std::array{255, 0, 0});
+	REQUIRE(hills.Index().water.size() == 1);
+	CHECK(hills.Index().water[0].size == glm::dvec2{20.0, 64.0});
+}
+
+
+TEST_CASE("A marsh's plants keep near the shore, on ground no higher further off")
+{
+	const Hills hills{"hills-water-shore"};
+	Mould(hills, PoolGround);
+	const std::vector<std::string> rules{"depth: [-1, 2.5]\nshore: 6", "depth: [-1, 2.5]\nshore: 2"};
+	CookWaters(hills, rules, std::format("{{{}}}", kPool));
+	CHECK(GrownAt(hills, 0, 14.5, 8.5) == 255);
+	CHECK(GrownAt(hills, 0, 17.5, 8.5) == 255);
+	CHECK(std::abs(GrownAt(hills, 0, 19.5, 8.5) - 69) <= 1);
+	CHECK(GrownAt(hills, 0, 21.5, 8.5) == 0);
+
+	// As far out into the water as up the bank, and across the join of two clusters.
+	CHECK(GrownAt(hills, 1, 12.5, 8.5) == 255);
+	CHECK(GrownAt(hills, 1, 8.5, 8.5) == 0);
+	CHECK(GrownAt(hills, 0, 10.5, 8.5) == 255);
+	CHECK(GrownAt(hills, 0, 8.5, -1.5) > 0);
+	CHECK(GrownAt(hills, 0, 8.5, -5.5) == 0);
+}
+
+
+TEST_CASE("Two lakes at two heights each have their own plants, and low ground by one is dry")
+{
+	const Hills hills{"hills-water-lakes"};
+
+	// One to each cluster, ten metres apart in height; past the first's bank the ground is lower than
+	// it.
+	Mould(
+	    hills,
+	    [](double x, double z)
+	    {
+		    if (z < 0.0)
+			    return 10.0 + PoolGround(x, z + 20.0);
+		    return x > 14.0 ? -0.5 : x > 12.0 ? 1.0 : PoolGround(x, z);
+	    });
+	const std::vector<std::string> rules{"", "depth: [0, 2]", "depth: [-1, 2.5]\nshore: 8"};
+	CookWaters(
+	    hills, rules, std::format("{{{}}}, {{middle: [8, -12], size: [14, 14], height: 10}}", kPool));
+	const auto at = [&](double x, double z)
+	{ return std::array{GrownAt(hills, 0, x, z), GrownAt(hills, 1, x, z), GrownAt(hills, 2, x, z)}; };
+	CHECK(at(8.5, 8.5) == std::array{0, 255, 255});
+	CHECK(at(8.5, -11.5) == std::array{0, 255, 255});
+	CHECK(at(15.5, -11.5) == std::array{255, 0, 255});
+	CHECK(at(19.5, 8.5) == std::array{255, 0, 0});
+}
+
+
+TEST_CASE("Each kind of water has the plants that name it, and barren water has none")
+{
+	const Hills hills{"hills-water-kinds"};
+	Mould(hills, PoolGround);
+	const std::vector<std::string> rules{
+	    "depth: [0, 2]\nwater: [fresh]",
+	    "depth: [0, 2]\nwater: [brackish]",
+	    "depth: [0, 2]\nwater: [salt]",
+	    "depth: [0, 2]\nwater: [brackish, salt]",
+	    "depth: [0, 2]",
+	    ""};
+	const std::vector<std::pair<std::string, std::vector<int>>> kinds{
+	    {"", {255, 0, 0, 0, 255, 0}},
+	    {", kind: brackish", {0, 255, 0, 255, 255, 0}},
+	    {", kind: salt", {0, 0, 255, 255, 255, 0}},
+	    {", kind: barren", {0, 0, 0, 0, 0, 0}},
+	    {", kind: fresh", {255, 0, 0, 0, 255, 0}}};
+	for (const auto &[kind, grown] : kinds)
+	{
+		CAPTURE(kind);
+		const std::vector<std::string> warnings =
+		    CookWaters(hills, rules, std::format("{{{}{}}}", kPool, kind));
+		std::size_t without = 0;
+		for (std::size_t plant = 0; plant < rules.size(); ++plant)
+		{
+			CAPTURE(plant);
+			CHECK(GrownAt(hills, plant, 8.5, 8.5) == grown[plant]);
+			without += !rules[plant].empty() && grown[plant] == 0 ? 1 : 0;
+		}
+
+		// And says which of them have no water of theirs at all.
+		CHECK(warnings.size() == without);
+		if (kind == ", kind: salt")
+			CHECK(
+			    warnings.front() == "defs/plants/kind0.yaml: it grows by fresh water, and "
+			                        "terrain/hills.terrain.yaml has none, "
+			                        "so it grows nowhere");
+	}
+}
+
+
+TEST_CASE("The ground round barren water is dead, and thins back to what grows")
+{
+	const Hills hills{"hills-water-barren"};
+	Mould(hills, PoolGround);
+	const std::vector<std::string> rules{"", "depth: [-1, 2.5]\nshore: 14"};
+	const auto cook = [&](std::string_view water) { CookWaters(hills, rules, water); };
+	cook(std::format("{{{}, kind: barren}}", kPool));
+	CHECK(GrownAt(hills, 0, 14.5, 8.5) == 0);
+	CHECK(std::abs(GrownAt(hills, 0, 17.5, 8.5) - 203) <= 1);
+	CHECK(GrownAt(hills, 0, 19.5, 8.5) == 255);
+	CHECK(GrownAt(hills, 0, 8.5, -1.5) > 0);
+	CHECK(GrownAt(hills, 0, 8.5, -1.5) < 255);
+	CHECK(GrownAt(hills, 1, 19.5, 8.5) == 0);
+
+	// Its ground is as it was, unless it says what it is laid of: whole on its bed and where nothing
+	// grows.
+	CHECK(Laid{hills, "r0-c0"}.weights.empty());
+	cook(std::format("{{{}, kind: barren, ground: ash}}", kPool));
+	const Laid near{hills, "r0-c0"};
+	const Laid beside{hills, "r0-c1"};
+	CHECK(near.At("ash", 0, 8, 8) == 255);
+	CHECK(near.At("ash", 0, 8, 14) == 255);
+	CHECK(std::abs(beside.At("ash", 0, 8, 1) - 52) <= 1);
+	CHECK(beside.At("ash", 0, 8, 3) == 0);
+	CHECK(beside.At("grass", 0, 8, 3) == 255);
+
+	cook(std::format("{{{}, kind: barren, dead: 0}}", kPool));
+	CHECK(GrownAt(hills, 0, 14.5, 8.5) == 255);
+	CHECK(GrownAt(hills, 0, 8.5, 8.5) == 0);
+
+	// A fresh pool further off is a marsh's shore where the barren one is nearer, and the barren one's
+	// dead ground cuts it.
+	Mould(
+	    hills, [](double x, double z) { return std::min(PoolGround(x, z), PoolGround(x - 16.0, z)); });
+	const std::string fresh = "{middle: [24, 8], size: [14, 14], height: 0}";
+	cook(std::format("{{{}, kind: barren, dead: 1}}, {}", kPool, fresh));
+	CHECK(GrownAt(hills, 1, 14.5, 8.5) > 0);
+	CHECK(GrownAt(hills, 1, 15.5, 8.5) == 255);
+	cook(std::format("{{{}, kind: barren, dead: 6}}, {}", kPool, fresh));
+	CHECK(GrownAt(hills, 1, 15.5, 8.5) == 0);
+	CHECK(GrownAt(hills, 1, 28.5, 8.5) == 255);
+
+	// The top of a cliff that stands in it is out of its reach.
+	Mould(hills, [](double x, double z) { return x > 12.0 ? 10.0 : PoolGround(x, z); });
+	cook(std::format("{{{}, kind: barren}}", kPool));
+	CHECK(GrownAt(hills, 0, 14.5, 8.5) == 255);
+	CHECK(GrownAt(hills, 0, 1.5, 8.5) == 0);
+}
+
+
 TEST_CASE("The cook refuses plants it cannot grow, naming the file")
 {
 	const Hills hills{"hills-plants-refused"};
@@ -4765,6 +5005,29 @@ TEST_CASE("The cook refuses plants it cannot grow, naming the file")
 	CHECK(hills.fixture.Run().refusals.empty());
 	hills.Paint("plants/heather", 0, {0, 0}, {1, 1});
 	says("[moss]", "plants/heather/r0-c0.png");
+	fs::remove_all(hills.fixture.source / "terrain/hills/plants");
+	for (const auto &[rules, what] : std::vector<std::pair<std::string_view, std::string_view>>{
+	         {"depth: [1, -1]\nshore: 2\n", "the lesser first"},
+	         {"depth: [-1, 1]\n", "it has no shore"},
+	         {"shore: 2\n", "no depth"},
+	         {"water: [salt]\n", "no depth"},
+	         {"depth: [0, 1]\nshore: 0\n", "its shore is above 0"},
+	         {"depth: [0, 1]\nwater: [soda]\n", "soda"},
+	         {"depth: [0, 1]\nwater: [fresh, barren]\n", "the kind that nothing grows in"}})
+	{
+		CAPTURE(rules);
+		WritePlant(hills, "moss", rules);
+		says("[moss]", "defs/plants/moss.yaml: ");
+		says("[moss]", what);
+	}
+	const auto refuses = [&](std::string_view water, std::string_view what)
+	{ says(std::format("[]\nwater: [{{middle: [0, 0], {}}}]", water), what); };
+	refuses("size: [8, 0], height: 1", "water has a middle");
+	refuses("size: [8, 8], height: 1, kind: soda", "soda");
+	refuses("size: [8, 8], height: 1, kind: salt, dead: 4", "only barren water kills");
+	refuses("size: [8, 8], height: 1, kind: barren, dead: -1", "is 0 to 50 across");
+	refuses("size: [8, 8], height: 1, ground: grass", "only barren water kills");
+	refuses("size: [8, 8], height: 1, kind: barren, ground: ash", "of 'ash', which is not among");
 }
 
 

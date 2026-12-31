@@ -395,6 +395,11 @@ void RegisterTerrainTypes()
 		    .Field<&TerrainCluster::least>("least", Attribute::Saved)
 		    .Field<&TerrainCluster::greatest>("greatest", Attribute::Saved)
 		    .Field<&TerrainCluster::tiles>("tiles", Attribute::Saved);
+		RegisterEnum<TerrainWaterKind>("Terrain.WaterKind")
+		    .Value<TerrainWaterKind::Fresh>("fresh")
+		    .Value<TerrainWaterKind::Brackish>("brackish")
+		    .Value<TerrainWaterKind::Salt>("salt")
+		    .Value<TerrainWaterKind::Barren>("barren");
 		RegisterType<TerrainPlant>("Terrain.Plant")
 		    .Field<&TerrainPlant::name>("name", Attribute::Saved)
 		    .Field<&TerrainPlant::models>("models", Attribute::Saved)
@@ -404,6 +409,9 @@ void RegisterTerrainTypes()
 		    .Field<&TerrainPlant::grouped>("grouped", Attribute::Saved)
 		    .Field<&TerrainPlant::slope>("slope", Attribute::Saved)
 		    .Field<&TerrainPlant::height>("height", Attribute::Saved)
+		    .Field<&TerrainPlant::depth>("depth", Attribute::Saved)
+		    .Field<&TerrainPlant::shore>("shore", Attribute::Saved)
+		    .Field<&TerrainPlant::water>("water", Attribute::Saved)
 		    .Field<&TerrainPlant::density>("density", Attribute::Saved)
 		    .Field<&TerrainPlant::scale>("scale", Attribute::Saved)
 		    .Field<&TerrainPlant::lean>("lean", Attribute::Saved)
@@ -415,13 +423,21 @@ void RegisterTerrainTypes()
 		    .Field<&TerrainPlant::tint>("tint", Attribute::Saved)
 		    .Field<&TerrainPlant::through>("through", Attribute::Saved)
 		    .Field<&TerrainPlant::shade>("shade", Attribute::Saved);
+		RegisterType<TerrainWater>("Terrain.Water")
+		    .Field<&TerrainWater::middle>("middle", Attribute::Saved)
+		    .Field<&TerrainWater::size>("size", Attribute::Saved)
+		    .Field<&TerrainWater::height>("height", Attribute::Saved)
+		    .Field<&TerrainWater::kind>("kind", Attribute::Saved)
+		    .Field<&TerrainWater::dead>("dead", Attribute::Saved)
+		    .Field<&TerrainWater::ground>("ground", Attribute::Saved);
 		RegisterType<TerrainIndex>("Terrain.Index")
 		    .Field<&TerrainIndex::start>("start", Attribute::Saved)
 		    .Field<&TerrainIndex::spacing>("spacing", Attribute::Saved)
 		    .Field<&TerrainIndex::squares>("squares", Attribute::Saved)
 		    .Field<&TerrainIndex::tiles>("tiles", Attribute::Saved)
 		    .Field<&TerrainIndex::clusters>("clusters", Attribute::Saved)
-		    .Field<&TerrainIndex::plants>("plants", Attribute::Saved);
+		    .Field<&TerrainIndex::plants>("plants", Attribute::Saved)
+		    .Field<&TerrainIndex::water>("water", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;

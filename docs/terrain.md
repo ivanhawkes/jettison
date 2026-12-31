@@ -72,7 +72,7 @@ over: {color: 1, normal: 1, green: up, edges: apart}   # the maps laid over it, 
 | `textures/terrain/hills/r<row>-c<column>-mask.ktx2`, `-mask-b.ktx2` | A tile's weights, a material a channel; the second for a fifth material and on, and neither for one alone |
 | `textures/terrain/hills/r<row>-c<column>-road-mask.ktx2` | Where the road lies on a tile that has one |
 | `terrain/hills/plants/<kind>/r<row>-c<column>.png`, `defs/plants/<kind>.yaml` | The source: where a kind of [plant](#plants) is painted, as a material is, and the kind |
-| `textures/terrain/hills/r<row>-c<column>-plants.ktx2`, `-plants-b.ktx2`, `-heights.ktx2` | How much of each kind grows on a tile, a kind a channel, and the ground it stands on |
+| `textures/terrain/hills/r<row>-c<column>-plants.ktx2`, `-plants-b.ktx2`, `-plants-c.ktx2`, `-heights.ktx2` | How much of each kind grows on a tile, a kind a channel, and the ground it stands on |
 | `textures/terrain/hills/r<row>-c<column>-far.ktx2` | A tile's [colour from far off](#far-off) |
 | `textures/terrain/hills/r<row>-c<column>-over-color.ktx2`, `-over-normal.ktx2` | What of the maps lies over a tile |
 | `textures/terrain/hills/far-r<row>-c<column>-over-normal.ktx2` | The normal maps over a cluster, 512 texels a side, for its far model |
@@ -166,7 +166,7 @@ Its alpha says how much it covers, and without one it covers all.
 Grass and what grows low among it stands on the ground wherever a kind of it grows (J172). It is drawn only: nothing collides with it and
 a server knows nothing of it. How it is drawn is [rendering's](rendering.md#plants); how it is painted, the [artists' guide's](painting-ground.md).
 
-A terrain names its kinds, eight at most, by `plants: [grass, clover]`. Each is a file:
+A terrain names its kinds, twelve at most, by `plants: [grass, clover]`. Each is a file:
 
 ```yaml
 # defs/plants/grass.yaml
@@ -187,19 +187,52 @@ distance: 70           # metres to the last of them
 sway: 0.05             # metres a plant's top gives for each metre of its height, to a metre a second of wind
 tint: 0.7              # how much of the ground's colour its top takes; its root takes all of it
 through: 0.45          # how much of the sun comes through it from behind
-shade: 0.35            # how much darker the ground is beneath it
+shade: 0.35            # how much darker the ground is beneath it, for the first eight of a terrain's kinds alone
 ```
 
 - **Where a kind grows** is its paint, `terrain/<name>/plants/<kind>/r0-c0.png`, a grey image as a [material's](#the-paint) is. One with a
   `material` grows there by itself, and paint is over that: the middle grey, 128 of 255, leaves it as it is, white is all of it and black none. One with
-  neither grows nowhere. Its slope and height limit it whatever is painted, and none stands on a road or its shoulder.
-- **The cook** works that out, two texels a square, into an image a tile (`-plants.ktx2`, a kind a channel, and `-plants-b.ktx2` for a fifth and
+  neither grows nowhere. Its slope, its height and [water](#water) limit it whatever is painted, and none stands on a road or its shoulder.
+- **The cook** works that out, two texels a square, into an image a tile (`-plants.ktx2`, a kind a channel, and `-plants-b.ktx2` and `-plants-c.ktx2` for a fifth and a ninth and
   on), with one of the tile's heights and normals (`-heights.ktx2`), and the tile's ground's material names them. A tile where nothing grows has none.
   A stroke cooks that tile's paint again and no model, and a running debug game shows it.
 - **Where each plant stands** comes by whole numbers from the kind, the tile and the plant's cell in a grid over the tile (`include/plants.glsl`):
   the same in every run and on every machine. They stand a little taller on the edge of where they grow. Nothing is kept for a plant, on the CPU or on disk.
 
 `scripts/make-plant-models.py` makes the sample's models, in Blender.
+
+### Water
+
+A terrain says where its water is, so that its plants keep to it or out of it (J222). It draws none: a game does that, from the index, as the
+[ground sample's lake](sample-game.md#the-lake) is.
+
+```yaml
+# terrain/hills.terrain.yaml
+water:
+  - middle: [52, 98]   # by x and z, in metres
+    size: [60, 60]     # its bounds, which go into the ground all round
+    height: -3         # its surface's
+    kind: barren       # fresh for none, brackish, salt or barren
+    dead: 4            # metres of dead ground round it, of a barren one alone
+    ground: dirt       # the terrain's material that its bed and its dead ground are laid of; as they were for none
+```
+
+All ground within the bounds that is lower than the surface is under it. Ground as low past them is dry, so lakes at several heights each have their own. What a [kind of plant](#plants) says of it:
+
+| In its file | Is |
+| --- | --- |
+| Nothing | It grows on dry land alone |
+| `depth: [-0.2, 0.6]` | The metres of water over its foot, least and greatest; below nought is ground above the surface. It thins out over a quarter of the range at each end, half a metre at most |
+| `shore: 4` | How far from the shore it may be, on the level, on land or in the water, 50 m at most. It thins out over the last quarter. Whoever grows above the surface has to say it, or level ground far from any water would be marsh |
+| `water: [fresh, brackish]` | The kinds it takes: any but barren for none |
+
+- **The water that counts** at a place is what is over it, the highest of two; on dry land it is that whose shore is the nearest. It is never a barren one: there a fresh lake further off counts.
+- **Barren water,** of acid or a hot spring, has nothing in it. The ground round it is dead: nothing grows in the inner half of `dead`, and over the outer half it comes back to what it was. 4 m for none said, and
+  0 for green up to the edge. That holds for every plant, another lake's marsh too. Ground as far above or below the surface as `dead` is wide is out of reach, so a cliff's top stays green.
+  Its `ground` is laid as the rules by slope are, whole in the inner half and fading over the outer, so paint still wins. It adds a material to the tile and no image, unless it is the tile's fifth.
+- **The cook** works it out with the rest of a plant's cover (`source/tools/cook/Plants.cpp`), by the shore as the ground's triangles have it, so a frame pays nothing. The cover has two texels a square: a plant may stand half a
+  metre past where its rule ends. A swell, a tide or a lake drained as the game runs changes nothing of it.
+- **Refused,** by name: a depth the wrong way round, a kind of water there is not, a plant for barren water, and dead ground round water that is not barren. A plant that wants a kind of water the terrain has none of is a warning.
 
 ### Clusters
 

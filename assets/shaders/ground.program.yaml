@@ -60,7 +60,7 @@ parameters:
   # and z: what nought and one of its heights stand for, in metres; w: how far off the furthest of them is drawn.
   - name: plants
     default: [0, 0, 0, 0]
-  # How dark the ground is under each kind where it is whole.
+  # How dark the ground is under each of the first eight kinds where it is whole.
   - name: shade0
     default: [0, 0, 0, 0]
   - name: shade1
@@ -192,6 +192,9 @@ textures:
   - name: cover1
     fallback: Black
     repeats: ground
+  - name: cover2
+    fallback: Black
+    repeats: ground
   - name: heights
     fallback: Black
     repeats: ground
@@ -215,7 +218,7 @@ variants:
   # A tile with plants, whose ground is dark under them.
   - name: plants
     parameters: [plants, shade0, shade1]
-    textures: [cover0, cover1, heights]
+    textures: [cover0, cover1, cover2, heights]
   # A model set into the ground, which is steep where the ground's weights know nothing of it.
   - name: landform
     parameters: [landform, rule0, rule1, rule2, rule3]

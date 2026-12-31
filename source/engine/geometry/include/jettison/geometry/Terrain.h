@@ -58,6 +58,16 @@ struct TerrainCluster
 	std::vector<TerrainTile> tiles;
 };
 
+// What a body of water is to the plants by it (docs/terrain.md, "Water"): nothing grows in a barren
+// one.
+enum class TerrainWaterKind : std::uint8_t
+{
+	Fresh,
+	Brackish,
+	Salt,
+	Barren
+};
+
 // A kind of plant that grows on a terrain by the thousand, drawn and nothing else (docs/terrain.md,
 // "Plants"): a file of its own, defs/plants/<name>.yaml, which the index holds whole.
 struct TerrainPlant
@@ -87,6 +97,14 @@ struct TerrainPlant
 	// Where it grows besides, as a material lies by them (Cook::TerrainMaterial).
 	std::optional<glm::vec2> slope;
 	std::optional<glm::vec2> height;
+
+	// Where it grows by a terrain's water, in metres of it over its foot, least and greatest, below
+	// nought for ground above its surface; how far from its shore on the level, either way, at most;
+	// and in which kinds, any but barren for none. It thins out towards the ends of each. Without a
+	// depth it grows on dry ground alone, and with one by water alone.
+	std::optional<glm::vec2> depth;
+	std::optional<float> shore;
+	std::vector<TerrainWaterKind> water;
 
 	// To a square metre, where it is whole.
 	float density{1.0f};
@@ -124,6 +142,28 @@ struct TerrainPlant
 	float shade{0.3f};
 };
 
+// A lake or a pool on a terrain: all the ground within its bounds that is lower than its surface. The
+// terrain draws none of it; its plants, and a game, are told where it is.
+struct TerrainWater
+{
+	// By x and z, in metres.
+	glm::dvec2 middle{0.0};
+	glm::dvec2 size{0.0};
+
+	// Its surface's.
+	float height{0.0f};
+
+	TerrainWaterKind kind{TerrainWaterKind::Fresh};
+
+	// How far from the shore of a barren one the ground is dead, in metres: the cook's own number for
+	// none.
+	std::optional<float> dead;
+
+	// The terrain's material that dead ground and a barren one's bed are laid of, under any paint: as
+	// they were for none.
+	std::string ground;
+};
+
 // Where a terrain's ground is (docs/terrain.md, "The files"): what the cook writes of one beside its
 // tiles, a definition under kTerrainDirectory by the terrain's name, which a server reads as a client
 // does. In metres, in the terrain's own axes.
@@ -144,10 +184,14 @@ struct TerrainIndex
 
 	// By the channels of its tiles' cover.
 	std::vector<TerrainPlant> plants;
+
+	std::vector<TerrainWater> water;
 };
 
-// The most kinds a terrain has: the channels of two images.
-inline constexpr std::size_t kMostTerrainPlants = 8;
+// The most kinds a terrain has: the channels of three images. The ground is darkened beneath the first
+// eight alone, so that a pixel of it reads two.
+inline constexpr std::size_t kMostTerrainPlants = 12;
+inline constexpr std::size_t kMostShadingPlants = 8;
 
 inline constexpr std::string_view kTerrainDirectory = "defs/terrain";
 inline constexpr std::uint32_t kTerrainIndexVersion = 1;

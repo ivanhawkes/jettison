@@ -130,8 +130,7 @@ constexpr std::string_view kMaskBWord = "mask-b";
 constexpr std::string_view kRoadMask = "road-mask";
 
 // What the images of where a tile's plants grow add to it, and the one of its heights.
-constexpr std::string_view kPlantsWord = "plants";
-constexpr std::string_view kPlantsBWord = "plants-b";
+constexpr std::array<std::string_view, 3> kPlantsWords{"plants", "plants-b", "plants-c"};
 constexpr std::string_view kHeightsWord = "heights";
 
 // What a tile's far image adds to the tile's name, and what a cluster's far model, its material and its
@@ -3246,6 +3245,7 @@ class TreeCook
 		const auto plants = std::make_shared<const PlantCover>(
 		    terrain, PlantsOf(path, terrain), *field, *roads,
 		    ReadPaints(path, terrain, terrain.plants, images.plants, files, threads));
+		std::ranges::move(plants->Warnings(path), std::back_inserter(warnings));
 		const auto across = static_cast<std::int32_t>(terrain.tiles);
 		std::vector<GridPlace> tiles;
 		for (const auto &[place, file] : files)
@@ -3328,6 +3328,7 @@ class TreeCook
 		index.squares = terrain.squares;
 		index.tiles = terrain.tiles;
 		index.plants = plants->Plants();
+		index.water = terrain.water;
 		index.start = {
 		    std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
 		for (const auto &[place, file] : files)
@@ -3598,14 +3599,15 @@ class TreeCook
 			};
 			grown = {
 			    .kinds = ground.plants,
-			    .cover = {image(kPlantsWord)},
+			    .cover = {},
 			    .heights = image(kHeightsWord),
 			    .range = {terrain.lowest, terrain.highest}};
-			if (plants.size() > kWeightChannels)
-				grown->cover.push_back(image(kPlantsBWord));
 			for (std::size_t kind = 0; kind < plants.size(); ++kind)
 			{
-				grown->shades[kind] = plants[kind].shade;
+				if (kind % kWeightChannels == 0)
+					grown->cover.push_back(image(kPlantsWords[kind / kWeightChannels]));
+				if (kind < grown->shades.size())
+					grown->shades[kind] = plants[kind].shade;
 				if ((ground.plants & 1u << kind) != 0)
 					grown->distance = std::max(grown->distance, plants[kind].distance);
 			}

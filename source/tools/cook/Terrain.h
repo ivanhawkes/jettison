@@ -50,6 +50,10 @@ inline constexpr std::size_t kMostTileMaterials = 8;
 // The channels of an image of weights, a material each.
 inline constexpr int kWeightChannels = 4;
 
+// How far from a shore anything goes by it, in metres: a plant that grows by water, or ground a barren
+// one has killed. What the cook looks over for each shore is its square.
+inline constexpr float kFurthestShore = 50.0f;
+
 // A material the ground is laid of. The first of a terrain's lies under all of it, and each after it
 // over those before, first where its slope and height have it and then where it is painted.
 struct TerrainMaterial
@@ -114,6 +118,8 @@ struct TerrainSource
 
 	// The kinds of plant that grow on it (Plants.h), none named twice.
 	std::vector<std::string> plants;
+
+	std::vector<Geometry::TerrainWater> water;
 
 	MapSettings over;
 };
@@ -336,7 +342,7 @@ struct TilePlants
 	std::vector<std::string> cover;
 	std::string heights;
 	glm::vec2 range{0.0f};
-	std::array<float, Geometry::kMostTerrainPlants> shades{};
+	std::array<float, Geometry::kMostShadingPlants> shades{};
 	float distance{0.0f};
 };
 

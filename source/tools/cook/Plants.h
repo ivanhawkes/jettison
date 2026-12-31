@@ -46,6 +46,9 @@ class PlantCover
 	// kind, 255 where it is whole. None on a road or its shoulder.
 	TileWeights Tile(const GridPlace &tile, const TileWeights &ground) const;
 
+	// The kinds that want water of which the terrain, by its path, has none.
+	std::vector<std::string> Warnings(const std::string &path) const;
+
   private:
 	TerrainSource m_source;
 	std::vector<Geometry::TerrainPlant> m_plants;

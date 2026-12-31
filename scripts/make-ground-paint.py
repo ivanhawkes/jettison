@@ -68,12 +68,19 @@ patches = np.clip(1.6 * (0.8 * noise(23, 24) + 0.5 * noise(70, 26) + 0.35 * ragg
 ferns = np.clip(2.2 * (0.7 * noise(29, 31) + 0.5 * noise(7, 32)) - 0.9, 0, 1) * (1 - np.maximum(bare, patches))
 poppies = AS_IT_GROWS + (1 - AS_IT_GROWS) * within(np.hypot(x - 14, z - 82) + 5 * ragged - 9, 6)
 
+# Reeds along the lake's west and south shore, with a gap to see over it by, and a few on its south-east, as far as its
+# water lets them.
+marsh = np.minimum(np.hypot(x - 29, z - 103) - 9, np.hypot(x - 44, z - 121) - 7)
+marsh = np.minimum(marsh, np.minimum(np.hypot(x - 63, z - 120) - 2, np.hypot(x - 72, z - 111) - 3))
+reeds = within(marsh + 3 * ragged - 2, 3)
+
 for name, paint, unpainted in [
     ("dirt", np.maximum(bare, patches), 0),
     ("ground-proving", proving, 0),
     ("gravel", gravel, 0),
     ("plants/fern", ferns, 0),
     ("plants/poppy", poppies, AS_IT_GROWS),
+    ("plants/reed", reeds, 0),
 ]:
     texels = np.round(paint * 255).astype(np.uint8)
     (OUT / name).mkdir(parents=True, exist_ok=True)

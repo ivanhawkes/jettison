@@ -23,7 +23,7 @@ const uint kGroundLayers = 2u;
 const uint kGroundRoad = kGroundLayers + 2u * kGroundMaterials;
 
 // x: the kinds of plant on it, a bit each, y, z: what its heights go from and to, w: how far off the furthest of the
-// plants is drawn; and then how dark the ground is under each kind, four and four.
+// plants is drawn; and then how dark the ground is under each of the first eight, four and four.
 const uint kGroundPlants = kGroundRoad + 1u;
 const uint kGroundShades = kGroundPlants + 1u;
 
@@ -54,7 +54,7 @@ const uint kGroundFar = kGroundRoadOrm + 1u;
 
 // How much of each kind of plant grows, four an image, and the tile's heights.
 const uint kGroundCover = kGroundFar + 1u;
-const uint kGroundHeights = kGroundCover + 2u;
+const uint kGroundHeights = kGroundCover + 3u;
 
 // The colour of the maps laid over the tile times how much they cover, and in its alpha that.
 const uint kGroundOverColor = kGroundHeights + 1u;

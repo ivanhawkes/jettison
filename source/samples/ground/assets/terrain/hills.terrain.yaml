@@ -26,4 +26,9 @@ materials:
   - material: tarmac
     surface: tarmac
 # What grows on them (defs/plants).
-plants: [grass, long-grass, clover, daisy, poppy, fern, shrub]
+plants: [grass, long-grass, clover, daisy, poppy, fern, shrub, reed, water-weed]
+# The lake in the dip, which the sample draws: wide enough to go into the ground all round.
+water:
+  - middle: [52, 98]
+    size: [60, 60]
+    height: -3

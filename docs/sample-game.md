@@ -265,15 +265,18 @@ build/clang-release/source/samples/ground/ground --run 'mist on' --run 'sequence
 
 ### The lake
 
-`lake on` fills the hills' dip to 3 m under the level ground, a [lake](rendering.md#water) 48 m across and 5 deep at its middle, with the second road's bridge over it, and `lake off` drains it.
-It is a flat box as wide as the dip, whose sides are in the ground (`DrawLake`), with three of the cave's boulders by its south shore. The ground at its edge is wet by a
-[decal](rendering.md#decals) as wide as the lake and 40 cm high, which so follows the shore wherever it goes. What grows in the dip grows on under the water. Like the mist it is off until it is asked for, the scene's alone and in no save, so
+The hills' dip is filled to 3 m under the level ground, a [lake](rendering.md#water) 48 m across and 5 deep at its middle, with the second road's bridge over it. `lake off` drains it, and `lake on` fills it again. It is there from the
+start since 2027-01-01 (the user's): timings of the sample in these documents were taken without it unless they name the lake. It is a flat box where the hills' terrain has its [water](terrain.md#water), as wide as the dip, whose sides are in the ground (`DrawLake`), with three of the cave's boulders by its south shore. The ground at its edge is wet by a
+[decal](rendering.md#decals) as wide as the lake and 40 cm high, which so follows the shore wherever it goes. It is the scene's alone and in no save, so
 nothing floats in it and the rover drives along its bed.
+
+**What grows there** (J222): reeds along its west and south shore (`defs/plants/reed.yaml`), painted; pale weed in drifts on its bed from 0.8 m down (`water-weed.yaml`), by itself; and nothing of dry land. It is settled as the ground is cooked, so with
+the lake off the reeds and the weed stand in the dry, and no grass does.
 
 `sequence lake` looks over it from its south shore, and `lake-round` goes along that past the boulders and up over the bank, in twenty seconds.
 
 ```bash
-build/clang-release/source/samples/ground/ground --ray-reflections --run 'lake on' --run 'sequence lake'
+build/clang-release/source/samples/ground/ground --ray-reflections --run 'sequence lake'
 ```
 
 ### Walkers

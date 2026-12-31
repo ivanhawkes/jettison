@@ -3208,7 +3208,7 @@ A [terrain's plants](terrain.md#plants) are placed, culled and drawn by the GPU,
 - **Two levels**, and off: `--plants`, or the setting `render.plants`. `on` is what the kinds' files ask for; `high` has half as many again, half as far again. Off, or with
   nothing planted, no buffer is made and the passes record nothing.
 
-**Measured** at 2560 by 1440 on the RTX 5060 Ti, in Release (2026-12-28), the whole frame in milliseconds with all seven of the sample's kinds, medians of three runs, the machine
+**Measured** at 2560 by 1440 on the RTX 5060 Ti, in Release (2026-12-28), the whole frame in milliseconds with the seven kinds the sample had then and no lake, medians of three runs, the machine
 not quiet (`--plants off --benchmark 400 --run 'sequence grass-eye'`, and the rest):
 
 | Where | `off` | `on` | `high` |

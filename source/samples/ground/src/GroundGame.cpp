@@ -28,6 +28,7 @@
 #include <jettison/cues/CueQueue.h>
 #include <jettison/cues/Tags.h>
 #include <jettison/ecs/Scheduler.h>
+#include <jettison/geometry/Terrain.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Joint.h>
 #include <jettison/physics/Parts.h>
@@ -80,12 +81,11 @@ constexpr glm::vec3 kMistLight{420.0f, 450.0f, 490.0f};
 constexpr float kMistDensity = 0.02f;
 constexpr float kMistHeight = 6.0f;
 
-// The lake in the hills' dip, by its middle: a flat box whose top is its surface, wide enough to go
-// into the ground all round; the wet ground at its edge, a decal as wide, laid by so much of the height
-// above and below; and its boulders.
-constexpr glm::dvec3 kLakePlace{52.0, -3.0, 98.0};
+// The lake in the hills' dip, where their terrain has water: a flat box whose top is its surface, this
+// thick each way; the wet ground at its edge, a decal as wide, laid by so much of the height above and
+// below; and its boulders.
 constexpr const char *kLakeMaterial = "materials/lake.material.yaml";
-constexpr glm::vec3 kLakeHalfExtents{30.0f, 0.01f, 30.0f};
+constexpr float kLakeHalfThickness = 0.01f;
 constexpr const char *kLakeEdgeMaterial = "materials/lake-edge.material.yaml";
 constexpr float kLakeEdgeHeight = 0.2f;
 
@@ -171,21 +171,25 @@ entt::entity Draw(
 
 
 // The lake (docs/sample-game.md, "The lake").
-entt::entity DrawLake(entt::registry &scene, Resource::ResourceManager &resources)
+entt::entity DrawLake(
+    entt::registry &scene, const Geometry::TerrainWater &water, Resource::ResourceManager &resources)
 {
+	const glm::vec2 half{water.size * 0.5};
 	const entt::entity lake = scene.create();
 	scene.emplace<Scene::BuiltComponent>(lake);
-	scene.emplace<Scene::TransformComponent>(lake, kLakePlace);
-	const entt::entity water =
-	    Draw(scene, lake, Scene::Shape::Box, glm::vec3{1.0f}, {{}, {}, kLakeHalfExtents});
-	scene.get<Scene::MeshComponent>(water).material = kLakeMaterial;
+	scene.emplace<Scene::TransformComponent>(
+	    lake, glm::dvec3{water.middle.x, water.height, water.middle.y});
+	const entt::entity surface = Draw(
+	    scene, lake, Scene::Shape::Box, glm::vec3{1.0f},
+	    {{}, {}, glm::vec3{half.x, kLakeHalfThickness, half.y}});
+	scene.get<Scene::MeshComponent>(surface).material = kLakeMaterial;
 
 	// Laid from above.
 	const entt::entity edge = scene.create();
 	scene.emplace<Scene::BuiltComponent>(edge);
 	scene.emplace<Scene::TransformComponent>(
 	    edge, glm::dvec3{0.0}, glm::vec3{-glm::half_pi<float>(), 0.0f, 0.0f},
-	    glm::vec3{kLakeHalfExtents.x, kLakeHalfExtents.z, kLakeEdgeHeight});
+	    glm::vec3{half.x, half.y, kLakeEdgeHeight});
 	scene.emplace<Scene::ParentComponent>(edge, lake);
 	scene.emplace<Scene::DecalComponent>(edge).material = kLakeEdgeMaterial;
 	for (const LakeBoulder &boulder : kLakeBoulders)
@@ -493,15 +497,21 @@ void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    m_mist = arguments[0] == "on" ? DrawMist(shell.Scene().Registry()) : entt::null;
 	    });
 	console.RegisterCommand(
-	    "lake", "Fills the dip in the hills with a lake, or drains it: lake on|off",
+	    "lake",
+	    "Fills the dip in the hills with its lake, or drains it, and what grows in it stands in the "
+	    "dry: lake on|off",
 	    [this, &shell](Console::Console &, std::span<const std::string> arguments)
 	    {
 		    if (arguments.size() != 1 || (arguments[0] != "on" && arguments[0] != "off"))
 			    throw std::invalid_argument{"takes on or off"};
 		    if (m_lake != entt::null)
 			    shell.Scene().DestroyTree(m_lake);
-		    m_lake = arguments[0] == "on" ? DrawLake(shell.Scene().Registry(), shell.Resources())
-		                                  : entt::null;
+		    m_lake = entt::null;
+		    if (arguments[0] == "off")
+			    return;
+		    Sim::DefinitionRegistry definitions{shell.Assets()};
+		    m_lake = DrawLake(
+		        shell.Scene().Registry(), ReadHillsIndex(definitions).water.at(0), shell.Resources());
 	    });
 	console.RegisterCommand(
 	    "ramblers",
@@ -840,7 +850,8 @@ void GroundGame::BindProxy(App::Shell &shell)
 		return;
 	}
 	Sim::DefinitionRegistry definitions{shell.Assets()};
-	Scene::AddTerrain(shell.Scene(), ReadHillsIndex(definitions), shell.Resources());
+	const Geometry::TerrainIndex hills = ReadHillsIndex(definitions);
+	Scene::AddTerrain(shell.Scene(), hills, shell.Resources());
 	m_cones = DrawCourse(scene);
 	BindCones(scene, m_cones, shell.World().Registry());
 	for (const glm::dvec3 &post : kPosts)
@@ -853,7 +864,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 	m_woodDrawn = entt::null;
 	KeepWood(shell);
 	m_mist = entt::null;
-	m_lake = entt::null;
+	m_lake = DrawLake(scene, hills.water.at(0), shell.Resources());
 	m_ramblers.clear();
 	KeepRamblers(shell);
 	m_vehicles.clear();

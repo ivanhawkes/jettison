@@ -76,7 +76,7 @@ On the RTX 5060 Ti with that (2026-12-31): everyday 0.68 from the shore and 0.91
 - **The shore:** foam. The wet ground is a decal the game lays, not the water's own. Its edge goes in steps where the bank is a low slope: flat water cuts the ground's triangles, a metre a square in the ground sample. It would be mended by water that thins
   and fades out over its last centimetres of depth, or by heights at half a metre.
 - **In what else sees it:** no ray hits the water, so a mirror shows the bed without it.
-- **Plants on a lake's bed:** the ground's scattering knows nothing of water laid over it, so in the ground sample grass, ferns and white flowers stand under it in full colour. More of them show since the bed is looked for more closely: the flowers are white streaks behind the shore's grass in `ground-lake`.
+- **Where the bed is not on the screen,** weed on it shows what plain ground hid (found by J222, 2027-01-01): below the frame's edge the picture's last row is drawn out in upright stripes, which the ripples bend to marbling, and behind a near rock the weed ends in a straight upright edge ([J222](../../02-in-progress/rendering/p2-ft-j222-plants-by-the-water.md)).
 - **From below,** in this order: the surface from beneath, with the world above in a bright circle overhead and the bed mirrored round it; the waterline across the lens as the eye goes in; and the sun's moving pattern on the bed. Until then one
   looks out of the water as if it had no surface. Its light is not shaded by anything, so a lake in a cave glows; the grid of [light shafts](../../../rendering.md#light-shafts) would mend that, with beams, at its own cost.
 - **Floating** is the simulation's, which is the same on every machine: it needs waves worked out there, not read back

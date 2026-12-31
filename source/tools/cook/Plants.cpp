@@ -10,7 +10,11 @@
 #include <optional>
 #include <stdexcept>
 
+#include <jettison/core/Text.h>
+#include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
+
+#include "Water.h"
 
 namespace Jettison::Cook
 {
@@ -33,6 +37,11 @@ constexpr std::size_t kMostLevels = 4;
 // The grey of a kind's paint, of 255, that leaves what grows by itself as it is
 // (jettison_ground.py's AS_IT_GROWS).
 constexpr double kAsItGrows = 128.0;
+
+// The share of its whole over which a range of depth thins out at each end, in no more metres than
+// these, and a reach from a shore at its far one.
+constexpr double kRangeEdge = 0.25;
+constexpr double kDeepestEdge = 0.5;
 
 // How near a hole nothing grows, in squares: as far as a texel's cover reaches when it is drawn.
 constexpr double kClearOfHoles = 0.5;
@@ -58,6 +67,35 @@ double Ruled(const std::optional<glm::vec2> &rule, double value)
 }
 
 
+// How a range thins out at an end, by how far within it a value is and over how much it does.
+double Within(double inside, double over)
+{
+	return std::clamp(inside / over, 0.0, 1.0);
+}
+
+
+bool Takes(const Geometry::TerrainPlant &plant, Geometry::TerrainWaterKind kind)
+{
+	return kind != Geometry::TerrainWaterKind::Barren &&
+	       (plant.water.empty() || std::ranges::find(plant.water, kind) != plant.water.end());
+}
+
+
+double GrownBy(const Geometry::TerrainPlant &plant, const WaterAt &at)
+{
+	if (!plant.depth)
+		return at.IsUnder() ? 0.0 : at.alive;
+	if (at.pWater == nullptr || !Takes(plant, at.pWater->kind))
+		return 0.0;
+	const glm::dvec2 depth{*plant.depth};
+	const double shore = plant.shore ? Within(*plant.shore - at.shore, *plant.shore * kRangeEdge) : 1.0;
+	return at.alive * shore *
+	       Within(
+	           std::min(at.depth - depth.x, depth.y - at.depth),
+	           std::min((depth.y - depth.x) * kRangeEdge, kDeepestEdge));
+}
+
+
 // What grows by itself, painted over: as it is under kAsItGrows, none under black and whole under
 // white.
 double Painted(double grown, double paint)
@@ -76,6 +114,17 @@ std::string ProblemOf(const Geometry::TerrainPlant &plant)
 		return std::format("its levels are {} distances at most, nearest first", kMostLevels - 1);
 	if (!IsRule(plant.slope) || !IsRule(plant.height))
 		return "it grows by a slope or a height that is not two different numbers";
+	if (!plant.depth && (plant.shore || !plant.water.empty()))
+		return "it has a shore or a kind of water, and no depth to say how much of it";
+	if (plant.depth && !(std::isfinite(plant.depth->x) && std::isfinite(plant.depth->y) &&
+	                     plant.depth->x < plant.depth->y))
+		return "its depth is two numbers of metres, the lesser first";
+	if (plant.depth && plant.depth->x < 0.0f && !plant.shore)
+		return "its depth goes above the water, and it has no shore to say how far from it";
+	if (plant.shore && !(*plant.shore > 0.0f && *plant.shore <= kFurthestShore))
+		return std::format("its shore is above 0 and at most {}", kFurthestShore);
+	if (std::ranges::find(plant.water, Geometry::TerrainWaterKind::Barren) != plant.water.end())
+		return "it is to grow in barren water, which is the kind that nothing grows in";
 	if (!Between(plant.density, std::numeric_limits<float>::min(), kDensest))
 		return std::format("its density is above 0 and at most {}", kDensest);
 	if (!Between(plant.distance, 1.0f, kFurthestDrawn))
@@ -133,6 +182,28 @@ PlantCover::PlantCover(
 }
 
 
+std::vector<std::string> PlantCover::Warnings(const std::string &path) const
+{
+	std::vector<std::string> warnings;
+	for (const Geometry::TerrainPlant &plant : m_plants)
+	{
+		if (!plant.depth || std::ranges::any_of(
+		                        m_source.water, [&](const Geometry::TerrainWater &water)
+		                        { return Takes(plant, water.kind); }))
+			continue;
+		std::vector<std::string> kinds;
+		for (const Geometry::TerrainWaterKind kind : plant.water)
+			kinds.emplace_back(Reflect::EnumName(kind));
+		warnings.push_back(
+		    std::format(
+		        "{}{}.yaml: it grows by {}water, and {} has none, so it grows nowhere",
+		        kPlantsDirectory, plant.name, kinds.empty() ? "" : Core::Join(kinds, " or ") + " ",
+		        path));
+	}
+	return warnings;
+}
+
+
 TileWeights PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) const
 {
 	const std::int64_t side = ground.side;
@@ -163,6 +234,10 @@ TileWeights PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) c
 			    m_source.materials.begin());
 	}
 
+	double asked = 0.0;
+	for (const Geometry::TerrainPlant &plant : m_plants)
+		asked = std::max(asked, double{plant.shore.value_or(0.0f)});
+	const std::vector<WaterAt> waters = WatersOf(m_source.water, m_source, m_field, tile, asked);
 	TileWeights cover{ground.side, m_plants.size(), {}};
 	cover.weights.reserve(static_cast<std::size_t>(side * side) * m_plants.size());
 	for (std::int64_t row = 0; row < side; ++row)
@@ -177,12 +252,13 @@ TileWeights PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) c
 			    patch.ring)];
 			const double lean =
 			    glm::degrees(std::acos(double{Geometry::NormalAt(patch, nearRow, nearColumn).y}));
+			const glm::dvec2 place =
+			    glm::dvec2{
+			        (static_cast<double>(m_source.squares) * tile.column) + x,
+			        (static_cast<double>(m_source.squares) * tile.row) + z} *
+			    double{m_source.spacing};
 			double clear = 1.0;
-			for (const RoadPlace &road : m_roads.At(
-			         glm::dvec2{
-			             (static_cast<double>(m_source.squares) * tile.column) + x,
-			             (static_cast<double>(m_source.squares) * tile.row) + z} *
-			         double{m_source.spacing}))
+			for (const RoadPlace &road : m_roads.At(place))
 				clear = std::min(
 				    clear, 1.0 - std::max(
 				                     RoadLaid(road, double{m_source.spacing} / kPaintTexels),
@@ -215,6 +291,10 @@ TileWeights PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) c
 					grown = kind.material ? Painted(grown, paint) : paint / kWhole;
 				}
 				grown *= clear * Ruled(kind.pPlant->slope, lean) * Ruled(kind.pPlant->height, height);
+				if (!waters.empty())
+					grown *= GrownBy(*kind.pPlant, waters[texel]);
+				else if (kind.pPlant->depth)
+					grown = 0.0;
 				cover.weights.push_back(static_cast<std::uint8_t>(std::lround(grown * kWhole)));
 			}
 		}

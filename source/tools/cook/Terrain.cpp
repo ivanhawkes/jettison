@@ -17,6 +17,8 @@
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 
+#include "Water.h"
+
 namespace Jettison::Cook
 {
 namespace
@@ -56,6 +58,7 @@ void RegisterTypes()
 	static const bool registered = []
 	{
 		using namespace Reflect;
+		Geometry::RegisterTerrainTypes();
 		RegisterType<TerrainMaterial>("Cook.TerrainMaterial")
 		    .Field<&TerrainMaterial::material>("material", Attribute::Saved)
 		    .Field<&TerrainMaterial::surface>("surface", Attribute::Saved)
@@ -79,6 +82,7 @@ void RegisterTypes()
 		    .Field<&TerrainSource::error>("error", Attribute::Saved)
 		    .Field<&TerrainSource::materials>("materials", Attribute::Saved)
 		    .Field<&TerrainSource::plants>("plants", Attribute::Saved)
+		    .Field<&TerrainSource::water>("water", Attribute::Saved)
 		    .Field<&TerrainSource::over>("over", Attribute::Saved);
 		return true;
 	}();
@@ -189,6 +193,31 @@ TerrainSource ReadTerrainSource(std::string_view text, const std::string &path)
 		    std::format(
 		        "{}: a terrain has {} kinds of plant at most, each once", path,
 		        Geometry::kMostTerrainPlants));
+	for (const Geometry::TerrainWater &water : source.water)
+	{
+		if (!std::isfinite(water.middle.x) || !std::isfinite(water.middle.y) ||
+		    !(water.size.x > 0.0 && water.size.y > 0.0) || !std::isfinite(water.height))
+			throw std::runtime_error(
+			    std::format(
+			        "{}: water has a middle by x and z, a size above 0 along each and a height", path));
+		if (water.kind != Geometry::TerrainWaterKind::Barren && (water.dead || !water.ground.empty()))
+			throw std::runtime_error(
+			    std::format(
+			        "{}: water that is not barren has dead ground round it, and only barren water "
+			        "kills "
+			        "what grows by it",
+			        path));
+		if (water.dead && !(*water.dead >= 0.0f && *water.dead <= kFurthestShore))
+			throw std::runtime_error(
+			    std::format("{}: the dead ground round water is 0 to {} across", path, kFurthestShore));
+		if (!water.ground.empty() &&
+		    std::ranges::find(source.materials, water.ground, &TerrainMaterial::material) ==
+		        source.materials.end())
+			throw std::runtime_error(
+			    std::format(
+			        "{}: the dead ground round water is of '{}', which is not among its materials",
+			        path, water.ground));
+	}
 	return source;
 }
 
@@ -655,6 +684,17 @@ TileWeights TerrainPaint::Tile(const GridPlace &tile) const
 			share *= 1.0 - over;
 		shares[material] += over;
 	};
+	// What barren water has killed the ground of, by material.
+	std::vector<std::pair<std::size_t, std::vector<WaterAt>>> dead;
+	for (const Geometry::TerrainWater &water : m_source.water)
+		if (!water.ground.empty())
+			if (std::vector<WaterAt> found = WatersOf({&water, 1}, m_source, m_field, tile, 0.0);
+			    !found.empty())
+				dead.emplace_back(
+				    static_cast<std::size_t>(
+				        std::ranges::find(materials, water.ground, &TerrainMaterial::material) -
+				        materials.begin()),
+				    std::move(found));
 	for (std::int64_t row = 0; row < side; ++row)
 		for (std::int64_t column = 0; column < side; ++column)
 		{
@@ -666,6 +706,11 @@ TileWeights TerrainPaint::Tile(const GridPlace &tile) const
 					lay(index,
 					    ruled(material.slope, between(leans, placeOf(row), placeOf(column))) *
 					        ruled(material.height, between(heights, placeOf(row), placeOf(column))));
+			for (const auto &[material, waters] : dead)
+			{
+				const WaterAt &at = waters[static_cast<std::size_t>((row * side) + column)];
+				lay(material, at.IsUnder() ? 1.0 : 1.0 - at.alive);
+			}
 			for (std::size_t index = 0; index < materials.size(); ++index)
 				if (hasPaint[index])
 					lay(index, painted(index, row, column));
@@ -950,7 +995,7 @@ Geometry::MaterialDefinition TileMaterial(
 	}
 	if (plants)
 	{
-		const std::array<float, Geometry::kMostTerrainPlants> &shades = plants->shades;
+		const std::array<float, Geometry::kMostShadingPlants> &shades = plants->shades;
 		material.parameters.push_back(
 		    {"plants",
 		     {static_cast<float>(plants->kinds), plants->range.x, plants->range.y, plants->distance}});
