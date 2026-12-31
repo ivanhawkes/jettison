@@ -39,6 +39,15 @@ constexpr double kShortSteeper = 0.15;
 
 constexpr double kGravity = 9.81;
 
+// The least share of light, and the least metres it is left after, that water is worked out by: one
+// that lets none through is as good as black, and not endlessly so.
+constexpr float kLeastLeft = 1.0e-4f;
+constexpr float kLeastLeftAfter = 1.0e-3f;
+
+// The thickest a water's mesh is, in metres, to be the sheet over water whose bed is what lies under
+// it; one any thicker is the water itself, down to its bottom.
+constexpr float kThickestSheet = 0.25f;
+
 constexpr glm::length_t kLastTile = kWaterTiles - 1;
 
 // Which of the draws the waves are.
@@ -107,6 +116,45 @@ glm::vec4 GpuWaterWave(const WaterWave &wave, float longest, double seconds)
 float SwellRises(float height)
 {
 	return Glsl::Waves::kSwellMost * height;
+}
+
+
+GpuUnderwater PackUnderwater(
+    const WaterLook &look, const glm::mat4 &toRender, const glm::vec3 &least, const glm::vec3 &most,
+    float moment)
+{
+	const glm::mat3 axes{toRender};
+	if (glm::determinant(axes) == 0.0f)
+		return {};
+	const glm::vec3 at = glm::inverse(axes) * -glm::vec3{toRender[3]};
+	const float tall = glm::length(axes[1]);
+	if (at.x < least.x || at.x > most.x || at.z < least.z || at.z > most.z ||
+	    ((most.y - least.y) * tall > kThickestSheet && at.y < least.y))
+		return {};
+
+	// The swell as the vertices have it over the camera (mesh.vert's SwellPositions).
+	const float deep = (most.y - at.y) * tall;
+	float rises = 0.0f;
+	if (look.swell.x > 0.0f)
+	{
+		const glm::vec2 room =
+		    glm::vec2{glm::length(axes[0]), glm::length(axes[2])} *
+		    glm::min(
+		        glm::vec2{at.x - least.x, at.z - least.z}, glm::vec2{most.x - at.x, most.z - at.z});
+		const glm::vec3 onWater = axes * glm::vec3{at.x, most.y, at.z};
+		rises = glm::smoothstep(0.0f, Glsl::Waves::kSwellEdge, glm::min(room.x, room.y)) *
+		        Glsl::Waves::SwellAt({onWater.x, onWater.z}, 0.0f, look.swell, moment).x;
+	}
+	if (deep + rises <= 0.0f)
+		return {};
+
+	// How deep it is taken from the water at rest, or the whole picture would go lighter and darker
+	// with each wave that comes over.
+	const glm::vec3 left = glm::clamp(glm::vec3{look.volume}, kLeastLeft, 1.0f);
+	return {
+	    .stops = glm::vec4{-glm::log(left) / std::max(look.volume.a, kLeastLeftAfter), 1.0f},
+	    .depth = glm::vec4{axes[1] / tall, std::max(deep, 0.0f)},
+	    .deep = look.deep};
 }
 
 

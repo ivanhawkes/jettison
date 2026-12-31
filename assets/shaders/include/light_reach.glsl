@@ -8,6 +8,7 @@
 #extension GL_EXT_texture_shadow_lod : require
 
 #include "canopy_map.glsl"
+#include "environment_irradiance.glsl"
 #include "light_list.glsl"
 #include "probes.glsl"
 #include "ray_start.glsl"
@@ -16,9 +17,6 @@
 #ifdef RAY_QUERY
 #include "rays.glsl"
 #endif
-
-// The sky's cosine-weighted irradiance over pi (Render::Environment), of one level, read at it explicitly.
-layout(set = 0, binding = 5) uniform samplerCube environmentIrradiance;
 
 // What stands between a place and the sky: the trees over it and beside it (docs/rendering.md, "Light under trees").
 // As the camera sees it, or as a ray that comes to it does.

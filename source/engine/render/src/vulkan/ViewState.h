@@ -413,6 +413,9 @@ struct ViewState
 	bool frameHaze{false};
 	bool frameAir{false};
 
+	// Whether its camera is in water.
+	bool frameUnderwater{false};
+
 	// The grid its haze is lit in, null where none is (docs/rendering.md, "Light shafts"); whether the
 	// frame lights it; and, for the next frame to go on from, the way from the space it goes by to the
 	// clip space it was seen in, and whose space that is, null for the world's.

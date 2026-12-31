@@ -9,6 +9,8 @@
 #define MIRRORS_SCATTERED
 #endif
 
+#define FROM_OVER_WATER
+
 #include "alpha_test.glsl"
 #include "draw.glsl"
 #include "fade_in.glsl"

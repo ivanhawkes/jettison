@@ -30,6 +30,18 @@ struct HazeSample
 
 HazeSample HazeAlong(const GpuHaze &haze, const glm::vec3 &from, const glm::vec3 &way, float distance);
 
+// The same of the water a camera is in, of the part of the way that lies in it, and how many metres
+// that is; by a light that would leave a white matt surface at the water's top so bright, in nits.
+struct WaterSample
+{
+	HazeSample veil;
+	float inWater{0.0f};
+};
+
+WaterSample WaterAlong(
+    const GpuUnderwater &water, const glm::vec3 &from, const glm::vec3 &way, float distance,
+    const glm::vec3 &light);
+
 // The ball about a volume of fog, in the world.
 Math::DSphere FogBounds(const Scene::FogComponent &fog, const glm::dmat4 &world);
 

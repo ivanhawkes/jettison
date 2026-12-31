@@ -15,6 +15,7 @@
 
 #include <jettison/render/Atmosphere.h>
 #include <jettison/render/Haze.h>
+#include <jettison/render/WaterWaves.h>
 
 #include "Stage.h"
 
@@ -1058,4 +1059,134 @@ TEST_CASE("Fog: three that lie in each other do not jump where another of them c
 		    glm::compMax(
 		        glm::abs(HazeStage::LightAt(nearer, x, 180) - HazeStage::LightAt(farther, x, 180))));
 	CHECK(most <= 1.0f);
+}
+
+
+TEST_CASE("Haze: water adds and lets through what many small steps of it do")
+{
+	const glm::vec3 stops{0.4f, 0.11f, 0.13f};
+	const glm::vec3 deep{0.1f, 0.3f, 0.2f};
+	const glm::vec3 light{1000.0f, 800.0f, 600.0f};
+	for (const float eye : {0.0f, 0.4f, 6.0f})
+		for (const double degrees : {-90.0, -20.0, 0.0, 3.0, 60.0, 89.9, 90.0})
+			for (const double distance : {0.3, 9.0, 300.0})
+			{
+				CAPTURE(eye);
+				CAPTURE(degrees);
+				CAPTURE(distance);
+				const double rises = std::sin(glm::radians(degrees));
+				const glm::vec3 way{std::cos(glm::radians(degrees)), rises, 0.0f};
+				const GpuUnderwater water{
+				    glm::vec4{stops, 1.0f}, {0.0f, 1.0f, 0.0f, eye}, glm::vec4{deep, 0.0f}};
+				const WaterSample seen = WaterAlong(water, {}, way, float(distance), light);
+				const double wet = rises > 0.0 ? std::min(distance, eye / rises) : distance;
+				CHECK(seen.inWater == doctest::Approx(wet).epsilon(1e-4));
+
+				// Each step of it sends on what comes down to it, twice what a matt surface of its
+				// colour does.
+				constexpr int kSteps = 100'000;
+				glm::dvec3 added{0.0};
+				for (int step = 0; step < kSteps; ++step)
+				{
+					const double at = wet * (step + 0.5) / kSteps;
+					added += glm::exp(-glm::dvec3{stops} * (at + eye - rises * at)) * (wet / kSteps);
+				}
+				added *= 2.0 * glm::dvec3{stops * deep * light};
+				const glm::dvec3 through = glm::exp(-glm::dvec3{stops} * (wet + eye - rises * wet));
+				CHECK(glm::distance(glm::dvec3{seen.veil.through}, through) < 1e-4);
+				CHECK(glm::distance(glm::dvec3{seen.veil.light}, added) < 0.05);
+
+				// And from a place on the way.
+				const float half = float(0.5 * wet);
+				const WaterSample far =
+				    WaterAlong(water, way * half, way, float(distance) - half, light);
+				CHECK(far.inWater == doctest::Approx(wet - half).epsilon(1e-3).scale(1.0));
+			}
+
+	// What is over it has none of it, and looking straight down it is as bright as from over it.
+	const GpuUnderwater water{glm::vec4{stops, 1.0f}, {0.0f, 1.0f, 0.0f, 1.0f}, glm::vec4{deep, 0.0f}};
+	CHECK(WaterAlong(water, {0.0f, 1.5f, 0.0f}, {1.0f, 0.0f, 0.0f}, 50.0f, light).inWater == 0.0f);
+	const WaterSample down = WaterAlong(water, {0.0f, 1.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, 1.0e9f, light);
+	CHECK(glm::distance(down.veil.light, deep * light) < 0.01f);
+}
+
+
+TEST_CASE("Haze: a camera in water sees all that is drawn through it, and the haze from its top on")
+{
+	HazeStage stage;
+	if (!stage.pRenderer)
+		return;
+	const glm::dvec3 eye{0.0, 0.0, Stage::kCameraDistance};
+	stage.Box({0.0, 0.0, -12.0}, {14.0, 3.0, 0.01}, stage.Glow("wall", 300));
+	const glm::dvec3 half{0.4, 0.4, 0.01};
+	stage.Box({-3.0, 0.0, -2.0}, half, stage.Glow("board", 700));
+	stage.Box(
+	    {-1.0, 0.0, -2.0}, half,
+	    stage.Material(
+	        "pane", "mesh\nparameters:\n  - {name: baseColor, value: [0, 0, 0, 0.5]}\n"
+	                "  - {name: alphaBlend, value: [1, 0, 0, 0]}\n"
+	                "  - {name: emissive, value: [1, 1, 1, 400]}\n"));
+
+	// Straight overhead, so that it lights none of them.
+	constexpr float kLux = 3000.0f;
+	stage.Sun({0.0, 1.0, 0.0}, kLux);
+	const WaterLook look{.volume = {0.3f, 0.72f, 0.68f, 3.0f}, .deep = {0.1f, 0.3f, 0.2f, 0.0f}};
+	const glm::dvec3 middle{0.0, 1.2, 0.0};
+	const glm::dvec3 sides{60.0, 0.01, 60.0};
+	const entt::entity lake = stage.Box(
+	    middle, sides,
+	    stage.Material(
+	        "lake", "water\nparameters:\n  - {name: volume, value: [0.3, 0.72, 0.68, 3]}\n"
+	                "  - {name: deep, value: [0.1, 0.3, 0.2, 0]}\n"));
+	const Scene::HazeComponent mist{.color = {500.0f, 250.0f, 100.0f}, .density = 0.03f};
+	stage.Haze(mist, glm::dmat4{1.0});
+	stage.Frames(Stage::kLoaded);
+	stage.Restart();
+	const TextureData wet = stage.Shot();
+
+	const GpuUnderwater water = PackUnderwater(
+	    look, glm::scale(At(middle - eye), sides), glm::vec3{-1.0f}, glm::vec3{1.0f}, 0.0f);
+	REQUIRE(water.stops.a == 1.0f);
+	CHECK(water.depth.w == doctest::Approx(1.21));
+	const GpuHaze haze = PackHaze(mist, glm::dmat4{1.0}, eye);
+	const auto veiled = [&](std::uint32_t x, std::uint32_t y, double ahead)
+	{
+		const glm::dvec3 along = HazeStage::WayOf(x, y);
+		const glm::vec3 way{glm::normalize(along)};
+		const float distance = float(glm::length(along) * ahead);
+		const WaterSample near =
+		    WaterAlong(water, {}, way, distance, glm::vec3{kLux / std::numbers::pi_v<float>});
+		const HazeSample far = HazeAlong(haze, way * near.inWater, way, distance - near.inWater);
+		return HazeSample{
+		    near.veil.light + near.veil.through * far.light, near.veil.through * far.through};
+	};
+	constexpr std::uint32_t kRow = 180;
+	const auto column = [](double across) { return HazeStage::Column(across, 10.0); };
+	const HazeSample wall = veiled(column(0.0), kRow, 19.99);
+	CheckNear(
+	    HazeStage::LightAt(wet, column(0.0), kRow), (wall.light + wall.through * 300.0f) / 1000.0f);
+	const HazeSample board = veiled(column(-3.0), kRow, 9.99);
+	CheckNear(
+	    HazeStage::LightAt(wet, column(-3.0), kRow), (board.light + board.through * 700.0f) / 1000.0f);
+	const HazeSample pane = veiled(column(-1.0), kRow, 9.99);
+	const HazeSample behind = veiled(column(-1.0), kRow, 19.99);
+	CheckNear(
+	    HazeStage::LightAt(wet, column(-1.0), kRow),
+	    (pane.through * 200.0f + (pane.light + behind.light + behind.through * 300.0f) * 0.5f) /
+	        1000.0f);
+	for (const std::uint32_t row : {10u, 60u, 350u})
+	{
+		CAPTURE(row);
+		CheckNear(HazeStage::LightAt(wet, 320, row), veiled(320, row, 1.0e8).light / 1000.0f);
+	}
+
+	// Over the water there is the haze alone, as there is with no water.
+	entt::registry &registry = stage.scene.Registry();
+	registry.get<Scene::WorldTransformComponent>(lake).matrix[3].y = -30.0;
+	stage.Frames(Stage::kLoaded);
+	stage.Restart();
+	const TextureData over = stage.Shot();
+	const HazeSample dry = HazeAlong(haze, {}, {0.0f, 0.0f, -1.0f}, 19.99f);
+	CheckNear(
+	    HazeStage::LightAt(over, column(0.0), kRow), (dry.light + dry.through * 300.0f) / 1000.0f);
 }

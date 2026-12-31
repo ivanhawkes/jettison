@@ -46,6 +46,10 @@ gave up where the nearer bed hides the place on the screen; now it looks on from
 bench's own slope, low by the shore, the depth is within 15% over 92% of the water where it was over 72%; it had mostly been too deep, so the shallows are paler. Along the shore a pixel changes unevenly by 5 to 8% less, and 16 to 46% fewer flash, at a low
 sun and at noon. It costs 0.03 ms more from the shore on the RTX 5060 Ti and nothing looking down. The user chose it from the film.
 
+**Water as a haze to a camera in it** (2027-01-01), the first step of the view from below ([how](../../../rendering.md#under-water)): all that is seen through it goes darker and bluer by how far off and how deep it is, up to where the way leaves the
+water. Tested: the closed form against sums; that a wall, a board, a pane and the sky are seen through it and through the haze over it; when a camera is in it, by a swell's crests and troughs too; and the first four frames after a cut into the
+water and out of it.
+
 ## The budget
 
 At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **Neither level meets them:** 1.07 and 1.70 over the whole view, and 0.77 and
@@ -73,8 +77,8 @@ On the RTX 5060 Ti with that (2026-12-31): everyday 0.68 from the shore and 0.91
   and fades out over its last centimetres of depth, or by heights at half a metre.
 - **In what else sees it:** no ray hits the water, so a mirror shows the bed without it.
 - **Plants on a lake's bed:** the ground's scattering knows nothing of water laid over it, so in the ground sample grass, ferns and white flowers stand under it in full colour. More of them show since the bed is looked for more closely: the flowers are white streaks behind the shore's grass in `ground-lake`.
-- **Below it** is [fog](../../00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md) of another colour, with the
-  light's pattern on the bed.
+- **From below,** in this order: the surface from beneath, with the world above in a bright circle overhead and the bed mirrored round it; the waterline across the lens as the eye goes in; and the sun's moving pattern on the bed. Until then one
+  looks out of the water as if it had no surface. Its light is not shaded by anything, so a lake in a cave glows; the grid of [light shafts](../../../rendering.md#light-shafts) would mend that, with beams, at its own cost.
 - **Floating** is the simulation's, which is the same on every machine: it needs waves worked out there, not read back
   from the GPU. [Scope](../../../scope.md#physics) has water and wind out as forces, and the game that floats a boat
   settles that.

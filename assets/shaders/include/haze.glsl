@@ -115,6 +115,48 @@ Veil HazeVeil(Haze haze, vec3 from, vec3 way, float distance)
 	return Veil(vec3(haze.light) * (1.0f - through), vec3(through));
 }
 
+// The water the camera is in, which veils what is seen through it as a haze does (docs/rendering.md, "Under water"):
+// Render::GpuUnderwater, which PackUnderwater fills.
+struct Underwater
+{
+	// rgb: the share of the light it stops a metre; a: 1 in a frame whose camera is in it, else 0.
+	vec4 stops;
+	// xyz: the way up, w: how deep the camera is, in metres.
+	vec4 depth;
+	// rgb: the colour of water too deep to see the bed of, as a matt surface's.
+	vec4 deep;
+};
+
+// How much brighter water with no end is seen along the level just under its surface than straight down: it is lit from
+// above, and what is sent up from below has been stopped on its way down too.
+const float kWaterLevelToDown = 2.0f;
+
+// The metres of a way that lie in the water: none of it is from over the surface, for all that is seen from there is
+// seen through the surface.
+float WayInWater(Underwater water, vec3 from, vec3 way, float distance)
+{
+	float deep = water.depth.w - dot(vec3(water.depth), from);
+	float rises = dot(vec3(water.depth), way);
+	if (deep < 0.0f)
+		return 0.0f;
+	return rises * distance > deep ? deep / rises : distance;
+}
+
+// What so many metres of water add and let through, under a light that would leave a white matt surface at the water's
+// top so bright. The light has come down through the water to where the way goes, and to what it leads to.
+Veil WaterVeil(Underwater water, vec3 from, vec3 way, float distance, vec3 light)
+{
+	vec3 stops = vec3(water.stops);
+	float deep = max(water.depth.w - dot(vec3(water.depth), from), 0.0f);
+	float rises = dot(vec3(water.depth), way);
+	vec3 fades = stops * ((1.0f - rises) * distance);
+	vec3 level = 1.0f - fades * (0.5f - fades / 6.0f);
+	vec3 mean = mix(level, (1.0f - exp(-fades)) / max(fades, vec3(kHazeLevel)), step(vec3(kHazeLevel), fades));
+	return Veil(
+	    light * vec3(water.deep) * kWaterLevelToDown * exp(-stops * deep) * stops * distance * mean,
+	    exp(-stops * (distance + max(deep - rises * distance, 0.0f))));
+}
+
 // One veil seen through another.
 Veil VeilBefore(Veil near, Veil far)
 {

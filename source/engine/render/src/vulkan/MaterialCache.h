@@ -203,6 +203,9 @@ struct MaterialBinding
 	std::optional<std::uint32_t> swell;
 	float rises{0.0f};
 
+	// And what it is seen from inside by.
+	WaterLook water;
+
 	// Its back faces are drawn (Geometry::DoubleSided), so a draw of it by meshlets culls none by their
 	// cones.
 	bool doubleSided{false};
@@ -326,6 +329,12 @@ class MaterialCache
 	std::span<const float> WaterLengths() const
 	{
 		return m_waterLengths;
+	}
+
+	// Whether any material made so far draws water.
+	bool HasWater() const
+	{
+		return m_hasWater;
 	}
 
 	// IRenderer::SetRipples.
@@ -803,6 +812,7 @@ class MaterialCache
 	// models logged for having more materials than the one a screen's draw can bind.
 	std::deque<Binding> m_screenBindings;
 	std::vector<float> m_waterLengths;
+	bool m_hasWater{false};
 
 	Ripples m_ripples;
 	SwellScale m_swell;

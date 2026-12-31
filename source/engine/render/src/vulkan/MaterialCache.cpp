@@ -37,6 +37,8 @@ constexpr const char *kDefaultProgram = "mesh";
 // A refractive program's parameter of this name is water's waves (docs/rendering.md, "Water").
 constexpr std::string_view kWavesParameter = "waves";
 constexpr std::string_view kSwellParameter = "swell";
+constexpr std::string_view kVolumeParameter = "volume";
+constexpr std::string_view kDeepParameter = "deep";
 
 // The programs a masked material is drawn by in the depth prepass and the cascades (alpha_test.glsl).
 constexpr const char *kPrepassMaskedProgram = "depth_prepass_masked";
@@ -674,6 +676,17 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		return static_cast<std::uint32_t>(found - definition.parameters.begin());
 	};
 	binding.waves = named(kWavesParameter);
+	if (binding.waves)
+	{
+		const auto value = [&](std::string_view parameter)
+		{
+			const auto place = named(parameter);
+			return place ? material.parameters.at(*place) : glm::vec4{0.0f};
+		};
+		binding.water.volume = value(kVolumeParameter);
+		binding.water.deep = value(kDeepParameter);
+		m_hasWater = true;
+	}
 	binding.doubleSided = Geometry::DoubleSided(definition, variants);
 	binding.leaf = material.hit == Geometry::ProgramHit::Leaf;
 	binding.tints = Geometry::TintsLight(definition, material);
@@ -928,6 +941,7 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 			swell.x *= m_swell.height;
 			swell.y *= m_swell.spacing;
 			bound.binding.rises = SwellRises(swell.x);
+			bound.binding.water.swell = swell;
 		}
 		if (bound.binding.waves)
 		{

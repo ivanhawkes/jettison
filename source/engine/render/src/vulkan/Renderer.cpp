@@ -6365,6 +6365,8 @@ bool Renderer::Render(
 		fits |= kFitsFogs;
 	if (m_seesAir)
 		fits |= kFitsAir;
+	if (m_pMaterials->HasWater())
+		fits |= kFitsWater;
 	if (m_pRays && m_pRays->HasPanes())
 		fits |= m_pRays->HasPanePictures() ? kFitsPanes | kFitsPanePictures : kFitsPanes;
 	if (WantsShafts(scene.Registry()))
@@ -7727,6 +7729,9 @@ void Renderer::RecordOverlaid(
 bool Renderer::RecordSwell(
     VkCommandBuffer commandBuffer, const DrawBatch &batch, const MaterialBinding &material) const
 {
+	// Its surface is made to be seen from above, and is not drawn for a camera in the water.
+	if (m_pView->frameUnderwater)
+		return true;
 	const Model &model = *batch.key.model;
 	const glm::vec3 least = model.m_bounds.center - model.m_halfSize;
 	const glm::vec3 most = model.m_bounds.center + model.m_halfSize;

@@ -72,6 +72,19 @@ HazeSample HazeAlong(const GpuHaze &haze, const glm::vec3 &from, const glm::vec3
 }
 
 
+WaterSample WaterAlong(
+    const GpuUnderwater &water, const glm::vec3 &from, const glm::vec3 &way, float distance,
+    const glm::vec3 &light)
+{
+	Glsl::Underwater source;
+	static_assert(sizeof(source) == sizeof(water));
+	std::memcpy(&source, &water, sizeof(water));
+	const float inWater = Glsl::WayInWater(source, from, way, distance);
+	const Glsl::Veil veil = Glsl::WaterVeil(source, from, way, inWater, light);
+	return {{veil.light, veil.through}, inWater};
+}
+
+
 Math::DSphere FogBounds(const Scene::FogComponent &fog, const glm::dmat4 &world)
 {
 	const glm::dvec3 sides{

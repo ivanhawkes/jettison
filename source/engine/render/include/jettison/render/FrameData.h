@@ -62,6 +62,20 @@ struct GpuHaze
 };
 static_assert(sizeof(GpuHaze) == 128);
 
+// haze.glsl's Underwater: the water a camera is in, which PackUnderwater (render/WaterWaves.h) fills.
+struct GpuUnderwater
+{
+	// rgb: the share of the light it stops a metre, a: 1 where the camera is in it, else 0.
+	alignas(16) glm::vec4 stops{0.0f};
+
+	// xyz: the way up, w: how deep the camera is, in metres.
+	alignas(16) glm::vec4 depth{0.0f};
+
+	// rgb: the colour of water too deep to see the bed of.
+	alignas(16) glm::vec4 deep{0.0f};
+};
+static_assert(sizeof(GpuUnderwater) == 48);
+
 // The most volumes of fog a frame shows, fog.glsl's kMostFogs: those in view, then the nearest.
 inline constexpr std::size_t kMostFogs = 16;
 
@@ -184,8 +198,10 @@ struct FrameUBO
 
 	// The shadows of far hills (Render::FarHills::Placed).
 	alignas(16) std::array<glm::vec4, 2> farHills{};
+	alignas(16) GpuUnderwater underwater{};
 };
-static_assert(sizeof(FrameUBO) == 4640);
+static_assert(sizeof(FrameUBO) == 4688);
+static_assert(offsetof(FrameUBO, underwater) == 4640);
 static_assert(offsetof(FrameUBO, farHills) == 4608);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);

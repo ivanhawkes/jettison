@@ -618,6 +618,7 @@ A feature with a history adds what shows it to those rooms, or measures its own 
 | The canopy's shade, terrain's clusters, structures for rays | Made again about the new place, the clusters as they are read; ground [foreseen](terrain.md) is in | Yes, but for a cut nobody foresaw | Read |
 | Plants, the wind | A function of the time and the place | Yes | Read |
 | Water's waves, and its swell with the rings it is drawn by | A function of the time and the eye's place | Yes | Measured: four frames after a leap of 3 m, one of 2 km and a turn in place are what a fresh start draws, to the byte |
+| [Water the camera is in](rendering.md#under-water), whose haze lies over all it sees | Nothing is kept: made of this frame | Yes | Measured: four frames after a cut into it, and four after one out of it, are what a fresh start draws, to the byte |
 | Screens in the world | Kept, and drawn at once when seen and out of date; one that a camera draws goes by its own rate | Yes; a camera's picture may be one of its frames old | Read |
 | Particles, ribbons and debris | Go on, seen or not | Yes; one that fell unseen fell through what the screen does not show | Read |
 | Clothes | A sequence's cut, or one of `PictureCut`'s, chooses at once who has them worked out | Yes, but it does not know a leap of a few metres (`CameraLeapt`) | Read |

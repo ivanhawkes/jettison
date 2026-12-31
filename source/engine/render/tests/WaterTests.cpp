@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/color_space.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <array>
@@ -301,6 +302,53 @@ TEST_CASE("Water: a swell's pixels light by just what its vertices, far apart, l
 }
 
 
+TEST_CASE(
+    "Water: a camera is in it from just under its surface, the swell's too, to its bed or its bottom")
+{
+	const Render::WaterLook flat{
+	    .volume = {0.3f, 0.72f, 0.68f, 3.0f}, .deep = {0.1f, 0.3f, 0.2f, 0.0f}};
+	const auto inIt = [](const Render::WaterLook &look, const glm::vec3 &eye, float thick, float moment)
+	{
+		// Turned about, with its top at a height of 2 and its corner off the origin.
+		const glm::mat4 world = glm::rotate(
+		    glm::translate(glm::mat4{1.0f}, glm::vec3{5.0f, 2.0f - thick, 0.0f} - eye), 0.4f,
+		    {0.0f, 1.0f, 0.0f});
+		return Render::PackUnderwater(
+		    look, glm::scale(world, {40.0f, thick, 30.0f}), glm::vec3{-1.0f}, glm::vec3{1.0f}, moment);
+	};
+	const Jettison::Render::GpuUnderwater water = inIt(flat, {5.0f, 0.5f, 0.0f}, 0.01f, 0.0f);
+	CHECK(water.stops.a == 1.0f);
+	CHECK(water.depth.w == doctest::Approx(1.5));
+	CHECK(glm::distance(glm::vec3{water.depth}, {0.0f, 1.0f, 0.0f}) < 1e-6f);
+	CHECK(std::exp(-3.0f * water.stops.r) == doctest::Approx(0.3));
+	CHECK(inIt(flat, {5.0f, 2.001f, 0.0f}, 0.01f, 0.0f).stops.a == 0.0f);
+	CHECK(inIt(flat, {5.0f, 1.999f, 0.0f}, 0.01f, 0.0f).stops.a == 1.0f);
+	CHECK(inIt(flat, {57.0f, 0.5f, 0.0f}, 0.01f, 0.0f).stops.a == 0.0f);
+
+	// A sheet has water all the way down, and a tank to its own bottom.
+	CHECK(inIt(flat, {5.0f, -80.0f, 0.0f}, 0.01f, 0.0f).stops.a == 1.0f);
+	CHECK(inIt(flat, {5.0f, 0.1f, 0.0f}, 1.0f, 0.0f).stops.a == 1.0f);
+	CHECK(inIt(flat, {5.0f, -0.1f, 0.0f}, 1.0f, 0.0f).stops.a == 0.0f);
+
+	// Under a crest it is in the water though over its level, and in a trough out of it though under.
+	Render::WaterLook swelling = flat;
+	swelling.swell = kSwell;
+	int crests = 0;
+	int troughs = 0;
+	for (const float moment : {0.0f, 0.13f, 0.31f, 0.47f, 0.62f, 0.8f, 0.93f})
+	{
+		CAPTURE(moment);
+		const float height = Glsl::SwellAt({0.0f, 0.0f}, 0.0f, kSwell, moment).x;
+		(height > 0.0f ? crests : troughs) += 1;
+		CHECK(inIt(swelling, {5.0f, 2.0f + height - 0.002f, 0.0f}, 0.01f, moment).stops.a == 1.0f);
+		CHECK(inIt(swelling, {5.0f, 2.0f + height + 0.002f, 0.0f}, 0.01f, moment).stops.a == 0.0f);
+		CHECK(inIt(swelling, {5.0f, 0.5f, 0.0f}, 0.01f, moment).depth.w == doctest::Approx(1.5));
+	}
+	CHECK(crests > 0);
+	CHECK(troughs > 0);
+}
+
+
 TEST_CASE("Water: a swell's rings join with no gap, and are drawn from the furthest in")
 {
 	const Render::SwellSheet sheet = Render::SwellRings();
@@ -466,6 +514,9 @@ TEST_CASE(
 	entt::registry &registry = stage.scene.Registry();
 	registry.destroy(stage.box);
 	constexpr double kFar = 2.0 * Render::kCutDistance;
+
+	// Down to a metre under the water.
+	constexpr double kUnder = 3.0;
 	Place(registry, {0.0, -2.0, 0.0}, {2.0 * kFar, 0.01, 2.0 * kFar}, "materials/lake.material.yaml");
 	Place(registry, {0.0, -4.0, 0.0}, {2.0 * kFar, 0.1, 2.0 * kFar}, "materials/bed.material.yaml");
 
@@ -481,16 +532,23 @@ TEST_CASE(
 	auto &camera = registry.get<Scene::CameraComponent>(stage.camera);
 	const Scene::CameraComponent before = camera;
 	constexpr double kStep = 1.0 / 60.0;
-	for (const char *cut : {"near", "far", "a turn in place"})
+	for (const char *cut : {"near", "far", "a turn in place", "into the water", "out of it"})
 	{
 		CAPTURE(cut);
 		camera = before;
+		const bool rises = cut == std::string_view{"out of it"};
+		if (rises)
+			camera.position.y -= kUnder;
 		stage.Frames(16);
 		const double last = stage.seconds;
 		if (cut == std::string_view{"near"})
 			camera.position.x += 3.0;
 		else if (cut == std::string_view{"far"})
 			camera.position.x += kFar;
+		else if (rises)
+			camera.position.y += kUnder;
+		else if (cut == std::string_view{"into the water"})
+			camera.position.y -= kUnder;
 		else
 			camera.rotation.y -= std::numbers::pi_v<float> / 2.0f;
 		constexpr std::size_t kFrames = 4;

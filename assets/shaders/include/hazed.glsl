@@ -1,16 +1,25 @@
-// What lies between two places of the frame (docs/rendering.md, "Haze"): the scene's haze, before the air of
-// the bodies. All that is seen through it asks here: the pass over the opaque surfaces (haze.frag), each
-// transparent draw and particle for the way to itself, and a reflection's ray for its own. Needs frame.glsl.
+// What lies between two places of the frame (docs/rendering.md, "Haze"): the scene's haze, before the air of the bodies,
+// and before both the water the camera is in. All that is seen through it asks here: the pass over the opaque surfaces
+// (haze.frag), each transparent draw and particle for the way to itself, and a reflection's ray for its own. Needs
+// frame.glsl.
 
 #ifndef JETTISON_HAZED_GLSL
 #define JETTISON_HAZED_GLSL
 
+#include "environment_irradiance.glsl"
 #include "fits.glsl"
 #include "shafts.glsl"
 #include "shafts_light.glsl"
 
+// Whether the camera may be in water: never, for a program that draws only what is seen from over it.
+#ifdef FROM_OVER_WATER
+const bool kWater = false;
+#else
+const bool kWater = (kFitsLights & kFitsWater) != 0u;
+#endif
+
 // Whether there is any: what a program does for it, it does under this, to cost nothing where there is none.
-const bool kHazed = (kFitsLights & (kFitsHaze | kFitsAir | kFitsFogs)) != 0u;
+const bool kHazed = (kFitsLights & (kFitsHaze | kFitsAir | kFitsFogs)) != 0u || kWater;
 const bool kFogs = (kFitsLights & kFitsFogs) != 0u;
 const bool kSceneHaze = (kFitsLights & (kFitsHaze | kFitsFogs)) != 0u;
 
@@ -210,11 +219,30 @@ Veil SceneHazeAlong(vec3 from, vec3 way, float distance)
 	return kFogs ? AmongFogs(haze, eye ? frame.fogCount.x : frame.fogCount.y, from, way, distance) : haze;
 }
 
+// The water the camera is in, along the part of a way that lies in it, by the open sky's light and the sun's; and the way
+// from there on, which is all of it for a camera that is in none.
+// shortcut: nothing shades it, so a lake in a cave is lit as one outside; by the grid of light shafts once water has them.
+Veil VeilOfWater(inout vec3 from, vec3 way, inout float distance)
+{
+	if (!kWater || frame.underwater.stops.a == 0.0)
+		return Veil(vec3(0.0), vec3(1.0));
+	vec3 up = frame.underwater.depth.xyz;
+	float sunHeight = max(dot(up, frame.sunDirection.xyz), 0.0) * frame.sunDirection.w;
+	vec3 light = frame.sunColorLux.rgb * (frame.sunColorLux.a * sunHeight / kPi) +
+	             textureLod(environmentIrradiance, up, 0.0).rgb * kNitsPerWhite;
+	float inWater = WayInWater(frame.underwater, from, way, distance);
+	Veil veil = WaterVeil(frame.underwater, from, way, inWater, light);
+	from += way * inWater;
+	distance -= inWater;
+	return veil;
+}
+
 // Along a way of so many metres, from a place in render space. What it leads to is of the draw with that object
 // ID, over which the program of a body's own surface may have laid its air already (planet.frag).
 Veil VeilAlong(vec3 from, vec3 way, float distance, float object)
 {
 	Veil veil = Veil(vec3(0.0), vec3(1.0));
+	Veil water = VeilOfWater(from, way, distance);
 	if ((kFitsLights & kFitsAir) != 0u && frame.haze.air.x != 0.0)
 		for (uint index = 0u; index < frame.counts.w; ++index)
 		{
@@ -229,7 +257,7 @@ Veil VeilAlong(vec3 from, vec3 way, float distance, float object)
 		}
 	if (kSceneHaze)
 		veil = VeilBefore(SceneHazeAlong(from, way, distance), veil);
-	return veil;
+	return kWater ? VeilBefore(water, veil) : veil;
 }
 
 // The way from the camera to a place.
@@ -242,9 +270,12 @@ Veil VeilTo(vec3 place)
 // A way that meets nothing, whose sky has the bodies' air in it.
 Veil VeilOfSky(vec3 from, vec3 way)
 {
+	float distance = kHazeFarthest;
+	Veil water = VeilOfWater(from, way, distance);
 	if (!kSceneHaze)
-		return Veil(vec3(0.0), vec3(1.0));
-	return SceneHazeAlong(from, way, kHazeFarthest);
+		return water;
+	Veil veil = SceneHazeAlong(from, way, distance);
+	return kWater ? VeilBefore(water, veil) : veil;
 }
 
 // Light in nits seen through a veil.

@@ -1139,6 +1139,9 @@ class Renderer : private GradeTables
 	// many.
 	void PlanFogs(FrameUBO &constants, const entt::registry &registry, const CameraView &camera) const;
 
+	// The water the camera is in, if it is in any, which is a haze to it.
+	void PlanUnderwater(FrameUBO &constants, const std::vector<SceneDrawCommand> &draws);
+
 	void RecordHaze(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	// RendererShafts.cpp: whether the scene has a haze or a fog to light, and the player has it lit;

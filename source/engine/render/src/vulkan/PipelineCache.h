@@ -60,7 +60,8 @@ inline constexpr std::uint32_t kMirrorsConstant = 3;
 // (PipelineCache::FitLights): constant_id 5, a uint (fits.glsl's kFitsLights), with a bit for
 // lights with a shape or a picture, one for probes, one for decals, one for the scene's haze, one
 // for a body's air over what stands in it, one for the haze's grid of light, one for fog placed by
-// hand, one for panes that tint a light's rays and one for such panes that read a texture for it.
+// hand, one for panes that tint a light's rays, one for such panes that read a texture for it and one
+// for water a camera may be in.
 inline constexpr std::uint32_t kFitsLightsConstant = 5;
 inline constexpr std::uint32_t kFitsShapes = 1u << 0u;
 inline constexpr std::uint32_t kFitsProbes = 1u << 1u;
@@ -72,6 +73,7 @@ inline constexpr std::uint32_t kFitsHazeBox = 1u << 6u;
 inline constexpr std::uint32_t kFitsFogs = 1u << 7u;
 inline constexpr std::uint32_t kFitsPanes = 1u << 8u;
 inline constexpr std::uint32_t kFitsPanePictures = 1u << 9u;
+inline constexpr std::uint32_t kFitsWater = 1u << 10u;
 
 // The specialisation constant a fragment stage reads what it may take of its vertices from:
 // constant_id 4, a uint (vertex_reads.glsl's kVertexReads).

@@ -1,6 +1,7 @@
 #include "vulkan/Renderer.h"
 
 #include "vulkan/MaterialCache.h"
+#include "vulkan/Model.h"
 
 #include <algorithm>
 #include <ranges>
@@ -20,6 +21,7 @@ void Renderer::PlanHaze(
 {
 	m_pView->frameHaze = false;
 	m_pView->frameAir = false;
+	m_pView->frameUnderwater = false;
 
 	// A view that shows something else of a surface than its light has none.
 	if (m_debugView != DebugView::Shaded && m_debugView != DebugView::Linear)
@@ -34,7 +36,8 @@ void Renderer::PlanHaze(
 		m_pView->frameHaze = haze.density > 0.0f;
 	}
 	PlanFogs(constants, registry, camera);
-	m_pView->frameHaze = m_pView->frameHaze || constants.fogCount.y != 0;
+	PlanUnderwater(constants, draws);
+	m_pView->frameHaze = m_pView->frameHaze || constants.fogCount.y != 0 || m_pView->frameUnderwater;
 
 	// What the bodies' air scatters is the sun's. The still things the GPU chooses and the particles
 	// are not looked at, which are too small to see from outside the air they are in.
@@ -106,6 +109,27 @@ void Renderer::PlanFogs(
 		constants.fogCount.x += one.unseen ? 0u : 1u;
 	}
 	constants.fogCount.y = static_cast<std::uint32_t>(placed.size());
+}
+
+
+void Renderer::PlanUnderwater(FrameUBO &constants, const std::vector<SceneDrawCommand> &draws)
+{
+	if (!m_pMaterials->HasWater())
+		return;
+	for (std::size_t draw = 0; draw < draws.size(); ++draw)
+	{
+		const MaterialBinding *pMaterial = m_pView->drawMaterials[draw];
+		if (pMaterial == nullptr || !pMaterial->waves)
+			continue;
+		const Model &model = *draws[draw].model;
+		const GpuUnderwater water = PackUnderwater(
+		    pMaterial->water, draws[draw].renderTransform, model.m_bounds.center - model.m_halfSize,
+		    model.m_bounds.center + model.m_halfSize, constants.wind.way.w);
+		if (water.stops.a == 0.0f)
+			continue;
+		constants.underwater = water;
+		m_pView->frameUnderwater = true;
+	}
 }
 
 
