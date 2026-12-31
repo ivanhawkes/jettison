@@ -1,0 +1,190 @@
+#include <doctest/doctest.h>
+
+#include <array>
+#include <string>
+#include <vector>
+
+#include <glm/ext/matrix_transform.hpp>
+#include <glm/glm.hpp>
+
+#include "Stage.h"
+
+using namespace Jettison;
+using namespace Jettison::Render;
+
+namespace
+{
+// Where a camera is put, and how far it is turned from looking along -Z, in degrees.
+struct View
+{
+	glm::dvec3 place{0.0};
+	float turn{0.0f};
+};
+
+
+struct Cut
+{
+	const char *pName;
+	View to;
+};
+
+
+// Two rooms with a wall between: one by a lamp, and one with no roof, by the sun. What keeps something
+// from frame to frame has something to keep in each: soft shadows of both, a floor whose reflections
+// are rough, bars a pixel wide, and in a haze the shafts.
+class RoomsStage : public Stage
+{
+  public:
+	static constexpr double kApart = 12.0;
+	static constexpr View kLampRoom{{0.0, 1.6, 2.5}, 0.0f};
+	static constexpr View kSunRoom{{kApart, 1.6, 2.5}, 0.0f};
+
+	static RendererOptions Options()
+	{
+		RendererOptions options;
+		options.windowWidth = 480;
+		options.windowHeight = 270;
+		options.paths = {
+		    .rayShadows = true,
+		    .rayOcclusion = true,
+		    .rayReflections = true,
+		    .softShadows = true,
+		    .glossyReflections = GlossyReflections::On};
+		return options;
+	}
+
+	RoomsStage() : Stage{Options(), kLoaded}
+	{
+		if (!pRenderer)
+			return;
+		if (!pRenderer->Paths().glossyReflections.enabled || !pRenderer->Paths().softShadows.enabled)
+		{
+			MESSAGE("Not run: no soft shadows and glossy reflections by rays here");
+			pRenderer.reset();
+			return;
+		}
+		entt::registry &registry = scene.Registry();
+		registry.destroy(box);
+		const std::string floor = Material("floor", "0.6, 0.6, 0.6", 0.35f, 1);
+		const std::string grey = Material("grey", "0.5, 0.5, 0.5", 0.9f);
+		const std::string red = Material("red", "0.6, 0.1, 0.08", 0.9f);
+		const std::string white = Material("white", "0.8, 0.8, 0.8", 0.9f);
+		Put("base/materials/glow.material.yaml", "version: 1\nprogram: unlit\nparameters:\n"
+		                                         "  - {name: color, value: [0.3, 0.7, 1, 900]}\n");
+		for (const double x : {0.0, kApart})
+		{
+			const std::string &wall = x == 0.0 ? grey : red;
+			Box({x, -0.1, 0.0}, {4.0, 0.1, 4.0}, floor);
+			for (const double side : {-1.0, 1.0})
+			{
+				Box({x + 4.1 * side, 1.5, 0.0}, {0.1, 1.5, 4.2}, wall);
+				Box({x, 1.5, 4.1 * side}, {4.0, 1.5, 0.1}, wall);
+			}
+			Box({x - 1.2, 0.5, -1.0}, {0.4, 0.5, 0.4}, white);
+			Box({x + 1.3, 0.9, -1.8}, {0.3, 0.9, 0.3}, white);
+			Box({x - 0.1, 1.2, -3.9}, {0.8, 0.5, 0.05}, "materials/glow.material.yaml");
+			Box({x + 3.9, 1.2, -0.5}, {0.05, 0.6, 1.0}, "materials/glow.material.yaml");
+			for (int bar = 0; bar < 12; ++bar)
+				Box({x - 0.55 + 0.1 * bar, 1.0, -0.4}, {0.002, 1.0, 0.002}, white);
+		}
+		Box({0.0, 3.1, 0.0}, {4.2, 0.1, 4.2}, grey);
+
+		const entt::entity lamp = registry.create();
+		auto &light = registry.emplace<Scene::LightComponent>(lamp);
+		light.lumens = 150'000.0f;
+		light.range = 15.0f;
+		light.castsShadows = true;
+		light.size = 0.3f;
+		registry.emplace<Scene::WorldTransformComponent>(lamp).matrix = At({-0.8, 2.3, 1.2});
+		const entt::entity sun = registry.create();
+		registry.emplace<Scene::SunComponent>(sun).lux = 6'000.0f;
+		constexpr double kSunDistance = 1.0e11;
+		registry.emplace<Scene::PlacementComponent>(
+		    sun, Scene::PlacementComponent{.radius = 0.02 * kSunDistance});
+		registry.emplace<Scene::WorldTransformComponent>(sun).matrix =
+		    At(glm::normalize(glm::dvec3{-0.4, 1.0, 0.5}) * kSunDistance);
+		Look(kLampRoom);
+	}
+
+	void Look(const View &view)
+	{
+		auto &seen = scene.Registry().get<Scene::CameraComponent>(camera);
+		seen.position = view.place;
+		seen.rotation = {0.0f, 0.0f, glm::radians(view.turn)};
+		seen.verticalFovDegrees = 60.0f;
+	}
+
+	static glm::dmat4 At(const glm::dvec3 &place)
+	{
+		return glm::translate(glm::dmat4{1.0}, place);
+	}
+
+  private:
+	std::string Material(
+	    const std::string &name, const std::string &color, float roughness, int metallic = 0)
+	{
+		std::string path = "materials/" + name + ".material.yaml";
+		Put("base/" + path, "version: 1\nprogram: mesh\nparameters:\n  - {name: baseColor, value: [" +
+		                        color + ", 1]}\n  - {name: metallicRoughness, value: [" +
+		                        std::to_string(metallic) + ", " + std::to_string(roughness) +
+		                        ", 0, 0]}\n");
+		return path;
+	}
+
+	void Box(const glm::dvec3 &centre, const glm::dvec3 &half, const std::string &material)
+	{
+		entt::registry &registry = scene.Registry();
+		const entt::entity entity = registry.create();
+		auto &mesh = registry.emplace<Scene::MeshComponent>(entity);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material = material;
+		registry.emplace<Scene::WorldTransformComponent>(entity).matrix = glm::scale(At(centre), half);
+	}
+};
+} // namespace
+
+
+TEST_CASE("Cuts: a shot's first frames are near what it settles to")
+{
+	RoomsStage stage;
+	if (!stage.pRenderer)
+		return;
+	constexpr glm::dvec3 kAside{1.5, 1.6, 2.5};
+	std::vector<Cut> cuts{
+	    {"to the other room", RoomsStage::kSunRoom},
+	    {"back to where it was a second ago", RoomsStage::kLampRoom},
+	    {"a step and a half aside", {kAside}},
+	};
+	SUBCASE("in clear air")
+	{
+		cuts.push_back({"a turn on the spot", {kAside, 65.0f}});
+		cuts.push_back({"a turn too small for a cut", {kAside, 30.0f}});
+	}
+	SUBCASE("in a haze with shafts of light")
+	{
+		entt::registry &registry = stage.scene.Registry();
+		const entt::entity haze = registry.create();
+		registry.emplace<Scene::HazeComponent>(
+		    haze, Scene::HazeComponent{
+		              .color = {20.0f, 22.0f, 25.0f}, .density = 0.06f, .albedo = glm::vec3{0.8f}});
+		registry.emplace<Scene::WorldTransformComponent>(haze);
+		stage.pRenderer->SetLightShafts(LightShafts::On);
+	}
+	stage.Frames(Stage::kSettled);
+
+	// What one frame's samples leave to settle, and a quarter more.
+	constexpr std::array<FromSettled, Stage::kAfterCut.size()> kMost{
+	    {{2.1, 4100}, {1.75, 2800}, {0.95, 520}, {0.58, 190}}};
+	for (const Cut &cut : cuts)
+	{
+		CAPTURE(std::string{cut.pName});
+		stage.Look(cut.to);
+		const std::array<FromSettled, Stage::kAfterCut.size()> after = stage.AfterCut();
+		for (std::size_t shot = 0; shot < after.size(); ++shot)
+		{
+			CAPTURE(Stage::kAfterCut[shot]);
+			CHECK(after[shot].mean <= kMost[shot].mean);
+			CHECK(after[shot].wrong <= kMost[shot].wrong);
+		}
+	}
+}

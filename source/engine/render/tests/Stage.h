@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -40,6 +41,17 @@ inline RendererOptions StageOptions()
 	options.windowHeight = 360;
 	return options;
 }
+
+
+// How far a frame is from what its view settles to: in levels of 255 over the whole picture, and how
+// many pixels are more than kWrong off, which an eye sees as something left there.
+struct FromSettled
+{
+	static constexpr double kWrong = 24.0;
+
+	double mean{0.0};
+	int wrong{0};
+};
 
 
 // A box a camera looks at squarely, offscreen, on the device the suite's
@@ -123,6 +135,50 @@ class Stage : public Test::Scratch
 		Frames(1, step);
 		pRenderer->Finish();
 		return DecodeImageTopLevel(Core::ReadFile(path), false, "shot.png");
+	}
+
+	// The first, second, fourth and eighth frame of a shot, once a case has put the camera where it is
+	// cut to. It is left settled, for the next cut to be from there.
+	static constexpr std::array<int, 4> kAfterCut{1, 2, 4, 8};
+	std::array<FromSettled, kAfterCut.size()> AfterCut()
+	{
+		std::array<TextureData, kAfterCut.size()> shots;
+		int drawn = 0;
+		for (std::size_t shot = 0; shot < shots.size(); ++shot)
+		{
+			Frames(kAfterCut[shot] - drawn - 1);
+			shots[shot] = Shot();
+			drawn = kAfterCut[shot];
+		}
+		constexpr int kMeant = 4;
+		Frames(kSettled - kAfterCut.back() - kMeant);
+
+		// The noise that is always there is no fault of a cut.
+		std::vector<double> settled(shots.front().bytes.size());
+		for (int frame = 0; frame < kMeant; ++frame)
+		{
+			const TextureData shot = Shot();
+			for (std::size_t at = 0; at < settled.size(); ++at)
+				settled[at] += std::to_integer<int>(shot.bytes[at]) / static_cast<double>(kMeant);
+		}
+		std::array<FromSettled, kAfterCut.size()> off;
+		for (std::size_t shot = 0; shot < shots.size(); ++shot)
+		{
+			for (std::size_t pixel = 0; pixel < settled.size(); pixel += 4)
+			{
+				double most = 0.0;
+				for (std::size_t at = pixel; at < pixel + 3; ++at)
+				{
+					const double by =
+					    std::abs(std::to_integer<int>(shots[shot].bytes[at]) - settled[at]);
+					off[shot].mean += by;
+					most = std::max(most, by);
+				}
+				off[shot].wrong += most > FromSettled::kWrong ? 1 : 0;
+			}
+			off[shot].mean /= static_cast<double>(settled.size() / 4 * 3);
+		}
+		return off;
 	}
 
 	Vfs::FileSystem files;

@@ -594,6 +594,10 @@ is `render/Temporal.h`.
 Everything that keeps something from one frame to the next, and what it does at [a cut](#what-a-cut-is) (J220, 2026-12-31). A feature that keeps something says so here. *Measured* is by the cuts of
 [J220](kanban/02-in-progress/rendering/p2-ft-j220-what-goes-over-a-cut.md), or by a test; *read* is by the code alone.
 
+**Held.** `render.cuts` cuts between two small rooms, a lamp's and the sun's, that have something for each history to keep: soft shadows of both, rough reflections, bars a pixel wide, shafts in a haze. It cuts to the other room and back, a step and a half
+aside, by a turn on the spot, and turns too little for a cut. The first, second, fourth and eighth frames are measured against what the view settles to (`Stage::AfterCut`), over the whole picture and by the pixels that are far off, each with a bound.
+A feature with a history adds what shows it to those rooms, or measures its own scene by the same.
+
 | What is kept | At a cut | Is that right | Known by |
 | --- | --- | --- | --- |
 | Temporal anti-aliasing: the last frame, its depths | Dropped | Yes; the edges are of one frame's samples, and settle in some eight | Measured (J219) |
@@ -601,7 +605,7 @@ Everything that keeps something from one frame to the next, and what it does at 
 | Glossy reflections, and the noise their tiles have | The light afresh, and a tile's noise with it | Yes; it is the last to settle, a third of what is left at the eighth frame | Measured |
 | Sharp reflections, hard shadows, occlusion, by rays or samples | Nothing is kept | Yes | Read |
 | What water mirrors, and the probes' light at half size | Nothing is kept: made of this frame | Yes | Read |
-| Light shafts and fog, by cells | Kept, by where each cell stands in the world | Yes, held to this frame's samples; a cell out of the last view begins again | Read: no cut measured has a haze |
+| Light shafts and fog, by cells | Kept, by where each cell stands in the world | Yes, held to this frame's samples; a cell out of the last view begins again | Measured: no worse than the same rooms in clear air |
 | Probes in a room | Kept: they are of the room and not of the view | Yes; a room not filled yet takes 0.8 s, one whose light changed while it was out of the rays' range follows after | Measured at rest; read for the rest |
 | The last depth pyramid | Kept, to choose which pass draws what | Yes: what it hides is asked again of this frame's | Measured, the same to the byte |
 | Motion blur | Left out for the frame | Yes | Read, and a test |

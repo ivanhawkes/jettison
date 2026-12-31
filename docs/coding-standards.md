@@ -376,6 +376,9 @@ hold.
   other than the test's own thread gave (the kernel's, a frame's as told); nothing is judged by when a thread woke, and
   what is waited for has a limit that only a hang reaches. How fast or how late something is, is a
   [benchmark's](build-and-gates.md#benchmark), a case that is skipped and run by hand, with its figure in the docs.
+- What keeps something from one frame to the next says what it does at a cut, in
+  [the table of them](rendering-effects.md#what-goes-over-a-cut), and is in the scene of `CutTests.cpp`, whose first
+  frames after a cut are held to a bound.
 - GPU paths are covered by the headless [smoke test](glossary.md#smoke-test), judged on
   validation-layer output as well as exit status ([build and gates](build-and-gates.md)). An
   optional path is covered both on and forced off ([GPU code](#gpu-code)).

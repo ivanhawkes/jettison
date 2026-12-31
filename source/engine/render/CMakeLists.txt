@@ -177,6 +177,7 @@ jettison_add_module(render
 		tests/ColourGradeTests.cpp
 		tests/ConstantTableTests.cpp
 		tests/CopyBufferTests.cpp
+		tests/CutTests.cpp
 		tests/CullingTests.cpp
 		tests/DecalTests.cpp
 		tests/DeformTests.cpp
@@ -245,6 +246,7 @@ jettison_add_module(render
 		soft_shadows "Soft shadows*"
 		temporal "Temporal:*"
 		exposure "Exposure:*"
+		cuts "Cuts:*"
 	PUBLIC_LIBRARIES
 		glm
 		EnTT::EnTT

@@ -19,8 +19,8 @@ A cut changes the whole picture at once, and whatever keeps something from the f
 ## In this order
 
 1. **Inspect** (done): [the table of what is kept](../../../rendering-effects.md#what-goes-over-a-cut), and what each does at a cut.
-2. **Instrument** (first numbers below, by a script): the same in the render suite, on lavapipe.
-3. **Hold it:** a test over a few cuts, a bound for each of the frames, and a rule that a feature with a history says what it does at a cut and is in that test.
+2. **Instrument** (done): the same in the render suite, on lavapipe, by `Stage::AfterCut` (first numbers below, by a script).
+3. **Hold it** (done): `render.cuts`, [a bound for each of the frames](#held), and [the rule](../../../coding-standards.md#testing) that a feature with a history says what it does at a cut and is in that test.
 4. **Mend what it finds,** worst first, each its own commit. What costs much or changes a look goes to the user first, with a film.
 
 ## The first numbers
@@ -60,6 +60,29 @@ As in play, by screenshots, the exposure held on the ground, against four frames
 
 - **The rise at the fourth frame** in the rooms is a measure's own: a run of fixed steps holds its clock while it reads, and a frame with the clock held has no history. Play does not hold it.
 - **Not measured well:** a cut back to grass on the ground, which the wind moves by 2.6 levels however long it has stood.
+
+## Held
+
+Mean levels of 255 off, and the pixels of 129,600 more than 24 off, at the 1st, 2nd, 4th and 8th frame of `render.cuts` (lavapipe, 480 x 270):
+
+| Cut | 1st | 2nd | 4th | 8th |
+| --- | --- | --- | --- | --- |
+| **Bound** | 2.1, 4100 | 1.75, 2800 | 0.95, 520 | 0.58, 190 |
+| To the other room | 1.57, 3270 | 1.24, 2188 | 0.72, 396 | 0.41, 129 |
+| Back to where it was a second ago | 1.68, 2210 | 1.38, 1821 | 0.76, 138 | 0.44, 101 |
+| A step and a half aside | 1.51, 1742 | 1.05, 1105 | 0.67, 186 | 0.38, 32 |
+| A turn on the spot, 65 degrees | 1.49, 1841 | 0.89, 789 | 0.56, 184 | 0.37, 20 |
+| A turn of 35 degrees, no cut | 1.10, 964 | 0.82, 526 | 0.66, 395 | 0.41, 30 |
+| The first three in a haze, the worst | 1.17, 1487 | 0.97, 1313 | 0.55, 47 | 0.35, 34 |
+
+Each history was broken on purpose, to be read where it was on the screen whatever stood there:
+
+| Broken | Seen by |
+| --- | --- |
+| Temporal anti-aliasing's, kept over a cut (as before J219) | 7 of 64 checks; 1,276 pixels at the 4th frame of the step aside |
+| Glossy reflections' | 19 of 64 |
+| Light shafts' | 18 of 64; 23.5 levels at the 1st frame |
+| Soft shadows' | none, and rightly: the picture is the same, for what each tile's rays say of a change drops the history too. With that broken as well, 60 of 64 |
 
 ## Worst first
 
