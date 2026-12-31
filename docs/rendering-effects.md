@@ -147,11 +147,11 @@ plan of the pass list (`Renderer::CreatePassList`), with three passes the first 
 2. **`opaque-copy`** (transfer) copies the colour into an image of the frame's size with a
    mip chain down to one texel, each level filtered from the one above. Where [water](rendering.md#water) is all that refracts it copies
    no more than the rectangle water is in (`ScreenBounds` of its mesh's box) and 64 pixels about it, and makes no smaller levels, which water does not read.
-3. **`laid-rays`** (graphics) traces at half size what [water](rendering.md#water) mirrors, where there is any and it is by rays.
+3. **`laid-rays`** (graphics) traces at half size what [water](rendering.md#water) mirrors, where there is any and it is by rays, and **`laid-across`** and **`laid-down`** (graphics) take its mean, in the same rectangle.
 4. **`transparent`** loads what `opaque` left and draws the transparent draws, refractive or
    not, then the debug lines.
 
-A frame without a refractive draw runs the plan without the three, recording the opaque pass as
+A frame without a refractive draw runs the plan without all but the first of these, recording the opaque pass as
 before, so it costs no GPU time, and a pass left out of a plan keeps its place in it with no barriers
 (`PassList::Compile`). The copy's image, 8 bytes a texel and its mips (21.1 MiB at 1920 × 1080,
 84.4 MiB at 3840 × 2160), is made by the first frame with a refractive draw (`EnsureOpaqueCopy`),

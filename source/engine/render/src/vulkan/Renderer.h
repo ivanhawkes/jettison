@@ -1053,6 +1053,10 @@ class Renderer : private GradeTables
 	// that the frame has no other use for until it is drawn, bloom's and depth of field's.
 	void RecordLaidRays(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
+	// Their mean about each pixel, by a pass across, into the lens's circles and the sweeps, which are
+	// as free, and one down, back where they were.
+	void RecordLaidTent(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool down) const;
+
 	// The transparent batches' meshes, furthest first, each by the pipeline of its material's named,
 	// and none of one that has it empty.
 	void RecordOverlaid(VkCommandBuffer commandBuffer, PipelineRef MaterialBinding::*pipeline) const;
@@ -1246,6 +1250,7 @@ class Renderer : private GradeTables
 	{
 		VkImageView target{VK_NULL_HANDLE};
 		VkImageView secondTarget{VK_NULL_HANDLE};
+		VkOffset2D offset{0, 0};
 		VkExtent2D extent{0, 0};
 		VkPipeline pipeline{VK_NULL_HANDLE};
 		PostSet set{kPostSsao};
@@ -1544,6 +1549,7 @@ class Renderer : private GradeTables
 	PipelineRef m_glossyBlurPipeline;
 	PipelineRef m_glossyBlurBetweenPipeline;
 	PipelineRef m_hazePipeline;
+	PipelineRef m_laidTentPipeline;
 	PipelineRef m_temporalDepthsPipeline;
 	PipelineRef m_exposurePipeline;
 	PipelineRef m_meterPipeline;
@@ -1882,6 +1888,8 @@ class Renderer : private GradeTables
 	uint32_t m_opaquePass{0};
 	uint32_t m_opaqueCopyPass{0};
 	uint32_t m_laidRaysPass{0};
+	uint32_t m_laidAcrossPass{0};
+	uint32_t m_laidDownPass{0};
 	uint32_t m_transparentPass{0};
 	uint32_t m_softTransparentPass{0};
 	uint32_t m_ssaoPass{0};

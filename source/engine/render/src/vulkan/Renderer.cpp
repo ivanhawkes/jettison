@@ -1453,6 +1453,18 @@ void Renderer::CreatePassList()
 	laidRaysUses.push_back({m_bloomResources[0], Usage::ColorAttachment});
 	laidRaysUses.push_back({m_depthOfFieldResource, Usage::ColorAttachment});
 	m_laidRaysPass = m_passes.AddPass("laid-rays", PassKind::Graphics, std::move(laidRaysUses));
+	m_laidAcrossPass = m_passes.AddPass(
+	    "laid-across", PassKind::Graphics,
+	    {{m_bloomResources[0], Usage::SampledFragment},
+	     {m_depthOfFieldResource, Usage::SampledFragment},
+	     {m_lensCirclesResource, Usage::ColorAttachment},
+	     {m_sweepsResource, Usage::ColorAttachment}});
+	m_laidDownPass = m_passes.AddPass(
+	    "laid-down", PassKind::Graphics,
+	    {{m_lensCirclesResource, Usage::SampledFragment},
+	     {m_sweepsResource, Usage::SampledFragment},
+	     {m_bloomResources[0], Usage::ColorAttachment},
+	     {m_depthOfFieldResource, Usage::ColorAttachment}});
 	transparentUses.push_back({m_bloomResources[0], Usage::SampledFragment});
 	transparentUses.push_back({m_depthOfFieldResource, Usage::SampledFragment});
 	transparentUses.push_back({m_opaqueCopyResource, Usage::SampledFragment});
@@ -1709,9 +1721,11 @@ void Renderer::CreatePassList()
 			};
 			return Plans{
 			    plan(
-			        {m_hazePass, m_shaftsPass, m_opaqueCopyPass, m_laidRaysPass, m_softTransparentPass,
+			        {m_hazePass, m_shaftsPass, m_opaqueCopyPass, m_laidRaysPass, m_laidAcrossPass,
+			         m_laidDownPass, m_softTransparentPass, m_transparentPass}),
+			    plan(
+			        {m_opaqueCopyPass, m_laidRaysPass, m_laidAcrossPass, m_laidDownPass,
 			         m_transparentPass}),
-			    plan({m_opaqueCopyPass, m_laidRaysPass, m_transparentPass}),
 			    plan({m_softTransparentPass})};
 		};
 		return std::array{plans({m_landingParticlePass, m_debrisPrepassPass}), plans({m_particlePass})};
@@ -1727,9 +1741,10 @@ void Renderer::CreatePassList()
 	{ return m_passes.Compile(std::vector<std::uint32_t>{without}, m_sharedPasses); };
 	m_viewPlans = {
 	    viewPlan(
-	        {m_hazePass, m_shaftsPass, m_opaqueCopyPass, m_laidRaysPass, m_softTransparentPass,
-	         m_transparentPass}),
-	    viewPlan({m_opaqueCopyPass, m_laidRaysPass, m_transparentPass}),
+	        {m_hazePass, m_shaftsPass, m_opaqueCopyPass, m_laidRaysPass, m_laidAcrossPass,
+	         m_laidDownPass, m_softTransparentPass, m_transparentPass}),
+	    viewPlan(
+	        {m_opaqueCopyPass, m_laidRaysPass, m_laidAcrossPass, m_laidDownPass, m_transparentPass}),
 	    viewPlan({m_softTransparentPass})};
 	if (!rays)
 	{
@@ -2550,6 +2565,10 @@ void Renderer::WritePostSets()
 		}
 		reads.push_back({kPostHaze, 0, m_pView->targets.depthCopySampleView, false});
 		reads.push_back({kPostHaze, 1, m_pView->targets.objectIds.view, false});
+		reads.push_back({kPostLaidAcross, 0, m_pView->targets.bloom[0].view, true});
+		reads.push_back({kPostLaidAcross, 1, m_pView->targets.depthOfField.view, true});
+		reads.push_back({kPostLaidDown, 0, m_pView->targets.lensCircles.view, true});
+		reads.push_back({kPostLaidDown, 1, m_pView->targets.sweeps.view, true});
 		reads.push_back({kPostTemporal, 0, m_pView->targets.sceneColourView, false});
 		reads.push_back({kPostTemporal, 1, m_pView->targets.depthSampleView, false});
 		reads.push_back({kPostTemporal, 2, m_pView->targets.motion.view, false});
@@ -2962,6 +2981,10 @@ void Renderer::CreatePipelines()
 	RenderState haze = post;
 	haze.blend = BlendMode::Transmissive;
 	m_hazePipeline = m_pPipelines->Ask({"haze", haze, m_postLayout});
+	RenderState laid = post;
+	laid.secondColorFormat = kHdrFormat;
+	static_assert(kMotionFormat == kHdrFormat);
+	m_laidTentPipeline = m_pPipelines->Ask({"laid_tent", laid, m_postLayout});
 	m_temporalPipeline = m_pPipelines->Ask({"temporal", post, m_postLayout});
 	m_bloomDownPipeline = m_pPipelines->Ask({"bloom_down", post, m_postLayout});
 
@@ -6956,6 +6979,8 @@ void Renderer::RecordPasses(
 			RecordOpaqueCopy(commandBuffer);
 		else if (planned.pass == m_laidRaysPass)
 			RecordLaidRays(viewFrame, commandBuffer);
+		else if (planned.pass == m_laidAcrossPass || planned.pass == m_laidDownPass)
+			RecordLaidTent(viewFrame, commandBuffer, planned.pass == m_laidDownPass);
 		else if (
 		    (planned.pass == m_transparentPass && m_pView->frameRefraction) ||
 		    (planned.pass == m_softTransparentPass && m_pView->frameSoft && !m_pView->frameRefraction))
@@ -7538,6 +7563,29 @@ void Renderer::RecordLaidRays(const ViewFrame &frame, VkCommandBuffer commandBuf
 	BindRays(commandBuffer);
 	RecordOverlaid(commandBuffer, &MaterialBinding::tracedPipeline);
 	vkCmdEndRendering(commandBuffer);
+}
+
+
+void Renderer::RecordLaidTent(const ViewFrame &frame, VkCommandBuffer commandBuffer, bool down) const
+{
+	// Where the refractive draws may be, and beside it (kCopiedBeside) by more than the tent reaches.
+	const VkExtent2D whole = m_pView->targets.bloomExtents[0];
+	const glm::ivec2 most{static_cast<int>(whole.width), static_cast<int>(whole.height)};
+	const glm::ivec4 &area = m_pView->opaqueCopyArea;
+	const glm::ivec2 least = glm::ivec2{area} / 2;
+	const glm::ivec2 size = glm::min((glm::ivec2{area.z, area.w} + 1) / 2, most) - least;
+	if (!m_pView->frameLaidRays || !m_pView->frameRayShadows || size.x <= 0 || size.y <= 0)
+		return;
+	const Targets &targets = m_pView->targets;
+	FullscreenPass pass;
+	pass.target = down ? targets.bloom[0].view : targets.lensCircles.view;
+	pass.secondTarget = down ? targets.depthOfField.view : targets.sweeps.view;
+	pass.offset = {least.x, least.y};
+	pass.extent = {static_cast<std::uint32_t>(size.x), static_cast<std::uint32_t>(size.y)};
+	pass.pipeline = m_laidTentPipeline;
+	pass.set = down ? kPostLaidDown : kPostLaidAcross;
+	(down ? pass.first.y : pass.first.x) = 1.0f / static_cast<float>(down ? most.y : most.x);
+	RecordFullscreen(frame, commandBuffer, pass);
 }
 
 
@@ -8366,7 +8414,7 @@ void Renderer::RecordFullscreen(
 
 	VkRenderingInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-	rendering.renderArea = {{0, 0}, pass.extent};
+	rendering.renderArea = {pass.offset, pass.extent};
 	rendering.layerCount = 1;
 	rendering.colorAttachmentCount = pass.secondTarget != VK_NULL_HANDLE ? 2u : 1u;
 	rendering.pColorAttachments = colors.data();
@@ -8375,9 +8423,13 @@ void Renderer::RecordFullscreen(
 
 	vkCmdBeginRendering(commandBuffer, &rendering);
 	const VkViewport viewport{
-	    0.0f, 0.0f, static_cast<float>(pass.extent.width), static_cast<float>(pass.extent.height),
-	    0.0f, 1.0f};
-	const VkRect2D scissor{{0, 0}, pass.extent};
+	    static_cast<float>(pass.offset.x),
+	    static_cast<float>(pass.offset.y),
+	    static_cast<float>(pass.extent.width),
+	    static_cast<float>(pass.extent.height),
+	    0.0f,
+	    1.0f};
+	const VkRect2D scissor{pass.offset, pass.extent};
 	vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 	vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline);

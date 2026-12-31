@@ -34,22 +34,24 @@ costs is in [rendering](../../../rendering.md#water).
 and spacing 2, now the ground sample's; its breeze is 0.3, as the 0.6 they saw looked like mist. The lozenges they had seen again at a low sun are 5% weaker by our number, taken on water alone, 0.176 for 0.185. If they are seen again,
 spacing 1.5 is the one to try: 0.164 (`waves` 2.4 for 3.2 in `lake.material.yaml`).
 
+**Far water as bright as it is** (2026-12-31): it mirrors by the plain Fresnel term, the user's choice from films: "after is better than before". The shimmer grew with it, should it come up again: at a low sun, away from the sun's path, water in
+the ground sample is 30 to 39% brighter and a pixel changes 35 to 54% more from frame to frame, 2 to 11% more for its brightness; at noon 19 to 27% and 21 to 48%. The lozenges' number went from 0.176 back to 0.187. Calmer ripples far off were
+not asked for.
+
 ## The budget
 
 At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **Neither level meets them:** 1.07 and 1.70 over the whole view, and 0.77 and
 1.44 from the shore (2026-12-31, with the ripples). So from the shore everyday is over by 0.17 and the full one by 0.24.
 
-Where everyday's goes, from the shore on the RTX 5070 Ti, where it is 0.40, by leaving out one thing at a time: the mirror's ray 0.10, the tent's 32 reads 0.056 (0.107 looking down), two of the waves' three tiles 0.073, the sun's ray 0.02;
-the breeze and the search for the bed next to nothing.
+Since then the tent that everyday's rays are averaged by is taken at half size, across and then down, and not at each pixel: on the RTX 5070 Ti 0.037 ms less from the shore, of 0.404, and 0.077 looking down, of 0.560, for the same picture.
+What is left of everyday's there: the mirror's ray 0.10, two of the waves' three tiles 0.073, the sun's ray 0.02, and the breeze and the search for the bed next to nothing. The rest could come only from fewer rays. Reading the waves once in
+the traced pass would save 0.007, and light lamps' glitter by coarser waves, so it was left.
 
 ## What remains
 
-- **Everyday nearer its mark:** the tent in two passes at half size, along and then down, and one read of it by the surface: about 0.04 ms less from the shore and 0.09 looking down on the RTX 5070 Ti, by what the reads cost now. Reading the waves once
-  in the traced pass is 0.007 more. By that everyday would be near 0.67 on the RTX 5060 Ti; the rest could come only from fewer rays.
 - **At its best, a grain** under the far bank, plainest at a low sun: one ray a pixel for the waves too fine to draw, averaged over two by two. Everyday's is gone. Reading everyday's mean where many waves are lost was tried
   (2026-12-31) and left: everyday's rays are then traced besides, for 0.19 ms more from the shore on the RTX 5070 Ti and 0.23 looking down.
-- **How much it reflects:** by the plain Fresnel term it is 1% out in all from the shore against 32 rays a pixel, and 11% too strong in the farthest row (2026-12-31, by the waves as they were before the ripples). The user chose it by eye (2026-12-31, "after is
-  better than before"). A pixel changes 35 to 54% more from frame to frame at a low sun, for water 30 to 39% brighter; calmer far ripples are the thing to try if that is seen.
+- **The farthest row** mirrors 11% too much by the plain Fresnel term, against 32 rays a pixel, where the shore's view is 1% out in all (2026-12-31, by the waves as they were before the ripples).
 - **Waves that rise,** to a sea's swell: vertices moved, each one's place last frame given with it for the motion. A river's flow.
 - **The view into the water by a ray,** at its best. Now what is seen there is found by the depth on the screen, which has no bed behind a thing wider
   than 0.75 m, none past the frame's edge, and leaves a ragged edge by a post's sides.

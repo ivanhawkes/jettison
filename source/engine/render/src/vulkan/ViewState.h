@@ -77,6 +77,8 @@ enum PostSet : std::uint32_t
 	kPostGlossyBlurAcross,
 	kPostGlossyBlur,
 	kPostHaze,
+	kPostLaidAcross,
+	kPostLaidDown,
 	kPostDepthOfFieldCircles,
 	kPostDepthOfFieldTiles,
 	kPostDepthOfField,

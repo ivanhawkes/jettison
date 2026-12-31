@@ -51,6 +51,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/depth_of_field_tiles.frag
 	shaders/flare_bright.frag
 	shaders/flare_discs.frag
+	shaders/laid_tent.frag
 	shaders/lens_flares.frag
 	shaders/motion_blur.frag
 	shaders/motion_blur_mix.frag
@@ -331,7 +332,7 @@ foreach(program IN ITEMS output output_mean frame_mean sky sky_capture atmospher
 		depth_of_field_tiles motion_blur motion_blur_mix motion_blur_sweeps motion_blur_tiles
 		flare_bright flare_discs lens_flares overlay_filter rays_view screen_picture outlines_motion temporal shadow_rays shadow_change
 		shadow_history shadow_blur shadow_rays_lamp shadow_history_lamp shadow_blur_lamp glossy_change
-		glossy_history glossy_blur glossy_blur_between glossy_rays haze)
+		glossy_history glossy_blur glossy_blur_between glossy_rays haze laid_tent)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/fullscreen.vert OUTPUT shaders/${program}.vert)
 endforeach()

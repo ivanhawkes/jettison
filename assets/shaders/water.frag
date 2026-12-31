@@ -281,24 +281,10 @@ void main()
 	vec4 volume = MaterialParameter(kVolume);
 	vec3 crossed = VolumeAttenuation(volume.rgb, volume.a, deep / down);
 #ifdef TRACED_LAID
-	// The mean by a tent over two squares of the scatter each way, by four reads of two: wherever it stands each of a
-	// square's slopes has the same share of it, and goes over smoothly to its next. By a square alone each made steps of
-	// its size, which showed as the camera moved.
-	vec2 texel = 1.0 / vec2(textureSize(laidMirrors, 0));
-	vec2 centre = 0.5 * gl_FragCoord.xy - 0.5;
-	vec2 first = floor(centre) - 3.0;
-	vec2 past = centre - floor(centre);
-	vec4 shade = vec4(0.0);
-	for (int index = 0; index < 16; ++index)
-	{
-		vec2 pair = vec2(index % 4, index / 4) * 2.0;
-		vec2 one = (4.0 - abs(pair - 3.0 - past)) / 16.0;
-		vec2 other = (4.0 - abs(pair - 2.0 - past)) / 16.0;
-		vec2 at = (first + pair + 0.5 + other / (one + other)) * texel;
-		float share = (one.x + other.x) * (one.y + other.y);
-		laidMirror += share * textureLod(laidMirrors, at, 0.0);
-		shade += share * textureLod(laidShade, at, 0.0);
-	}
+	// The mean of them round it (laid_tent.frag).
+	vec2 laidAt = 0.5 * gl_FragCoord.xy / vec2(textureSize(laidMirrors, 0));
+	laidMirror = textureLod(laidMirrors, laidAt, 0.0);
+	vec4 shade = textureLod(laidShade, laidAt, 0.0);
 	// Of those traced: beside what stands before the water some are not.
 	shade.a = max(shade.a, kLeastLaid);
 	laidMirror /= shade.a;
