@@ -98,7 +98,8 @@ class SceneUpdateSystem
 	    const MeshComponent &mesh, const Animation::ValuesComponent *pValues) const;
 
 	// The garments of the entities m_rigged has, from where each stood to where it is placed now, in
-	// the air of the fields about them.
+	// the air of the fields about them. Someone within a room (RoomComponent, or a model's) is carried
+	// by it and its air with them, so that the clothes feel only how they move in it.
 	void StepWorn(entt::registry &registry, float frameTime, double seconds) const;
 
 	Resource::ResourceManager *m_pResources;
@@ -129,6 +130,9 @@ class SceneUpdateSystem
 
 	// Each blend space a player, a layer or a loaded control file's rule has named, held likewise.
 	mutable std::map<std::string, Resource::Held<Animation::BlendSpace>, std::less<>> m_blendSpaces;
+
+	// Where each entity with a room stood as garments were last stepped, whose air is carried with it.
+	mutable std::map<entt::entity, glm::dmat4> m_roomsWere;
 
 	// Each cloth a garment has named, held likewise.
 	mutable std::map<std::string, Resource::Held<Animation::Cloth>, std::less<>> m_cloths;

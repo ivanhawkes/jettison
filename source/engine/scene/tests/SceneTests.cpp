@@ -2010,6 +2010,9 @@ TEST_CASE("Scene: coats swing by how their wearers are moved, alike on the worke
 			for (int wearer = 0; wearer < kWearers; ++wearer)
 				registry.get<TransformComponent>(Find(registry, "w" + std::to_string(wearer)))
 				    .translation.z += wearer / 120.0;
+			for (const auto [entity, room, transform] :
+			     registry.view<RoomComponent, TransformComponent>().each())
+				transform.translation.z += (kWearers - 1) / 120.0;
 			update.Update(registry, 1.0f / 60.0f);
 		}
 
@@ -2036,6 +2039,13 @@ TEST_CASE("Scene: coats swing by how their wearers are moved, alike on the worke
 		CAPTURE(wearer);
 		CHECK(behind(alone[wearer]) < behind(alone[0]) - 0.005f);
 	}
+
+	// In a cabin that goes as fast, whoever stands in it hangs as one who stands still does.
+	const std::vector<std::vector<glm::vec3>> aboard =
+	    run(nullptr, "  - id: cabin\n    transform: {translation: [0, 1, 0], scale: [2, 1, 2]}\n    "
+	                 "room: {sound: any}\n");
+	for (std::size_t vertex = 0; vertex < alone[0].size(); ++vertex)
+		CHECK(glm::distance(aboard.back()[vertex], alone[0][vertex]) < 1e-3f);
 
 	// A wind that goes the same way has it trail behind one who stands, alike on the workers, and what
 	// is no air, or is off or out of reach, leaves it as it was to the bit.

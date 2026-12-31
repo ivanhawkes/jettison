@@ -40,11 +40,11 @@ down on them when he sits. What is left of it:
 What is left of it:
 
 - Silk goes over an arm in a wind of 8 m/s, up to 5.5 cm of it, and there an edge is pulled to three times its length.
-- Someone who rides slower than 15 m/s is blown on as if they ran, inside a cabin too. It wants the cabin's own frame, as particles have.
 
 **The lining beside a path tracer** (2026-12-31): one frozen frame in the sun, the same light in Blender's Cycles. What is lit agrees within 7 %. The lining has 0.34 to 0.57 of the light it should, and so have the trousers
 and the shin in shade, so it is nothing of the lining's. It is mostly light the sun throws back off the floor and the cloth, which outdoors nothing gives. A probe volume of 40 cm about him brings the open parts to 0.7 to 0.95,
-and the inside of the coat only to 0.5 to 0.7, and puts half too much on the trousers in its gap: its probes stand too far apart for a coat. The sun's bounce outdoors is the renderer's to have, and not cloth's.
+and the inside of the coat only to 0.5 to 0.7, and puts half too much on the trousers in its gap: its probes stand too far apart for a coat. The sun's bounce outdoors is the renderer's to have, and not cloth's: [J217](../rendering/p4-ft-j217-shade-outdoors-with-the-suns-bounce.md). The step in the shadow under his arm is the
+true outline of a hand below an open cuff, on cloth the sun grazes; Cycles has the same.
 
 ## What remains
 

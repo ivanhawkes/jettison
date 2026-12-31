@@ -2242,6 +2242,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   a run to stop its swing as soon; and more damping, which does not reach a skirt that swings as one. [Clothes](characters.md#clothes)
 - **Clothes are blown by the scene's fields, and past a run by the weight of the air they meet** (2026-12-31, J204c). Rejected: the plants' breeze, which is in every scene, indoors too; and the air's hold
   alone, which grew with the speed and not its square and blew silk as little as leather. [Clothes](characters.md#clothes)
+- **A room carries the air in it** (2026-12-31, J204c): the boxes that say how a place sounds say where the wind of its own way is not felt. Rejected: a guess by how fast someone goes, which cannot tell a
+  cabin from a cart; and going by the entity they are under, which cannot either. [Clothes](characters.md#clothes)
 - **A fold is held by how far its edge is out of line, not by the length across it** (2026-12-31, J204c), which hardly changes while the fold is shallow and left a coat crumpled after a turn. Rejected
   untried: stiffer cloth, which would feel a shallow fold as little, and smoother normals, which would hide dents that are there. [Clothes](characters.md#clothes)
 - **A garment's levels of detail are judged bent** (2026-12-31, J204c), not as it lies at rest. Rejected: its finest alone, which twenty of a crowd would pay for. [Clothes](characters.md#clothes)

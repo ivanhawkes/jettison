@@ -10,6 +10,7 @@ How to make a place ring as it should, and be heard through its doors, with noth
 - **A sound comes by the doors too.** A voice in the next room is heard from the door between, and hardly through the wall. Two doors on, it is heard from the last of them.
 - **The walls give a sound back** at once, before the room rings, each from its own side. That is told from the box round you, so a box that fits its walls sounds nearer the truth than one a metre too wide.
 - **An opening that never shuts**, a cave's mouth or a hole in a wall, is a door that nobody shuts.
+- **A room keeps its air.** Aboard something that moves, the clothes of whoever is in it hang as they would in a house. An open deck should have no box, and is windy.
 - **You draw no links.** A door joins the rooms it stands between, and where two ships dock, their hatches join by themselves.
 
 ## In Blender

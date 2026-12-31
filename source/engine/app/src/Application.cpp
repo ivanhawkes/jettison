@@ -1202,7 +1202,9 @@ void Application::RegisterFrameSystems()
 	m_frame.Register(
 	    {"scene.update",
 	     TickPhase::Presentation,
-	     Access::Of<TransformComponent, ParentComponent, MeshComponent, Scene::ForceFieldComponent>()
+	     Access::Of<
+	         TransformComponent, ParentComponent, MeshComponent, Scene::ForceFieldComponent,
+	         Scene::RoomComponent>()
 	         .Writing<
 	             RotationAnimationComponent, AnimationPlayerComponent,
 	             Animation::AnimationLayersComponent, Animation::ControlRigComponent, RigComponent,

@@ -31,3 +31,4 @@ a full solution as Unreal's Lumen is, for any scene at any scale, is still not p
 - [x] [Probes kept up by rays](../../03-done/rendering/p4-ft-j135b-probes-kept-up-by-rays.md)
 - [x] [A wood's own light](../../03-done/rendering/p4-ft-j177-a-woods-own-light.md)
 - [ ] [A volume of light round the camera](../../01-to-do/rendering/p6-ft-j179-a-volume-of-light.md)
+- [ ] [Shade outdoors with the sun's bounce](../../01-to-do/rendering/p4-ft-j217-shade-outdoors-with-the-suns-bounce.md)

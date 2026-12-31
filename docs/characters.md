@@ -1019,7 +1019,8 @@ It costs 0.1 to 0.2 ms a frame for the fine coat, measured beside other work.
 
 **The wind is the scene's [fields](rendering-effects.md#fields),** asked at each vertex once a frame (`Scene::AirAt`), by the same source and the same clock as the particles, so dust and a coat go one way. To stand in a wind is to run as
 fast through still air. Past 4 m/s, a run's, what a square metre meets of the air holds the cloth too, by the air's weight: so a wind's push goes by the square of its speed, and by how light the cloth is. A coat that no field reaches costs
-nothing more; the fine one took some 0.4 ms a frame more in a wind, measured beside other work. The breeze that sways [plants](rendering.md#plants) is the same in every scene, indoors too, and is not put on clothes.
+nothing more; the fine one took some 0.4 ms a frame more in a wind, measured beside other work. Someone in a [room](audio.md#rooms), a box of the scene's or of a model's own, is carried by it and
+its air with them, so in a ship's cabin or a train the clothes feel only how they move about in it. One who rides in the open has the wind of it. The breeze that sways [plants](rendering.md#plants) is the same in every scene, indoors too, and is not put on clothes.
 
 How far the hem is blown on someone who stands with his side to a steady wind, the mean and what a tenth of it passes, in cm:
 
@@ -1060,7 +1061,7 @@ What it does not do yet:
 - It lies on its wearer's body, and not on a seat, the ground or itself: a coat's tail goes into the chair.
 - Gravity is the scene's downward axis, not a planet's.
 - Where the thighs of someone seated meet the lap, a few edges are pulled to twice their length.
-- Someone who rides at less than 15 m/s is in the wind of it, inside a cabin too.
+- A cabin that starts, stops or turns does not swing the clothes of those in it.
 - Cloth as light as silk is blown over an arm by a wind of 8 m/s: up to 5.5 cm of forearm is in it, for wool 1.3 cm of a hand.
 - There is no second level and no setting ([J204c](kanban/01-to-do/characters/p0-ft-j204c-cloth-layers-wind-and-two-levels.md)).
 
