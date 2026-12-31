@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -434,6 +435,46 @@ TEST_CASE("Views: the window in halves shows a camera in each, as each alone, an
 	CHECK(stage.pRenderer->GetFrameStats().otherViews == 0);
 	CHECK(Difference(stage.Shot(), whole) <= 1);
 	CHECK(stage.warnings.Messages().empty());
+}
+
+
+TEST_CASE("Views: every one has the scene's colour grade from the frame the window has it")
+{
+	ViewStage stage;
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	registry.remove<Scene::ScreenCameraComponent>(stage.other);
+	registry.emplace<Scene::HalfCameraComponent>(stage.other);
+	stage.Frames(ViewStage::kSettled);
+
+	// One table after another, each of one colour alone: both turns of a view have been drawn with the
+	// table before.
+	const entt::entity grade = registry.create();
+	for (const auto &[name, colour, channel] :
+	     {std::tuple{"red", "1 0 0", std::size_t{0}}, std::tuple{"blue", "0 0 1", std::size_t{2}}})
+	{
+		CAPTURE(name);
+		std::string table = "LUT_3D_SIZE 2\n";
+		for (int entry = 0; entry < 8; ++entry)
+			table += std::string{colour} + "\n";
+		const std::string path = std::string{"grades/"} + name + ".cube";
+		stage.Put("base/" + path, table);
+		registry.emplace_or_replace<Scene::ColourGradeComponent>(
+		    grade, Scene::ColourGradeComponent{path});
+		stage.Frames(1);
+		for (int frame = 0; frame < 4; ++frame)
+		{
+			CAPTURE(frame);
+			const TextureData shot = stage.Shot();
+			for (const std::uint32_t x : {shot.width / 4, shot.width * 3 / 4})
+			{
+				CAPTURE(x);
+				for (std::size_t each = 0; each < 3; ++each)
+					CHECK(Channel(shot, x, shot.height / 2, each) == (each == channel ? 255 : 0));
+			}
+		}
+	}
 }
 
 

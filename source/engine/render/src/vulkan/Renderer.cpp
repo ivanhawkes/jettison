@@ -3202,11 +3202,7 @@ void Renderer::UpdateGrade(const entt::registry &sceneRegistry, double seconds)
 		Core::Log(
 		    Core::Severity::Info, kRender, "Colour grade '{}': {}, {} entries a side", m_gradePath,
 		    scene.pLut->title.empty() ? "untitled" : scene.pLut->title, scene.pLut->size);
-	if (m_pView->gradeSetStale[m_pView->turn])
-	{
-		WriteGradeSet(m_pView->turn);
-		m_pView->gradeSetStale[m_pView->turn] = false;
-	}
+	RefreshGradeSet();
 }
 
 
@@ -3238,7 +3234,9 @@ Renderer::GradeTable Renderer::StageGradeTable(const ColourLut &lut, std::string
 	Buffer staging = Render::StageGrade(
 	    *m_pDeviceContext, lut, "grade:" + std::string{name}, table.image, table.view);
 	m_stagedGrades.push_back({table.image.handle, lut.size, std::move(staging)});
-	m_pView->gradeSetStale.fill(true);
+	m_view.gradeSetStale.fill(true);
+	for (const std::unique_ptr<ViewState> &pView : m_otherViews)
+		pView->gradeSetStale.fill(true);
 	return table;
 }
 
@@ -3250,8 +3248,10 @@ void Renderer::RetireGradeTable(GradeTable table)
 }
 
 
-void Renderer::WriteGradeSet(std::uint32_t slot)
+void Renderer::RefreshGradeSet()
 {
+	if (!std::exchange(m_pView->gradeSetStale[m_pView->turn], false))
+		return;
 	VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	const std::array<std::uint32_t, 3> bindings{
 	    kPostGradeFromBinding, kPostGradeFromBinding + 1, kPostGradeSequenceBinding};
@@ -3267,7 +3267,7 @@ void Renderer::WriteGradeSet(std::uint32_t slot)
 			continue;
 		VkWriteDescriptorSet &write = writes.emplace_back();
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = m_pView->postSets[slot][kPostOutput];
+		write.dstSet = m_pView->postSets[m_pView->turn][kPostOutput];
 		write.dstBinding = bindings[index];
 		write.descriptorCount = 1;
 		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -6505,6 +6505,7 @@ bool Renderer::Render(
 		    // Its turn's set names what is the slot's too, which is another's than when it was last
 		    // drawn.
 		    WriteFrameSet(view.Frame());
+		    RefreshGradeSet();
 		    if (!view.half)
 			    m_pScreens->PrepareView(m_currentFrame, view.screen);
 	    });

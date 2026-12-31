@@ -857,8 +857,9 @@ class Renderer : private GradeTables
 
 	void RetireGradeTable(GradeTable table);
 
-	// The grade tables named in the output set of a frame slot, after the slot's fence.
-	void WriteGradeSet(std::uint32_t slot);
+	// The grade tables named in the output set of the view's turn, after its fence, where one was
+	// replaced since the turn was last drawn: every view shows them, the window's or not.
+	void RefreshGradeSet();
 
 	// False when the window was asked to close while minimized, the swapchain and targets left as
 	// they were for the frame loop to leave (Swapchain::Recreate).
