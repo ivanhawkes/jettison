@@ -53,3 +53,5 @@ player turns it on.
 - [ ] [Cut-out leaves by meshlets](../../01-to-do/rendering/p6-ft-j136c-cut-out-leaves-by-meshlets.md)
 - [ ] [Far stand-ins for plants](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md)
 - [ ] [Water](../../01-to-do/rendering/p6-ft-j136e-water.md)
+
+[Biomes](p2-ep-j223-biomes.md) have an epic of their own.
