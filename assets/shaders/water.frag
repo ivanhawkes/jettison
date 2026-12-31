@@ -70,15 +70,6 @@ const float kLeastMissed = 0.5;
 // How near the bed is near enough, in metres.
 const float kFoundBed = 0.01;
 
-// How far beside the bed that something standing before the water hides, in metres, the bed is read in its place: to one
-// side and the other, and as many times further again. A post is no wider, and a wall is, where the view is kept straight.
-const float kBeside = 0.25;
-const float kFurtherBeside = 3.0;
-const int kBesideReads = 4;
-
-// Less than this across, of a unit, the view goes straight down, and has no sides.
-const float kLeastAcross = 0.001;
-
 // How far under a surface the bent view goes by, in metres, for that to be taken for one seen over a crest; and the least
 // square of itself that view is taken to go across.
 const float kLeastUnder = 0.5;
@@ -87,10 +78,10 @@ const float kLeastBent = 0.05;
 // How deep water is taken to be at most where that is, in metres: no bed is seen through more.
 const float kMostDeep = 12.0;
 
-// How far from the bed the bent view may be left under a swell, in metres, before the bed is looked for more closely; how
-// many times over it is then, and the least share of what is left that each leaves out.
+// How far from the bed the bent view may be left, in metres, before the bed is looked for more closely; how many times over
+// it is then, and the least share of what is left that each leaves out.
 const float kStrayed = 0.3;
-const int kSwellReads = 6;
+const int kCloserReads = 6;
 const float kLeastLeftOut = 0.1;
 
 // How much nearer to the eye than the water a place in it may be, as a share of its depth: seen from straight above, a
@@ -287,8 +278,7 @@ void main()
 #else
 
 	// Where the bent view meets the bed: first by how deep it is where the straight one does, then by how deep it was where
-	// that led. What stands before the water there is not in it: the bed beside is read for what it hides, or at last what
-	// is straight behind.
+	// that led, and more closely where that has not come to it. What stands before the water there is not in it.
 	vec2 here = gl_FragCoord.xy / frame.clusterTile.zw;
 	vec3 behind = PlaceBehind(here);
 	float shallow = max(dot(fragRenderPosition - behind, up), 0.0);
@@ -319,71 +309,53 @@ void main()
 		deep += changed;
 	}
 	deep = DeepAt(bed, up, toViewer);
-	if (kVariants != 0u)
+
+	// Over a crest what is straight behind may be higher than the water, and far.
+	float goes = DeepUnder(behind, up, bent);
+	float under = max(goes + dot(behind - fragRenderPosition, up), 0.0);
+	under *= smoothstep(kLeastUnder, 2.0 * kLeastUnder, under);
+	float past = max(shallow, goes);
+	shallow += under;
+	float closest = distance(bed, bedAt);
+	if (deep <= 0.0 || closest > kStrayed)
 	{
-		// Over a crest what is straight behind may be higher than the water, and far.
-		float goes = DeepUnder(behind, up, bent);
-		float under = max(goes + dot(behind - fragRenderPosition, up), 0.0);
-		under *= smoothstep(kLeastUnder, 2.0 * kLeastUnder, under);
-		float past = max(shallow, goes);
-		shallow += under;
-		float closest = distance(bed, bedAt);
-		if (deep <= 0.0 || closest > kStrayed)
+		// The bent view meets the bed between where it is still before what is seen there and where it is past that: at
+		// the water, and by where it goes by under what is straight behind. The closest to it is taken for it.
+		deep = shallow;
+		there = here;
+		closest = kNoBed;
+		float before = 0.0;
+		float nearer = distance(behind, fragRenderPosition);
+		float further = past;
+		float side = 0.0;
+		for (int index = 0; index < kCloserReads && closest > kFoundBed; ++index)
 		{
-			// The bent view meets the bed between where it is still before what is seen there and where it is past that: at
-			// the water, and by where it goes by under what is straight behind. The closest to it is taken for it.
-			deep = shallow;
-			there = here;
-			closest = kNoBed;
-			float before = 0.0;
-			float nearer = distance(behind, fragRenderPosition);
-			float further = past;
-			float side = 0.0;
-			for (int index = 0; index < kSwellReads && closest > kFoundBed; ++index)
+			float share = clamp(nearer / (nearer + further), kLeastLeftOut, 1.0 - kLeastLeftOut);
+			float tried = mix(before, past, share);
+			bedAt = fragRenderPosition + bent * (tried / down);
+			vec2 at = SeenAt(bedAt);
+			bed = PlaceBehind(at);
+			float gap = length(bed) - length(bedAt);
+			float bedDeep = DeepAt(bed, up, toViewer);
+			if (abs(gap) < closest && (gap > 0.0 || bedDeep > 0.0))
 			{
-				float share = clamp(nearer / (nearer + further), kLeastLeftOut, 1.0 - kLeastLeftOut);
-				float tried = mix(before, past, share);
-				bedAt = fragRenderPosition + bent * (tried / down);
-				vec2 at = SeenAt(bedAt);
-				bed = PlaceBehind(at);
-				float gap = length(bed) - length(bedAt);
-				float bedDeep = DeepAt(bed, up, toViewer);
-				if (abs(gap) < closest && (gap > 0.0 || bedDeep > 0.0))
-				{
-					closest = abs(gap);
-					there = at;
-					deep = gap > 0.0 ? max(tried, bedDeep) : bedDeep;
-				}
-				if (gap > 0.0)
-				{
-					before = tried;
-					nearer = gap;
-					further *= side > 0.0 ? 0.5 : 1.0;
-				}
-				else
-				{
-					past = tried;
-					further = -gap;
-					nearer *= side < 0.0 ? 0.5 : 1.0;
-				}
-				side = gap;
+				closest = abs(gap);
+				there = at;
+				deep = gap > 0.0 ? max(tried, bedDeep) : bedDeep;
 			}
-		}
-	}
-	else
-	{
-		vec3 side = cross(up, toViewer);
-		side *= kBeside / max(length(side), kLeastAcross);
-		for (int index = 0; index < kBesideReads && deep <= 0.0; ++index)
-		{
-			there = SeenAt(bedAt + side);
-			deep = DeepAt(PlaceBehind(there), up, toViewer);
-			side *= index == 1 ? -kFurtherBeside : -1.0;
-		}
-		if (deep <= 0.0)
-		{
-			deep = shallow;
-			there = here;
+			if (gap > 0.0)
+			{
+				before = tried;
+				nearer = gap;
+				further *= side > 0.0 ? 0.5 : 1.0;
+			}
+			else
+			{
+				past = tried;
+				further = -gap;
+				nearer *= side < 0.0 ? 0.5 : 1.0;
+			}
+			side = gap;
 		}
 	}
 

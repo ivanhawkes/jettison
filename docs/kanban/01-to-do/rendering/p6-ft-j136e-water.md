@@ -41,6 +41,11 @@ not asked for.
 **A swell** (2027-01-01): long waves that lift the water, with crests that hide what is behind them, off unless a material asks and tuned by `render.swell` or two sliders ([how it works and what it costs](../../../rendering.md#water)). The user approved it from films and chose
 0.4 m for the test lake. Tested: its height, slope and turn; that its rings join and are drawn from the furthest in; what is drawn and how it moves, against the waves' own sum; and four frames after each of three cuts, with a swell and without.
 
+**A softer bed, seen low by the shore** (2027-01-01): with the eye under a metre up, flat water had shown the bed as far as a hard line, past which there was only dark water, a strip of dry sand along the edge, and posts cut in bands. The search
+gave up where the nearer bed hides the place on the screen; now it looks on from both sides there ([how](../../../rendering.md#water)), as it did under a swell already. The line, the strip and a dark band seen from standing height are gone. Against the
+bench's own slope, low by the shore, the depth is within 15% over 92% of the water where it was over 72%; it had mostly been too deep, so the shallows are paler. Along the shore a pixel changes unevenly by 5 to 8% less, and 16 to 46% fewer flash, at a low
+sun and at noon. It costs 0.03 ms more from the shore on the RTX 5060 Ti and nothing looking down. The user chose it from the film.
+
 ## The budget
 
 At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **Neither level meets them:** 1.07 and 1.70 over the whole view, and 0.77 and
@@ -60,19 +65,14 @@ On the RTX 5060 Ti with that (2026-12-31): everyday 0.68 from the shore and 0.91
 - **What the swell does not do:** steepen, break or run up a shore; wet the ground it reaches, where the decal lies still. And low by the shore, with 1.5 m of it, the bed seen through a wave has patches with ragged edges that flit, for the bed is found on the screen; at 0.5 m
   they are mild.
 - **A river's flow.**
-- **The view into the water by a ray,** at its best. Now what is seen there is found by the depth on the screen, which has no bed behind a thing wider
-  than 0.75 m, none past the frame's edge, and leaves a ragged edge by a post's sides.
-- **The bed's hard edges, seen low by the shore:** with the eye under a metre up, flat water shows the bed as far as a hard line, past which there is only dark water, a strip of dry sand along the edge, and posts cut in bands.
-  The search for the bed gives up where the bent view meets a part of it that the nearer bed hides on the screen. Halving in on it from both sides, 6 reads more and only where the quick search strays, takes the line, the strip
-  and a dark band seen from standing height away; some thin streaks are left. Against the bench's own slope, low by the shore, the depth is within 15% over 92% of the water where it was over 72%; what it was wrong by was mostly
-  too deep, so the shallows come out paler, and that is the truer picture. It shimmers less: along the shore a pixel changes unevenly by 5 to 8% less, and 16 to 46% fewer flash, at a low sun and at noon (2027-01-01). It costs 0.03 ms more from the shore on
-  the RTX 5060 Ti and nothing looking down. It moves the pictures of flat water, so it waits on the user, who has the film.
+- **The view into the water by a ray,** at its best. Now what is seen there is found by the depth on the screen, which has no bed where something nearer hides it and none past the frame's edge. What that leaves: thin streaks in the middle
+  distance, and ragged edges on stones, posts and shadows under water.
 - **Seen from close to the surface** the edges of what is bent leave fine lines for a few frames, since temporal anti-aliasing does not know how they moved.
 - **A lake in pieces,** or bounds closer than a ball: beside one, with none in view, its passes still take 0.06 ms, most of it the waves' tiles.
 - **The shore:** foam. The wet ground is a decal the game lays, not the water's own. Its edge goes in steps where the bank is a low slope: flat water cuts the ground's triangles, a metre a square in the ground sample. It would be mended by water that thins
   and fades out over its last centimetres of depth, or by heights at half a metre.
 - **In what else sees it:** no ray hits the water, so a mirror shows the bed without it.
-- **Plants on a lake's bed:** the ground's scattering knows nothing of water laid over it, so in the ground sample grass, ferns and white flowers stand under it in full colour.
+- **Plants on a lake's bed:** the ground's scattering knows nothing of water laid over it, so in the ground sample grass, ferns and white flowers stand under it in full colour. More of them show since the bed is looked for more closely: the flowers are white streaks behind the shore's grass in `ground-lake`.
 - **Below it** is [fog](../../00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md) of another colour, with the
   light's pattern on the bed.
 - **Floating** is the simulation's, which is the same on every machine: it needs waves worked out there, not read back
