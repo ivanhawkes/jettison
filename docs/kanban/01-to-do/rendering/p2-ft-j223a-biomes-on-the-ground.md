@@ -29,13 +29,16 @@ A biome is a file that lists what grows in it and how thick. An artist paints wh
   server has it too.
 - **What a kind says for itself still holds:** its material, slope, height and water limit it inside its biome. A kind in no biome grows as it does now.
 - **Where two meet,** plants of both stand among each other over a width the terrain gives, thinning one into the other. No line, and no gap.
-- **Eight kinds a tile, not a terrain.** A tile over the limit is refused, naming it and its kinds, as a tile's materials are.
+- **As many kinds as a biome lists,** wherever it lies: several biomes in one tile of 256 m have each their full cover. The limit is a biome's, and one over it is refused by name.
 - **Shown** on the ground sample: two or three countries that meet where the camera can see them, in pictures for the user before any view is recorded.
 
 ## To settle first
 
 - Whether a biome also lays the ground's materials (sand in a desert) or only follows them. Leaning to only plants and trees at first: materials have rules of their own.
-- What a tile costs in images on the card when each has its own kinds, and how near two countries may meet before a tile goes over the limit.
+- **Where a spot's cover is looked up.** Now the cook writes how much of each kind grows, a channel a kind, in two images a tile: eight kinds a tile, whatever the biomes, which is too few where
+  countries meet. Tried first (the user's, 2027-01-01: biomes to the metre, not to the tile): the biome map itself goes to the card, a byte a square metre, and `plant_place.comp` looks up the biome's list there. What
+  the cook works out besides (slope, water, dead ground, paint by hand) needs a place then too, for a kind or for all. Measure both, in memory and in the placing's time on the RTX 5060 Ti; if the
+  first is dearer than it is worth, the images stay, with a limit of eight a tile.
 
 ## Why
 
