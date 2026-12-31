@@ -565,6 +565,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 ## Scripts
 
+- **The engine facilitates mods, and each game restricts them** (2027-01-01, the user's). What a mod, a macro or an [AI model](kanban/02-in-progress/runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md)
+  may see and do is a game's to grant, and within that the player's to allow. The engine forbids no way of playing, such as commands sent without a press. What it does hold for every
+  game is safety: a mod reaches nothing it was not granted, keeps to its limits of time and memory, and does not read the player's files or another mod's.
+  [Scripts](scripts.md)
 - **WAMR, not wasmtime, runs the scripts** (2026-11-13). WAMR is C, built inside the engine's build
   with its toolchain and sanitisers; its fast interpreter counts instructions
   (`WAMR_BUILD_INSTRUCTION_METERING`), the deterministic fuel the simulation needs, and its thread
