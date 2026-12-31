@@ -44,6 +44,9 @@ What is left of it:
 **What breaks cloth** (2026-12-31): a hop, a teleport, a snap turn, a stall, a slow frame, a pause and a clip that starts elsewhere were each tried on both round bodies, and none breaks a coat now; [how](../../../characters.md#clothes).
 What is left of it: a cut to someone who has only just sat, or is made seated, shows the skirt fall for 1 to 2 s, and to dress a fine coat seated takes 13 ms, not the 8 aimed at, measured beside other work.
 
+**Two levels** (2026-12-31), stepped close up and as the skin has them far off, [by the wearer's size in the view](../../../characters.md#clothes), and off by `render.clothes`. Seen on lavapipe, a camera going from 40 m to 5 and cutting to
+someone seated 60 m further: no step, and the coat in the cut's first frame is where it stays. What each level costs is [J204d](p0-ft-j204d-cloth-what-it-costs.md)'s.
+
 **The lining beside a path tracer** (2026-12-31): one frozen frame in the sun, the same light in Blender's Cycles. What is lit agrees within 7 %. The lining has 0.34 to 0.57 of the light it should, and so have the trousers
 and the shin in shade, so it is nothing of the lining's. It is mostly light the sun throws back off the floor and the cloth, which outdoors nothing gives. A probe volume of 40 cm about him brings the open parts to 0.7 to 0.95,
 and the inside of the coat only to 0.5 to 0.7, and puts half too much on the trousers in its gap: its probes stand too far apart for a coat. The sun's bounce outdoors is the renderer's to have, and not cloth's: [J217](../rendering/p4-ft-j217-shade-outdoors-with-the-suns-bounce.md). The step in the shadow under his arm is the
@@ -52,8 +55,6 @@ true outline of a hand below an open cuff, on cloth the sun grazes; Cycles has t
 ## What remains
 
 - **Two layers of one outfit** do not pass through one another where it shows.
-- **Two levels:** full for whoever is close, and skinned as before for the rest, with no step on going from one to the other. Off by a setting.
-- **A cut to someone sitting** finds the coat hung already, if they were in the scene before it, however far off.
 - **Two cloths in one garment,** as a stiff collar on a soft cloak, cannot be said yet: a mesh's mark names one cloth. Two meshes can, the collar held by the bones where it meets the cloak. A cloak
   of that kind, with wide sleeves and a red lining, is to be a test garment later.
 

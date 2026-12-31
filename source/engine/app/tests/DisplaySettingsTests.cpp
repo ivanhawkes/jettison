@@ -146,6 +146,10 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK_FALSE(run.Of(kFineSmokeKey).restart);
 
 	CHECK_FALSE(run.renderer.fineWater);
+	CHECK(run.display.ClothesMove());
+	set(kClothesKey, "false");
+	CHECK_FALSE(run.display.ClothesMove());
+	CHECK_FALSE(run.Of(kClothesKey).restart);
 	set(kFineWaterKey, "true");
 	CHECK(run.renderer.fineWater);
 	CHECK_FALSE(run.Of(kFineWaterKey).restart);

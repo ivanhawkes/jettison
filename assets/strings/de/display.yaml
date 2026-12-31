@@ -16,6 +16,7 @@ display:
     fine_smoke: "Feiner Rauch"
     fine_water: "Feines Wasser"
     motion_blur: "Bewegungsunschärfe"
+    clothes: "Bewegte Kleidung"
     plants: "Pflanzen"
     probe_updates: "Streulicht in Räumen"
     light_shafts: "Lichtstrahlen im Dunst"

@@ -138,6 +138,7 @@ constexpr std::array kRules{
     Rule{.key = kFineSmokeKey, .name = "display.setting.fine_smoke", .standard = kOff},
     Rule{.key = kFineWaterKey, .name = "display.setting.fine_water", .standard = kOff},
     Rule{.key = kMotionBlurKey, .name = "display.setting.motion_blur", .standard = kOff},
+    Rule{.key = kClothesKey, .name = "display.setting.clothes", .standard = kOn},
     Rule{
         .key = kPlantsKey,
         .name = "display.setting.plants",
@@ -527,6 +528,12 @@ SubtitleSettings DisplayControl::Subtitles() const
 	    AskedOrStandard(kSubtitlesKey) == kOn, AskedOrStandard(kCaptionsKey) == kOn,
 	    *Core::ParseNumber<double>(AskedOrStandard(kSubtitleSizeKey)) / kWhole,
 	    *Core::ParseNumber<double>(AskedOrStandard(kSubtitleBackingKey)) / kWhole};
+}
+
+
+bool DisplayControl::ClothesMove() const
+{
+	return AskedOrStandard(kClothesKey) == kOn;
 }
 
 

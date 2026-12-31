@@ -598,6 +598,16 @@ void PoseFree(
 }
 
 
+// A garment's matrices written after its skin's joints, and as its finished meshes'.
+void Put(const RigGarment &garment, std::span<const glm::mat4> matrices, SkeletonComponent &skeleton)
+{
+	std::vector<glm::mat4> &joints = skeleton.meshes[garment.mesh].jointMatrices;
+	joints.insert(joints.end(), matrices.begin(), matrices.end());
+	for (const std::size_t follower : garment.followers)
+		skeleton.meshes[follower].jointMatrices = joints;
+}
+
+
 // The garment put on: from where it was cut, all of it outside the body, the body moved to its pose.
 // Started where the skin has it instead, a leg that is in it then is in it for good.
 GarmentState Dress(
@@ -661,7 +671,7 @@ void StepGarments(
 		worn.speed = {};
 	}
 	const float step = std::min(seconds, kLongest);
-	const glm::mat4 carried = Carried(worn, world, seconds, step);
+	const glm::mat4 carried = Carried(worn, world, seconds + std::exchange(worn.waited, 0.0f), step);
 	const glm::dmat3 toModel = glm::inverse(glm::dmat3{world});
 	std::vector<glm::mat4> matrices;
 	std::vector<glm::vec3> blowing;
@@ -713,11 +723,31 @@ void StepGarments(
 				state.skinned = skinned;
 				state.body = std::move(body);
 			}
-			PoseFree(shape, state.positions, skinned, matrices);
+			if (worn.share >= 1.0f)
+				PoseFree(shape, state.positions, skinned, matrices);
+			else if (worn.share > 0.0f)
+			{
+				std::vector<glm::vec3> between(state.positions.size());
+				for (std::size_t vertex = 0; vertex < between.size(); ++vertex)
+					between[vertex] = glm::mix(skinned[vertex], state.positions[vertex], worn.share);
+				PoseFree(shape, between, skinned, matrices);
+			}
 		}
-		joints.insert(joints.end(), matrices.begin(), matrices.end());
-		for (const std::size_t follower : garment.followers)
-			skeleton.meshes[follower].jointMatrices = joints;
+		Put(garment, matrices, skeleton);
+	}
+}
+
+
+void SkinGarments(const Rig &rig, float seconds, SkeletonComponent &skeleton, GarmentsComponent &worn)
+{
+	worn.waited += seconds;
+	std::vector<glm::mat4> matrices;
+	for (const RigGarment &garment : rig.garments)
+	{
+		std::vector<glm::mat4> &joints = skeleton.meshes[garment.mesh].jointMatrices;
+		joints.resize(garment.shape.skinJoints);
+		Skin(garment.shape, joints, matrices);
+		Put(garment, matrices, skeleton);
 	}
 }
 } // namespace Jettison::Animation

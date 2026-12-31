@@ -16,6 +16,7 @@ display:
     fine_smoke: "Fumée détaillée"
     fine_water: "Eau détaillée"
     motion_blur: "Flou de mouvement"
+    clothes: "Vêtements animés"
     plants: "Végétation"
     probe_updates: "Lumière réfléchie des pièces"
     light_shafts: "Rayons de lumière dans la brume"

@@ -2002,6 +2002,7 @@ TEST_CASE("Scene: coats swing by how their wearers are moved, alike on the worke
 		for (int load = 0; load < 3; ++load)
 		{
 			update.Update(registry, 0.0f);
+			update.UpdateGarments(registry, 0.0f);
 			worker.WaitIdle();
 			resources.Update();
 		}
@@ -2014,6 +2015,7 @@ TEST_CASE("Scene: coats swing by how their wearers are moved, alike on the worke
 			     registry.view<RoomComponent, TransformComponent>().each())
 				transform.translation.z += (kWearers - 1) / 120.0;
 			update.Update(registry, 1.0f / 60.0f);
+			update.UpdateGarments(registry, 1.0f / 60.0f);
 		}
 
 		// Nobody else has any.
@@ -2061,6 +2063,118 @@ TEST_CASE("Scene: coats swing by how their wearers are moved, alike on the worke
 	CHECK(run(nullptr, field("kind: pull, reach: 9, strength: 6", 2.0)) == alone);
 	CHECK(run(nullptr, field("kind: wind, reach: 9, strength: 6, active: false", 2.0)) == alone);
 	CHECK(run(nullptr, field("kind: wind, reach: 9, strength: 6", 20.0)) == alone);
+}
+
+
+TEST_CASE("Scene: coats small in the view are as the skin has them, and hung when it comes to them")
+{
+	namespace Animation = Jettison::Animation;
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"base", JETTISON_ASSET_SOURCE_DIR});
+	assets.AddMount({"test", JETTISON_TEST_CONTENT_DIR});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Animation::RegisterClothLoader(resources);
+	const auto handle = resources.Load<Animation::Rig>("models/rounded-in-coat.glb");
+	Scene scene{&resources};
+	scene.LoadText(R"(
+version: 3
+entities:
+  - id: near
+    transform: {translation: [0, 0, -5]}
+    mesh: {model: models/rounded-in-coat.glb}
+  - id: far
+    transform: {translation: [0, 0, -100]}
+    mesh: {model: models/rounded-in-coat.glb}
+  - id: farther
+    transform: {translation: [0, 0, -120]}
+    mesh: {model: models/rounded-in-coat.glb}
+)");
+	entt::registry &registry = scene.Registry();
+	const SceneUpdateSystem update{&resources};
+	GarmentView view{.tangent = 0.4};
+	const auto frame = [&](float seconds)
+	{
+		update.Update(registry, seconds);
+		update.UpdateGarments(registry, seconds, 0.0, &view);
+	};
+	for (int load = 0; load < 3; ++load)
+	{
+		frame(0.0f);
+		worker.WaitIdle();
+		resources.Update();
+	}
+	const Animation::RigGarment &garment = resources.TryGet(handle)->garments.at(0);
+
+	// Where a wearer's coat is drawn, in their own space.
+	const auto drawn = [&](const char *pWho)
+	{
+		const auto &joints = registry.get<Animation::SkeletonComponent>(Find(registry, pWho))
+		                         .meshes[garment.mesh]
+		                         .jointMatrices;
+		REQUIRE(joints.size() == garment.shape.skinJoints + garment.shape.vertices.size());
+		std::vector<glm::vec3> places;
+		for (std::size_t vertex = 0; vertex < garment.shape.freeVertices; ++vertex)
+			places.emplace_back(
+			    joints[garment.shape.skinJoints + vertex] *
+			    glm::vec4{garment.shape.vertices[vertex].position, 1.0f});
+		return places;
+	};
+	const auto apart = [](const std::vector<glm::vec3> &one, const std::vector<glm::vec3> &other)
+	{
+		float most = 0.0f;
+		for (std::size_t vertex = 0; vertex < one.size(); ++vertex)
+			most = std::max(most, glm::distance(one[vertex], other[vertex]));
+		return most;
+	};
+	const auto share = [&](const char *pWho)
+	{ return registry.get<Animation::GarmentsComponent>(Find(registry, pWho)).share; };
+	constexpr float kFrame = 1.0f / 60.0f;
+	for (int step = 0; step < 600; ++step)
+		frame(kFrame);
+	CHECK(share("near") == 1.0f);
+	CHECK(share("far") == 0.0f);
+
+	// All stand alike, so the two far off are the same, and not as the one close by.
+	const std::vector<glm::vec3> hung = drawn("near");
+	const std::vector<glm::vec3> skinned = drawn("far");
+	CHECK(apart(skinned, drawn("farther")) == 0.0f);
+	CHECK(apart(skinned, hung) > 0.02f);
+
+	// A cut to one of them finds the coat hung, though it was stepped but every other frame.
+	view.from.z = -95.0;
+	view.cut = true;
+	frame(kFrame);
+	view.cut = false;
+	CHECK(share("far") == 1.0f);
+	CHECK(share("near") == 0.0f);
+	CHECK(apart(drawn("far"), hung) < 0.01f);
+	CHECK(apart(drawn("near"), skinned) < 0.001f);
+
+	// Gone to without a cut, one comes from the one way to the other with no step to see, and so when
+	// the player has them stand still.
+	const auto comes = [&](const char *pWho, float to)
+	{
+		std::vector<glm::vec3> before = drawn(pWho);
+		float most = 0.0f;
+		int frames = 0;
+		for (; share(pWho) != to && frames < 100; ++frames)
+		{
+			frame(kFrame);
+			most = std::max(most, apart(before, drawn(pWho)));
+			before = drawn(pWho);
+		}
+		CHECK(frames > 25);
+		CHECK(frames < 35);
+		CHECK(most < 0.2f * apart(skinned, hung));
+	};
+	view.from.z = 0.0;
+	comes("near", 1.0f);
+	view.moving = false;
+	comes("near", 0.0f);
+	CHECK(apart(drawn("near"), skinned) < 0.001f);
 }
 
 

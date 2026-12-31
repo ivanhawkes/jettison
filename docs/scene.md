@@ -266,8 +266,8 @@ and group come and go under that ([clusters](terrain.md#clusters)).
 ### The frame
 
 The scene is updated in the shell's frame loop: `sim.sync` places the proxies, then `scene.update`,
-the camera rigs (`camera.rig`), a cinematic (`camera.sequence`) and audio run in the presentation
-phase before the render reads the scene. The whole order, and how a game slots its systems in by
+the camera rigs (`camera.rig`), a cinematic (`camera.sequence`), [clothes](characters.md#clothes)
+(`scene.clothes`) and audio run in the presentation phase before the render reads the scene. The whole order, and how a game slots its systems in by
 name (`Game::RegisterFrame`), is in [the app shell](app-shell.md#the-frame).
 
 `scene.update` is `Scene::SceneUpdateSystem::Update`. In order, it:

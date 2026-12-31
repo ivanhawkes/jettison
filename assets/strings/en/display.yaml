@@ -19,6 +19,7 @@ display:
     fine_smoke: "Fine smoke"
     fine_water: "Fine water"
     motion_blur: "Motion blur"
+    clothes: "Moving clothes"
     plants: "Plants"
     probe_updates: "Bounced light in rooms"
     light_shafts: "Light shafts in haze"

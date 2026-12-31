@@ -24,6 +24,7 @@ inline constexpr std::string_view kFineOcclusionKey = "render.fineOcclusion";
 inline constexpr std::string_view kFineSmokeKey = "render.fineSmoke";
 inline constexpr std::string_view kFineWaterKey = "render.fineWater";
 inline constexpr std::string_view kMotionBlurKey = "render.motionBlur";
+inline constexpr std::string_view kClothesKey = "render.clothes";
 inline constexpr std::string_view kPlantsKey = "render.plants";
 inline constexpr std::string_view kProbeUpdatesKey = "render.probeUpdates";
 inline constexpr std::string_view kLightShaftsKey = "render.lightShafts";

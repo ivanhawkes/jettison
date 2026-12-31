@@ -177,6 +177,8 @@ for a wool coat: with a hand against the hip there is nowhere for the cloth to b
 | What you see | Why |
 | --- | --- |
 | It does not move at all | Its cloth's file has another name: the log says so once. Or it is painted 0 |
+| It moves close up and not far off | It is meant to: someone under a tenth of the picture's height has it as the bones do. Paint the weights well, as that is what is seen there |
+| It never moves, whoever wears it | The player's setting Moving clothes is off |
 | A knee comes through | The paint is too near 0 there, so it may not go far enough. Or the leg has no rod |
 | A hand is in the skirt | The clip holds it against the hip: turn the upper arm out. Or it has no rod marked `over` |
 | It stands off the body | A rod is too wide |

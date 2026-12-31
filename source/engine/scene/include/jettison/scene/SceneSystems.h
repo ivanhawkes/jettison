@@ -44,6 +44,16 @@ struct ClipEventFired
 	std::string name;
 };
 
+// What clothes are seen from: where, the tangent of half the view's height as an angle, whether the
+// picture cut since the frame before, and whether they move at all, by the player's setting.
+struct GarmentView
+{
+	glm::dvec3 from{0.0};
+	double tangent{1.0};
+	bool cut{false};
+	bool moving{true};
+};
+
 // The presentation phase's scene update: rotation animations and clip players advanced, each model
 // posed from its rig and each clip file's clip sampled onto the entities bound to it
 // (NodePoseComponent), then every world transform composed in double precision. A model's rig loads
@@ -62,10 +72,10 @@ struct ClipEventFired
 // entity's limbs and look its control file names are sent to its Animation::PoseTargetsComponent's. A
 // model's clip event named hold:<tag> holds the tag on the entity, and release:<tag> lets one hold go
 // (Animation::kHoldTagEvent), which its control reads the next frame. A still model
-// (StillThingsComponent) is posed at rest, once for each revision of its rig. Once each entity is
-// placed, the garments its model has are stepped after it on the workers
-// (Animation::GarmentsComponent), each as the skin has it until its cloth's file is in. Last, each
-// entity of a layer the scene hides is tagged HiddenComponent (Scene::SetLayerVisible).
+// (StillThingsComponent) is posed at rest, once for each revision of its rig. The garments models have
+// are stepped after it, by UpdateGarments on the workers (Animation::GarmentsComponent), each as the
+// skin has it until its cloth's file is in. Last, each entity of a layer the scene hides is tagged
+// HiddenComponent (Scene::SetLayerVisible).
 class SceneUpdateSystem
 {
   public:
@@ -87,8 +97,21 @@ class SceneUpdateSystem
 	// of the rigs, then the clip files' players', and for each the order played. seconds is the
 	// presentation's time, by which the eddies clothes are blown in go round as the particles' do.
 	void Update(
-	    entt::registry &registry, float deltaTime, std::vector<ClipEventFired> *pEvents = nullptr,
-	    double seconds = 0.0) const;
+	    entt::registry &registry, float deltaTime,
+	    std::vector<ClipEventFired> *pEvents = nullptr) const;
+
+	// After Update, and after whatever places the camera: the garments of all it posed, from where each
+	// wearer stood to where they are placed now, in the air of the fields about them. Someone within a
+	// room (RoomComponent, or a model's) is carried by it and its air with them, so that the clothes
+	// feel only how they move in it. seconds is the presentation's time, by which the eddies clothes
+	// are blown in go round as the particles' do.
+	//
+	// Those small in the view have them as the skin does, and come to the other way over half a second,
+	// or at once where the picture cuts. One of the small a frame is stepped all the same, in turn, so
+	// that a cut to them finds their clothes hung. With no view everyone is close.
+	void UpdateGarments(
+	    entt::registry &registry, float deltaTime, double seconds = 0.0,
+	    const GarmentView *pView = nullptr) const;
 
   private:
 	// Says what a control file asks for that the entity it plays on cannot give: clips its rig lacks
@@ -96,11 +119,6 @@ class SceneUpdateSystem
 	void CheckControl(
 	    Animation::AnimationControlComponent &control, const RigComponent &rig,
 	    const MeshComponent &mesh, const Animation::ValuesComponent *pValues) const;
-
-	// The garments of the entities m_rigged has, from where each stood to where it is placed now, in
-	// the air of the fields about them. Someone within a room (RoomComponent, or a model's) is carried
-	// by it and its air with them, so that the clothes feel only how they move in it.
-	void StepWorn(entt::registry &registry, float frameTime, double seconds) const;
 
 	Resource::ResourceManager *m_pResources;
 	Jobs::WorkerPool *m_pWorkers;
@@ -130,6 +148,10 @@ class SceneUpdateSystem
 
 	// Each blend space a player, a layer or a loaded control file's rule has named, held likewise.
 	mutable std::map<std::string, Resource::Held<Animation::BlendSpace>, std::less<>> m_blendSpaces;
+
+	// Whether any model posed wears a garment, and whose turn it is of those small in the view.
+	mutable bool m_dressed{false};
+	mutable std::size_t m_smallTurn{0};
 
 	// Where each entity with a room stood as garments were last stepped, whose air is carried with it.
 	mutable std::map<entt::entity, glm::dmat4> m_roomsWere;

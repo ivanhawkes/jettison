@@ -965,6 +965,10 @@ its squares' diagonals and its folds; no further from what holds it than along t
 has it than it is free to go; and out of the body, whose rods move with it from step to step, so a fast leg pushes the cloth
 and does not pass it.
 
+**Two levels, by how large the wearer is** (the frame system `scene.clothes`, `Scene::SceneUpdateSystem::UpdateGarments`). Whoever stands to a tenth of the view's height, 27 m off at 40 degrees, has the cloth stepped; under 0.08 it is as the skin has it, at the
+cost of skinning alone. It comes from the one to the other over half a second, vertex by vertex, or at once where the picture cuts. Size goes by distance and not by whether they are in view, as shadows and mirrors show those who are not. **A cut finds clothes hung:** one of those
+who are small is stepped each frame, in turn, and it is run once the camera is placed, so the first frame of a shot is right. All of it is off, and everyone's as the skin has it, by the player's setting [`render.clothes`](app-shell.md#display-settings), as the console's `setting render.clothes false`.
+
 **The body is kept out all over the cloth, not at its vertices alone.** A rod (`Animation::Rod`) is a limb, narrower at one end, or a box, or between the two, so
 one stands for a square thigh or a chest as well as a round shin. Of each triangle near one the deepest place is found, and the three corners are pushed out by
 their shares of it. **An arm goes over a coat:** its rods and the hand's push the skirt from outside. A sharp turn swings the skirt over a hand all the same, and a coat may be cut
@@ -1066,7 +1070,8 @@ What it does not do yet:
 - A cabin that starts, stops or turns does not swing the clothes of those in it.
 - Cloth as light as silk is blown over an arm by a wind of 8 m/s: up to 5.5 cm of forearm is in it, for wool 1.3 cm of a hand.
 - A coat first put on in someone seated, or whose wearer sits from one frame to the next, is seen to fall into the chair, for 1 to 2 s. To settle it unseen would take 30 ms at steps that do not burst it.
-- There is no second level and no setting ([J204c](kanban/01-to-do/characters/p0-ft-j204c-cloth-layers-wind-and-two-levels.md)).
+- The level is the main camera's. A screen that shows another camera's view of someone far from it has their clothes as the skin does, whatever their size on it.
+- A cut to someone who came into the scene, or sat down, a moment before finds the clothes still settling: the more are small in the view, the longer.
 
 The bench is `scene/coat.yaml` of the test content, and `sequence coat` walks, runs, turns, stops and seats its wearer.
 

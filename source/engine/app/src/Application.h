@@ -659,6 +659,9 @@ class Application final : private Shell
 	// The scene's update: made with the resource manager, which it reads the rigs from.
 	std::optional<Scene::SceneUpdateSystem> m_sceneUpdateSystem;
 
+	// What the clothes were last seen from, for whether the picture cut.
+	std::optional<Render::CameraView> m_clothesSeen;
+
 	// What happens, for whatever answers: the scene's tags are sent to it too, so it outlives the
 	// scene.
 	Cues::CueQueue m_cues;

@@ -160,7 +160,7 @@ flowchart LR
         y1["sim.sync"] --> y2["sim.events"]
     end
     subgraph Presentation
-        p0["scene.reload"] --> p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> pt["terrain.stream"] --> pc["cues.deliver"] --> pr["pads.shake"] --> p4["audio.update"]
+        p0["scene.reload"] --> p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> pw["scene.clothes"] --> pt["terrain.stream"] --> pc["cues.deliver"] --> pr["pads.shake"] --> p4["audio.update"]
         p4 --> p5["scene.debug"] --> p6["shell.bodies"] --> p7["resource.update"]
         p7 --> p8["scripts.reload"] --> p9["render.reload"] --> p10["shell.ui"] --> p11["shell.marks"]
         p11 --> p12["ui.update"]
@@ -181,6 +181,7 @@ flowchart LR
 | `scene.reload` | Changes the placements of a group whose file changed, where resources hot-reload ([groups](scene.md#groups)) |
 | `scene.update` | World transforms, animation and rigs ([scenes](scene.md), [animation](animation.md)) |
 | `camera.rig`, `camera.sequence` | The orbit and pilot cameras, then a cinematic over them |
+| `scene.clothes` | The [clothes](characters.md#clothes) of those the update posed, by how large they are in the view |
 | `terrain.stream` | The ground near the camera brought in, and what it has left let go ([clusters](terrain.md#clusters)) |
 | `cues.deliver` | The listener at the camera and the [rooms](audio.md#rooms) it is in, the clips' and sequences' events sent as cues, and every cue sent so far answered ([when](cues.md#when-cues-are-delivered)) |
 | `pads.shake` | The gamepads' motors given what is [under way](ui.md#rumble), nothing without the focus or while the world stands still |
@@ -533,6 +534,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.cinematicHair` | `true`, `false` ([two qualities of hair](rendering.md#two-qualities-of-hair)) | `false` | At once |
 | `render.fineWater` | `true`, `false` ([water](rendering.md#water)) | `false` | At once |
 | `render.fineSmoke` | `true`, `false` ([particles with pictures](rendering-effects.md#particles-with-pictures)) | `false` | At once |
+| `render.clothes` | `true`, `false`: whether [clothes](characters.md#clothes) near the camera hang and swing | `true` | At once |
 | `render.motionBlur` | `true`, `false` ([motion blur](rendering-effects.md#motion-blur)) | `false` | At once |
 | `render.probeUpdates` | `off`, `on`, `high` ([how a room's bounced light follows](rendering.md#probes-follow)), where there are ray queries | `on` | At once |
 | `render.plants` | `off`, `on`, `high` ([plants](rendering.md#plants), and how [pot plants](rendering.md#pot-plants) are lit) | `on` | At once |

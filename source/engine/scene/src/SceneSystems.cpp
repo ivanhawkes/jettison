@@ -53,6 +53,15 @@ constexpr double kWornAbout = 3.0;
 // How far up a wearer is looked for in a room, in metres of their own: their feet are on its edge.
 constexpr double kWornUp = 1.0;
 
+// How tall a wearer is taken to be, in metres of their own, and the share of the view's height they
+// stand to from which their clothes are stepped; and that under which they no longer are.
+constexpr double kWornTall = 2.0;
+constexpr double kWornClose = 0.1;
+constexpr double kWornFar = 0.08;
+
+// How long clothes take to come from how the skin has them to how they hang, and back, in seconds.
+constexpr float kWornChange = 0.5f;
+
 
 // A room's box, by the entity it goes with.
 struct RoomBox
@@ -562,8 +571,7 @@ std::vector<std::string> DescribeControl(const entt::registry &registry, entt::e
 
 
 void SceneUpdateSystem::Update(
-    entt::registry &registry, float deltaTime, std::vector<ClipEventFired> *pEvents,
-    double seconds) const
+    entt::registry &registry, float deltaTime, std::vector<ClipEventFired> *pEvents) const
 {
 	const float frameTime = std::clamp(deltaTime, 0.0f, 0.1f);
 	for (const entt::entity entity : registry.view<TransformComponent, RotationAnimationComponent>())
@@ -970,39 +978,67 @@ void SceneUpdateSystem::Update(
 	for (const entt::entity entity : m_entities)
 		if (walk[static_cast<std::size_t>(entt::to_entity(entity))] != Walk::Composed)
 			ComputeWorldTransform(entity, registry, walk, m_locals);
-	if (dressed.load(std::memory_order_relaxed))
-		StepWorn(registry, std::max(deltaTime, 0.0f), seconds);
-	else
-		m_roomsWere.clear();
+	m_dressed = dressed.load(std::memory_order_relaxed);
 	ApplyLayerVisibility(registry);
 }
 
 
-void SceneUpdateSystem::StepWorn(entt::registry &registry, float frameTime, double seconds) const
+void SceneUpdateSystem::UpdateGarments(
+    entt::registry &registry, float deltaTime, double seconds, const GarmentView *pView) const
 {
+	if (!m_dressed)
+	{
+		m_roomsWere.clear();
+		return;
+	}
+	const float frameTime = std::max(deltaTime, 0.0f);
+
 	// The components first and then where they are, as adding one may move the others.
-	std::vector<std::pair<entt::entity, const Animation::Rig *>> wearers;
-	for (const entt::entity entity : m_rigged)
+	struct Wearer
+	{
+		entt::entity entity{entt::null};
+		const Animation::Rig *pRig{nullptr};
+		bool stepped{true};
+	};
+	std::vector<Wearer> wearers;
+	std::vector<std::size_t> small;
+	const auto rigged = registry.view<RigComponent>();
+	for (const entt::entity entity : rigged)
 	{
 		const Animation::Rig *rig = m_pResources->TryGet(registry.get<RigComponent>(entity).rig);
 		if (rig == nullptr || rig->garments.empty() ||
 		    !registry.all_of<SkeletonComponent, WorldTransformComponent>(entity))
 			continue;
-		wearers.emplace_back(entity, rig);
-		if (!registry.all_of<Animation::GarmentsComponent>(entity))
-			registry.emplace<Animation::GarmentsComponent>(entity);
+		const bool first = !registry.all_of<Animation::GarmentsComponent>(entity);
+		auto &worn = registry.get_or_emplace<Animation::GarmentsComponent>(entity);
+		if (pView != nullptr)
+		{
+			const glm::dmat4 &world = registry.get<WorldTransformComponent>(entity).matrix;
+			const double tall = kWornTall * glm::length(glm::dvec3{world[1]});
+			const double across =
+			    2.0 * pView->tangent * glm::distance(pView->from, glm::dvec3{world[3]});
+			const bool close =
+			    pView->moving && tall > across * (first || worn.share <= 0.0f ? kWornClose : kWornFar);
+			const float change = first || pView->cut ? 1.0f : frameTime / kWornChange;
+			worn.share = std::clamp(worn.share + (close ? change : -change), 0.0f, 1.0f);
+			if (worn.share <= 0.0f)
+				small.push_back(wearers.size());
+		}
+		wearers.push_back({entity, rig, worn.share > 0.0f});
 		for (const Animation::RigGarment &garment : rig->garments)
 			if (const std::string &name = garment.shape.mark.cloth; !m_cloths.contains(name))
 				m_cloths.emplace(
 				    name, Resource::Held<Animation::Cloth>{*m_pResources, Animation::ClothPath(name)});
 	}
+	if (!small.empty() && pView->moving && frameTime > 0.0f)
+		wearers[small[m_smallTurn++ % small.size()]].stepped = true;
 	std::vector<RoomBox> rooms;
 	const auto addRoom = [&](entt::entity entity, const glm::dmat4 &box)
 	{ rooms.push_back({entity, glm::inverse(box), std::abs(glm::determinant(glm::dmat3{box}))}); };
 	for (const auto [entity, room, world] :
 	     registry.view<RoomComponent, WorldTransformComponent>().each())
 		addRoom(entity, world.matrix);
-	for (const entt::entity entity : m_rigged)
+	for (const entt::entity entity : rigged)
 		if (const auto *pWorld = registry.try_get<WorldTransformComponent>(entity))
 			if (const Animation::Rig *pRig =
 			        m_pResources->TryGet(registry.get<RigComponent>(entity).rig))
@@ -1023,12 +1059,22 @@ void SceneUpdateSystem::StepWorn(entt::registry &registry, float frameTime, doub
 		std::vector<GpuField> blowing;
 		for (std::size_t index = begin; index < end; ++index)
 		{
-			const auto &[entity, pRig] = wearers[index];
+			const auto &[entity, pRig, stepped] = wearers[index];
+			const glm::dmat4 &world = worlds.get(entity).matrix;
+			Animation::GarmentsComponent &worn = garments.get(entity);
+			if (const RoomBox *pRoom = RoomAbout(rooms, world * glm::dvec4{0.0, kWornUp, 0.0, 1.0}))
+				if (const auto was = m_roomsWere.find(pRoom->entity); was != m_roomsWere.end())
+					if (const glm::dmat4 &now = worlds.get(pRoom->entity).matrix; now != was->second)
+						worn.world = now * glm::inverse(was->second) * worn.world;
+			if (!stepped)
+			{
+				Animation::SkinGarments(*pRig, frameTime, skeletons.get(entity), worn);
+				continue;
+			}
 			cloths.clear();
 			for (const Animation::RigGarment &garment : pRig->garments)
 				cloths.push_back(
 				    m_pResources->TryGet(m_cloths.find(garment.shape.mark.cloth)->second.Handle()));
-			const glm::dmat4 &world = worlds.get(entity).matrix;
 			const glm::dvec3 stands{world[3]};
 			const double about = kWornAbout * glm::length(glm::dvec3{world[1]});
 			blowing.clear();
@@ -1044,11 +1090,6 @@ void SceneUpdateSystem::StepWorn(entt::registry &registry, float frameTime, doub
 						all += AirAt(field, glm::vec3{place - stands});
 					return all;
 				};
-			Animation::GarmentsComponent &worn = garments.get(entity);
-			if (const RoomBox *pRoom = RoomAbout(rooms, world * glm::dvec4{0.0, kWornUp, 0.0, 1.0}))
-				if (const auto was = m_roomsWere.find(pRoom->entity); was != m_roomsWere.end())
-					if (const glm::dmat4 &now = worlds.get(pRoom->entity).matrix; now != was->second)
-						worn.world = now * glm::inverse(was->second) * worn.world;
 			Animation::StepGarments(*pRig, cloths, world, frameTime, skeletons.get(entity), worn, air);
 		}
 	};

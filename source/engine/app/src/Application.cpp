@@ -41,6 +41,7 @@
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/ControlRig.h>
+#include <jettison/animation/Garments.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/Assert.h>
 #include <jettison/core/Bytes.h>
@@ -64,6 +65,7 @@
 #include <jettison/render/IRenderer.h>
 #include <jettison/render/Overlay.h>
 #include <jettison/render/SceneView.h>
+#include <jettison/render/Temporal.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Decals.h>
@@ -1202,9 +1204,7 @@ void Application::RegisterFrameSystems()
 	m_frame.Register(
 	    {"scene.update",
 	     TickPhase::Presentation,
-	     Access::Of<
-	         TransformComponent, ParentComponent, MeshComponent, Scene::ForceFieldComponent,
-	         Scene::RoomComponent>()
+	     Access::Of<TransformComponent, ParentComponent, MeshComponent>()
 	         .Writing<
 	             RotationAnimationComponent, AnimationPlayerComponent,
 	             Animation::AnimationLayersComponent, Animation::ControlRigComponent, RigComponent,
@@ -1218,8 +1218,7 @@ void Application::RegisterFrameSystems()
 		     if (m_pAudio)
 			     m_soundSources.UpdateSpeech(registry, *m_pAudio);
 		     m_clipEvents.clear();
-		     m_sceneUpdateSystem->Update(
-		         registry, static_cast<float>(deltaTime), &m_clipEvents, Moment().time);
+		     m_sceneUpdateSystem->Update(registry, static_cast<float>(deltaTime), &m_clipEvents);
 	     }});
 
 	// After the world transforms, which the rigs follow, and before anything that reads the pose.
@@ -1259,13 +1258,35 @@ void Application::RegisterFrameSystems()
 		     ShowSequence(registry);
 	     }});
 
+	// The clothes of whoever the update posed, by how large they are in what the camera sees now.
+	m_frame.Register(
+	    {"scene.clothes",
+	     TickPhase::Presentation,
+	     Access::Of<
+	         WorldTransformComponent, RigComponent, Scene::ForceFieldComponent, Scene::HiddenComponent,
+	         Scene::RoomComponent, CameraComponent, Scene::CameraPoseComponent,
+	         Scene::SequencePlayerComponent, Scene::PilotCameraComponent, Scene::OrbitCameraComponent>()
+	         .Writing<SkeletonComponent, Animation::GarmentsComponent>(),
+	     {"camera.sequence"},
+	     [this](entt::registry &registry, double deltaTime)
+	     {
+		     const Render::CameraView view = Render::ActiveCameraView(registry);
+		     const Scene::GarmentView seen{
+		         view.position, std::tan(view.verticalFov / 2.0),
+		         !m_clothesSeen || Render::PictureCut(*m_clothesSeen, view, deltaTime),
+		         !m_display || m_display->ClothesMove()};
+		     m_clothesSeen = view;
+		     m_sceneUpdateSystem->UpdateGarments(
+		         registry, static_cast<float>(deltaTime), Moment().time, &seen);
+	     }});
+
 	// The ground near where the camera is now, whichever of the above placed it. What it adds is placed
 	// by the next frame's update.
 	m_frame.Register(
 	    {"terrain.stream",
 	     TickPhase::Presentation,
 	     {},
-	     {"camera.sequence"},
+	     {"scene.clothes"},
 	     [this](entt::registry &, double) { StreamTerrain(); }});
 
 	// After the sequences, which light lamps, and before the cues their arcs send are answered.

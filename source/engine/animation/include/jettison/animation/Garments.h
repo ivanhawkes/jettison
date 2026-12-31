@@ -35,6 +35,12 @@ struct GarmentsComponent
 	glm::dvec3 speed{0.0};
 	bool jumped{false};
 
+	// How much of how they hang is drawn, the rest being as the skin has them: 1 close up, 0 far off.
+	float share{1.0f};
+
+	// The seconds gone since they were last stepped, in which SkinGarments had them.
+	float waited{0.0f};
+
 	// The version of the model file they were made for (Rig::source); another starts them again.
 	std::uint64_t source{0};
 };
@@ -56,4 +62,8 @@ using SceneAir = std::function<glm::vec3(const glm::dvec3 &)>;
 void StepGarments(
     const Rig &rig, std::span<const Cloth *const> cloths, const glm::dmat4 &world, float seconds,
     SkeletonComponent &skeleton, GarmentsComponent &worn, const SceneAir &air = {});
+
+// The garments as the skin has them through seconds, for a wearer far off: nothing is stepped, and how
+// they hung is kept for when they are.
+void SkinGarments(const Rig &rig, float seconds, SkeletonComponent &skeleton, GarmentsComponent &worn);
 } // namespace Jettison::Animation

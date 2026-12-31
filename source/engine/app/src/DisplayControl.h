@@ -63,6 +63,9 @@ class DisplayControl
 
 	SubtitleSettings Subtitles() const;
 
+	// Whether the clothes of those near the camera hang and swing.
+	bool ClothesMove() const;
+
 	// How strongly gamepads shake, from 0 to 1.
 	float Rumble() const;
 
