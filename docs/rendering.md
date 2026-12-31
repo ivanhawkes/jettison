@@ -3665,7 +3665,10 @@ move holds its own.
 With `render.reduceFlashing` ([settings](app-shell.md#display-settings); `IRenderer::SetReduceFlashing`) nothing the engine moves flashes more than three times a second, the most
 that [WCAG 2.2](https://www.w3.org/TR/WCAG22/#three-flashes-or-below-threshold) holds safe: the lights by a wave, a flicker or a sequence, what glows by a material's wave,
 and a sequence's fade. Each is eased between what it is at moments a sixth of a second apart (`Math::Calmed`). The moments are one clock's, so many lamps
-together flash no more often than one. Zaps and sparks come when they did. What a game changes itself, a cut between two shots, a film and a particle's own light are
+together flash no more often than one. What factors make together is eased once, a lamp's level, colour and animation, or a glow's
+colour, nits and strength, since factors eased apart and multiplied flash twice as often. Where the two are apart, they still are
+multiplied: a lamp's glass whose material also moves by a wave, a haze whose density moves under such a lamp, and the whole picture
+under a sequence's fade. Zaps and sparks come when they did. What a game changes itself, a cut between two shots, a film and a particle's own light are
 as they were.
 
 ### Sun and sky

@@ -579,7 +579,8 @@ ResolvedMaterial ResolveMaterial(
 			refuseOutside(index, "animated parameter");
 		resolved.animations.push_back(
 		    {index, animated.wave, animated.period, animated.phase, animated.from, animated.to,
-		     std::ranges::find(kGlows, animated.name) != kGlows.end()});
+		     std::ranges::find(kGlows, animated.name) != kGlows.end(),
+		     animated.name == "emissiveStrength"});
 	}
 	for (const MaterialTexture &texture : material.textures)
 	{
@@ -818,12 +819,43 @@ void EvaluateParameters(
 {
 	const std::size_t first = out.size();
 	out.insert(out.end(), material.parameters.begin(), material.parameters.end());
+	const auto valueAt = [](const ResolvedMaterial::Animation &animation, double when)
+	{
+		return glm::mix(
+		    animation.from, animation.to,
+		    Math::EvaluateWave(animation.wave, when / animation.period + animation.phase));
+	};
+	const auto strength =
+	    std::ranges::find(material.animations, true, &ResolvedMaterial::Animation::strength);
+	bool folded = false;
 	for (const ResolvedMaterial::Animation &animation : material.animations)
 	{
-		const auto waveAt = [&](double when)
-		{ return Math::EvaluateWave(animation.wave, when / animation.period + animation.phase); };
-		const float at = calm && animation.glows ? Math::Calmed(time, waveAt) : waveAt(time);
-		out[first + animation.parameter] = glm::mix(animation.from, animation.to, at);
+		glm::vec4 &value = out[first + animation.parameter];
+		if (!calm || !animation.glows)
+		{
+			value = valueAt(animation, time);
+			continue;
+		}
+		if (animation.strength)
+			continue;
+
+		// A colour and its nits, and the strength where that moves too, eased as the one light they
+		// make: eased apart, their product would flash twice as often (Math::Calmed).
+		const bool fold = strength != material.animations.end();
+		const glm::vec4 eased = Math::Calmed(
+		    time,
+		    [&](double when)
+		    {
+			    const glm::vec4 at = valueAt(animation, when);
+			    const float nits = at.a * (fold ? valueAt(*strength, when).x : 1.0f);
+			    return glm::vec4{glm::vec3{at} * nits, nits};
+		    });
+		value = eased.a != 0.0f ? glm::vec4{glm::vec3{eased} / eased.a, eased.a}
+		                        : glm::vec4{glm::vec3{animation.from}, 0.0f};
+		folded = folded || fold;
 	}
+	if (calm && strength != material.animations.end())
+		out[first + strength->parameter].x =
+		    folded ? 1.0f : Math::Calmed(time, [&](double when) { return valueAt(*strength, when).x; });
 }
 } // namespace Jettison::Geometry

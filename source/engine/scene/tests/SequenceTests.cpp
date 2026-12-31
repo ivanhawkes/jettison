@@ -1885,6 +1885,104 @@ TEST_CASE("Sequence lights: stopped on its way, what is not held goes back, and 
 }
 
 
+TEST_CASE("Sequence lights: keys that are dark both ways stay dark, flashing held down or not")
+{
+	// Nothing with white, then full with black, every sixth of a second, over between the moments.
+	std::string brightness;
+	std::string color;
+	for (int key = 0; key < 12; ++key)
+	{
+		const double time = key == 0 ? 0.0 : (2 * key - 1) / 12.0;
+		brightness += std::format("{{time: {}, value: {}, easing: step}}, ", time, key % 2);
+		color += std::format(
+		    "{{time: {}, value: [{}, {}, {}], easing: step}}, ", time, 1 - key % 2, 1 - key % 2,
+		    1 - key % 2);
+	}
+	const Scratch scratch;
+	const std::string opposed = OneShot(
+	    "duration: 4\n    rail: [0, 0, 5]",
+	    std::format(
+	        "lights:\n  - roles: [tube]\n    brightness: [{}]\n    color: [{}]\n", brightness, color));
+	for (const bool calm : {false, true})
+	{
+		CAPTURE(calm);
+		LampStage stage{scratch, opposed};
+		const LightComponent &tube =
+		    stage.registry.get<LightComponent>(FindById(stage.registry, "tube"));
+		constexpr double kFrame = 1.0 / 60.0;
+		double now = 100.0 - kFrame;
+		float most = 0.0f;
+		for (int frame = 0; frame < 110; ++frame)
+		{
+			now += kFrame;
+			stage.system.Update(
+			    stage.registry, kFrame, nullptr, 1.0, calm ? std::optional{now} : std::nullopt);
+			const LightOutput output = LightOutputAt(tube, stage.Level("tube"), {now, calm});
+			const glm::vec3 emitted = output.color * output.share;
+			most = std::max({most, emitted.r, emitted.g, emitted.b});
+		}
+		CHECK(most == 0.0f);
+	}
+}
+
+
+TEST_CASE("Sequence lights: held down, level, colour and animation together flash no more than thrice")
+{
+	const Scratch scratch;
+	for (const double step : {1.0 / 6.0, 0.25, 0.4})
+		for (const double period : {1.0 / 6.0, 1.0 / 3.0, 0.7})
+		{
+			CAPTURE(step);
+			CAPTURE(period);
+			std::string brightness;
+			std::string color;
+			for (int key = 0; key * step < 5.0; ++key)
+			{
+				const double time = key == 0 ? 0.0 : (key - 0.5) * step;
+				brightness += std::format("{{time: {}, value: {}, easing: step}}, ", time, key % 2);
+
+				// One channel against the level, one with it, one by thirds.
+				color += std::format(
+				    "{{time: {}, value: [{}, {}, {}], easing: step}}, ", time, 1 - key % 2, key % 2,
+				    key % 3 == 0 ? 1 : 0);
+			}
+			LampStage stage{
+			    scratch, OneShot(
+			                 "duration: 6\n    rail: [0, 0, 5]",
+			                 std::format(
+			                     "lights:\n  - roles: [tube]\n    brightness: [{}]\n    color: [{}]\n",
+			                     brightness, color))};
+			LightComponent &tube = stage.registry.get<LightComponent>(FindById(stage.registry, "tube"));
+			tube.animation = LightAnimation{};
+			tube.animation->wave = Math::Wave::Square;
+			tube.animation->period = period;
+			constexpr double kFrame = 1.0 / 120.0;
+			double now = 100.0 - kFrame;
+			std::array<float, 3> last{};
+			std::array<int, 3> way{};
+			std::array<int, 3> turns{};
+			for (int frame = 0; frame < 600; ++frame)
+			{
+				now += kFrame;
+				stage.system.Update(stage.registry, kFrame, nullptr, 1.0, now);
+				const LightOutput output = LightOutputAt(tube, stage.Level("tube"), {now, true});
+				for (std::size_t channel = 0; channel < 3; ++channel)
+				{
+					const float emitted =
+					    output.color[static_cast<glm::length_t>(channel)] * output.share;
+					const float change = frame == 0 ? 0.0f : emitted - last[channel];
+					const int next = change > 1e-4f ? 1 : change < -1e-4f ? -1 : way[channel];
+					turns[channel] += next != way[channel] ? 1 : 0;
+					way[channel] = next;
+					last[channel] = emitted;
+				}
+			}
+			// Five seconds of six turns at most, two a flash.
+			CHECK(std::ranges::max(turns) <= 5 * 6 + 1);
+		}
+}
+
+
 TEST_CASE("Sequence lights: with flashing held down a tube turns six times a second at most, arcs kept")
 {
 	const Scratch scratch;

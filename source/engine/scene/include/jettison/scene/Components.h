@@ -4,6 +4,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -428,6 +429,10 @@ struct LightLevelComponent
 	float brightness{1.0f};
 	std::optional<glm::vec3> color;
 	std::vector<LightArc> arcs;
+
+	// Where flashing is held down, the sequence's level at the clock's two moments about now, which
+	// LightOutputAt combines with the lamp's own and eases once, in place of the two above.
+	std::optional<std::array<SequenceLightLevel, 2>> turns{};
 };
 
 // The moment a frame's lights are at: the presentation time, in seconds, and whether flashing is held

@@ -62,6 +62,7 @@ inline constexpr double kCalmTurns = 6.0;
 // A value that moves with time as it is shown where flashing is held down: what it is at moments a
 // sixth of a second apart, eased from one to the next. All that is calmed by one clock turns at the
 // same moments, so neither does their sum flash more often.
+// Their product can, twice as often: ease once what factors make together, not each of them.
 template <typename Function> auto Calmed(double time, Function valueAt)
 {
 	const double turn = time * kCalmTurns;

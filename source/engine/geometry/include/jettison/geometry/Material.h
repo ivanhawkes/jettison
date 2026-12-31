@@ -313,6 +313,9 @@ struct ResolvedMaterial
 
 		// Whether it is of the material's own light, which is eased where flashing is held down.
 		bool glows{false};
+
+		// Whether it is emissiveStrength, which multiplies emissive's luminance.
+		bool strength{false};
 	};
 
 	// The place it shows a screen at (MaterialTexture::screen), the binding the screen's image takes

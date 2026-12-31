@@ -1168,17 +1168,22 @@ std::vector<glm::dvec3> PlacesAhead(
 
 
 // What a sequence has a light at a time into it, or where flashing is held down, at the presentation
-// time given, on its way between what it has it at the moments the frame's other lights turn at.
+// time given, on its way between what it has it at the moments the frame's other lights turn at,
+// which are kept in turns for what it lights to be eased as one.
 SequenceLightLevel ShownLevel(
     const SequenceLight &light, std::size_t index, const SequencePlayerComponent &player,
-    const std::optional<double> &calmAt)
+    const std::optional<double> &calmAt, std::optional<std::array<SequenceLightLevel, 2>> &turns)
 {
 	if (!calmAt)
 		return LightLevelAt(light, index, player.time);
 	const auto levelAt = [&](double time)
 	{ return LightLevelAt(light, index, TimeAt(player, *calmAt, time)); };
+	turns.emplace();
+	std::size_t turn = 0;
 	SequenceLightLevel level{
-	    Math::Calmed(*calmAt, [&](double time) { return levelAt(time).brightness; }), {}};
+	    Math::Calmed(
+	        *calmAt, [&](double time) { return ((*turns)[turn++] = levelAt(time)).brightness; }),
+	    {}};
 	if (!light.color.empty())
 		level.color = Math::Calmed(*calmAt, [&](double time) { return *levelAt(time).color; });
 	return level;
@@ -1343,12 +1348,14 @@ void SequenceSystem::Update(
 			for (std::size_t index = 0; index < light.roles.size(); ++index)
 			{
 				const entt::entity entity = entities[light.roles[index]];
-				const SequenceLightLevel level = ShownLevel(light, index, player, calmAt);
+				std::optional<std::array<SequenceLightLevel, 2>> turns;
+				const SequenceLightLevel level = ShownLevel(light, index, player, calmAt, turns);
 				registry.emplace_or_replace<LightLevelComponent>(
 				    entity, level.brightness, level.color,
 				    ArcsSince(
 				        light, index, before, player.time, sequence.duration,
-				        loop == SequenceLoop::Round));
+				        loop == SequenceLoop::Round),
+				    turns);
 				m_lit.push_back({entity, light.hold ? std::optional{HeldLevel(light)} : std::nullopt});
 			}
 		if (ends && player.time >= sequence.duration)

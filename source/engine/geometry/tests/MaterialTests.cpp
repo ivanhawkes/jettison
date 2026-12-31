@@ -787,6 +787,41 @@ TEST_CASE("Material: time-driven values follow their waves")
 }
 
 
+TEST_CASE("Material: held down, a glow's colour, nits and strength are eased as one light")
+{
+	const ProgramDefinition program = ReadProgram(
+	    "version: 1\nparameters:\n  - name: emissive\n    default: [0, 0, 0, 0]\n"
+	    "  - name: emissiveStrength\n    default: [1, 0, 0, 0]\n",
+	    "glow.program.yaml");
+	const auto resolve = [&](const std::string &animated)
+	{
+		return ResolveMaterial(
+		    program, ReadMaterial("version: 1\nprogram: glow\nanimated:\n" + animated, "glow"), "glow");
+	};
+	const std::string square = "    wave: Square\n    period: 0.3333333333333333\n";
+
+	// White of no nits and black of many, and nits with no strength and strength with no nits.
+	for (const ResolvedMaterial &dark :
+	     {resolve(
+	          "  - name: emissive\n" + square + "    from: [1, 1, 1, 0]\n    to: [0, 0, 0, 2400]\n"),
+	      resolve(
+	          "  - name: emissive\n" + square + "    from: [1, 1, 1, 1000]\n    to: [1, 1, 1, 0]\n" +
+	          "  - name: emissiveStrength\n" + square +
+	          "    from: [0, 0, 0, 0]\n    to: [2, 0, 0, 0]\n")})
+		for (int frame = 0; frame < 120; ++frame)
+		{
+			const double time = frame / 60.0;
+			for (const bool calm : {false, true})
+			{
+				std::vector<glm::vec4> at;
+				EvaluateParameters(dark, time, at, calm);
+				CAPTURE(calm);
+				CHECK(glm::vec3{at[0]} * at[0].a * at[1].x == glm::vec3{0.0f});
+			}
+		}
+}
+
+
 TEST_CASE("Material: a material file sets the glTF extensions' parameters and textures by name")
 {
 	const std::filesystem::path assets{JETTISON_ASSET_SOURCE_DIR};

@@ -66,6 +66,30 @@ LightOutput LightOutputAt(
 	LightOutput output{0.0f, pLevel != nullptr ? pLevel->color.value_or(light.color) : light.color};
 	if (!light.active && pLevel == nullptr)
 		return output;
+	const bool turns = pLevel != nullptr && pLevel->turns;
+	if (moment.calm && (light.animation || turns))
+	{
+		// What is emitted, and the share of the lumens beside it, eased once: the factors eased apart
+		// and multiplied would flash twice as often (Math::Calmed). The moments are asked for in order.
+		std::size_t turn = 0;
+		const glm::vec4 eased = Math::Calmed(
+		    moment.time,
+		    [&](double time)
+		    {
+			    SequenceLightLevel level{1.0f, output.color};
+			    if (turns)
+				    level = (*pLevel->turns)[turn++];
+			    else if (pLevel != nullptr)
+				    level.brightness = pLevel->brightness;
+			    const float share =
+			        level.brightness * (light.animation ? ShareAt(*light.animation, time) : 1.0f);
+			    return glm::vec4{level.color.value_or(light.color) * share, share};
+		    });
+		output.share = eased.w;
+		if (output.share != 0.0f)
+			output.color = glm::vec3{eased} / output.share;
+		return output;
+	}
 	output.share = pLevel != nullptr ? pLevel->brightness : 1.0f;
 	if (light.animation)
 		output.share *= ShareAt(*light.animation, moment);
