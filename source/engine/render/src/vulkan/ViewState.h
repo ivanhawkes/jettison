@@ -31,6 +31,7 @@
 #include <jettison/render/Particles.h>
 #include <jettison/render/PostProcess.h>
 #include <jettison/render/Shadows.h>
+#include <jettison/render/Temporal.h>
 #include <jettison/scene/Components.h>
 
 namespace Jettison::Render
@@ -393,8 +394,8 @@ struct ViewState
 	bool frameRayOcclusion{false};
 	bool frameRayReflections{false};
 
-	// Whether the sun's traced shadows are soft in this frame, which has to have a history: one that
-	// has not is hard; and whether the last frame left theirs.
+	// Whether the sun's traced shadows are soft in this frame, which has to have the last one's images:
+	// one that has not is hard; and whether the last frame left theirs.
 	bool frameSoftShadows{false};
 	bool lastSoftShadows{false};
 
@@ -483,6 +484,13 @@ struct ViewState
 	std::vector<DeformRange> lastDeforms;
 	bool frameHistory{false};
 	bool lastHeld{true};
+
+	// How the camera last went from one frame to the next, none since it was cut. And whether the last
+	// frame's images are there to be read, as they are over a cut too, where no surface's motion leads
+	// into them (GpuInstanceMotion::frames): what is made of them each frame begins again there, and is
+	// not left out for a frame.
+	std::optional<CameraStep> lastStep;
+	bool lastImages{false};
 
 	// The share of the frame its shutter is open for, 0 where nothing is blurred by its motion, and how
 	// strongly lights flare in its lens.

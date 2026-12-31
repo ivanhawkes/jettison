@@ -834,8 +834,7 @@ compile as C++. Five passes, between the ambient occlusion and the opaque pass:
 
 The lit programs read the mask that leaves in place of tracing (`readsSunMask`). What the mask is not of keeps its
 own hard ray: glass and blended surfaces, particles, and light that comes through a surface; hair and skin in the
-close map keep that. So does every surface in a frame with no history: the first, one after a cut, and one with the clock
-held. An edge is never wider than 32 pixels (`kMostShadowBlur`, either way of its middle).
+close map keep that. So does every surface in a scene's first frame, and in one with the clock held. An edge is never wider than 32 pixels (`kMostShadowBlur`, either way of its middle).
 
 While a [level of detail](#collecting-and-culling) fades into another whose rays start elsewhere, a shadow that differs
 between the two fades with it, and a few single pixels may show for some six frames more.
@@ -1101,8 +1100,8 @@ there, its reflectance and occlusion. Five passes follow, before anything reads 
   is brighter loses the rest: a lamp's glowing mesh of a hundred whites is mirrored at a sixth of its light. The highlight
   its light has on the surface is the lit surface's own, and loses nothing.
 - **What keeps the sharp ray or the cube**: the clear coat, whose ray stays sharp under its own cut-off; blended surfaces, glass and
-  particles; hair, and skin but an eye's; an anisotropic lobe; and every surface in a frame with no history, which is the
-  first, one after a cut, and one with the clock held, or that shows a debug view of its own.
+  particles; hair, and skin but an eye's; an anisotropic lobe; and every surface in a scene's first frame, in one with the clock
+  held, and in one that shows a debug view of its own.
 - **What pays**: a material that is never rough enough, or always rougher than the reach (`Geometry::MayMirror`), is drawn as without the
   setting, and a frame that shows no other runs none of the passes and is the same to the byte.
 - **What moves** at once is all but gone from where it was within eight frames, to a thirtieth of its light. **What keeps moving**

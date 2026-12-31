@@ -62,6 +62,26 @@ inline constexpr double kCutSpeed = 500.0;
 // back with no blend.
 bool PictureCut(const CameraView &last, const CameraView &now, double seconds);
 
+// How far a camera went from one frame to the next, in metres, in the system and from the frame's
+// origin, and over how long.
+struct CameraStep
+{
+	glm::dvec3 inSystem{0.0};
+	glm::dvec3 fromOrigin{0.0};
+	double seconds{0.0};
+};
+
+CameraStep StepBetween(const CameraView &last, const CameraView &now, double seconds);
+
+// Farther than this from where its last step would have taken it, in metres, a camera was put where it
+// is and did not go there: at sixty frames a second, a change of speed of 60 m/s within one.
+inline constexpr double kLeap = 1.0;
+
+// Whether a camera leapt, by its last two steps, as through a door that leads elsewhere: too near for
+// PictureCut, which knows no speed it had. Measured both in the system and from the frame's origin, as
+// CameraJumped is.
+bool CameraLeapt(const CameraStep &last, const CameraStep &now);
+
 // Whether the camera jumped between two frames, measured both in the system and from the frame's
 // origin, so neither a fast platform it rides nor another platform taken as the origin is a jump.
 bool CameraJumped(const CameraView &last, const CameraView &now);

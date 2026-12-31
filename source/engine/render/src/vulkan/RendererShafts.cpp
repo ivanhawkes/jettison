@@ -104,7 +104,7 @@ void Renderer::PlanShafts(FrameUBO &constants, const entt::registry &registry)
 	const CameraView &camera = m_pView->frameView.camera;
 	const glm::dmat4 render = glm::translate(glm::dmat4{1.0}, camera.position);
 	const bool same = std::exchange(m_pView->shaftsGoBy, reference->entity) == reference->entity;
-	const bool goesOn = lastShafts && m_pView->frameHistory && same;
+	const bool goesOn = lastShafts && m_pView->lastImages && same;
 	m_pView->shaftsPush = {
 	    glm::mat4{m_pView->shaftsClip * toReference * render}, glm::vec4{goesOn ? 1.0f : 0.0f}};
 	m_pView->shaftsClip = glm::dmat4{m_pView->frameView.projection} *

@@ -1322,7 +1322,11 @@ class Renderer : private GradeTables
 	    const ViewFrame &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const;
 
 	// What of motion blur and of lens flares the view's frame has (ViewState::shutter, flares).
-	void PlanLens(const CameraView &camera, double seconds);
+	void PlanLens(const CameraView &camera);
+
+	// Whether the view was cut to where it is from where it was last frame, by the same camera: by
+	// PictureCut, or by a leap from how it was going (CameraLeapt).
+	bool CutTo(const CameraView &camera, double seconds);
 
 	// One of motion blur's four passes: the last mixes it over the frame's copy, as depth of field's
 	// does.

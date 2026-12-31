@@ -542,10 +542,17 @@ is `render/Temporal.h`.
   exact as a cockpit. The sky's is worked out in the resolve. `view motion` shows it.
 - **The history** is the last frame's own HDR image: there is one for each frame in flight, and each
   frame reads the other's. Its alpha is how many frames are in it. There is none at the first frame of a
-  scene or a target's size, with another camera entity, past `kCutDistance` between two frames (a cut or a
-  teleport), or while the presentation clock is held; nor for a pixel that was off the screen or behind
+  scene or a target's size, with another camera entity, after a [cut](#what-a-cut-is), or while the
+  presentation clock is held; nor for a pixel that was off the screen or behind
   something. The last is found by `temporal-depths`, which takes this frame's depths back to where they
-  were: a surface behind the nearest there was covered.
+  were: a surface behind the nearest there was covered. What is no longer in view is not among those depths,
+  so it takes a cut to say that the last frame is of somewhere else.
+- <a id="what-a-cut-is"></a>**A cut** is a sequence's, or a camera that was put where it is and did not go there (`Renderer::CutTo`): faster than
+  `kCutSpeed` or turned faster than `kCutTurn` (`PictureCut`), or more than `kLeap`, a metre, from where its last step would have
+  taken it (`CameraLeapt`), as a door that leads elsewhere does. A camera that flies on at 300 m/s, stalls or changes vehicle is
+  not cut. The passes that keep something of their own from frame to frame, [soft shadows](rendering.md#soft-shadows),
+  [glossy reflections](rendering.md#glossy-reflections) and [light shafts](rendering.md#light-shafts), run on over one: of a surface they begin again, as of
+  any that has come into view. So the frame of a cut is whole, but its edges are one frame's samples.
 - **The resolve** (`temporal.frag`) filters the frame's nine nearest samples about the pixel's middle, reads
   the history by a cubic, texel for texel where nothing moved, and keeps it within the spread of those
   nine. A thing a pixel or less across (`IsThin`), which some frames' samples miss, holds its history
@@ -914,7 +921,7 @@ The sweeps are longer than the taps can fill, so four neighbours share out four 
 A sweep of up to eight pixels of the half-size image each way has no gaps, and its taps are not shared out. At an edge the mix takes only
 the half-size pixels of the same surface as its own, by how near they are.
 
-**Not blurred:** the first frame, a cut, a change of view (`PictureCut`, in `render/Temporal.h`), a screen's view, the debug views, and what the stencil marks as unprocessed. **A recording of many samples**
+**Not blurred:** the first frame, a [cut](#what-a-cut-is) or a change of view, a screen's view, the debug views, and what the stencil marks as unprocessed. **A recording of many samples**
 has the shutter's blur by itself, as [the mean of its frames](recording.md#many-drawn-for-each-written), and this one is left out of it: the two never add. With `--samples 1` it is
 drawn as in play. Transparent draws and particles have no motion of their own and are blurred as what is behind them is.
 

@@ -1310,6 +1310,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   `--antialiasing` is ignored with a warning, so neither stops a program
   ([J49d](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49d-temporal-aa-the-default-msaa-gone.md)). It lets the visibility buffer and software raster
   (J50) in, since they give one sample a pixel. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
+- **A camera is cut where its last step does not lead, and a cut starts every history afresh with no pass left out** (2026-12-31, J219; the metre is a best guess). A speed alone cannot tell
+  a door that leads three metres off from a craft that flies at 200 m/s. Rejected: keeping the last frame's depths, which would find what covered a surface and has since left the view, for an image and
+  a read a pixel in every frame, to mend one in thousands. [What a cut is](rendering-effects.md#what-a-cut-is)
 - **The sun's soft shadows are filtered in house, not by FidelityFX v1.1.4's denoiser** (2026-12-26, J49b), which was
   the first candidate. Read in its source: it finds what has come into view by the last frame's kept depth and camera,
   where the engine has a motion for every surface, those that deform included; it takes one bit a pixel for a ray, so

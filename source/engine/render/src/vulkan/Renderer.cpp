@@ -3596,14 +3596,16 @@ void Renderer::PlanHistory(FrameUBO &constants, const CameraView &camera, double
 	const bool held = seconds <= 0.0 && !m_sample;
 	const bool wasHeld = std::exchange(m_pView->lastHeld, held);
 	m_pView->clockRuns = !held && !wasHeld;
-	m_pView->frameHistory = m_pView->lastView && m_pView->clockRuns &&
-	                        m_pView->lastView->entity == m_pView->frameView.entity &&
-	                        !CameraJumped(m_pView->lastView->camera, camera);
+	const bool sameCamera = m_pView->lastView && m_pView->lastView->entity == m_pView->frameView.entity;
+	if (!sameCamera)
+		m_pView->lastStep.reset();
+	m_pView->lastImages = m_pView->lastView && m_pView->clockRuns;
+	m_pView->frameHistory = sameCamera && !CutTo(camera, seconds) && m_pView->clockRuns;
 	m_pView->jitterIndex = m_sample                ? m_sample->turn
 	                       : m_pView->frameHistory ? m_pView->jitterIndex + 1
 	                                               : 0;
 	constants.meshletAhead.x = PagesAhead();
-	PlanLens(camera, seconds);
+	PlanLens(camera);
 
 	// The rays' debug view is drawn over the frame, with nothing to smooth it.
 	m_pView->jitter = m_debugView == DebugView::Rays ? glm::vec2{0.0f}
@@ -3618,12 +3620,26 @@ void Renderer::PlanHistory(FrameUBO &constants, const CameraView &camera, double
 }
 
 
-void Renderer::PlanLens(const CameraView &camera, double seconds)
+bool Renderer::CutTo(const CameraView &camera, double seconds)
+{
+	const CameraView &last = m_pView->lastView->camera;
+	bool cut = PictureCut(last, camera, seconds);
+	if (seconds <= 0.0)
+		return cut;
+	const CameraStep step = StepBetween(last, camera, seconds);
+	cut = cut || (m_pView->lastStep && CameraLeapt(*m_pView->lastStep, step));
+
+	// What a cut moved it by is no speed to hold the next frame to.
+	m_pView->lastStep = cut ? std::nullopt : std::optional{step};
+	return cut;
+}
+
+
+void Renderer::PlanLens(const CameraView &camera)
 {
 	// Many frames' mean has the shutter's blur of itself (docs/recording.md).
 	const bool blurs = (IsWindowView() || m_pView->half) && m_pView->frameHistory && !MeansSamples() &&
-	                   m_debugView == DebugView::Shaded &&
-	                   !PictureCut(m_pView->lastView->camera, camera, seconds);
+	                   m_debugView == DebugView::Shaded;
 	m_pView->shutter = blurs ? std::max(camera.shutter, m_motionBlur ? kPlayShutter : 0.0f) : 0.0f;
 	m_pView->flares = m_debugView == DebugView::Shaded && m_bloom > 0.0f ? camera.flares : 0.0f;
 }
@@ -5057,7 +5073,7 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 	// light has none.
 	m_pView->lastGlossy = m_pView->frameGlossy;
 	m_pView->frameGlossy = m_paths.glossyReflections.enabled && m_pView->frameRayReflections &&
-	                       m_pView->frameHistory &&
+	                       m_pView->lastImages &&
 	                       (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear ||
 	                        m_debugView == DebugView::Motion) &&
 	                       DrawsGlossy();
@@ -5719,13 +5735,13 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	m_frameStats.raySun = m_pView->frameRayShadows && sun;
 	m_pView->lastSoftShadows = m_pView->frameSoftShadows;
 	m_pView->frameSoftShadows = m_paths.softShadows.enabled && m_pView->softShadows &&
-	                            m_frameStats.raySun && m_pView->frameHistory;
+	                            m_frameStats.raySun && m_pView->lastImages;
 	m_frameStats.softSun = m_pView->frameSoftShadows;
 	m_frameStats.rayLights = m_pView->frameRayShadows && m_pView->frameLightsCast;
 	m_pView->lastSoftLamps = m_pView->frameSoftLamps;
 	m_pView->frameSoftLamps = m_paths.softShadows.enabled && m_pView->softShadows &&
 	                          m_pView->frameRayShadows && m_pView->frameLampsSized &&
-	                          m_pView->frameHistory;
+	                          m_pView->lastImages;
 	m_frameStats.softLights = m_pView->frameSoftLamps;
 	m_frameStats.rayOcclusion = m_pView->frameRayOcclusion;
 	m_frameStats.rayReflections = m_pView->frameRayReflections;

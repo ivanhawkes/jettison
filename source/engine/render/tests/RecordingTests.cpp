@@ -37,16 +37,23 @@ const Screenshot *Kept(Stage &stage)
 }
 
 
-// A frame drawn for a recording until it is whole, and its pixels.
-Screenshot Recorded(Stage &stage, double step = kStep)
+// A sample drawn until it is whole, again at its own time, as the first after a cut has no history.
+void DrawWhole(Stage &stage, const FrameSample &sample, double step)
 {
 	constexpr int kMostDraws = 20;
-	stage.pRenderer->SetSample({.written = true, .turn = 1});
+	stage.pRenderer->SetSample(sample);
 	stage.Frames(1, step);
 	int draws = 1;
 	for (; !stage.pRenderer->SampleWants(true).empty() && draws < kMostDraws; ++draws)
 		stage.Frames(1, 0.0);
 	REQUIRE(draws < kMostDraws);
+}
+
+
+// A frame drawn for a recording until it is whole, and its pixels.
+Screenshot Recorded(Stage &stage, double step = kStep)
+{
+	DrawWhole(stage, {.written = true, .turn = 1}, step);
 	const Screenshot *const pFrame = Kept(stage);
 	REQUIRE(pFrame != nullptr);
 	return *pFrame;
@@ -208,9 +215,7 @@ TEST_CASE("Recording: a picture that a cut falls in is of the view cut to alone"
 	const auto sample = [&](std::uint32_t index, float yaw)
 	{
 		stage.scene.Registry().get<Scene::CameraComponent>(stage.camera).rotation = {0.0f, 0.0f, yaw};
-		stage.pRenderer->SetSample({.written = index == 3, .index = index, .count = 4});
-		stage.Frames(1, kStep / 16.0);
-		CHECK(stage.pRenderer->SampleWants(true).empty());
+		DrawWhole(stage, {.written = index == 3, .index = index, .count = 4}, kStep / 16.0);
 		const Screenshot *const pFrame = Kept(stage);
 		return pFrame != nullptr
 		           ? pFrame->pixels
@@ -243,10 +248,8 @@ TEST_CASE("Recording: an edge of many samples is as even as they are many")
 	constexpr std::uint32_t kSamples = 16;
 	for (std::uint32_t index = 0; index < kSamples; ++index)
 	{
-		stage.pRenderer->SetSample(
-		    {.written = index + 1 == kSamples, .index = index, .count = kSamples});
-		stage.Frames(1, kStep / 32.0);
-		CHECK(stage.pRenderer->SampleWants(true).empty());
+		DrawWhole(
+		    stage, {.written = index + 1 == kSamples, .index = index, .count = kSamples}, kStep / 32.0);
 		pFrame = Kept(stage);
 	}
 	REQUIRE(pFrame != nullptr);

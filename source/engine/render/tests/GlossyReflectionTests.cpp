@@ -440,6 +440,30 @@ TEST_CASE("Glossy reflections: chance costs a history nothing, and a change all 
 }
 
 
+TEST_CASE("Glossy reflections: the frame of a cut has them")
+{
+	MirrorStage stage;
+	if (!stage.pRenderer)
+		return;
+	stage.Set(GlossyReflections::On, {});
+	stage.Frames(1);
+	REQUIRE(stage.pRenderer->GetFrameStats().glossyReflections);
+	entt::registry &registry = stage.scene.Registry();
+	const Scene::CameraComponent other = registry.get<Scene::CameraComponent>(stage.camera);
+	SUBCASE("to a place near")
+	{
+		registry.get<Scene::CameraComponent>(stage.camera).position.x += 2.0;
+	}
+	SUBCASE("to another camera")
+	{
+		registry.remove<Scene::CameraComponent>(stage.camera);
+		registry.emplace<Scene::CameraComponent>(registry.create(), other);
+	}
+	stage.Frames(1);
+	CHECK(stage.pRenderer->GetFrameStats().glossyReflections);
+}
+
+
 TEST_CASE("Glossy reflections: a rough mirror shows what many rays do, sharper the nearer it is")
 {
 	MirrorStage stage;

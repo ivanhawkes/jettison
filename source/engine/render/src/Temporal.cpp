@@ -36,9 +36,8 @@ constexpr double kLeastCutSeconds = 1.0e-4;
 // it.
 double MovedBetween(const CameraView &last, const CameraView &now)
 {
-	return std::min(
-	    glm::length(now.position - last.position),
-	    glm::length((now.position - now.frameOrigin) - (last.position - last.frameOrigin)));
+	const CameraStep step = StepBetween(last, now, 0.0);
+	return std::min(glm::length(step.inSystem), glm::length(step.fromOrigin));
 }
 
 
@@ -101,6 +100,23 @@ bool PictureCut(const CameraView &last, const CameraView &now, double seconds)
 {
 	return now.cut || std::abs(now.staged - last.staged) > kMostBlended ||
 	       CameraCut(last, now, seconds) || MovedBetween(last, now) > kCutSpeed * seconds;
+}
+
+
+CameraStep StepBetween(const CameraView &last, const CameraView &now, double seconds)
+{
+	return {
+	    now.position - last.position,
+	    (now.position - now.frameOrigin) - (last.position - last.frameOrigin), seconds};
+}
+
+
+bool CameraLeapt(const CameraStep &last, const CameraStep &now)
+{
+	const double share = now.seconds / last.seconds;
+	return std::min(
+	           glm::length(now.inSystem - last.inSystem * share),
+	           glm::length(now.fromOrigin - last.fromOrigin * share)) > kLeap;
 }
 
 

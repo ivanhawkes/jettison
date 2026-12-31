@@ -273,6 +273,40 @@ TEST_CASE("Temporal: the camera jumps where it is put, not where what it rides c
 }
 
 
+TEST_CASE("Temporal: a camera leaps where it is put, not where it speeds up, stalls or changes vehicle")
+{
+	constexpr double kSeconds = 1.0 / 60.0;
+	CameraView last;
+	last.position = {5.0e9, 0.0, 0.0};
+	last.frameOrigin = {5.0e9, 0.0, 40.0};
+	const auto leapt = [&](double before, double after, double seconds, const glm::dvec3 &origin)
+	{
+		CameraView now = last;
+		now.position.x += before * kSeconds;
+		CameraView next = now;
+		next.position.x += after * seconds;
+		next.frameOrigin += origin;
+		return CameraLeapt(StepBetween(last, now, kSeconds), StepBetween(now, next, seconds));
+	};
+	const glm::dvec3 none{0.0};
+	CHECK_FALSE(leapt(0.0, 0.0, kSeconds, none));
+
+	// At 300 m/s, over a frame that takes half a second, and as the engine lights.
+	CHECK_FALSE(leapt(300.0, 300.0, kSeconds, none));
+	CHECK_FALSE(leapt(300.0, 300.0, 0.5, none));
+	CHECK_FALSE(leapt(300.0, 310.0, kSeconds, none));
+
+	// Another platform taken as the origin, and its going at eight kilometres a second from one frame
+	// to the next where the camera rides it.
+	CHECK_FALSE(leapt(0.0, 0.0, kSeconds, {0.0, 70.0, 0.0}));
+	CHECK_FALSE(leapt(0.0, 8.0e3, kSeconds, {8.0e3 * kSeconds, 0.0, 0.0}));
+
+	// Three metres to the other side of a door, stood still or at a run.
+	CHECK(leapt(0.0, 3.0 / kSeconds, kSeconds, none));
+	CHECK(leapt(6.0, -3.0 / kSeconds, kSeconds, none));
+}
+
+
 TEST_CASE("Temporal: a camera is cut to another view, and not turned to it, by how fast it is")
 {
 	constexpr double kSampleSeconds = 1.0 / 60.0 / 32.0;
@@ -906,6 +940,77 @@ TEST_CASE("Temporal: a cut leaves nothing of the frame before it")
 	// Which a frame with a history is not.
 	stage.Frames(Stage::kSettled);
 	CHECK(Difference(after, stage.Shot()) > 0);
+}
+
+
+TEST_CASE("Temporal: the frame after the camera leaps is whole, with a sequence's cut or none")
+{
+	Stage stage{StageOptions(), Stage::kLoaded};
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	const auto place = [&](entt::entity entity, const glm::dvec3 &at, const glm::dvec3 &half)
+	{
+		registry.get_or_emplace<Scene::MeshComponent>(entity).shape = Scene::Shape::Box;
+		registry.get_or_emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, at), half);
+	};
+
+	// Bright rods a pixel wide before the camera, which are given a hold on their history, and far
+	// behind them a dark block, alone in view once the camera has leapt past the rods: they are not
+	// drawn then, so nothing says that they covered it.
+	const double pixel = 2.0 / Stage::kFocal;
+	for (int rod = 0; rod < 40; ++rod)
+	{
+		const entt::entity entity = registry.create();
+		place(
+		    entity, {-0.6 + 0.03 * rod, 0.0, Stage::kCameraDistance - 2.0},
+		    {pixel / 3.0, 3.0, pixel / 3.0});
+		registry.get<Scene::MeshComponent>(entity).material = "materials/lit.material.yaml";
+	}
+	registry.get<Scene::MeshComponent>(stage.box).material.clear();
+	place(stage.box, {0.0, 0.0, -8.0}, {6.0, 4.0, 1.0});
+	stage.Frames(Stage::kSettled);
+
+	double leap = 0.0;
+	bool cut = false;
+	SUBCASE("a sequence's cut")
+	{
+		leap = 3.0;
+		cut = true;
+	}
+	SUBCASE("a teleport")
+	{
+		leap = 12.0;
+	}
+	SUBCASE("a step through a door")
+	{
+		leap = 3.0;
+	}
+	if (cut)
+	{
+		auto &player = registry.emplace<Scene::SequencePlayerComponent>(stage.camera);
+		player.started = true;
+		player.weight = 1.0f;
+		player.verticalFovDegrees =
+		    registry.get<Scene::CameraComponent>(stage.camera).verticalFovDegrees;
+		player.pose.position = {0.0, 0.0, Stage::kCameraDistance};
+		stage.Frames(Stage::kSettled);
+		player.pose.position.z -= leap;
+		player.cut = true;
+	}
+	else
+		registry.get<Scene::CameraComponent>(stage.camera).position.z -= leap;
+	const TextureData first = stage.Shot();
+	if (cut)
+		registry.get<Scene::SequencePlayerComponent>(stage.camera).cut = false;
+	stage.Frames(Stage::kSettled);
+	const TextureData held = stage.Shot();
+	int holes = 0;
+	for (std::uint32_t y = 0; y < held.height; ++y)
+		for (std::uint32_t x = 0; x < held.width; ++x)
+			holes += std::abs(Channel(first, x, y, 1) - Channel(held, x, y, 1)) > 16 ? 1 : 0;
+	CHECK(holes == 0);
 }
 
 
