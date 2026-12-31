@@ -26,7 +26,10 @@ target taken: the heal goes to the one hovered over, or to the main tank, or to 
 - **A list of choices on an action,** the first that fits taken: what is hovered, what is selected, one the player has named (the tank), oneself; each on conditions the game answers by a hook: friend, enemy, neutral, alive, in the
   group.
 - **A macro** is such a list with the command each choice sends, made by the player as a line of text or in a panel, and bound to a key as any action is. Shared as text as a [display](p2-ft-j228-hud-displays-that-react.md) is.
-- **One press, one command.** A macro never waits, repeats, or asks if an ability is ready, so it aims for a player and does not play for them. What it sends is a command as any other: the server decides if it may be.
+- **How far a macro goes is the game's to say,** and the engine sets no limit of its own (the user's, 2027-01-01: World of Warcraft's rules against playing by macro "don't apply to us"). It may be one command to a press, or
+  several, with waits and conditions, or run by a rule with no press at all. A game that wants a press for each command says so in one place. What is sent is a command as any other: the server decides if it may be, and holds
+  a player to so many a second, whether a hand, a macro, a mod or a [model](../../02-in-progress/runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md) sends them.
+- **The player can see it and stop it:** what runs by itself is shown, and one key ends all of it.
 - **Shown before it is pressed:** the hovered thing is marked, by the relation's colour and by more than colour.
 - **By a pad,** with no cursor: what is hovered is what is nearest the view's middle, or is chosen in the frames by the pad.
 

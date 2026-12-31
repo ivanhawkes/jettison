@@ -96,6 +96,8 @@ The posts were told by their shape in a second run, once the shell did so, its w
 The user's, 2026-12-30.
 
 - **Every player is to have it,** so a shipped build has a way in, and it has to be safe.
+- **Playing by a model, a macro or a mod is not something to be prevented** (the user's, 2027-01-01, who leans towards letting Manifest's players drive much of it by AI). The engine puts no rule in the way, such as a press for each
+  command. A game may, and the player always says how far. One setting serves a model and a mod ([J230](../../01-to-do/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md)).
 - **A model may play the games too,** by the same interface. Each player gives their own API key, which is kept on their own machine alone; chooses the model and its effort; and says how much it may control, and where.
 
 ## For every player
