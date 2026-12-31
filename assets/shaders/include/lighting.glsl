@@ -256,7 +256,11 @@ vec3 EnvironmentLighting(
 	}
 	float colour = dot(surface.baseColor, vec3(1.0 / 3.0)) * (1.0 - surface.metallic);
 	access = BouncedAccess(AccessPastProbes(access, around.probes.share), colour);
+#ifdef PLAIN_FRESNEL
+	vec2 scaleBias = WaterScaleBias(nDotV);
+#else
 	vec2 scaleBias = textureLod(brdfLut, vec2(nDotV, surface.roughness), 0.0).rg;
+#endif
 	vec3 mirrored = SurroundingRadiance(around, reflected, surface.roughness);
 	float mirroredAccess = SpecularAccess(nDotV, access, surface.roughness);
 #if defined(MIRRORS_SCATTERED) || defined(TRACED_LAID)

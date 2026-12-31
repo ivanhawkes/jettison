@@ -20,9 +20,10 @@
 #include "vertex_streams.glsl"
 #include "rays.glsl"
 #endif
+#define PLAIN_FRESNEL
+#include "water.glsl"
 #include "lighting.glsl"
 #include "post.glsl"
-#include "water.glsl"
 #ifdef LENS_LAYER
 #include "lens_layer.glsl"
 #endif
@@ -218,8 +219,7 @@ void main()
 	mirrorsBy = Mirrors(up, toViewer, broad.xy + finer);
 	Mirror(MaterialParameter(kReflectionRoughness).x, 1.0, mirrorsBy, mirrorsBy);
 #endif
-	vec2 scaleBias = textureLod(
-	    brdfLut, vec2(clamp(dot(normal, toViewer), 0.0001, 1.0), surface.roughness), 0.0).rg;
+	vec2 scaleBias = WaterScaleBias(clamp(dot(normal, toViewer), 0.0001, 1.0));
 	float reflects = kWaterF0 * scaleBias.x + scaleBias.y;
 #ifdef TRACED_ALONE
 	vec3 lamps = ShadeSurfaceSunlit(surface, lobes, normal, fragRenderPosition, vec3(1.0), 1.0);

@@ -48,8 +48,8 @@ the breeze and the search for the bed next to nothing.
   in the traced pass is 0.007 more. By that everyday would be near 0.67 on the RTX 5060 Ti; the rest could come only from fewer rays.
 - **At its best, a grain** under the far bank, plainest at a low sun: one ray a pixel for the waves too fine to draw, averaged over two by two. Everyday's is gone. Reading everyday's mean where many waves are lost was tried
   (2026-12-31) and left: everyday's rays are then traced besides, for 0.19 ms more from the shore on the RTX 5070 Ti and 0.23 looking down.
-- **How much it reflects:** far off the tower's mirror is paler than by 32 rays a pixel, by 36% under the far bank and 26% from the shore in all, by the engine's term for rough surfaces: with the plain Fresnel term at the waves drawn it is 1% out in
-  all, and 11% too strong in the farthest row (2026-12-31, each facet of the 32 weighed by the area it shows). It would make far water brighter, so it waits to be judged by eye.
+- **How much it reflects:** by the plain Fresnel term it is 1% out in all from the shore against 32 rays a pixel, and 11% too strong in the farthest row (2026-12-31, by the waves as they were before the ripples). The user chose it by eye (2026-12-31, "after is
+  better than before"). A pixel changes 35 to 54% more from frame to frame at a low sun, for water 30 to 39% brighter; calmer far ripples are the thing to try if that is seen.
 - **Waves that rise,** to a sea's swell: vertices moved, each one's place last frame given with it for the motion. A river's flow.
 - **The view into the water by a ray,** at its best. Now what is seen there is found by the depth on the screen, which has no bed behind a thing wider
   than 0.75 m, none past the frame's edge, and leaves a ragged edge by a post's sides.

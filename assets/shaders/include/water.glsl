@@ -33,6 +33,15 @@ const float kWaterMirrorsBy = 3.0f;
 const float kWaterF0 = 0.02f;
 const float kWaterIor = 1.333f;
 
+// What the water mirrors of its surroundings, as the split sum's scale and bias of F0: the Fresnel term alone (Schlick, 1994),
+// at the waves drawn. The table for rough surfaces takes the waves too fine to draw for facets that hide each other, and
+// far water came out up to a third too dark by it.
+vec2 WaterScaleBias(float facing)
+{
+	float grazing = pow(1.0f - facing, 5.0f);
+	return vec2(1.0f - grazing, grazing);
+}
+
 // How far the water's rays lean to the waves that turn from the eye, as a slope that way: those reflect the most, and the
 // lowest things, which came out too pale with every wave alike (2026-12-31). It is where the middle of the waves'
 // slopes moves to when each counts by its Fresnel term, by the cosine the surface is seen at and the slopes' mean square.
