@@ -944,7 +944,7 @@ the cook carries all of it:
 
 Vertices at one place are one, so a seam the exporter splits stays sewn. What cannot be simulated is refused with its place as
 Blender's cursor gives it: nothing free, a piece that nothing holds, a vertex with no weights, a pattern not in metres. So are the
-`layer` of an outfit, which is not built yet, and any other key.
+`layer` of an outfit, which is [not built yet](kanban/01-to-do/characters/p8-ft-j218-clothes-what-was-left-for-later.md), and any other key.
 
 **A finished mesh follows a coarse one.** Its extras are `{"garment": {"follows": "Coat-cloth"}}`, the name of the mesh that is simulated for it, which is then not
 drawn; both are on one skin. Each vertex is bound, as the model is read, to the nearest place on the cloth at rest (`Geometry::GarmentSurface`): the joints of

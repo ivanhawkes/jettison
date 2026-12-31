@@ -57,7 +57,7 @@ Again paints over yours. Make the Simulated Mesh alone carries your paint over t
 
 - **A mesh of your own to be simulated:** select it too, with the finished one active, before Make a Garment. A lined or padded coat needs one: a single
   layer, as the coarse copy of two layers is two layers.
-- **Several garments:** make each on its own. They do not know of one another yet, so keep an inner one held where an outer one swings.
+- **Several garments:** make each on its own. They [do not know of one another yet](kanban/01-to-do/characters/p8-ft-j218-clothes-what-was-left-for-later.md), so keep an inner one held where an outer one swings.
 - **The skin that is hidden** is a vertex group of the body, `Covered <name>`, to paint like any other. The body in Blender stays whole.
 
 ## Bringing one in

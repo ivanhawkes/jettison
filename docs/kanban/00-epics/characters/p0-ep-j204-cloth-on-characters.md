@@ -30,7 +30,7 @@ The user asked for it (2026-12-29). A person's clothes are skinned to the bones 
 
 - [x] [One coat the whole way](../../03-done/characters/p0-ft-j204a-one-coat-the-whole-way.md)
 - [x] [Garments brought in by Blender](../../03-done/characters/p0-ft-j204b-garments-brought-in-by-blender.md)
-- [ ] [Cloth: layers, wind and two levels](../../01-to-do/characters/p0-ft-j204c-cloth-layers-wind-and-two-levels.md)
+- [x] [Cloth: layers, wind and two levels](../../03-done/characters/p0-ft-j204c-cloth-layers-wind-and-two-levels.md)
 - [ ] [Cloth: what it costs](../../01-to-do/characters/p0-ft-j204d-cloth-what-it-costs.md)
 
 The finished mesh that follows the simulated one is the second card's and not the third's: the way in makes a simulated mesh of any garment, and with nothing to follow it, that could be neither shown nor tested.
@@ -75,3 +75,4 @@ The user asked what it takes (2026-12-29). Its support pages refuse to be read b
 **First:** one garment from the user, a long coat on the MetaHuman's body: USD with its simulation data, thin, and the same as FBX, welded. Opened in Blender, it says what is there.
 
 **Done when** a person in a long coat walks, runs, turns sharply, sits and stops, and the coat follows with no leg through it that a viewer would notice; a teleport leaves it still; a run with no such garment is the same to the byte and costs nothing; and one close up and twenty about are measured, with a mark of 0.5 ms for the one, a best guess.
+- [ ] [Clothes: what was left for later](../../01-to-do/characters/p8-ft-j218-clothes-what-was-left-for-later.md)

@@ -442,7 +442,7 @@ std::string ReadGarmentMark(simdjson::dom::element element, GarmentMark &mark)
 			return {};
 		}
 		if (field.key == kLayerName)
-			return "is a layer of an outfit, which is not built yet (J204c)";
+			return "is a layer of an outfit, which is not built yet (J218)";
 		if (field.key == kClothName)
 		{
 			std::string_view cloth;
