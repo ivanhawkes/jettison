@@ -16,6 +16,9 @@ directory="$HOME/projects/jettison-asciinema"
     exit 1
 }
 
+# Run inside tmux; if the session is already up, attach to it rather than start a second recording.
+[[ -n ${TMUX-} ]] || exec tmux new -A -s jettison "$PWD/scripts/record-claude.sh" "$@"
+
 next=0
 shopt -s nullglob
 for recording in "$directory"/jettison-[0-9][0-9][0-9][0-9]*.cast; do
