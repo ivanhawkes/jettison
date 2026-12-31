@@ -664,8 +664,9 @@ def beneath(held, bones):
 
 
 def add_rods(thing, body):
-    # A rod for each bone that has none whose part of the body the cloth lies on or may come to, and one that goes over it for
-    # each that comes down beside it from above, as a hand does and the arm above it. Returns what to say of them.
+    # A rod for each bone that has none whose part of the body the cloth lies on or may come to, as a hem comes to a foot when
+    # he sits, and one that goes over it for each that comes down beside it from above, as a hand does and the arm above it.
+    # Returns what to say of them.
     rig = rig_of(body)
     bones = bones_of(rig)
     held = simulated_of(thing)
@@ -677,7 +678,8 @@ def add_rods(thing, body):
         above = [each.name for each in (rig.data.bones[bone], *rig.data.bones[bone].parent_recursive)]
         chain = list(itertools.takewhile(lambda each: each not in worn, above))
         tall = (part @ np.array(rig.matrix_world.to_3x3()).T + np.array(rig.matrix_world.translation))[:, 2]
-        if bone in have or not len(heights) or tall.min() > heights.max() or tall.max() < heights.min():
+        if (bone in have or not len(heights) or tall.min() > heights.max() or
+                tall.max() < heights.min() - held.jettison_garment.reach):
             continue
         starts = max(((rig.matrix_world @ rig.data.bones[each].head_local).z for each in chain), default=-math.inf)
         made.append(fit_rod(rig, bone, part, bool(starts > heights.max())))

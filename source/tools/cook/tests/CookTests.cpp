@@ -6294,7 +6294,7 @@ TEST_CASE(
 	        Test::GlbWith(coat, "capsule-thigh.L", "empty-thigh.L"), "capsule-shin.L", "empty-shin.L"),
 	    "cm out past its rods at");
 	std::vector<std::byte> bare = coat;
-	for (const char *pBone : {"hips", "thigh.L", "shin.L", "thigh.R", "shin.R"})
+	for (const char *pBone : {"hips", "thigh.L", "shin.L", "foot.L", "thigh.R", "shin.R", "foot.R"})
 		bare = Test::GlbWith(bare, std::format("capsule-{}", pBone), std::format("empty-{}", pBone));
 	told(bare, "has no body to lie on");
 

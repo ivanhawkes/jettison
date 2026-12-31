@@ -5,6 +5,8 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -13,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/core/File.h>
@@ -120,6 +123,42 @@ TEST_CASE(
 		CHECK(garment.vertices[index].weights[0] == 1.0f);
 	}
 	CHECK_FALSE(garment.JointAt({5.0f, 0.0f, 0.0f}).has_value());
+}
+
+
+TEST_CASE(
+    "Garment: a fold is how far an edge is out from between the corners across it, as it was drawn")
+{
+	GarmentSource roof = Sheet();
+	for (GarmentVertex &vertex : roof.vertices)
+		vertex.position.z = 0.1f * std::abs(vertex.position.x - 0.1f);
+	for (GarmentSource source : {Sheet(), roof})
+	{
+		const bool flat = source.vertices[0].position.z == 0.0f;
+		CAPTURE(flat);
+		const Garment garment = MakeGarment({"wool", 0.5f, {}}, std::move(source));
+
+		// Every edge that two triangles meet at.
+		REQUIRE(garment.folds.size() == 13);
+		std::size_t risen = 0;
+		for (const GarmentFold &fold : garment.folds)
+		{
+			std::array<glm::vec3, 4> at{};
+			glm::vec3 out{0.0f};
+			float sum = 0.0f;
+			for (std::size_t each = 0; each < at.size(); ++each)
+			{
+				at[each] = garment.vertices[fold.vertices[each]].position;
+				out += fold.shares[each] * at[each];
+				sum += fold.shares[each];
+			}
+			CHECK(sum == doctest::Approx(0.0f));
+			const glm::vec3 normal = glm::normalize(glm::cross(at[1] - at[0], at[3] - at[2]));
+			CHECK(glm::distance(out, fold.rise * normal) < 1e-5f);
+			risen += std::abs(fold.rise) > 1e-3f;
+		}
+		CHECK(risen == (flat ? 0u : 3u));
+	}
 }
 
 

@@ -166,6 +166,7 @@ class Step
 				m_all[vertex] += step * velocity;
 			}
 			HoldLinks();
+			HoldFolds();
 			HoldTethers();
 			HoldReach(skinned, now);
 			std::swap(m_rods, m_rodsWere);
@@ -282,6 +283,9 @@ class Step
 	{
 		for (const Geometry::GarmentLink &link : m_garment.links)
 		{
+			// Held by HoldFolds.
+			if (link.kind == Geometry::GarmentLinkKind::Bend)
+				continue;
 			const bool freeA = link.a < m_free;
 			const bool freeB = link.b < m_free;
 			const glm::vec3 along = m_all[link.b] - m_all[link.a];
@@ -298,6 +302,34 @@ class Step
 				m_all[link.a] += pull;
 			if (freeB)
 				m_all[link.b] -= pull;
+		}
+	}
+
+	// A fold is held by how far its edge is out of line, which the lengths across it hardly tell while
+	// it is shallow (Bergou et al., "A quadratic bending model for inextensible surfaces", 2006).
+	void HoldFolds()
+	{
+		for (const Geometry::GarmentFold &fold : m_garment.folds)
+		{
+			glm::vec3 out{0.0f};
+			float moving = m_bend * fold.across * fold.across;
+			for (std::size_t each = 0; each < fold.vertices.size(); ++each)
+			{
+				out += fold.shares[each] * m_all[fold.vertices[each]];
+				if (fold.vertices[each] < m_free)
+					moving += fold.shares[each] * fold.shares[each];
+			}
+			if (fold.rise != 0.0f)
+			{
+				const glm::vec3 normal = glm::cross(
+				    m_all[fold.vertices[1]] - m_all[fold.vertices[0]],
+				    m_all[fold.vertices[3]] - m_all[fold.vertices[2]]);
+				if (const float length = glm::length(normal); length > 0.0f)
+					out -= (fold.rise / length) * normal;
+			}
+			for (std::size_t each = 0; each < fold.vertices.size(); ++each)
+				if (fold.vertices[each] < m_free)
+					m_all[fold.vertices[each]] -= (fold.shares[each] / moving) * out;
 		}
 	}
 

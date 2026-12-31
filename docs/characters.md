@@ -984,11 +984,21 @@ the fine one brought in from an FBX, on the figure of boxes, but for Blender's.
 | The same on a body as round as a person's | 0 | 0 | 0, 0.1 | 0 | 0.4, 1.9 |
 | Blender's denim on the coarse coat, without the arms | 0 | 0 | 0 | 175 to 235 | |
 
-In the sharp turn a hand is up to 2.6 cm in for a few frames, and a round thigh 0.6 just after it. At 30 frames a second it does as well. It takes 1.3 ms a frame of one core of the 3900X for 949 free vertices, 0.75
+In the sharp turn a hand is up to 3.8 cm in for a few frames. At 30 frames a second it does as well. It takes 1.3 ms a frame of one core of the 3900X for 949 free vertices, 0.75
 before, and 0.75 for the test content's 540 (both rough: other work was running).
 
 **A garment's levels of detail are judged bent.** Laid out at rest a coat is nearly flat, so a sixteenth of its triangles passed for the whole at arm's length, and a knee's corner came through
 those. The cook now makes a garment's levels of triangles much of a size, and counts each as far off as its longest side is from a bend of 6 cm. Rays are traced against the finest.
+
+**A fold is held by how far its edge is out of line** with the corners across it (`Geometry::GarmentFold`), as Bergou et al. have it ("A quadratic bending model for inextensible surfaces", 2006).
+The length from corner to corner, which held it until 2026-12-31, hardly changes while a fold is shallow, so a sharp turn left the skirt crumpled at every vertex, in dark smudges. Those were no shadow, nor cloth
+through cloth: they stayed with the rays and the occlusion off, and were the sun's own shading of true dents. On the test content's coat of before that, half the cloth's edges turn less than:
+
+| | Walking | In the turn | Half a second after it |
+| --- | --- | --- | --- |
+| By the lengths across a fold | 4.2 degrees | 12.6 | 7.9 |
+| By its edge | 2.0 | 7.3 | 3.2 |
+| Blender's denim | 2.8 | 6.6 | 4.1 |
 
 **A swing dies by the cloth's own `damping`**: every two linked vertices go on more nearly alike, by what one does and the other does not, so
 falling and being carried cost it nothing. Without it nothing but the air took a swing's energy, and a wool coat flapped as in a stiff wind. The numbers are set
@@ -1000,6 +1010,17 @@ by the same coat, body and motion in Blender's own cloth (2026-12-31), at the he
 | Wool | 0.44, 6 cm | 1.12, 9 cm | 0.68 s |
 | Blender's denim, the nearest it has to wool | 0.46, 6 cm | 1.03, 9 cm | 0.73 s |
 | Its leather | 0.36, 6 cm | 0.81, 8 cm | 0.62 s |
+
+Wool's numbers there are from before its folds were held by their edges. Now its hem is 10% faster walking and 3% running, nearer to the denim's, but after a dead stop from a run the skirt swings back once more, which
+the crumpling used to stop. How long until the hem's mean is under 1 cm from where it comes to rest, the middle of eight stops at different points of the stride (four for the denim on the fine coat):
+
+| | The test content's coat | The fine coat, on the round body | and there, how far out it is after 1 s |
+| --- | --- | --- | --- |
+| Folds by the lengths across them | 1.0 s | 1.1 s | 1.3 cm |
+| Folds by their edges | 1.1 s | 1.5 s | 3.0 cm |
+| Blender's denim | 1.1 s | 0.6 s | 0.4 cm |
+
+Wool's damping does not mend it: at its most the fine coat still takes 1.5 s, as the whole skirt swings together and damping is between neighbours. It is left for the air's hold, with the wind (J204c).
 
 A garment is first put on from the shape it was cut in, the body moved from there to its pose over 16 steps. Started where
 the skin has it, a leg already through the cloth stays through it: 7 cm deep for as long as he ran. A wearer moved faster than 15 m/s

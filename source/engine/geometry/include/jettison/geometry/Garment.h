@@ -86,6 +86,22 @@ struct GarmentLink
 	GarmentLinkKind kind{GarmentLinkKind::Edge};
 };
 
+// Two triangles that share an edge, one of their corners free at least: where the line between the far
+// corners goes over the edge, the two are apart by what the cloth is bent there.
+struct GarmentFold
+{
+	// The edge's two and then the far corners.
+	std::array<std::uint32_t, 4> vertices{};
+
+	// What each has in the way from the line to the edge.
+	std::array<float, 4> shares{};
+
+	// How far apart the far corners are with the cloth flat, and how far the edge is out from between
+	// them at rest, along (edge) x (the way from the one corner to the other).
+	float across{};
+	float rise{};
+};
+
 // How far along the cloth a free vertex is from the nearest that is held, further than which it cannot
 // be.
 struct GarmentTether
@@ -126,6 +142,7 @@ struct Garment
 
 	// From what is held outwards, so that one pass carries a pull all the way down.
 	std::vector<GarmentLink> links;
+	std::vector<GarmentFold> folds;
 	std::vector<GarmentTether> tethers;
 	std::vector<GarmentPull> pulls;
 

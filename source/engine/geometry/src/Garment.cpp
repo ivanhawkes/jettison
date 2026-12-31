@@ -28,6 +28,9 @@ constexpr float kMostFullness = 2.0f;
 // squared.
 constexpr float kSquareness = 0.25f;
 
+// How flat two triangles may be together, as a share of their edge, and have a fold between them still.
+constexpr float kFlat = 1e-3f;
+
 using Triangle = std::array<std::uint32_t, 3>;
 
 
@@ -215,8 +218,8 @@ Edges FindEdges(const Welded &cloth)
 }
 
 
-// How far apart the corners across an edge are with the cloth laid flat there.
-float Unfolded(const Edge &edge)
+// The corners across an edge with the cloth laid flat there, the edge along x from 0.
+std::array<glm::vec2, 2> Unfolded(const Edge &edge)
 {
 	const auto place = [&](const Edge::Side &side)
 	{
@@ -226,7 +229,7 @@ float Unfolded(const Edge &edge)
 	};
 	const glm::vec2 one = place(edge.sides[0]);
 	const glm::vec2 other = place(edge.sides[1]);
-	return glm::distance(one, glm::vec2{other.x, -other.y});
+	return {one, {other.x, -other.y}};
 }
 
 
@@ -314,13 +317,53 @@ std::vector<GarmentLink> FindLinks(const Welded &cloth, const Edges &edges, cons
 		const float across =
 		    cloth.pattern.empty()
 		        ? glm::distance(cloth.vertices[one].position, cloth.vertices[other].position)
-		        : Unfolded(edge);
+		        : glm::distance(Unfolded(edge)[0], Unfolded(edge)[1]);
 		link(one, other, across, diagonal ? GarmentLinkKind::Shear : GarmentLinkKind::Bend);
 	}
 	const auto way = [&](const GarmentLink &each)
 	{ return std::min(ways.length[each.a], ways.length[each.b]); };
 	std::ranges::stable_sort(links, {}, way);
 	return links;
+}
+
+
+std::vector<GarmentFold> FindFolds(const Welded &cloth, const Edges &edges, std::size_t freeVertices)
+{
+	std::vector<GarmentFold> folds;
+	for (const auto &[ends, edge] : edges)
+	{
+		if (edge.sides.size() != 2)
+			continue;
+		const std::array<std::uint32_t, 4> vertices{
+		    ends.first, ends.second, edge.sides[0].corner, edge.sides[1].corner};
+		const auto [one, other] = Unfolded(edge);
+		const float deep = one.y - other.y;
+		if (!(deep > kFlat * edge.length) || std::ranges::min(vertices) >= freeVertices)
+			continue;
+
+		// Where the line from the one corner to the other goes over the edge.
+		const float across = one.y / deep;
+		const float along = glm::mix(one.x, other.x, across) / edge.length;
+		GarmentFold fold{
+		    .vertices = vertices,
+		    .shares = {1.0f - along, along, across - 1.0f, -across},
+		    .across = glm::distance(one, other)};
+
+		// Without a pattern, a fold that is drawn is kept.
+		if (cloth.pattern.empty())
+		{
+			glm::vec3 out{0.0f};
+			for (std::size_t each = 0; each < vertices.size(); ++each)
+				out += fold.shares[each] * cloth.vertices[vertices[each]].position;
+			const glm::vec3 normal = glm::cross(
+			    cloth.vertices[vertices[1]].position - cloth.vertices[vertices[0]].position,
+			    cloth.vertices[vertices[3]].position - cloth.vertices[vertices[2]].position);
+			const float length = glm::length(normal);
+			fold.rise = length > 0.0f ? glm::dot(out, normal) / length : 0.0f;
+		}
+		folds.push_back(fold);
+	}
+	return folds;
 }
 
 
@@ -522,6 +565,7 @@ Garment MakeGarment(GarmentMark mark, GarmentSource source)
 		garment.tethers.push_back({ways.from[vertex], vertex, ways.length[vertex]});
 	}
 	garment.links = FindLinks(cloth, edges, ways);
+	garment.folds = FindFolds(cloth, edges, garment.freeVertices);
 	garment.pulls = FindPulls(cloth, edges, garment.freeVertices);
 	garment.vertices = std::move(cloth.vertices);
 	garment.triangles = std::move(cloth.triangles);

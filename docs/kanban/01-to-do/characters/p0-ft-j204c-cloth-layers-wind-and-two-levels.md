@@ -21,9 +21,15 @@ The rest of cloth on characters: two layers of an outfit, the wind, a level for 
 **The coat no longer goes through its wearer** (2026-12-31, the user's finding). It is kept out by its triangles, by rods of the body's own shape, and hands go over it; its levels of detail are judged
 bent. How, and how much of the body was outside it at each step, is in [Clothes](../../../characters.md#clothes). What is left of it:
 
-- In a turn right round within a third of a second a hand is up to 2.6 cm in the skirt for a few frames, 3.7 at 30 a second, and a round thigh 0.6 cm out just after.
+- In a turn right round within a third of a second a hand is up to 3.8 cm in the skirt for a few frames. A round thigh was 0.6 cm out just after it, and is not since folds are held by their edges.
 - The fine coat went from 0.75 to 1.3 ms a frame of one core, measured beside other work. The clean time of each step is owed.
 - A sleeve that is not sewn on, as the test content's are not, gapes at the shoulder of someone seated.
+
+**A sharp turn no longer leaves dark smudges on the skirt** (2026-12-31): it crumpled at every vertex, and [folds are held by their edges](../../../characters.md#clothes) now. The feet have rods, as a hem comes
+down on them when he sits. Seated, the round body's front edge hangs within 1.2 mm of a smooth curve below the hip, from 7.4. What is left of it:
+
+- After a dead stop the fine coat's skirt swings back once more, 3 cm out a second after it, and is still in 1.5 s where Blender's denim is in 0.6. More damping does not mend it; the air's hold may.
+- There is a small frill at the crease of the hip of someone seated. The figure of boxes is rougher there, and is left so: the measure is a body of a human shape (the user, 2026-12-31).
 
 ## What remains
 

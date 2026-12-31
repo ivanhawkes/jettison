@@ -203,7 +203,7 @@ TEST_CASE("Garments: the body a coat lies on is read from the model, on the bone
 	const Rig &rig = CoatRig();
 	REQUIRE(rig.garments.size() == 1);
 	const RigGarment &garment = rig.garments[0];
-	REQUIRE(garment.body.size() == 9);
+	REQUIRE(garment.body.size() == 11);
 
 	// The hands and forearms first, which are not what it lies on but go over it.
 	for (std::size_t index = 0; index < garment.body.size(); ++index)
@@ -287,7 +287,32 @@ TEST_CASE("Garments: a coat comes to rest, and skinned alone is far into the leg
 }
 
 
-TEST_CASE("Garments: a wool coat swings once and hangs, and what carries it costs it nothing")
+TEST_CASE("Garments: a coat hangs in folds, and is not crumpled by a sharp turn")
+{
+	Wearer wearer{.rig = RoundedRig()};
+	wearer.Go("Run", 90, 3.5);
+	wearer.Go("Run", 18, 3.5, std::numbers::pi);
+	wearer.Go("Run", 48, 3.5);
+
+	// How much the cloth turns from one triangle to the next, for half of its edges.
+	const Geometry::Garment &shape = wearer.rig.garments.at(0).shape;
+	const std::vector<glm::vec3> drawn = wearer.Drawn();
+	std::vector<float> turned;
+	for (const Geometry::GarmentFold &fold : shape.folds)
+	{
+		const glm::vec3 &from = drawn[fold.vertices[0]];
+		const glm::vec3 along = drawn[fold.vertices[1]] - from;
+		const glm::vec3 one = glm::cross(along, drawn[fold.vertices[2]] - from);
+		const glm::vec3 other = glm::cross(drawn[fold.vertices[3]] - from, along);
+		turned.push_back(
+		    std::acos(glm::clamp(glm::dot(glm::normalize(one), glm::normalize(other)), -1.0f, 1.0f)));
+	}
+	std::ranges::nth_element(turned, turned.begin() + static_cast<std::ptrdiff_t>(turned.size() / 2));
+	CHECK(turned[turned.size() / 2] < glm::radians(5.0f));
+}
+
+
+TEST_CASE("Garments: a wool coat's swing dies, and what carries it costs it nothing")
 {
 	// The mean speed of what hangs lowest, over a tenth of a second.
 	const auto hem = [](Wearer &wearer)
@@ -308,10 +333,11 @@ TEST_CASE("Garments: a wool coat swings once and hangs, and what carries it cost
 			}
 		return sum / (static_cast<float>(count * kFrames) * kFrame);
 	};
+	// Blender's denim still swings at 0.15 m/s then, and this coat at 0.33 with no damping.
 	Wearer runner;
 	runner.Go("Idle", 30, 0.0);
 	runner.Go("Run", 120, 3.5);
-	runner.Go("Idle", 60, 0.0);
+	runner.Go("Idle", 90, 0.0);
 	CHECK(hem(runner) < 0.12f);
 
 	// Carried at one speed with no air to hold it, and nothing to stick to, it hangs as it does on
