@@ -81,7 +81,7 @@ struct PackOptions
 	                                        ".ogg",      ".ktx2", ".webm"};
 
 	// Signs the pack as a whole with the key when set, so a mount names who signed it and refuses it
-	// changed since (FileSystem::SignerOf).
+	// changed since (FileSystem::SignerOf). Its key file is neither packed nor written over.
 	std::optional<PackSigningKey> signer{};
 };
 
@@ -103,7 +103,8 @@ struct PackSummary
 // output, its directory made if it is missing, and renamed over it once complete, so a reader never
 // finds half of one. Throws std::invalid_argument for a level out of range or a path to pack that is
 // not a virtual path, and std::runtime_error for a path that is neither a directory nor a file, a
-// directory that cannot be read or a pack that cannot be written.
+// directory that cannot be read, a pack that cannot be written, or a file to pack or the pack's own
+// path that is the signer's key file.
 PackSummary WritePack(
     const std::filesystem::path &directory, const std::filesystem::path &pack,
     PackOptions options = {});

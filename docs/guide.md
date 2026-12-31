@@ -151,7 +151,7 @@ the end of the player's `mods.yaml`, enabled, where the player orders and enable
 
 Sign it, so your players' games take your next release and no one else's: make a key once with
 `jettison_pack --new-key ~/mymod.key`, keep the file outside the mod and to yourself, and pass
-`--sign ~/mymod.key` each time you pack ([signed packs](files-and-mods.md#signed-packs)).
+`--sign ~/mymod.key` each time you pack, which refuses to pack the key itself ([signed packs](files-and-mods.md#signed-packs)).
 
 ### What is not there yet
 

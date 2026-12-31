@@ -658,6 +658,22 @@ std::optional<PackKey> ParsePackKey(std::string_view text)
 }
 
 
+namespace
+{
+// More than a key file is, so that no pack is read to tell that it is not one.
+constexpr std::uintmax_t kMostKeyFile = 256;
+
+
+// Whether a file is the seed's key file, whatever it is called and wherever it was copied to.
+bool IsKeyFile(std::span<const std::byte> bytes, const PackKey &seed)
+{
+	std::string_view text{reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+	text = text.substr(0, text.find_last_not_of("\r\n") + 1);
+	return ParsePackKey(text) == seed;
+}
+} // namespace
+
+
 std::shared_ptr<const Detail::Source> Detail::MakePackSource(const std::filesystem::path &pack)
 {
 	return std::make_shared<ReopeningPackSource>(pack);
@@ -722,6 +738,12 @@ PackSummary WritePack(
 		if (std::filesystem::equivalent(source, pack, error))
 			throw inside(source);
 
+	if (options.signer && std::filesystem::is_regular_file(pack, error) &&
+	    std::filesystem::file_size(pack, error) <= kMostKeyFile &&
+	    IsKeyFile(Core::ReadFile(pack), options.signer->seed))
+		throw std::runtime_error{std::format(
+		    "Vfs: the pack would be written over {}, the key it is signed with", pack.string())};
+
 	// Directories named twice, or one inside another, pack their files once.
 	std::ranges::sort(files);
 	const auto repeated =
@@ -765,6 +787,11 @@ PackSummary WritePack(
 	for (const auto &[path, source] : files)
 	{
 		std::vector<std::byte> bytes = Core::ReadFile(source);
+		if (options.signer && IsKeyFile(bytes, options.signer->seed))
+			throw std::runtime_error{std::format(
+			    "Vfs: {} is the key the pack is signed with, and would be handed out in it; move it "
+			    "out of {}",
+			    source.string(), directory.string())};
 		const std::uint64_t size = bytes.size();
 		Method method = Method::Stored;
 		std::vector<std::byte> stored;

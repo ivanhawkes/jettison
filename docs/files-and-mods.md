@@ -268,7 +268,9 @@ released the one installed, and from no one else. `jettison_pack --new-key <key 
 author's key: its seed, 64 hexadecimal digits, in a file only its owner can read, and its public key
 logged. `jettison_pack <directory> <pack> --sign <key file>` signs the pack it writes
 (`PackOptions::signer`) with libsodium's Ed25519ph over every byte of it, and appends the public key
-and the signature after the index.
+and the signature after the index. A key handed out in its own pack would let anyone sign as its author, so
+the packer refuses a signed pack that would hold its key file, whatever that is called and through whatever link,
+and one written over it.
 
 As it is mounted, a signed pack is read whole and its signature checked against the key it names,
 which `FileSystem::SignerOf` gives from then on; a pack with a byte changed since it was signed is

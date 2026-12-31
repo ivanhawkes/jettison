@@ -351,6 +351,43 @@ TEST_CASE("Pack: a pack is not written into what it packs, which the next would 
 }
 
 
+TEST_CASE("Pack: a signed pack never holds the key it is signed with, nor is written over it")
+{
+	const Scratch scratch;
+	PutBase(scratch);
+	const PackSigningKey signer = MakePackSigningKey();
+	const std::string key = PackKeyText(signer.seed) + "\n";
+	const auto refused = [&](const char *pack, std::vector<std::string> paths, const char *named)
+	{
+		CAPTURE(named);
+		CHECK_THROWS_WITH_AS(
+		    WritePack(
+		        scratch.Path("assets"), scratch.Path(pack),
+		        {.level = 1, .paths = std::move(paths), .signer = signer}),
+		    doctest::Contains(named), std::runtime_error);
+	};
+
+	// Kept in the mod: by its own name, a copy of it, and through a link.
+	scratch.Put("assets/tools/my.key", key);
+	refused("mod.pack", {}, "my.key");
+	refused("mod.pack", {"tools/my.key"}, "my.key");
+	CHECK_NOTHROW(WritePack(
+	    scratch.Path("assets"), scratch.Path("mod.pack"),
+	    {.level = 1, .paths = {"defs"}, .signer = signer}));
+	const std::string before = scratch.Contents("mod.pack");
+	std::filesystem::rename(scratch.Path("assets/tools/my.key"), scratch.Path("my.key"));
+	std::filesystem::create_symlink(scratch.Path("my.key"), scratch.Path("assets/linked.txt"));
+	refused("mod.pack", {}, "linked.txt");
+	CHECK(scratch.Contents("mod.pack") == before);
+	std::filesystem::remove(scratch.Path("assets/linked.txt"));
+
+	refused("my.key", {}, "my.key");
+	CHECK(scratch.Contents("my.key") == key);
+	CHECK_NOTHROW(WritePack(
+	    scratch.Path("assets"), scratch.Path("mod.pack"), {.level = 1, .paths = {}, .signer = signer}));
+}
+
+
 TEST_CASE("Pack: a file that cannot be looked up is an error, not a file left out")
 {
 	const Scratch scratch;
