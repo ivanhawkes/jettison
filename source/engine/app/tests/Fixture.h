@@ -269,6 +269,18 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetSwell(const Render::SwellScale &asked) override
+	{
+		swell = asked;
+	}
+
+
+	Render::SwellScale GetSwell() const override
+	{
+		return swell;
+	}
+
+
 	void SetLodThreshold(float /*pixels*/) override
 	{
 	}
@@ -522,6 +534,7 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 	Render::Ripples ripples;
+	Render::SwellScale swell;
 	bool tracesRays{true};
 	bool cpu{false};
 	std::vector<Render::Vsync> offered{Render::Vsync::On, Render::Vsync::Mailbox, Render::Vsync::Off};

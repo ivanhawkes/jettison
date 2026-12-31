@@ -36,6 +36,7 @@ constexpr const char *kDefaultProgram = "mesh";
 
 // A refractive program's parameter of this name is water's waves (docs/rendering.md, "Water").
 constexpr std::string_view kWavesParameter = "waves";
+constexpr std::string_view kSwellParameter = "swell";
 
 // The programs a masked material is drawn by in the depth prepass and the cascades (alpha_test.glsl).
 constexpr const char *kPrepassMaskedProgram = "depth_prepass_masked";
@@ -43,6 +44,7 @@ constexpr const char *kPrepassMaskedProgram = "depth_prepass_masked";
 // The programs that write the movement of what is drawn over a surface and lays no depth, a refractive
 // material and a fringe of soft coverage.
 constexpr const char *kOverlaidMotionProgram = "overlaid_motion";
+constexpr const char *kOverlaidMotionWaterProgram = "overlaid_motion_water";
 constexpr const char *kOverlaidMotionMaskedProgram = "overlaid_motion_masked";
 constexpr const char *kShadowMaskedProgram = "shadow_depth_masked";
 
@@ -663,10 +665,15 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	binding.fades = definition.fades;
 	binding.ownAir = definition.ownAir;
 	binding.restless = definition.restless;
-	if (const auto waves = std::ranges::find(
-	        definition.parameters, kWavesParameter, &Geometry::ProgramParameter::name);
-	    binding.refractive && waves != definition.parameters.end())
-		binding.waves = static_cast<std::uint32_t>(waves - definition.parameters.begin());
+	const auto named = [&](std::string_view parameter) -> std::optional<std::uint32_t>
+	{
+		const auto found =
+		    std::ranges::find(definition.parameters, parameter, &Geometry::ProgramParameter::name);
+		if (!binding.refractive || found == definition.parameters.end())
+			return std::nullopt;
+		return static_cast<std::uint32_t>(found - definition.parameters.begin());
+	};
+	binding.waves = named(kWavesParameter);
 	binding.doubleSided = Geometry::DoubleSided(definition, variants);
 	binding.leaf = material.hit == Geometry::ProgramHit::Leaf;
 	binding.tints = Geometry::TintsLight(definition, material);
@@ -674,6 +681,8 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		if ((variants & (1u << bit)) != 0 &&
 		    (definition.variants[bit].name == "skin" || definition.variants[bit].name == "hair"))
 			binding.closeShadowed = true;
+		else if ((variants & (1u << bit)) != 0 && definition.variants[bit].name == kSwellParameter)
+			binding.swell = named(kSwellParameter);
 	RenderState state = blend == Geometry::ProgramBlend::Refractive ? m_refractiveState
 	                    : binding.transparent                       ? m_transparentState
 	                                                                : m_sceneState;
@@ -686,8 +695,9 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		                          ? ask({rayName, state, m_rayLayout, variants, false, mirrors})
 		                          : binding.pipeline;
 		if (blend == Geometry::ProgramBlend::Refractive)
-			binding.overlaidMotionPipeline =
-			    ask({kOverlaidMotionProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
+			binding.overlaidMotionPipeline = ask(
+			    {binding.swell ? kOverlaidMotionWaterProgram : kOverlaidMotionProgram,
+			     OverlaidMotionState(state.cullMode), m_sceneLayout, binding.swell ? variants : 0u});
 		if (program.lensVariant)
 			binding.lensPipeline =
 			    ask({name + kLensVariantSuffix, LensState(state.cullMode), m_sceneLayout, variants});
@@ -909,11 +919,19 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 		}
 		bound.binding.parameterOffset = static_cast<std::uint32_t>(parameters.size());
 		AppendBlock(material.slots, bound.sets, material.resolved, time, parameters);
+
+		// The block ends in its parameters, in the program's order.
+		const std::size_t first = parameters.size() - material.resolved.parameters.size();
+		if (bound.binding.swell)
+		{
+			glm::vec4 &swell = parameters.at(first + *bound.binding.swell);
+			swell.x *= m_swell.height;
+			swell.y *= m_swell.spacing;
+			bound.binding.rises = SwellRises(swell.x);
+		}
 		if (bound.binding.waves)
 		{
-			// The block ends in its parameters, in the program's order.
-			glm::vec4 &waves = parameters.at(
-			    parameters.size() - material.resolved.parameters.size() + *bound.binding.waves);
+			glm::vec4 &waves = parameters.at(first + *bound.binding.waves);
 			waves.x *= m_ripples.spacing;
 			waves.y *= m_ripples.strength;
 			waves.w = static_cast<float>(WaterLength(waves.x));

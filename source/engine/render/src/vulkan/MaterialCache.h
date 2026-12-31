@@ -199,6 +199,10 @@ struct MaterialBinding
 	// "waves" (docs/rendering.md, "Water").
 	std::optional<std::uint32_t> waves;
 
+	// And which are its swell, where it has any, and the most that rises over the water in metres.
+	std::optional<std::uint32_t> swell;
+	float rises{0.0f};
+
 	// Its back faces are drawn (Geometry::DoubleSided), so a draw of it by meshlets culls none by their
 	// cones.
 	bool doubleSided{false};
@@ -333,6 +337,17 @@ class MaterialCache
 	const Ripples &GetRipples() const
 	{
 		return m_ripples;
+	}
+
+	// IRenderer::SetSwell.
+	void SetSwell(const SwellScale &swell)
+	{
+		m_swell = swell;
+	}
+
+	const SwellScale &GetSwell() const
+	{
+		return m_swell;
 	}
 
 	// The copies of the textures placed since the last frame, at the head of the frame's command
@@ -790,6 +805,7 @@ class MaterialCache
 	std::vector<float> m_waterLengths;
 
 	Ripples m_ripples;
+	SwellScale m_swell;
 	std::set<std::string> m_screensRefused;
 	std::vector<Retired> m_retired;
 	std::uint64_t m_frame{0};

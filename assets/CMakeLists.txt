@@ -153,6 +153,11 @@ jettison_compile_shader_variant(jettison_assets
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/overlaid_motion.vert DEFINES DEPTH_PREPASS MOTION)
 jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/overlaid_motion_water.vert
+	DEFINES DEPTH_PREPASS MOTION WATER)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/depth_prepass.frag OUTPUT shaders/overlaid_motion_water.frag DEFINES OVERLAID)
+jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/depth_prepass.frag OUTPUT shaders/overlaid_motion.frag DEFINES OVERLAID)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/overlaid_motion_masked.vert

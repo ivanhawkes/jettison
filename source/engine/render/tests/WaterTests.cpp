@@ -7,9 +7,15 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <numbers>
 #include <set>
+#include <string>
+#include <string_view>
+#include <tuple>
 #include <vector>
 
+#include <jettison/render/Temporal.h>
 #include <jettison/render/WaterWaves.h>
 #include <jettison/scene/Components.h>
 
@@ -30,6 +36,23 @@ namespace Render = Jettison::Render;
 namespace Glsl = Jettison::Render::Tests::WaterGlsl;
 
 constexpr float kLongest = 3.0f;
+
+// Half a metre high, its longest wave 25 m long, going 65 degrees from x towards z.
+constexpr glm::vec4 kSwell{0.5f, 25.0f, 65.0f, 0.0f};
+
+
+// A box of a material there, its half extents given.
+entt::entity Place(
+    entt::registry &registry, const glm::dvec3 &at, const glm::dvec3 &half, const char *material)
+{
+	const entt::entity entity = registry.create();
+	auto &mesh = registry.emplace<Jettison::Scene::MeshComponent>(entity);
+	mesh.shape = Jettison::Scene::Shape::Box;
+	mesh.material = material;
+	registry.emplace<Jettison::Scene::WorldTransformComponent>(entity).matrix =
+	    glm::scale(glm::translate(glm::dmat4{1.0}, at), half);
+	return entity;
+}
 } // namespace
 
 
@@ -167,18 +190,8 @@ TEST_CASE("Water: its sun is what a ray for each pixel says, all there is of it 
 	    "version: 1\nprogram: mesh\nparameters:\n  - {name: baseColor, value: [0, 0, 0, 1]}\n");
 	entt::registry &registry = stage.scene.Registry();
 	registry.destroy(stage.box);
-	const auto place = [&registry](const glm::dvec3 &at, const glm::dvec3 &half, const char *material)
-	{
-		const entt::entity entity = registry.create();
-		auto &mesh = registry.emplace<Scene::MeshComponent>(entity);
-		mesh.shape = Scene::Shape::Box;
-		mesh.material = material;
-		registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
-		    glm::scale(glm::translate(glm::dmat4{1.0}, at), half);
-		return entity;
-	};
-	place({0.0, -2.0, -2.0}, {20.0, 0.01, 20.0}, "materials/steep.material.yaml");
-	place({0.0, -4.0, -2.0}, {20.0, 0.1, 20.0}, "materials/black.material.yaml");
+	Place(registry, {0.0, -2.0, -2.0}, {20.0, 0.01, 20.0}, "materials/steep.material.yaml");
+	Place(registry, {0.0, -4.0, -2.0}, {20.0, 0.1, 20.0}, "materials/black.material.yaml");
 	const entt::entity sun = registry.create();
 	registry.emplace<Scene::SunComponent>(sun, Scene::SunComponent{.lux = 20.0f});
 	registry.emplace<Scene::WorldTransformComponent>(sun).matrix =
@@ -210,11 +223,292 @@ TEST_CASE("Water: its sun is what a ray for each pixel says, all there is of it 
 
 	// Half of it shadowed, by a wall whose edge is in the middle, and then all.
 	const entt::entity wall =
-	    place({-40.0, 0.0, -30.0}, {40.0, 30.0, 0.5}, "materials/black.material.yaml");
+	    Place(registry, {-40.0, 0.0, -30.0}, {40.0, 30.0, 0.5}, "materials/black.material.yaml");
 	const double half = light(true);
 	CHECK(half < 0.8 * open);
 	CHECK(light(false) == doctest::Approx(half).epsilon(0.02));
 	registry.get<Scene::WorldTransformComponent>(wall).matrix[3].x = 0.0;
 	CHECK(light(true) < 0.001 * open);
 	CHECK(light(false) < 0.001 * open);
+}
+
+
+TEST_CASE("Water: a swell is as high as asked, and rises no higher than is said")
+{
+	float squares = 0.0f;
+	float most = 0.0f;
+	for (Glsl::uint four = 0; four < Glsl::kSwellFours; ++four)
+	{
+		const glm::mat4 waves = Glsl::SwellFour(four);
+		squares += 0.5f * glm::dot(waves[3], waves[3]);
+		most += glm::dot(waves[3], glm::vec4{1.0f});
+		for (glm::length_t wave = 0; wave < 4; ++wave)
+			CHECK(
+			    glm::length(glm::vec2{waves[0][wave], waves[1][wave]}) ==
+			    doctest::Approx(1.0).epsilon(1e-3));
+	}
+	CHECK(4.0f * std::sqrt(squares) == doctest::Approx(1.0).epsilon(0.01));
+	CHECK(most <= Glsl::kSwellMost);
+	CHECK(Render::SwellRises(kSwell.x) == kSwell.x * Glsl::kSwellMost);
+}
+
+
+TEST_CASE("Water: a swell's slope is its height's, and goes on without a jump as its turn comes round")
+{
+	constexpr float kStep = 0.05f;
+	const glm::vec2 place{12.0f, -7.0f};
+	const auto height = [](const glm::vec2 &at) { return Glsl::SwellAt(at, 0.0f, kSwell, 0.3f).x; };
+	const glm::vec3 swell = Glsl::SwellAt(place, 0.0f, kSwell, 0.3f);
+	const glm::vec2 x{kStep, 0.0f};
+	const glm::vec2 z{0.0f, kStep};
+	CHECK(
+	    (height(place + x) - height(place - x)) / (2.0f * kStep) ==
+	    doctest::Approx(swell.y).epsilon(0.01));
+	CHECK(
+	    (height(place + z) - height(place - z)) / (2.0f * kStep) ==
+	    doctest::Approx(swell.z).epsilon(0.01));
+
+	const glm::vec3 first = Glsl::SwellAt(place, 0.0f, kSwell, 0.0f);
+	const glm::vec3 last = Glsl::SwellAt(place, 0.0f, kSwell, 1.0f);
+	CHECK(glm::distance(first, last) < 1e-3f);
+	CHECK(glm::distance(first, swell) > 0.01f);
+}
+
+
+TEST_CASE("Water: a swell's pixels light by just what its vertices, far apart, leave out")
+{
+	const glm::vec2 place{12.0f, -7.0f};
+	const float longest = Glsl::SwellLongest(kSwell);
+	const glm::vec3 whole = Glsl::SwellAt(place, 0.0f, kSwell, 0.3f);
+	for (const float cell : {0.5f, 2.0f, 8.0f, 32.0f})
+	{
+		CAPTURE(cell);
+		const glm::vec2 along = Glsl::WaterIntoTile(Glsl::SwellWay(kSwell), place) / longest;
+		glm::vec3 left{0.0f};
+		for (Glsl::uint four = 0; four < Glsl::kSwellFours; ++four)
+			left += Glsl::SwellLeft(
+			    four, Glsl::SwellRound(four, kSwell, 0.3f), along, glm::vec2{0.0f}, glm::vec2{0.0f},
+			    cell / longest);
+		const glm::vec2 falls = Glsl::WaterOutOfTile(Glsl::SwellWay(kSwell), {left.x, left.y});
+		const glm::vec3 drawn = Glsl::SwellAt(place, cell, kSwell, 0.3f);
+		const glm::vec2 slope = glm::vec2{drawn.y, drawn.z} - kSwell.x / longest * falls;
+		CHECK(glm::distance(slope, {whole.y, whole.z}) < 1e-4f);
+
+		// Nothing is lost where the pixel is as fine as this.
+		CHECK(std::abs(left.z) < 1e-4f);
+	}
+	CHECK(Glsl::SwellAt(place, 1000.0f, kSwell, 0.3f) == glm::vec3{0.0f});
+}
+
+
+TEST_CASE("Water: a swell's rings join with no gap, and are drawn from the furthest in")
+{
+	const Render::SwellSheet sheet = Render::SwellRings();
+	constexpr float kHalf = 0.5f * static_cast<float>(Glsl::kSwellSide);
+	const float longest = Glsl::SwellLongest(kSwell);
+	for (const glm::vec2 eye :
+	     {glm::vec2{0.0f}, glm::vec2{1.7f, -0.3f}, glm::vec2{-803.1f, 77.9f},
+	      glm::vec2{31.99f, 5000.5f}})
+	{
+		CAPTURE(eye.x);
+		CAPTURE(eye.y);
+
+		// Every corner of a ring's outer edge is one of the next's inner edge, to the bit.
+		std::vector<std::set<std::tuple<float, float, float>>> inner(Glsl::kSwellRings);
+		std::vector<std::set<std::tuple<float, float, float>>> outer(Glsl::kSwellRings);
+		for (const glm::vec3 &corner : sheet.corners)
+		{
+			const auto ring = static_cast<Glsl::uint>(corner.y);
+			const float off = std::max(std::abs(corner.x), std::abs(corner.z));
+			const glm::vec3 at = Glsl::SwellPlace({corner.x, corner.z}, ring, eye, longest);
+			if (off == kHalf)
+				outer[ring].emplace(at.x, at.y, at.z);
+			else if (off == 0.5f * kHalf)
+				inner[ring].emplace(at.x, at.y, at.z);
+		}
+		for (std::size_t ring = 0; ring + 1 < Glsl::kSwellRings; ++ring)
+			CHECK((outer[ring] == inner[ring + 1]));
+
+		// And none of their triangles is turned over.
+		std::size_t over = 0;
+		for (std::size_t first = 0; first < sheet.indices.size(); first += 3)
+		{
+			std::array<glm::dvec2, 3> at{};
+			for (std::size_t index = 0; index < at.size(); ++index)
+			{
+				const glm::vec3 corner = sheet.corners.at(sheet.indices[first + index]);
+				at.at(index) = glm::vec2{Glsl::SwellPlace(
+				    {corner.x, corner.z}, static_cast<Glsl::uint>(corner.y), eye, longest)};
+			}
+			const glm::dvec2 along = at[1] - at[0];
+			const glm::dvec2 across = at[2] - at[0];
+			over += along.x * across.y - along.y * across.x > 0.01 ? 1 : 0;
+		}
+		CHECK(over == 0);
+	}
+
+	// No triangle is further out than the one before it, by ring and by square.
+	std::tuple<float, float> last{Glsl::kSwellRings, 0.0f};
+	bool inwards = true;
+	for (std::size_t first = 0; first < sheet.indices.size(); first += 3)
+	{
+		std::tuple<float, float> square{0.0f, 0.0f};
+		for (std::size_t at = first; at < first + 3; ++at)
+		{
+			const glm::vec3 corner = sheet.corners.at(sheet.indices[at]);
+			square = std::max(square, {corner.y, std::max(std::abs(corner.x), std::abs(corner.z))});
+		}
+		inwards = inwards && square <= last;
+		last = square;
+	}
+	CHECK(inwards);
+	CHECK(last == std::tuple{0.0f, 1.0f});
+}
+
+
+TEST_CASE("Water: a swell is drawn where it stands, before what it hides, and moves as it does")
+{
+	Render::Stage stage{Render::StageOptions(), Render::Stage::kLoaded};
+	if (!stage.pRenderer)
+		return;
+	stage.pRenderer->SetFadeInSeconds(0.0f);
+	stage.pRenderer->SetDebugView(Render::DebugView::Motion);
+	stage.Put(
+	    "base/materials/swell.material.yaml",
+	    "version: 1\nprogram: water\nparameters:\n  - {name: swell, value: [1.5, 25, 65, 0]}\n");
+	entt::registry &registry = stage.scene.Registry();
+	registry.destroy(stage.box);
+	constexpr double kTop = -1.2;
+	constexpr double kHalfDeep = 0.01;
+	Place(
+	    registry, {0.0, kTop - kHalfDeep, 0.0}, {500.0, kHalfDeep, 500.0},
+	    "materials/swell.material.yaml");
+	const glm::vec3 eye{0.0f, 0.0f, static_cast<float>(Render::Stage::kCameraDistance)};
+	const auto stands = [](const glm::vec2 &place, double seconds)
+	{
+		const auto moment = static_cast<float>(std::fmod(seconds / double{Glsl::kSwellTurn}, 1.0));
+		return static_cast<float>(kTop) +
+		       Glsl::SwellAt(place, 0.0f, {1.5f, 25.0f, 65.0f, 0.0f}, moment).x;
+	};
+	constexpr double kStep = 1.0 / 60.0;
+	stage.Frames(Render::Stage::kLoaded);
+	const Render::TextureData frame = stage.Shot(kStep);
+	REQUIRE(stands({eye.x, eye.z}, stage.seconds) < -0.3f);
+
+	// How far down the frame the first of the water a pixel's ray comes to went, by the waves' own sum.
+	constexpr auto kFocal = static_cast<float>(Render::Stage::kFocal);
+	const auto went = [&](const glm::vec2 &pixel)
+	{
+		const glm::vec3 way{
+		    (pixel.x - 0.5f * static_cast<float>(frame.width)) / kFocal,
+		    (0.5f * static_cast<float>(frame.height) - pixel.y) / kFocal, -1.0f};
+		constexpr float kFurthest = 200.0f;
+		for (float along = 0.3f; along < kFurthest; along += std::max(0.05f, 0.01f * along))
+		{
+			const glm::vec3 at = eye + way * along;
+			const float now = stands({at.x, at.z}, stage.seconds);
+			if (at.y < now)
+				return (stands({at.x, at.z}, stage.seconds - kStep) - now) * kFocal / along;
+		}
+		return 0.0f;
+	};
+
+	// The view shows an eighth of a channel to the pixel. At a crest's edge a pixel may be of either
+	// side.
+	int right = 0;
+	int seen = 0;
+	float most = 0.0f;
+	for (std::uint32_t y = frame.height / 3; y < frame.height; y += 17)
+		for (std::uint32_t x = 20; x < frame.width; x += 40)
+		{
+			const float expected = went({static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f});
+			if (std::abs(expected) > 3.5f)
+				continue;
+			const float encoded = static_cast<float>(Render::Channel(frame, x, y, 1)) / 255.0f;
+			const float shown = (glm::convertSRGBToLinear(glm::vec3{encoded}).x - 0.5f) * 8.0f;
+			++seen;
+			right += std::abs(shown - expected) < 0.25f ? 1 : 0;
+			most = std::max(most, std::abs(expected));
+		}
+	CAPTURE(right);
+	CHECK(seen > 150);
+	CHECK(most > 1.0f);
+	CHECK(right > 0.95 * seen);
+}
+
+
+TEST_CASE(
+    "Water: the frames after a cut are what they are where nothing was before, with a swell or none")
+{
+	namespace Scene = Jettison::Scene;
+	Render::RendererOptions options = Render::StageOptions();
+	options.paths = {.rayShadows = true, .rayOcclusion = false, .rayReflections = true};
+	Render::Stage stage{options, 1};
+	if (!stage.pRenderer)
+		return;
+	stage.pRenderer->SetFadeInSeconds(0.0f);
+	const char *swell = "";
+	SUBCASE("flat")
+	{
+	}
+	SUBCASE("with a swell")
+	{
+		swell = "  - {name: swell, value: [0.5, 25, 65, 0]}\n";
+	}
+	stage.Put(
+	    "base/materials/lake.material.yaml",
+	    std::string{
+	        "version: 1\nprogram: water\nparameters:\n  - {name: waves, value: [3, 0.1, 25, 0]}\n"} +
+	        swell);
+	stage.Put(
+	    "base/materials/bed.material.yaml",
+	    "version: 1\nprogram: mesh\nparameters:\n  - {name: baseColor, value: [0.8, 0.5, 0.2, 1]}\n");
+	entt::registry &registry = stage.scene.Registry();
+	registry.destroy(stage.box);
+	constexpr double kFar = 2.0 * Render::kCutDistance;
+	Place(registry, {0.0, -2.0, 0.0}, {2.0 * kFar, 0.01, 2.0 * kFar}, "materials/lake.material.yaml");
+	Place(registry, {0.0, -4.0, 0.0}, {2.0 * kFar, 0.1, 2.0 * kFar}, "materials/bed.material.yaml");
+
+	// Posts to be seen in it, and through it, from each place.
+	for (const glm::dvec3 &post :
+	     {glm::dvec3{-1.0, -1.0, 0.0}, glm::dvec3{3.0, -1.0, -4.0}, glm::dvec3{kFar + 1.0, -1.0, 0.0},
+	      glm::dvec3{8.0, -1.0, 9.0}})
+		Place(registry, post, {0.2, 3.0, 0.2}, "materials/bed.material.yaml");
+	const entt::entity sun = registry.create();
+	registry.emplace<Scene::SunComponent>(sun, Scene::SunComponent{.lux = 20.0f});
+	registry.emplace<Scene::WorldTransformComponent>(sun).matrix =
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{0.0, 4.0e10, -1.0e11});
+	auto &camera = registry.get<Scene::CameraComponent>(stage.camera);
+	const Scene::CameraComponent before = camera;
+	constexpr double kStep = 1.0 / 60.0;
+	for (const char *cut : {"near", "far", "a turn in place"})
+	{
+		CAPTURE(cut);
+		camera = before;
+		stage.Frames(16);
+		const double last = stage.seconds;
+		if (cut == std::string_view{"near"})
+			camera.position.x += 3.0;
+		else if (cut == std::string_view{"far"})
+			camera.position.x += kFar;
+		else
+			camera.rotation.y -= std::numbers::pi_v<float> / 2.0f;
+		constexpr std::size_t kFrames = 4;
+		std::vector<Render::TextureData> after;
+		for (std::size_t frame = 0; frame < kFrames; ++frame)
+			after.push_back(stage.Shot(kStep));
+		stage.seconds = last;
+		stage.Restart();
+		for (std::size_t frame = 0; frame < kFrames; ++frame)
+		{
+			CAPTURE(frame);
+			CHECK(Render::Difference(after[frame], stage.Shot(kStep)) == 0);
+		}
+
+		// Which a frame with more behind it is not.
+		stage.seconds = last + kStep - 16.0 * kStep;
+		stage.Restart();
+		stage.Frames(15);
+		CHECK(Render::Difference(after[0], stage.Shot(kStep)) > 0);
+	}
 }

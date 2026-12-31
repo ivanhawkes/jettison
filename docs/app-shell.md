@@ -474,6 +474,7 @@ dot, as `ui.press` has. The shell's own:
 | `cinematic_hair [on or off]` | Draws [hair at its best](rendering.md#two-qualities-of-hair), or everyday, or says which |
 | `exposure [value\|auto]` | Holds an [exposure value](rendering.md#exposure) over the scene's and any shot's, lets them have it again, or says what it is; the Renderer panel shows it |
 | `render.ripples [strength] [spacing]` | Multiplies how steep all water's [ripples](rendering.md#water) are and how far apart, over what its materials say, for the run, or says by what; the Renderer panel has a slider for each |
+| `render.swell [height] [spacing]` | The same of the [swell](rendering.md#water) of water whose material has one |
 | `fade_in [seconds]` | Sets how long a model first drawn after its scene is shown takes to fade in, 0 for none, or says it ([fading in what loads late](rendering.md#fading-in-what-loads-late)) |
 | `orbit <yaw> <pitch> <distance> [target]` | Places the orbit camera at once, in radians and metres, about a target or a scene entity's id |
 | `shape <entity> <name> <weight>`, `shape <entity> <name> off` | Sets a shape's weight by its name on the scene entity of that id, over its clip's, or gives it back ([a glTF model's rig](animation.md#a-gltf-models-rig)); a control rig's control as `ctrl.<control>` ([RigLogic in the engine](characters.md#riglogic-in-the-engine)) |

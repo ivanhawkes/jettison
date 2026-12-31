@@ -41,3 +41,13 @@ parameters:
     default: [0.6, 0, 0, 0]
     components: 1
     range: [0, 1]
+  # The swell, long waves that lift the water itself. x: its height from trough to crest in metres, 0 for none, y: its
+  # longest wave's length in metres, z: the way it goes in degrees, from x towards z.
+  - name: swell
+    default: [0, 25, 30, 0]
+    components: 3
+    range: [0, 360]
+# The swell, in water.frag and mesh.vert: flat water is built without.
+variants:
+  - name: swell
+    parameters: [swell]

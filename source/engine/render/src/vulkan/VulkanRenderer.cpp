@@ -369,6 +369,18 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void SetSwell(const SwellScale &swell) override
+	{
+		m_pRenderer->SetSwell(swell);
+	}
+
+
+	SwellScale GetSwell() const override
+	{
+		return m_pRenderer->GetSwell();
+	}
+
+
 	void SetLodThreshold(float pixels) override
 	{
 		m_pRenderer->SetLodThreshold(pixels);

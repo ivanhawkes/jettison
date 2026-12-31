@@ -191,7 +191,9 @@ GpuWind WindAt(const glm::dvec2 &velocity, const glm::dvec3 &camera, double seco
 	    glm::vec4{
 	        Wrapped(place.x, Glsl::kWindCells), Wrapped(place.y, Glsl::kWindCells),
 	        Wrapped(seconds * (kLeastFlutter + (kFlutterRate * speed)), 1.0), speed},
-	    glm::vec4{way, Wrapped(seconds / double{Glsl::kTreeTurn}, 1.0), 0.0}};
+	    glm::vec4{
+	        way, Wrapped(seconds / double{Glsl::kTreeTurn}, 1.0),
+	        Wrapped(seconds / double{Glsl::kSwellTurn}, 1.0)}};
 }
 
 

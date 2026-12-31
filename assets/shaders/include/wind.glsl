@@ -25,13 +25,16 @@ const float kWindTurn = 6.2831853f;
 // How many seconds the slow turn takes, by which trees swing and water's waves go.
 const float kTreeTurn = 24.0f;
 
+// And the longer one water's swell goes by, that no long shot shows it come round.
+const float kSwellTurn = 600.0f;
+
 // The field at one moment, xy: its place under the camera, in gusts, from nought to kWindCells; z: how far the
 // flutter is through its turn, from nought to one; w: the wind's speed in metres a second.
 struct Wind
 {
 	vec4 moment;
 	// xy: the way it blows, along x and z, of unit length; z: how far trees are through their slowest turn, from
-	// nought to one, which goes by their own weight and not by the wind.
+	// nought to one, which goes by their own weight and not by the wind; w: how far the swell is through kSwellTurn.
 	vec4 way;
 };
 

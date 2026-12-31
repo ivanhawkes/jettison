@@ -82,6 +82,12 @@ layout(location = 5) out vec3 fragObjectNormal PER_VERTEX;
 #ifdef WATER
 // Where it is on the water: from the object's origin, in metres along the world's axes.
 layout(location = 4) out vec3 fragWaterPlace PER_VERTEX;
+#ifndef DEPTH_PREPASS
+// How steep the swell is there along x and z, and how far apart the vertices are; and how far round its waves are, by fours
+// (water.glsl).
+layout(location = 5) out vec3 fragSwell PER_VERTEX;
+layout(location = 16) flat out vec4 fragSwellRounds PER_VERTEX[4];
+#endif
 #endif
 #ifdef DEPTH_PREPASS
 layout(location = 2) out vec3 fragViewNormal PER_VERTEX;

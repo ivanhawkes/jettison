@@ -44,6 +44,10 @@ const uint kVolume = 2u;
 const uint kDeep = 3u;
 const uint kShore = 4u;
 const uint kReflectionRoughness = 5u;
+const uint kSwell = 6u;
+
+// Whether it has a swell, its program's one variant (Geometry::ProgramVariant).
+layout(constant_id = 0) const uint kVariants = 0u;
 
 // The least the longest wave may be, in metres.
 const float kLeastWave = 0.01;
@@ -74,6 +78,20 @@ const int kBesideReads = 4;
 
 // Less than this across, of a unit, the view goes straight down, and has no sides.
 const float kLeastAcross = 0.001;
+
+// How far under a surface the bent view goes by, in metres, for that to be taken for one seen over a crest; and the least
+// square of itself that view is taken to go across.
+const float kLeastUnder = 0.5;
+const float kLeastBent = 0.05;
+
+// How deep water is taken to be at most where that is, in metres: no bed is seen through more.
+const float kMostDeep = 12.0;
+
+// How far from the bed the bent view may be left under a swell, in metres, before the bed is looked for more closely; how
+// many times over it is then, and the least share of what is left that each leaves out.
+const float kStrayed = 0.3;
+const int kSwellReads = 6;
+const float kLeastLeftOut = 0.1;
 
 // How much nearer to the eye than the water a place in it may be, as a share of its depth: seen from straight above, a
 // wave bends the view a little either way.
@@ -111,6 +129,8 @@ const float kLeastLaid = 0.001;
 layout(location = 2) in vec3 fragNormal;
 layout(location = 3) in vec3 fragRenderPosition;
 layout(location = 4) in vec3 fragWaterPlace;
+layout(location = 5) in vec3 fragSwell;
+layout(location = 16) flat in vec4 fragSwellRounds[4];
 layout(location = 14) flat in vec2 fragFade;
 #ifdef RAY_QUERY
 layout(location = 1) in vec2 fragRayLeave;
@@ -171,6 +191,27 @@ vec3 WavesBy(float pixels, vec4 waves)
 	return sum * vec3(waves.yy, waves.y * waves.y);
 }
 
+// The same of the swell under them, which the vertices have the slope of where they are near enough to draw all of it.
+vec3 SwellBy(float pixels)
+{
+	vec4 swell = MaterialParameter(kSwell);
+	float longest = SwellLongest(swell);
+	float cell = fragSwell.z / longest;
+	vec3 sum = vec3(0.0);
+	if (cell > kSwellWhole)
+	{
+		vec2 way = SwellWay(swell);
+		vec2 along = WaterIntoTile(way, fragWaterPlace.xz) / longest;
+		vec2 across = pixels * kOfPixels * dFdx(along);
+		vec2 down = pixels * kOfPixels * dFdy(along);
+		for (uint four = 0u; four < kSwellFours; ++four)
+			sum += SwellLeft(four, fragSwellRounds[four], along, across, down, cell);
+		sum = vec3(-WaterOutOfTile(way, sum.xy), sum.z);
+	}
+	float steep = swell.x / longest;
+	return vec3(fragSwell.xy, 0.0) + sum * vec3(steep, steep, steep * steep);
+}
+
 // The normal of the surface where it is so steep, which mirrors no less than the least way up.
 vec3 Mirrors(vec3 up, vec3 toViewer, vec2 slope)
 {
@@ -178,6 +219,15 @@ vec3 Mirrors(vec3 up, vec3 toViewer, vec2 slope)
 	vec3 mirrored = reflect(-toViewer, normal);
 	float rises = dot(mirrored, up);
 	return rises < kLeastUp ? normalize(normalize(mirrored + up * (kLeastUp - rises)) + toViewer) : normal;
+}
+
+// How deep the view bent into the water is where it goes by under an opaque place, in metres.
+float DeepUnder(vec3 place, vec3 up, vec3 bent)
+{
+	vec3 to = place - fragRenderPosition;
+	float falls = dot(bent, up);
+	vec3 across = bent - up * falls;
+	return clamp(-falls * dot(to, across) / max(dot(across, across), kLeastBent), 0.0, kMostDeep);
 }
 
 void main()
@@ -197,6 +247,9 @@ void main()
 	float breeze = MaterialParameter(kSurface).y;
 	waves.y *= mix(1.0 - breeze, 1.0 + breeze, smoothstep(kStillBreath, 1.0 - kStillBreath, breath));
 	vec3 drawn = WavesBy(kWaterDrawnBy, waves);
+	vec3 swell = kVariants != 0u ? SwellBy(kWaterDrawnBy) : vec3(0.0);
+	if (kVariants != 0u)
+		drawn += swell;
 	vec3 normal = Mirrors(up, toViewer, drawn.xy);
 
 	float roughness = clamp(MaterialParameter(kSurface).x, 0.0, 1.0);
@@ -208,6 +261,8 @@ void main()
 	LeaveSurface(fragRenderPosition, fragNormal, fragRayLeave);
 	// By one of the slopes that the finer waves have there, another at each pixel and in each frame, so they blur it.
 	vec3 broad = WavesBy(kWaterMirrorsBy, waves);
+	if (kVariants != 0u)
+		broad += swell;
 	float facing = dot(toViewer, normalize(up - vec3(broad.x, 0.0, broad.y)));
 	ivec2 at = ivec2(gl_FragCoord.xy);
 #ifdef TRACED_ALONE
@@ -235,7 +290,8 @@ void main()
 	// that led. What stands before the water there is not in it: the bed beside is read for what it hides, or at last what
 	// is straight behind.
 	vec2 here = gl_FragCoord.xy / frame.clusterTile.zw;
-	float shallow = max(dot(fragRenderPosition - PlaceBehind(here), up), 0.0);
+	vec3 behind = PlaceBehind(here);
+	float shallow = max(dot(fragRenderPosition - behind, up), 0.0);
 	vec3 bent = refract(-toViewer, normal, 1.0 / kWaterIor);
 	float down = max(-dot(bent, up), kLeastDown);
 	float deep = shallow;
@@ -263,18 +319,72 @@ void main()
 		deep += changed;
 	}
 	deep = DeepAt(bed, up, toViewer);
-	vec3 side = cross(up, toViewer);
-	side *= kBeside / max(length(side), kLeastAcross);
-	for (int index = 0; index < kBesideReads && deep <= 0.0; ++index)
+	if (kVariants != 0u)
 	{
-		there = SeenAt(bedAt + side);
-		deep = DeepAt(PlaceBehind(there), up, toViewer);
-		side *= index == 1 ? -kFurtherBeside : -1.0;
+		// Over a crest what is straight behind may be higher than the water, and far.
+		float goes = DeepUnder(behind, up, bent);
+		float under = max(goes + dot(behind - fragRenderPosition, up), 0.0);
+		under *= smoothstep(kLeastUnder, 2.0 * kLeastUnder, under);
+		float past = max(shallow, goes);
+		shallow += under;
+		float closest = distance(bed, bedAt);
+		if (deep <= 0.0 || closest > kStrayed)
+		{
+			// The bent view meets the bed between where it is still before what is seen there and where it is past that: at
+			// the water, and by where it goes by under what is straight behind. The closest to it is taken for it.
+			deep = shallow;
+			there = here;
+			closest = kNoBed;
+			float before = 0.0;
+			float nearer = distance(behind, fragRenderPosition);
+			float further = past;
+			float side = 0.0;
+			for (int index = 0; index < kSwellReads && closest > kFoundBed; ++index)
+			{
+				float share = clamp(nearer / (nearer + further), kLeastLeftOut, 1.0 - kLeastLeftOut);
+				float tried = mix(before, past, share);
+				bedAt = fragRenderPosition + bent * (tried / down);
+				vec2 at = SeenAt(bedAt);
+				bed = PlaceBehind(at);
+				float gap = length(bed) - length(bedAt);
+				float bedDeep = DeepAt(bed, up, toViewer);
+				if (abs(gap) < closest && (gap > 0.0 || bedDeep > 0.0))
+				{
+					closest = abs(gap);
+					there = at;
+					deep = gap > 0.0 ? max(tried, bedDeep) : bedDeep;
+				}
+				if (gap > 0.0)
+				{
+					before = tried;
+					nearer = gap;
+					further *= side > 0.0 ? 0.5 : 1.0;
+				}
+				else
+				{
+					past = tried;
+					further = -gap;
+					nearer *= side < 0.0 ? 0.5 : 1.0;
+				}
+				side = gap;
+			}
+		}
 	}
-	if (deep <= 0.0)
+	else
 	{
-		deep = shallow;
-		there = here;
+		vec3 side = cross(up, toViewer);
+		side *= kBeside / max(length(side), kLeastAcross);
+		for (int index = 0; index < kBesideReads && deep <= 0.0; ++index)
+		{
+			there = SeenAt(bedAt + side);
+			deep = DeepAt(PlaceBehind(there), up, toViewer);
+			side *= index == 1 ? -kFurtherBeside : -1.0;
+		}
+		if (deep <= 0.0)
+		{
+			deep = shallow;
+			there = here;
+		}
 	}
 
 	// The light from the bed has come down through the water too, and the water's own only from as far as it is seen into.

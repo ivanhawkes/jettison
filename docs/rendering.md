@@ -3373,7 +3373,15 @@ copy of the opaque surfaces and their depth. It is made to be seen from above.
 - **Waves** are 384 plain ones, from the longest to a 47th of it, about the way they go, the shorter the further to either side of it and the steeper (by the 0.15 power of their length). Their
   lengths, ways and starts are drawn at random, the same ones every time (`WaterWaves`), so that they are in no step with each other: 14 that crossed evenly stood in the picture as a grid of diamonds. Each
   goes at the speed deep water gives its length, brought to whole times in the slow turn of 24 s that trees swing by, so nothing jumps as that comes round. They turn the normal
-  and move no vertex, so the line where a post stands in the water is straight.
+  and move no vertex, so on water without a swell the line where a post stands in it is straight.
+- **A swell** lifts the water itself, if its material asks for one: `swell` has its height from trough to crest in metres (four times the root mean square of how high it stands), 0 unless it is given; its longest wave's length; and the way it
+  goes. It is 16 waves, the longest to a sixth of it, whose lengths are no multiples of each other (`SwellAt`), each at the speed deep water gives it, brought to whole times in 600 s. It dies away over the last 4 m before the mesh's edge, and knows
+  nothing of the bed: it does not steepen, break or run up a shore. The highest tried that looks right is a fifteenth of its longest wave. The console's `render.swell <height> <spacing>`, or the Renderer panel's sliders, multiply it as they do the ripples; water
+  whose material has none stays flat whatever they say.
+- **The swell's sheet** is not the mesh, whose bounds alone are used, but six square rings of cells about the eye (`SwellRings`, `SwellPlace`), each ring's cells twice as broad as the last's: the first's are the power of two metres nearest to
+  a 25th of the longest wave. They stand on the water by whole cells, so a vertex stays where it is as the eye moves, and a ring's cells go over to the next's before its edge, so nothing pops and no gap opens. A wave too short for the
+  cells is left out of the vertices and lights the pixels instead. The sheet writes no depth: its triangles are in order from the furthest in, so a crest is drawn over what it hides. An eye lower than a crest sees through the water, as nothing is drawn from below.
+- **It is a variant of the program**, built apart, so flat water is the same to the byte and costs what it did. It remembers nothing of a frame before: where the water was then is worked out from the time, for the motion.
 - **Its author's controls** are the material's. `waves` has the ripples' spacing, the longest wave's length in metres; their strength, how steep they are altogether, as a root mean square slope; and the way they go. `surface`'s second number is
   the breeze. A wider spacing makes broad calm crests, and more strength shows more of the bed and spreads the sun's glitter, which dims it. To find them by eye, the console's `render.ripples <strength> <spacing>`, or the Renderer panel's two
   sliders, multiply what every water's material says at once, for the run; the product goes into the material.
@@ -3411,11 +3419,14 @@ copy of the opaque surfaces and their depth. It is made to be seen from above.
 | Inland, the lake behind the camera, by its passes | 0.06 | 0.06 |
 | Inland, out of the ball round the lake (2026-12-30) | 0 | 0 |
 
+A swell of 0.5 m adds 0.11 from the shore and 0.05 looking down, everyday, and 0.17 and 0.09 at its best; on the RTX 5060 Ti 0.21 and 0.10, everyday (2026-12-31). Some 0.02 of the first, 0.05 on that card, is temporal anti-aliasing's,
+which reads a pixel that moved with nine taps and one that did not with one: under a camera that moves it is paid by flat water too.
+
 Of the first, the copy of the opaque surfaces is 0.02, the waves' tiles 0.04, the rays at half size 0.16 and the water itself 0.16. On the RTX 5060 Ti the four rows were 0.85, 0.55, 1.11 and 0.76 everyday and 1.61, 0.59, 1.90
 and 0.77 at its best, while all of the frame was still copied, with its smaller levels, for 0.15 of each. What is not in view is known by a ball round the whole
 mesh, and the copy is made for any lake that may be, so a large one is better in several pieces.
 
-The `lake`, `lake-rays` and `lake-fine-rays` reference views draw `scene/lake.yaml`, `lake-stained` and `lake-stained-fine` the same lake with panes of [coloured glass](#coloured-shadows) standing in it, and the sequence `lake` goes over it. `ground-lake` is the ground sample's, [on real ground](sample-game.md#the-lake). What it has still to do is in [J136e](kanban/01-to-do/rendering/p6-ft-j136e-water.md).
+The `lake`, `lake-rays` and `lake-fine-rays` reference views draw `scene/lake.yaml`, with a swell of 0.4 m, `lake-stained` and `lake-stained-fine` the same lake with panes of [coloured glass](#coloured-shadows) standing in it, and the sequence `lake` goes over it. `ground-lake` is the ground sample's, flat and [on real ground](sample-game.md#the-lake). What it has still to do is in [J136e](kanban/01-to-do/rendering/p6-ft-j136e-water.md).
 
 ### Cameras
 

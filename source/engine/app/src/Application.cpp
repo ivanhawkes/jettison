@@ -405,6 +405,18 @@ constexpr double kNavigationLift = 0.05;
 // Up to how much the Renderer panel's sliders go of what the water's materials say.
 constexpr float kMostTunedRipples = 3.0f;
 
+// What a command that tunes water by eye was given there, if it was, into what it had.
+void ReadWaterScale(std::span<const std::string> arguments, std::size_t index, float least, float &into)
+{
+	if (index >= arguments.size())
+		return;
+	const std::optional<float> value = Core::ParseNumber<float>(arguments[index]);
+	if (!(value && *value >= least && *value <= Render::kMostRipples))
+		throw std::invalid_argument{std::format(
+		    "'{}' is not a number from {} to {}", arguments[index], least, Render::kMostRipples)};
+	into = *value;
+}
+
 
 glm::vec4 BodyColour(const Physics::Body &body)
 {
@@ -879,22 +891,23 @@ Application::Application(
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    Render::Ripples ripples = m_pRenderer->GetRipples();
-		    const auto read = [&arguments](std::size_t index, float least, float &into)
-		    {
-			    if (index >= arguments.size())
-				    return;
-			    const std::optional<float> value = Core::ParseNumber<float>(arguments[index]);
-			    if (!(value && *value >= least && *value <= Render::kMostRipples))
-				    throw std::invalid_argument{std::format(
-				        "'{}' is not a number from {} to {}", arguments[index], least,
-				        Render::kMostRipples)};
-			    into = *value;
-		    };
-		    read(0, 0.0f, ripples.strength);
-		    read(1, Render::kLeastRippleSpacing, ripples.spacing);
+		    ReadWaterScale(arguments, 0, 0.0f, ripples.strength);
+		    ReadWaterScale(arguments, 1, Render::kLeastRippleSpacing, ripples.spacing);
 		    m_pRenderer->SetRipples(ripples);
 		    console.Print(
 		        std::format("strength {:.2f}, spacing {:.2f}", ripples.strength, ripples.spacing));
+	    });
+	m_console.RegisterCommand(
+	    "render.swell",
+	    "Multiplies how high the swell is of water whose material has one and how far apart its waves "
+	    "are, for the run, or says by what: render.swell [height] [spacing], 1 1 being as they are",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    Render::SwellScale swell = m_pRenderer->GetSwell();
+		    ReadWaterScale(arguments, 0, 0.0f, swell.height);
+		    ReadWaterScale(arguments, 1, Render::kLeastRippleSpacing, swell.spacing);
+		    m_pRenderer->SetSwell(swell);
+		    console.Print(std::format("height {:.2f}, spacing {:.2f}", swell.height, swell.spacing));
 	    });
 	m_console.RegisterCommand(
 	    "layer",
@@ -2951,6 +2964,12 @@ void Application::DrawRendererPanel()
 	    "Ripple spacing", &ripples.spacing, Render::kLeastRippleSpacing, kMostTunedRipples, "%.2f");
 	if (rippled)
 		m_pRenderer->SetRipples(ripples);
+	Render::SwellScale swell = m_pRenderer->GetSwell();
+	bool swelled = ImGui::SliderFloat("Swell height", &swell.height, 0.0f, kMostTunedRipples, "%.2f");
+	swelled |= ImGui::SliderFloat(
+	    "Swell spacing", &swell.spacing, Render::kLeastRippleSpacing, kMostTunedRipples, "%.2f");
+	if (swelled)
+		m_pRenderer->SetSwell(swell);
 	if (ImGui::Button("Reset means"))
 		m_pRenderer->ResetPassTimings();
 	if (ImGui::BeginTable("passes", 3, ImGuiTableFlags_RowBg))

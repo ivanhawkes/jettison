@@ -1731,6 +1731,12 @@ TEST_CASE("Game: a shot's exposure gives way to the console's while it holds one
 		CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "render.ripples 1 0"));
 		CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "render.ripples strong"));
 		CHECK(renderer.ripples.spacing == 2.0f);
+		App::ApplicationProbe::RunLine(shell, "render.swell 0 2");
+		App::ApplicationProbe::RunLine(shell, "render.swell 0.5");
+		CHECK(renderer.swell.height == 0.5f);
+		CHECK(renderer.swell.spacing == 2.0f);
+		CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "render.swell 1 0"));
+		CHECK(renderer.swell.spacing == 2.0f);
 		scene.remove<Scene::SequencePlayerComponent>(camera);
 		CHECK(shown("exposure") == glm::vec2{0.0f, 0.0f});
 	}

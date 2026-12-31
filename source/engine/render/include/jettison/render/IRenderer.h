@@ -447,6 +447,11 @@ class IRenderer
 
 	virtual Ripples GetRipples() const = 0;
 
+	// The same of the swell of every water whose material has one.
+	virtual void SetSwell(const SwellScale &swell) = 0;
+
+	virtual SwellScale GetSwell() const = 0;
+
 	// The pixels a level of detail's error may cover where it is drawn, Render::kDefaultLodThreshold
 	// unless set (render/Culling.h, SelectLod): smaller draws finer levels further off. Throws
 	// std::invalid_argument for a value that is not positive and finite.

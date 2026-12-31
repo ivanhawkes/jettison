@@ -38,6 +38,9 @@ spacing 1.5 is the one to try: 0.164 (`waves` 2.4 for 3.2 in `lake.material.yaml
 the ground sample is 30 to 39% brighter and a pixel changes 35 to 54% more from frame to frame, 2 to 11% more for its brightness; at noon 19 to 27% and 21 to 48%. The lozenges' number went from 0.176 back to 0.187. Calmer ripples far off were
 not asked for.
 
+**A swell** (2027-01-01): long waves that lift the water, with crests that hide what is behind them, off unless a material asks and tuned by `render.swell` or two sliders ([how it works and what it costs](../../../rendering.md#water)). The user approved it from films and chose
+0.4 m for the test lake. Tested: its height, slope and turn; that its rings join and are drawn from the furthest in; what is drawn and how it moves, against the waves' own sum; and four frames after each of three cuts, with a swell and without.
+
 ## The budget
 
 At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **Neither level meets them:** 1.07 and 1.70 over the whole view, and 0.77 and
@@ -47,14 +50,23 @@ Since then the tent that everyday's rays are averaged by is taken at half size, 
 What is left of everyday's there: the mirror's ray 0.10, two of the waves' three tiles 0.073, the sun's ray 0.02, and the breeze and the search for the bed next to nothing. The rest could come only from fewer rays. Reading the waves once in
 the traced pass would save 0.007, and light lamps' glitter by coarser waves, so it was left.
 
+On the RTX 5060 Ti with that (2026-12-31): everyday 0.68 from the shore and 0.91 looking down; the full one as it was, 1.43 and 1.71. So from the shore everyday is still over, by 0.08.
+
 ## What remains
 
 - **At its best, a grain** under the far bank, plainest at a low sun: one ray a pixel for the waves too fine to draw, averaged over two by two. Everyday's is gone. Reading everyday's mean where many waves are lost was tried
   (2026-12-31) and left: everyday's rays are then traced besides, for 0.19 ms more from the shore on the RTX 5070 Ti and 0.23 looking down.
 - **The farthest row** mirrors 11% too much by the plain Fresnel term, against 32 rays a pixel, where the shore's view is 1% out in all (2026-12-31, by the waves as they were before the ripples).
-- **Waves that rise,** to a sea's swell: vertices moved, each one's place last frame given with it for the motion. A river's flow.
+- **What the swell does not do:** steepen, break or run up a shore; wet the ground it reaches, where the decal lies still. And low by the shore, with 1.5 m of it, the bed seen through a wave has patches with ragged edges that flit, for the bed is found on the screen; at 0.5 m
+  they are mild.
+- **A river's flow.**
 - **The view into the water by a ray,** at its best. Now what is seen there is found by the depth on the screen, which has no bed behind a thing wider
   than 0.75 m, none past the frame's edge, and leaves a ragged edge by a post's sides.
+- **The bed's hard edges, seen low by the shore:** with the eye under a metre up, flat water shows the bed as far as a hard line, past which there is only dark water, a strip of dry sand along the edge, and posts cut in bands.
+  The search for the bed gives up where the bent view meets a part of it that the nearer bed hides on the screen. Halving in on it from both sides, 6 reads more and only where the quick search strays, takes the line, the strip
+  and a dark band seen from standing height away; some thin streaks are left. Against the bench's own slope, low by the shore, the depth is within 15% over 92% of the water where it was over 72%; what it was wrong by was mostly
+  too deep, so the shallows come out paler, and that is the truer picture. It shimmers less: along the shore a pixel changes unevenly by 5 to 8% less, and 16 to 46% fewer flash, at a low sun and at noon (2027-01-01). It costs 0.03 ms more from the shore on
+  the RTX 5060 Ti and nothing looking down. It moves the pictures of flat water, so it waits on the user, who has the film.
 - **Seen from close to the surface** the edges of what is bent leave fine lines for a few frames, since temporal anti-aliasing does not know how they moved.
 - **A lake in pieces,** or bounds closer than a ball: beside one, with none in view, its passes still take 0.06 ms, most of it the waves' tiles.
 - **The shore:** foam. The wet ground is a decal the game lays, not the water's own. Its edge goes in steps where the bank is a low slope: flat water cuts the ground's triangles, a metre a square in the ground sample. It would be mended by water that thins

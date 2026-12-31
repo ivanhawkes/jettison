@@ -1,7 +1,9 @@
 #include <jettison/render/WaterWaves.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <numbers>
 
@@ -19,7 +21,6 @@ using namespace glm;
 } // namespace Glsl::Waves
 static_assert(
     kWaterTiles == Glsl::Waves::kWaterTiles && kWaterTileTexels == Glsl::Waves::kWaterTileTexels);
-
 namespace
 {
 // The least and the most times a wave goes across its tile: fewer, and there are too few whole numbers
@@ -100,5 +101,46 @@ glm::vec4 GpuWaterWave(const WaterWave &wave, float longest, double seconds)
 	return {
 	    wave.across, static_cast<float>(round - std::floor(round)),
 	    wave.steep / glm::length(wave.across)};
+}
+
+
+float SwellRises(float height)
+{
+	return Glsl::Waves::kSwellMost * height;
+}
+
+
+SwellSheet SwellRings()
+{
+	constexpr int kHalf = Glsl::Waves::kSwellSide / 2;
+	constexpr int kAcross = (2 * kHalf) + 1;
+	SwellSheet sheet;
+	const auto corner = [](std::uint32_t ring, int x, int z)
+	{
+		return (ring * kAcross * kAcross) +
+		       static_cast<std::uint32_t>(((z + kHalf) * kAcross) + x + kHalf);
+	};
+	for (std::uint32_t ring = 0; ring < Glsl::Waves::kSwellRings; ++ring)
+		for (int z = -kHalf; z <= kHalf; ++z)
+			for (int x = -kHalf; x <= kHalf; ++x)
+				sheet.corners.emplace_back(x, ring, z);
+
+	// Square after square of cells inwards: a line from the eye crosses them in their order. Each is
+	// halved from its lowest corner to its highest, which none of its halves is turned over by where a
+	// hole moves up to it.
+	for (std::uint32_t ring = Glsl::Waves::kSwellRings; ring-- > 0;)
+		for (int square = kHalf - 1; square >= (ring > 0 ? kHalf / 2 : 0); --square)
+			for (int z = -square - 1; z <= square; ++z)
+				for (int x = -square - 1; x <= square; ++x)
+				{
+					if (z != -square - 1 && z != square && x != -square - 1 && x != square)
+						continue;
+					const std::array<std::uint32_t, 4> cell{
+					    corner(ring, x, z), corner(ring, x, z + 1), corner(ring, x + 1, z),
+					    corner(ring, x + 1, z + 1)};
+					for (const std::size_t at : {0u, 1u, 3u, 0u, 3u, 2u})
+						sheet.indices.push_back(cell.at(at));
+				}
+	return sheet;
 }
 } // namespace Jettison::Render

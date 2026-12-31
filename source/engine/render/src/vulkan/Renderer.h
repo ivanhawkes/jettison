@@ -551,6 +551,11 @@ class Renderer : private GradeTables
 
 	Ripples GetRipples() const;
 
+	// IRenderer::SetSwell.
+	void SetSwell(const SwellScale &swell);
+
+	SwellScale GetSwell() const;
+
 	// The last frame's counts, and the GPU's time in each pass (vulkan/GpuProfiler.h).
 	const FrameStats &GetFrameStats() const
 	{
@@ -1062,6 +1067,15 @@ class Renderer : private GradeTables
 	// and none of one that has it empty.
 	void RecordOverlaid(VkCommandBuffer commandBuffer, PipelineRef MaterialBinding::*pipeline) const;
 
+	// Gives a batch of water its sheet's bounds and, where it has a swell, draws it by the swell's
+	// rings: false where it is flat, for its own mesh to be drawn. The material's pipeline is bound,
+	// and the batch's own buffers are when it is done.
+	bool RecordSwell(
+	    VkCommandBuffer commandBuffer, const DrawBatch &batch, const MaterialBinding &material) const;
+
+	// What water with a swell is drawn by, for the first frame with any.
+	void MakeSwellRings();
+
 	void RecordTemporalResolve(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	void RecordFrameCopy(VkCommandBuffer commandBuffer) const;
@@ -1367,6 +1381,9 @@ class Renderer : private GradeTables
 
 	// Made for the first frame with water (EnsureOpaqueCopy).
 	std::unique_ptr<WaterTiles> m_pWaterTiles;
+
+	// Every swell's vertices (MakeSwellRings).
+	std::unique_ptr<Model> m_pSwellRings;
 	bool m_frameFillsProbes{false};
 	bool m_frameTracesProbes{false};
 	bool m_probesReady{false};

@@ -19,7 +19,14 @@ struct Ripples
 	float spacing{1.0f};
 };
 
-// The most and the least of either, but that ripples may be flat.
+// The same of the swell of water that has one: how high it is and how far apart its waves are.
+struct SwellScale
+{
+	float height{1.0f};
+	float spacing{1.0f};
+};
+
+// The most and the least of any of them, but that ripples and a swell may be flat.
 inline constexpr float kMostRipples = 8.0f;
 inline constexpr float kLeastRippleSpacing = 0.1f;
 
@@ -43,4 +50,17 @@ std::vector<WaterWave> WaterWaves();
 // into the scene: xy: how many times it goes across the tile, z: how far round it is, in turns, w: its
 // slope by those.
 glm::vec4 GpuWaterWave(const WaterWave &wave, float longest, double seconds);
+
+// The most a swell of so many metres' height rises over the water, in metres (water.glsl).
+float SwellRises(float height);
+
+// The sheet water with a swell is drawn by (water.glsl's SwellPlace): corners of square rings of cells
+// about the eye, x and z in cells and y the ring, and its triangles, the furthest first, so that a
+// crest is drawn over what it hides with no depth of its own.
+struct SwellSheet
+{
+	std::vector<glm::vec3> corners;
+	std::vector<std::uint32_t> indices;
+};
+SwellSheet SwellRings();
 } // namespace Jettison::Render

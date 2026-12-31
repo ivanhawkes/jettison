@@ -100,6 +100,16 @@ constexpr VkShaderStageFlags kDrawStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADE
 constexpr VkShaderStageFlags kMeshletStages =
     VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT;
 
+// draw.glsl with WATER: water's, whose sheet its mesh's bounds are.
+struct WaterPushConstants
+{
+	DrawPushConstants draw;
+	glm::vec4 sheet{0.0f};
+	float sheetTop{0.0f};
+};
+static_assert(offsetof(WaterPushConstants, sheet) == 16);
+static_assert(offsetof(WaterPushConstants, sheetTop) == 32);
+
 // draw.glsl with MESHLETS: a meshlet draw's, past the draw's own, which its task and mesh stages read.
 struct MeshletPushConstants
 {
@@ -605,6 +615,18 @@ Ripples Renderer::GetRipples() const
 }
 
 
+void Renderer::SetSwell(const SwellScale &swell)
+{
+	m_pMaterials->SetSwell(swell);
+}
+
+
+SwellScale Renderer::GetSwell() const
+{
+	return m_pMaterials->GetSwell();
+}
+
+
 void Renderer::SetTextureBudget(std::uint64_t bytes)
 {
 	m_textureBudget = bytes;
@@ -631,7 +653,7 @@ void Renderer::SetPaths(const RenderPaths &wanted)
 
 std::uint32_t Renderer::DrawPushBytes() const
 {
-	return m_meshlets ? sizeof(MeshletPushConstants) : sizeof(DrawPushConstants);
+	return m_meshlets ? sizeof(MeshletPushConstants) : sizeof(WaterPushConstants);
 }
 
 
@@ -1996,6 +2018,21 @@ void Renderer::EnsureOpaqueCopy(ViewFrame &frame)
 	if (frame.opaqueCopyView != m_pView->targets.opaqueCopyView ||
 	    (m_pWaterTiles && frame.waterTilesSampler != m_pWaterTiles->Tiles(m_fineWater).sampler))
 		WriteFrameSet(frame);
+}
+
+
+void Renderer::MakeSwellRings()
+{
+	SwellSheet sheet = SwellRings();
+	Model::MeshLevel level;
+	for (const glm::vec3 &corner : sheet.corners)
+		level.vertices.push_back({.pos = corner, .normal = {0.0f, 1.0f, 0.0f}});
+	level.texCoords.resize(level.vertices.size());
+	level.indices = std::move(sheet.indices);
+	std::vector<Model::MeshLevel> levels;
+	levels.push_back(std::move(level));
+	m_pSwellRings = Model::FromMeshes(std::move(levels), glm::vec3{1.0f}, "swell-rings");
+	m_pSwellRings->Upload(*m_pDeviceContext, "swell-rings");
 }
 
 
@@ -5004,6 +5041,8 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 		if (!material.refractive)
 			return;
 		m_pView->frameRefraction = true;
+		if (material.swell && !m_pSwellRings)
+			MakeSwellRings();
 		if (!material.waves)
 		{
 			m_pView->opaqueCopyLeveled = true;
@@ -5019,9 +5058,10 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 		{
 			const SceneDrawCommand &draw =
 			    draws[m_pView->instanceDraws[batch.firstInstance + index] & ~kOutgoingLevel];
+			const float rises = material.rises / glm::length(glm::vec3{draw.renderTransform[1]});
 			const glm::vec4 on = ScreenBounds(
-			    toClip * draw.renderTransform, draw.model->m_bounds.center, draw.model->m_halfSize,
-			    viewport);
+			    toClip * draw.renderTransform, draw.model->m_bounds.center,
+			    draw.model->m_halfSize + glm::vec3{0.0f, rises, 0.0f}, viewport);
 			if (on.x >= on.z || on.y >= on.w)
 				continue;
 			area = {
@@ -7635,12 +7675,44 @@ void Renderer::RecordOverlaid(
 			vkCmdPushConstants(
 			    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants),
 			    &pushConstants);
+			if (material.waves && RecordSwell(commandBuffer, batch, material))
+				continue;
 			const ModelPrimitive &primitive = model.m_primitives[primitiveIndex];
 			vkCmdDrawIndexed(
 			    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
 			    batch.firstInstance);
 		}
 	}
+}
+
+
+bool Renderer::RecordSwell(
+    VkCommandBuffer commandBuffer, const DrawBatch &batch, const MaterialBinding &material) const
+{
+	const Model &model = *batch.key.model;
+	const glm::vec3 least = model.m_bounds.center - model.m_halfSize;
+	const glm::vec3 most = model.m_bounds.center + model.m_halfSize;
+	const WaterPushConstants pushConstants{
+	    {material.parameterOffset, 0u, model.m_streamAddress},
+	    {least.x, least.z, most.x, most.z},
+	    most.y};
+	vkCmdPushConstants(
+	    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(WaterPushConstants), &pushConstants);
+	if (!material.swell)
+		return false;
+
+	// The rings are laid by the world's own axes, whichever way the mesh is turned.
+	const VkDeviceSize offset = 0;
+	vkCmdBindVertexBuffers(commandBuffer, 0, 1, &m_pSwellRings->m_vertexBuffer.handle, &offset);
+	vkCmdBindIndexBuffer(commandBuffer, m_pSwellRings->m_indexBuffer.handle, 0, VK_INDEX_TYPE_UINT32);
+	vkCmdSetFrontFace(commandBuffer, VK_FRONT_FACE_COUNTER_CLOCKWISE);
+	vkCmdDrawIndexed(
+	    commandBuffer, m_pSwellRings->m_primitives.front().indexCount, batch.instanceCount, 0, 0,
+	    batch.firstInstance);
+	vkCmdBindVertexBuffers(commandBuffer, 0, 1, &model.m_vertexBuffer.handle, &offset);
+	vkCmdBindIndexBuffer(commandBuffer, model.m_indexBuffer.handle, 0, VK_INDEX_TYPE_UINT32);
+	vkCmdSetFrontFace(commandBuffer, FrontFace(batch.key));
+	return true;
 }
 
 
@@ -8236,6 +8308,8 @@ void Renderer::RecordMeshBatch(
 		const DrawPushConstants pushConstants{material.parameterOffset, 0u, model.m_streamAddress};
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants), &pushConstants);
+		if (material.waves && RecordSwell(commandBuffer, batch, material))
+			continue;
 		const ModelPrimitive &primitive = model.m_primitives[primitiveIndex];
 		if (batch.indirect != 0)
 			m_pView->pStills->DrawIndirect(commandBuffer, batch, index, 0);
