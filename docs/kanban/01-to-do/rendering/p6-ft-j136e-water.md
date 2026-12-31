@@ -50,6 +50,7 @@ and 0.85 and 1.61 from the shore (2026-12-31). Since then the opaque copy, 0.15 
 - **The shore:** foam. The wet ground is a decal the game lays, not the water's own. Its edge goes in steps where the bank is a low slope: flat water cuts the ground's triangles, a metre a square in the ground sample. It would be mended by water that thins
   and fades out over its last centimetres of depth, or by heights at half a metre.
 - **In what else sees it:** no ray hits the water, so a mirror shows the bed without it.
+- **Plants on a lake's bed:** the ground's scattering knows nothing of water laid over it, so in the ground sample grass, ferns and white flowers stand under it in full colour.
 - **Below it** is [fog](../../00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md) of another colour, with the
   light's pattern on the bed.
 - **Floating** is the simulation's, which is the same on every machine: it needs waves worked out there, not read back

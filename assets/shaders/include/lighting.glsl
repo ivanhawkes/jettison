@@ -1010,6 +1010,11 @@ vec3 ShadeSurfaceSunlit(
 	bool masked = readsShadowMasks && frame.sunDisc.w != 0.0 && (lobes.mask & kLobesLitThrough) == 0u;
 	if (backThrough != vec3(0.0) && dot(lampNormal, frame.sunDirection.xyz) < 0.0)
 		masked = false;
+#ifdef TRACED_ALONE
+	// By the water's level and not the wave: one that faces away asks no ray, and would hand on to its neighbours that it
+	// is lit.
+	shadowNormal = raySurface.normal;
+#endif
 	TracedLights traced = TraceLights(
 	    surface, lampLobes, lampNormal, toViewer, renderPosition, shadowNormal,
 	    sunShines && pastHills > 0.0 && (kPanes || (close < 1.0 && !masked)), masked || close >= 1.0,
