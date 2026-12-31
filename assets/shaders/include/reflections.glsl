@@ -48,12 +48,18 @@ float NormalTurn(vec3 normal)
 // The normal the ray goes by, which is not the one the surface is lit by.
 vec3 mirrorsBy = vec3(0.0);
 
-// The mean of a value over the two by two pixels that are shaded together.
+// The mean of a value over those of the two by two pixels shaded together that are the surface's own: beside its edge the
+// others are shaded for their derivatives alone, and what they read or trace may be anything.
 vec4 QuadMean(vec4 value)
 {
 	vec2 other = 0.5 - vec2(ivec2(gl_FragCoord.xy) & 1);
+	float own = gl_HelperInvocation ? 0.0 : 1.0;
+	value = gl_HelperInvocation ? vec4(0.0) : value;
 	value += other.x * dFdxFine(value);
-	return value + other.y * dFdyFine(value);
+	own += other.x * dFdxFine(own);
+	value += other.y * dFdyFine(value);
+	own += other.y * dFdyFine(own);
+	return value / own;
 }
 #endif
 
