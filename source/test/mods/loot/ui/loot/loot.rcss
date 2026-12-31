@@ -1,0 +1,33 @@
+/* The window for sharing out. Its colours are ui/base.rcss's, by class, but for the fields', which that
+   file has no rule for. */
+#window {
+	position: absolute;
+	left: 50%;
+	top: 96dp;
+	width: 440dp;
+	margin-left: -220dp;
+	padding: 16dp 20dp;
+	border-width: 1dp;
+	border-radius: 6dp;
+}
+#close { float: right; }
+h1 { margin-bottom: 12dp; }
+input {
+	width: 180dp;
+	height: 18dp;
+	margin-left: 8dp;
+	padding: 3dp 6dp;
+	border: 1dp #45475a;
+	border-radius: 3dp;
+	background-color: #11111b;
+}
+input:focus { border-color: #89b4fa; }
+button:focus { border-color: #89b4fa; }
+.field { margin: 8dp 0dp; }
+#offer { width: 80dp; }
+table { width: 100%; }
+td { padding: 5dp 0dp; border-bottom-width: 1dp; white-space: nowrap; }
+thead td { font-size: 13dp; }
+td.number { font-family: Hack; text-align: right; padding-right: 12dp; }
+td.choose { text-align: right; }
+tr.chosen { color: #89b4fa; }

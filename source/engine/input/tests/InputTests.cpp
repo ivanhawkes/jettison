@@ -758,6 +758,37 @@ TEST_CASE("Input: each player's gamepad and the keyboard drive the same actions 
 }
 
 
+TEST_CASE("Input: what is down as the input passes to another is let go, until it is pressed anew")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+	PadState pad;
+	pad.buttons[static_cast<std::size_t>(Gamepad::A.code)] = true;
+	input.Bind("flight", fixture.fire, {Gamepad::A});
+	const auto feed = [&](bool w, bool held)
+	{
+		input.SetButton(W, w);
+		pad.buttons[static_cast<std::size_t>(Gamepad::A.code)] = held;
+		input.SetPad(1, pad);
+		input.Poll();
+	};
+	feed(true, true);
+	CHECK(input.Axis(fixture.throttle) == 1.0f);
+	CHECK(input.IsPressed(fixture.fire, Pad(1)));
+
+	input.Withhold();
+	feed(true, true);
+	feed(true, true);
+	CHECK(input.Axis(fixture.throttle) == 0.0f);
+	CHECK_FALSE(input.IsPressed(fixture.fire, Pad(1)));
+
+	feed(false, false);
+	feed(true, true);
+	CHECK(input.Axis(fixture.throttle) == 1.0f);
+	CHECK(input.WasPressedThisFrame(fixture.fire, Pad(1)));
+}
+
+
 TEST_CASE("Input: a player's gamepad is under the contexts, the rebinding and the listening of all")
 {
 	Fixture fixture;

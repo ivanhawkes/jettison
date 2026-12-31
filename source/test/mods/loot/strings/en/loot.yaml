@@ -1,0 +1,11 @@
+# The test mod's window (ui/loot/loot.rml).
+version: 1
+loot:
+  title: Sharing out
+  close: Close
+  filter: Find
+  good: Lot
+  offer: Offer
+  choose: Choose
+  none: Nothing goes by that name.
+  bid: Offer it

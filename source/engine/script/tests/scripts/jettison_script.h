@@ -62,6 +62,88 @@ void jettison_store(const char *key, uint32_t key_size, const void *data, uint32
 JETTISON_IMPORT("load")
 int32_t jettison_load(const char *key, uint32_t key_size, void *buffer, uint32_t capacity);
 
+/* Granted by "ui", for a handler: a screen of this script's own mod, a document in the mod's own files,
+ * read for what the script sets by a data model of the script's name. A refusal traps.
+ *
+ * Opens a document over the game, for an empty place, or in the place the game gives by that name. 1
+ * once it is open, and 0 where it is not and the script should go on: there are no screens (a server),
+ * the player has just put the mod's away, too many are open, or the place is not given or is taken. */
+JETTISON_IMPORT("ui_open")
+int32_t jettison_ui_open(const char *document, uint32_t size, const char *place, uint32_t place_size);
+JETTISON_IMPORT("ui_close") void jettison_ui_close(const char *document, uint32_t size);
+/* Sets what the documents show under a name: "title", or "bids.who" for the row of the list "bids",
+ * counted from 0. The row is passed over for a name in no list. */
+JETTISON_IMPORT("ui_text")
+void jettison_ui_text(
+    const char *name, uint32_t size, uint32_t row, const char *text, uint32_t text_size);
+JETTISON_IMPORT("ui_number")
+void jettison_ui_number(const char *name, uint32_t size, uint32_t row, double number);
+JETTISON_IMPORT("ui_flag")
+void jettison_ui_flag(const char *name, uint32_t size, uint32_t row, int32_t flag);
+/* How many rows a list has: those past it go, and those it gains are empty. */
+JETTISON_IMPORT("ui_rows") void jettison_ui_rows(const char *list, uint32_t size, uint32_t count);
+
+/* Screen.Closed */
+typedef struct Screen_Closed
+{
+	jettison_string document;
+	bool byPlayer;
+} Screen_Closed;
+_Static_assert(sizeof(Screen_Closed) == 12, "Screen.Closed is laid out as the host lays it out");
+_Static_assert(offsetof(Screen_Closed, document) == 0, "Screen.Closed.document");
+_Static_assert(offsetof(Screen_Closed, byPlayer) == 8, "Screen.Closed.byPlayer");
+
+/* Screen.Argument */
+typedef struct Screen_Argument
+{
+	jettison_string text;
+	double number;
+} Screen_Argument;
+_Static_assert(sizeof(Screen_Argument) == 16, "Screen.Argument is laid out as the host lays it out");
+_Static_assert(offsetof(Screen_Argument, text) == 0, "Screen.Argument.text");
+_Static_assert(offsetof(Screen_Argument, number) == 8, "Screen.Argument.number");
+
+typedef struct jettison_array_Screen_Argument
+{
+	const Screen_Argument *data;
+	uint32_t size;
+} jettison_array_Screen_Argument;
+
+/* Screen.Pressed */
+typedef struct Screen_Pressed
+{
+	jettison_string document;
+	jettison_string name;
+	jettison_array_Screen_Argument arguments;
+} Screen_Pressed;
+_Static_assert(sizeof(Screen_Pressed) == 24, "Screen.Pressed is laid out as the host lays it out");
+_Static_assert(offsetof(Screen_Pressed, document) == 0, "Screen.Pressed.document");
+_Static_assert(offsetof(Screen_Pressed, name) == 8, "Screen.Pressed.name");
+_Static_assert(offsetof(Screen_Pressed, arguments) == 16, "Screen.Pressed.arguments");
+
+/* Screen.Ready */
+typedef struct Screen_Ready
+{
+	uint8_t unused_;
+} Screen_Ready;
+_Static_assert(sizeof(Screen_Ready) == 1, "Screen.Ready is laid out as the host lays it out");
+
+/* Screen.Typed */
+typedef struct Screen_Typed
+{
+	jettison_string name;
+	uint32_t row;
+	jettison_string text;
+	double number;
+	bool flag;
+} Screen_Typed;
+_Static_assert(sizeof(Screen_Typed) == 40, "Screen.Typed is laid out as the host lays it out");
+_Static_assert(offsetof(Screen_Typed, name) == 0, "Screen.Typed.name");
+_Static_assert(offsetof(Screen_Typed, row) == 8, "Screen.Typed.row");
+_Static_assert(offsetof(Screen_Typed, text) == 12, "Screen.Typed.text");
+_Static_assert(offsetof(Screen_Typed, number) == 24, "Screen.Typed.number");
+_Static_assert(offsetof(Screen_Typed, flag) == 32, "Screen.Typed.flag");
+
 /* Test.Hold */
 typedef struct Test_Hold
 {
@@ -226,6 +308,10 @@ JETTISON_IMPORT("read:Test.Hold") const Test_Hold *jettison_read_Test_Hold(jetti
  * built against other bindings is refused for a type it uses whose layout has changed. A custom
  * section, which only assembly makes for wasm32. */
 __asm__(".section .custom_section.jettison_layouts,\"\",@\n"
+        "\t.ascii \"Screen.Closed 99471096f38206fd\\n\"\n"
+        "\t.ascii \"Screen.Pressed 45177724424aaee9\\n\"\n"
+        "\t.ascii \"Screen.Ready a071eec22e8bf34f\\n\"\n"
+        "\t.ascii \"Screen.Typed 73356e698c10f7f3\\n\"\n"
         "\t.ascii \"Test.Hold f76533c0b959c634\\n\"\n"
         "\t.ascii \"Test.Ping d872d931b586c16b\\n\"\n"
         "\t.ascii \"Test.Pong 8cbf7cf4ae90bf3b\\n\"\n"

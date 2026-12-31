@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <jettison/app/DisplaySettings.h>
+#include <jettison/scene/Components.h>
 #include <jettison/sim/Controller.h>
 
 namespace Jettison::Audio
@@ -236,6 +237,15 @@ class Shell
 	{
 	}
 
+	// A screen the game made (Ui::UiSystem::CreateScreen) that mods may show a document of theirs on,
+	// by the name a script opens it in (docs/scripts.md, "A screen of the mod's own"): a cabin's
+	// console, say. One mod has it at a time, and nothing of the game's is on it. Null takes it back,
+	// before the screen is destroyed or for good. Once Game::OpenUi is called; nothing in a shell with
+	// no UI, as a test's.
+	virtual void GiveModsPlace(std::string_view /*name*/, Scene::ScreenHandle /*screen*/)
+	{
+	}
+
 	// The player the shell's controls are for.
 	virtual Sim::Controller Player() const = 0;
 
@@ -371,6 +381,11 @@ class Game
 	// its sound (audio/EventSounds.h) and whatever else answers it: one about what they follow, as the
 	// game names it (EventEntity). None, the default.
 	virtual bool Hears(const Sim::SimEvent &event) const;
+
+	// Whether the player at this screen asked for what the event tells, by a key or a button they
+	// pressed: a mod's window that opens as its script hears one has the keyboard at once, and one that
+	// opens at any other event waits for them (docs/ui.md, "A mod's own screens"). No, the default.
+	virtual bool AskedByPlayer(const Sim::SimEvent &event) const;
 
 	// Whose gamepad shakes for a cue that a shake answers (docs/ui.md, "Rumble"): the device of the
 	// player it happened to, or none for what is nobody's to feel. A player on the keyboard feels

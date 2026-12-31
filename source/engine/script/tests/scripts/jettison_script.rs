@@ -66,6 +66,83 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     core::arch::wasm32::unreachable()
 }
 
+/// Screen.Closed
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Screen_Closed<'a> {
+    pub document: jettison_string<'a>,
+    pub byPlayer: bool,
+}
+const _: () = assert!(size_of::<Screen_Closed>() == 12);
+const _: () = assert!(offset_of!(Screen_Closed, document) == 0);
+const _: () = assert!(offset_of!(Screen_Closed, byPlayer) == 8);
+
+/// Screen.Argument
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Screen_Argument<'a> {
+    pub text: jettison_string<'a>,
+    pub number: f64,
+}
+const _: () = assert!(size_of::<Screen_Argument>() == 16);
+const _: () = assert!(offset_of!(Screen_Argument, text) == 0);
+const _: () = assert!(offset_of!(Screen_Argument, number) == 8);
+
+/// The items, and their count: the memory's they are in, for its lifetime.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct jettison_array_Screen_Argument<'a> {
+    data: *const Screen_Argument<'a>,
+    size: u32,
+    items: PhantomData<&'a [Screen_Argument<'a>]>,
+}
+impl<'a> jettison_array_Screen_Argument<'a> {
+    pub const fn new(items: &'a [Screen_Argument<'a>]) -> Self {
+        Self { data: items.as_ptr(), size: items.len() as u32, items: PhantomData }
+    }
+    pub fn as_slice(&self) -> &'a [Screen_Argument<'a>] {
+        if self.size == 0 { &[] } else { unsafe { slice::from_raw_parts(self.data, self.size as usize) } }
+    }
+}
+
+/// Screen.Pressed
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Screen_Pressed<'a> {
+    pub document: jettison_string<'a>,
+    pub name: jettison_string<'a>,
+    pub arguments: jettison_array_Screen_Argument<'a>,
+}
+const _: () = assert!(size_of::<Screen_Pressed>() == 24);
+const _: () = assert!(offset_of!(Screen_Pressed, document) == 0);
+const _: () = assert!(offset_of!(Screen_Pressed, name) == 8);
+const _: () = assert!(offset_of!(Screen_Pressed, arguments) == 16);
+
+/// Screen.Ready
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Screen_Ready {
+    pub unused_: u8,
+}
+const _: () = assert!(size_of::<Screen_Ready>() == 1);
+
+/// Screen.Typed
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Screen_Typed<'a> {
+    pub name: jettison_string<'a>,
+    pub row: u32,
+    pub text: jettison_string<'a>,
+    pub number: f64,
+    pub flag: bool,
+}
+const _: () = assert!(size_of::<Screen_Typed>() == 40);
+const _: () = assert!(offset_of!(Screen_Typed, name) == 0);
+const _: () = assert!(offset_of!(Screen_Typed, row) == 8);
+const _: () = assert!(offset_of!(Screen_Typed, text) == 12);
+const _: () = assert!(offset_of!(Screen_Typed, number) == 24);
+const _: () = assert!(offset_of!(Screen_Typed, flag) == 32);
+
 /// Test.Hold
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -288,6 +365,19 @@ unsafe extern "C" {
     /// fits, and returns how many bytes are kept, or -1 for none.
     #[link_name = "load"]
     pub fn jettison_load(key: *const u8, key_size: u32, buffer: *mut u8, capacity: u32) -> i32;
+    /// Granted by "ui", for a handler: see ui_open and the rest below.
+    #[link_name = "ui_open"]
+    pub fn jettison_ui_open(document: *const u8, size: u32, place: *const u8, place_size: u32) -> i32;
+    #[link_name = "ui_close"]
+    pub fn jettison_ui_close(document: *const u8, size: u32);
+    #[link_name = "ui_text"]
+    pub fn jettison_ui_text(name: *const u8, size: u32, row: u32, text: *const u8, text_size: u32);
+    #[link_name = "ui_number"]
+    pub fn jettison_ui_number(name: *const u8, size: u32, row: u32, number: f64);
+    #[link_name = "ui_flag"]
+    pub fn jettison_ui_flag(name: *const u8, size: u32, row: u32, flag: i32);
+    #[link_name = "ui_rows"]
+    pub fn jettison_ui_rows(list: *const u8, size: u32, count: u32);
     /// Granted by "send:Test.Pong": the command, into the game's queue, applied at the start of the
     /// next step and recorded with the player's.
     #[link_name = "send:Test.Pong"]
@@ -318,6 +408,40 @@ pub fn load(key: &str, buffer: &mut [u8]) -> Option<usize> {
     if kept < 0 { None } else { Some(kept as usize) }
 }
 
+/// Granted by "ui", for a handler: opens a document of this script's own mod, in the mod's own files,
+/// over the game, for an empty place, or in the place the game gives by that name. True once it is
+/// open, and false where it is not and the script should go on: there are no screens (a server), the
+/// player has just put the mod's away, too many are open, or the place is not given or is taken. A
+/// document that is not the mod's traps.
+pub fn ui_open(document: &str, place: &str) -> bool {
+    let (size, place_size) = (document.len() as u32, place.len() as u32);
+    unsafe { jettison_ui_open(document.as_ptr(), size, place.as_ptr(), place_size) != 0 }
+}
+
+pub fn ui_close(document: &str) {
+    unsafe { jettison_ui_close(document.as_ptr(), document.len() as u32) }
+}
+
+/// Sets what the documents show under a name: "title", or "bids.who" for the row of the list "bids",
+/// counted from 0. The row is passed over for a name in no list.
+pub fn ui_text(name: &str, row: u32, text: &str) {
+    let (size, text_size) = (name.len() as u32, text.len() as u32);
+    unsafe { jettison_ui_text(name.as_ptr(), size, row, text.as_ptr(), text_size) }
+}
+
+pub fn ui_number(name: &str, row: u32, number: f64) {
+    unsafe { jettison_ui_number(name.as_ptr(), name.len() as u32, row, number) }
+}
+
+pub fn ui_flag(name: &str, row: u32, flag: bool) {
+    unsafe { jettison_ui_flag(name.as_ptr(), name.len() as u32, row, flag as i32) }
+}
+
+/// How many rows a list has: those past it go, and those it gains are empty.
+pub fn ui_rows(list: &str, count: u32) {
+    unsafe { jettison_ui_rows(list.as_ptr(), list.len() as u32, count) }
+}
+
 pub fn send_Test_Pong(command: &Test_Pong) {
     unsafe { jettison_send_Test_Pong(command) }
 }
@@ -332,7 +456,11 @@ pub fn read_Test_Hold<R>(entity: jettison_entity, f: impl for<'a> FnOnce(&'a Tes
 /// built against other bindings is refused for a type it uses whose layout has changed.
 #[used]
 #[unsafe(link_section = "jettison_layouts")]
-static JETTISON_LAYOUTS: [u8; 81] = *b"\
+static JETTISON_LAYOUTS: [u8; 204] = *b"\
+    Screen.Closed 99471096f38206fd\n\
+    Screen.Pressed 45177724424aaee9\n\
+    Screen.Ready a071eec22e8bf34f\n\
+    Screen.Typed 73356e698c10f7f3\n\
     Test.Hold f76533c0b959c634\n\
     Test.Ping d872d931b586c16b\n\
     Test.Pong 8cbf7cf4ae90bf3b\n\

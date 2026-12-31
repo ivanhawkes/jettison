@@ -524,6 +524,16 @@ Application::Application(
 			            script.lastTrap.empty() ? "" : std::format(" (last: {})", script.lastTrap)));
 	    });
 	m_console.RegisterCommand(
+	    "mod_screens",
+	    "Lists the documents the mods' scripts have open, or does what the player's keys do: closes "
+	    "the "
+	    "front window, gives it the keyboard or gives that back, or presses something by its name for "
+	    "a "
+	    "script to hear, as its own window would: mod_screens [close | take | return | press <script> "
+	    "<name> [value...]]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    { ModScreensCommand(console, arguments); });
+	m_console.RegisterCommand(
 	    "script_bindings",
 	    "Writes the bindings a mod's scripts are built against, from this build's types, into a "
 	    "directory: jettison_script.h for C and jettison_script.rs for Rust: script_bindings "
@@ -2138,6 +2148,7 @@ void Application::InitUi()
 	// The headless run shows the screens from its first frame, so the overlay's path is drawn in every
 	// stage the render test walks, and the save stage lists its save on one of them.
 	ShowSaves(m_arguments.smokeTest);
+	m_pModScreens = std::make_unique<ModScreens>(*m_pUi, m_assets, Scripts());
 	m_pGame->OpenUi(*m_pUi, *this);
 }
 
@@ -2423,29 +2434,77 @@ void Application::FeedGameUi()
 	m_sceneMouse.Clear();
 	for (const WindowEvent &event : events)
 	{
+		NoteKeyboardPass();
 		const bool mouse =
 		    event.kind == WindowEvent::Kind::MouseButton || event.kind == WindowEvent::Kind::Wheel;
 		const bool given =
-		    GivenToUi(event, m_input.Listening(), m_withheldKeys) && !(mouse && m_glfwInput.Held());
+		    GivenToUi(event, m_input.Listening(), m_uiKeys) && !(mouse && m_glfwInput.Held());
 		const bool overUi =
 		    m_pUi && given && !(mouse ? imguiMouse : imguiKeyboard) && FeedRml(*m_pUi, event, scale);
 		m_sceneMouse.Take(event, imguiMouse || overUi);
 	}
+	NoteKeyboardPass();
 	if (!m_pUi)
 		return;
 
 	// Each button and wheel event moved RmlUi's cursor to where it was then; the hover is where the
 	// cursor is now.
-	Rml::Context &context = m_pUi->Context();
 	glm::dvec2 cursor{0.0};
 	glfwGetCursorPos(window, &cursor.x, &cursor.y);
 	if (imguiMouse || m_glfwInput.Held())
-		context.ProcessMouseLeave();
+		m_pUi->MouseLeave();
 	else
 	{
 		const glm::vec2 position{cursor * scale};
-		context.ProcessMouseMove(static_cast<int>(position.x), static_cast<int>(position.y), 0);
+		m_pUi->MouseMove(static_cast<int>(position.x), static_cast<int>(position.y), 0);
 	}
+}
+
+
+void Application::NoteKeyboardPass()
+{
+	if (!m_pUi || std::exchange(m_keyboardPasses, m_pUi->KeyboardPasses()) == m_pUi->KeyboardPasses())
+		return;
+	m_uiKeys.Withhold();
+	m_input.Withhold();
+}
+
+
+void Application::PollModWindows()
+{
+	if (!m_pModScreens)
+		return;
+	const auto pressed = [this](Input::ActionId action) { return m_input.WasPressedThisFrame(action); };
+	if (pressed(m_actions.takeWindow))
+	{
+		if (m_pUi->ModHasKeyboard())
+			m_pUi->ReturnKeyboard();
+		else
+			m_pUi->TakeKeyboard();
+		return;
+	}
+	if (!m_pUi->ModHasKeyboard())
+		return;
+	if (pressed(m_actions.windowClose))
+	{
+		m_pModScreens->CloseFront();
+		return;
+	}
+	using namespace Rml::Input;
+	const auto press = [&](Input::ActionId action, KeyIdentifier key, int modifiers = 0)
+	{
+		if (!pressed(action))
+			return;
+		m_pUi->Key(key, true, modifiers);
+		m_pUi->Key(key, false, modifiers);
+	};
+	press(m_actions.windowUp, KI_UP);
+	press(m_actions.windowDown, KI_DOWN);
+	press(m_actions.windowLeft, KI_LEFT);
+	press(m_actions.windowRight, KI_RIGHT);
+	press(m_actions.windowChoose, KI_RETURN);
+	press(m_actions.windowNext, KI_TAB);
+	press(m_actions.windowPrevious, KI_TAB, KM_SHIFT);
 }
 
 
@@ -2498,6 +2557,7 @@ void Application::UpdateGameUi(const entt::registry &registry, double deltaTime)
 	ShowSubtitles(registry, deltaTime);
 	m_pGame->UpdateUi(*this);
 	const double presentationTime = std::chrono::duration<double>(m_frameStart - m_loopStart).count();
+	m_pModScreens->Deliver(presentationTime);
 	m_pUi->Update(presentationTime);
 }
 
@@ -3083,8 +3143,8 @@ void Application::ReportBenchmark() const
 void Application::PollInput()
 {
 	m_glfwInput.Hold(
-	    m_pRenderer->GetGLFWWindow(),
-	    m_mouseAsked && !m_devTools.showConsole && !m_showUI && !m_showSaves);
+	    m_pRenderer->GetGLFWWindow(), m_mouseAsked && !m_devTools.showConsole && !m_showUI &&
+	                                      !m_showSaves && !(m_pUi && m_pUi->ModHasKeyboard()));
 
 	// The game UI first, which settles what of the mouse is the scene's: a click on a screen's button
 	// is not a pick, though it closes the screen, and the wheel over it does not zoom the camera.
@@ -3119,6 +3179,7 @@ void Application::PollInput()
 		LoadFrom("quicksave");
 	if (m_input.WasPressedThisFrame(m_actions.toggleSaves))
 		ShowSaves(!m_showSaves);
+	PollModWindows();
 	m_pGame->PollInput(m_input, *this);
 
 	// Where the scene was clicked, or where the cursor is for a key the pick is bound to; nowhere, as
@@ -3150,6 +3211,7 @@ void Application::PollInput()
 			m_showUI = false;
 		else if (m_showSaves)
 			ShowSaves(false);
+		else if (m_pModScreens && m_pModScreens->CloseFront()) {}
 		else if (m_pGame->Back(*this)) {}
 		else if (!m_pScene->Registry().view<Scene::SequencePlayerComponent>().empty())
 			StopSequence();
@@ -3952,19 +4014,26 @@ void Application::FrameTarget(entt::registry &registry, entt::entity camera, ent
 
 void Application::SyncContexts()
 {
-	if (m_devTools.showConsole == m_consoleContext && m_gameContext == m_pushedGameContext)
+	const bool windows = m_pUi && m_pUi->ModHasKeyboard();
+	if (m_devTools.showConsole == m_consoleContext && m_gameContext == m_pushedGameContext &&
+	    windows == m_windowsContext)
 		return;
 
 	// Down to the shell's, then up again in order, so the console is always on top.
 	if (m_consoleContext)
 		m_input.PopContext();
+	if (m_windowsContext)
+		m_input.PopContext();
 	if (!m_pushedGameContext.empty())
 		m_input.PopContext();
 	if (!m_gameContext.empty())
 		m_input.PushContext(m_gameContext);
+	if (windows)
+		m_input.PushContext("windows");
 	if (m_devTools.showConsole)
 		m_input.PushContext("console");
 	m_pushedGameContext = m_gameContext;
+	m_windowsContext = windows;
 	m_consoleContext = m_devTools.showConsole;
 }
 
@@ -4189,6 +4258,7 @@ void Application::Shutdown() noexcept
 		m_pSavesModel = nullptr;
 		m_pSubtitlesModel = nullptr;
 		m_pSubtitles.reset();
+		m_pModScreens.reset();
 		m_pUi.reset();
 		if (m_pRenderer)
 			m_pRenderer->Finish();
@@ -4323,7 +4393,9 @@ void Application::TakeEvents()
 {
 	for (const Sim::SimEvent &event : World().Events().Take())
 	{
-		if (m_pShown == nullptr)
+		if (m_pShown == nullptr && m_pModScreens)
+			m_pModScreens->Dispatch(event, m_pGame->AskedByPlayer(event));
+		else if (m_pShown == nullptr)
 			Scripts().Dispatch(event);
 		if (m_pGame->Hears(event))
 			Scene::SendEvent(m_cues, event);
@@ -4722,9 +4794,40 @@ Audio::Rooms *Application::Rooms()
 }
 
 
+void Application::ModScreensCommand(Console::Console &console, std::span<const std::string> arguments)
+{
+	if (!m_pModScreens)
+		throw std::invalid_argument{"there is no UI yet"};
+	const std::string_view way = arguments.empty() ? std::string_view{} : arguments[0];
+	constexpr std::size_t kPressNamed = 3;
+	if (way == "press" && arguments.size() >= kPressNamed)
+		m_pModScreens->Press(arguments[1], arguments[2], arguments.subspan(kPressNamed));
+	else if (
+	    arguments.size() > 1 || !(way.empty() || way == "close" || way == "take" || way == "return"))
+		throw std::invalid_argument{"takes close, take, return, or press, a script and a name"};
+	else if (way == "return")
+		m_pUi->ReturnKeyboard();
+	else if (
+	    (way == "close" && !m_pModScreens->CloseFront()) || (way == "take" && !m_pUi->TakeKeyboard()))
+		throw std::invalid_argument{"no mod has a window open"};
+	const std::vector<std::string> open = m_pModScreens->Describe();
+	if (open.empty())
+		console.Print("No mod has a document open");
+	for (const std::string &line : open)
+		console.Print(line);
+}
+
+
 void Application::HoldMouse(bool held)
 {
 	m_mouseAsked = held;
+}
+
+
+void Application::GiveModsPlace(std::string_view name, Scene::ScreenHandle screen)
+{
+	if (m_pModScreens)
+		m_pModScreens->GivePlace(name, screen);
 }
 
 

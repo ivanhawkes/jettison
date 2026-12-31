@@ -19,6 +19,7 @@ jettison_add_module(ui
 		include/jettison/ui/Subtitles.h
 		include/jettison/ui/SubtitleText.h
 		include/jettison/ui/UiSystem.h
+		include/jettison/ui/ValueModel.h
 	SOURCES
 		src/DataModel.cpp
 		src/DocumentElements.cpp
@@ -26,18 +27,24 @@ jettison_add_module(ui
 		src/InputNames.cpp
 		src/KeyElement.cpp
 		src/KeyElement.h
+		src/Reach.cpp
+		src/Reach.h
 		src/RmlInterfaces.cpp
 		src/RmlInterfaces.h
 		src/StringTable.cpp
 		src/Subtitles.cpp
 		src/SubtitleText.cpp
+		src/UiInput.cpp
 		src/UiLog.h
 		src/UiState.h
 		src/UiSystem.cpp
+		src/ValueModel.cpp
+		src/ValueModelState.h
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/ElementsTests.cpp
 		tests/InputNamesTests.cpp
+		tests/ModUiTests.cpp
 		tests/ScreenTests.cpp
 		tests/StringTableTests.cpp
 		tests/SubtitlesTests.cpp

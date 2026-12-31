@@ -99,4 +99,9 @@ std::string JsonQuote(std::string_view text);
 // The bytes a UTF-8 sequence takes from its first byte, 1 to 4; 0 for a byte no sequence starts with
 // (a continuation byte, or 0xF8 and above).
 std::size_t Utf8SequenceLength(unsigned char lead);
+
+
+// Whether the text is whole UTF-8 sequences: what a mod's text is held to before a reader that takes it
+// for granted.
+bool IsUtf8(std::string_view text);
 } // namespace Jettison::Core

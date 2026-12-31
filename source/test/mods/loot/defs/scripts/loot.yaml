@@ -1,0 +1,7 @@
+version: 1
+module: scripts/loot.wasm
+capabilities: [ui]
+events:
+  - {event: Screen.Ready, function: on_ready}
+  - {event: Screen.Pressed, function: on_pressed}
+  - {event: Screen.Typed, function: on_typed}

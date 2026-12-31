@@ -43,7 +43,7 @@ flowchart TD
     W[GLFW window] -->|callbacks: keys, buttons, text, wheel| E[GlfwInput event queue]
     W -->|polled: every bound input, the cursor| F[GlfwInput::Feed]
     E --> I{ImGui wants the mouse or keyboard?}
-    I -->|no| U["RmlUi's context (UiSystem::Context): ProcessMouseMove, ProcessKeyDown..."]
+    I -->|no| U["UiSystem::MouseMove, Key...: the frame's documents, then the mods'"]
     I -->|yes| X[the game UI is not given it]
     U --> M{"WantsMouse()?"}
     M --> F
@@ -154,7 +154,7 @@ check of their own bindings beside the shell's is checked against the shell's:
 | --- | --- | --- | --- | --- |
 | `toggle_ui` | Button | F1 | `shell`, `console` | Shows or hides the dev tools: the Dev tools window (the console, ImGui's demo and metrics, the theme), the Renderer and Scene panels (the scene's layers, and Physics bodies), and the game's panels |
 | `toggle_console` | Button | ` (grave accent) | `shell`, `console` | Opens or closes the console |
-| `back` | Button | Escape | `shell`, `console` | Closes the first that is open: the console, the dev tools, the saves screen, the game's (`Game::Back`), a cinematic; otherwise ends the run |
+| `back` | Button | Escape | `shell`, `console` | Closes the first that is open: the console, the dev tools, the saves screen, a mod's front window, the game's (`Game::Back`), a cinematic; otherwise ends the run |
 | `toggle_debug_draw` | Button | F2 | `shell` | Shows or hides the scene's debug lines |
 | `cycle_debug_view` | Button | F3 | `shell` | The next debug view, and the shaded scene after the last ([the views](rendering.md#the-debug-views)) |
 | `camera_orbit` | Vector | x: D, A; y: W, S | `shell` | Turns the orbit camera |
@@ -166,8 +166,11 @@ check of their own bindings beside the shell's is checked against the shell's:
 | `pick` | Button | Left mouse button | `shell` | Picks what is under the cursor, where `Game::PickIn` gives a frame |
 | `toggle_saves` | Button | L | `shell` | Shows or hides the saved games |
 | `quicksave`, `quickload` | Button | F5, F9 | `shell` | Saves to `quicksave`; loads it |
+| `take_window` | Button | F7, the gamepad's Back | `shell`, `windows` | The keyboard to the front window of a mod's, and back to the game |
+| `window_up`, `window_down`, `window_left`, `window_right` | Button | The d-pad | `windows` | The arrows, in a mod's window that has the keyboard |
+| `window_choose`, `window_next`, `window_previous`, `window_close` | Button | The gamepad's A, right bumper, left bumper, B | `windows` | Enter, Tab, Shift and Tab, and closing the window |
 
-The three in `console` too work while the console hides the rest. A change to one is made in both
+The three in `console` too work while the console hides the rest, and in `windows` while a mod's window does. A change to one is made in both
 contexts, or the console opens by one key and closes by another.
 
 A game puts one on an input of its own in `Game::Register`, where the shell's are already defined and
@@ -590,6 +593,36 @@ ui.NameScreen("item", screen); // <img src="screen:item"/>
 - **Over the frame only.** A document on a screen that asks for one shows nothing there, so no screen shows itself.
 - **The item is the scene's**, lit and placed out of the player's sight. `source/test/content/scene/item.yaml` has a figure so,
   and `ui/item.rml` the panel.
+
+### A mod's own screens
+
+A [script](scripts.md#a-screen-of-the-mods-own) opens documents of its mod's. `UiSystem` keeps them apart, whoever asks:
+
+- **A context a mod.** RmlUi shares data models, and names, within a context, so each mod has one, drawn into the frame's
+  overlay under the game's own documents. It sees no data model but its scripts'.
+- **Files of its own.** RmlUi keeps stylesheets, templates and pictures by path for every context at once. A mod's paths
+  are therefore known to it with the mod before them (`@copper/ui/bids.rcss`), and are read from the mod's own files over
+  the engine's and the game's, never another mod's nor the player's. A template is refused, since RmlUi has one table of
+  them by name and a mod's would take the place of the game's; so are `data-rml`, a `screen:` image and a font.
+- **Bounded.** A mod whose documents make more than 20,000 elements in one update has them closed.
+
+**Who opened a window settles whether it has the keyboard.**
+
+- *Opened by the player,* it has the keyboard at once, in the field its document marks `autofocus`: from a press in one of
+  the mod's own windows, from the console, or at an event the game says was the player's asking
+  (`App::Game::AskedByPlayer`). The script cannot say so for itself.
+- *Opened by itself,* it is shown and waits, with a small sign naming the key. The player goes to it by a click or by
+  `take_window`; the same action, or a click on the game, gives the keyboard back.
+- *What is held* as the keyboard passes, either way, does nothing until it is let go and pressed anew: no letters in a
+  field from the key a player walks by, and no figure that walks on.
+- *While it has the keyboard* the game hears no key or gamepad button (the opaque context `windows`). Tab, the arrows and a
+  gamepad go from the first field to the rows and back, though the stylesheet says nothing of it.
+
+`back` closes the front window, whatever its mod does, and for two seconds that mod opens none by itself. A gamepad's B
+closes the one that has the keyboard.
+
+**A known limit:** a mod's picture that lets the mouse through can lie over another mod's button. Mods are not guarded from
+covering each other: the player chooses which to have.
 
 ### Data models: the screen and the simulation
 

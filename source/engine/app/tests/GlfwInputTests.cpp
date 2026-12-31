@@ -172,7 +172,7 @@ TEST_CASE("GlfwInput: the game UI is not given the keys pressed while the input 
 	text.kind = App::WindowEvent::Kind::Text;
 	App::WindowEvent click;
 	click.kind = App::WindowEvent::Kind::MouseButton;
-	std::set<int> withheld;
+	App::UiKeys withheld;
 
 	// The Enter that began listening was the UI's, and so is its release; its repeats are not.
 	CHECK(App::GivenToUi(key(GLFW_KEY_ENTER, true), false, withheld));
@@ -187,6 +187,21 @@ TEST_CASE("GlfwInput: the game UI is not given the keys pressed while the input 
 	CHECK(App::GivenToUi(key(GLFW_KEY_TAB, true), false, withheld));
 	CHECK_FALSE(App::GivenToUi(key(GLFW_KEY_SPACE, false), false, withheld));
 	CHECK(App::GivenToUi(key(GLFW_KEY_SPACE, true), false, withheld));
+	CHECK(App::GivenToUi(text, false, withheld));
+
+	// W held as the keyboard passes to a field: neither it nor its repeats are typed there, and another
+	// key is, at once, though W is still down.
+	CHECK(App::GivenToUi(key(GLFW_KEY_W, true), false, withheld));
+	withheld.Withhold();
+	CHECK_FALSE(App::GivenToUi(text, false, withheld));
+	CHECK_FALSE(App::GivenToUi(key(GLFW_KEY_W, true), false, withheld));
+	CHECK_FALSE(App::GivenToUi(text, false, withheld));
+	CHECK(App::GivenToUi(key(GLFW_KEY_F, true), false, withheld));
+	CHECK(App::GivenToUi(text, false, withheld));
+	CHECK_FALSE(App::GivenToUi(key(GLFW_KEY_W, true), false, withheld));
+	CHECK_FALSE(App::GivenToUi(text, false, withheld));
+	CHECK_FALSE(App::GivenToUi(key(GLFW_KEY_W, false), false, withheld));
+	CHECK(App::GivenToUi(key(GLFW_KEY_W, true), false, withheld));
 	CHECK(App::GivenToUi(text, false, withheld));
 }
 

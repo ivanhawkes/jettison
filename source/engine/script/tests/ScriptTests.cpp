@@ -4,6 +4,7 @@
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/host/Session.h>
+#include <jettison/script/Screens.h>
 #include <jettison/script/ScriptHost.h>
 #include <jettison/serialise/Binary.h>
 #include <jettison/serialise/Migration.h>
@@ -566,8 +567,8 @@ TEST_CASE("Script: a definition is refused for what does not fit it")
 	definition = Events();
 	definition.capabilities.emplace_back("fly");
 	CHECK(
-	    refused(definition) ==
-	    "Script 'events': 'fly' is not a capability: log, store, send:<command> or read:<component>");
+	    refused(definition) == "Script 'events': 'fly' is not a capability: log, store, ui, "
+	                           "send:<command> or read:<component>");
 	definition = Events();
 	definition.capabilities.emplace_back("send:Test.Ping");
 	CHECK(refused(definition) == "Script 'events': 'send:Test.Ping' grants a command nothing applies");
@@ -1361,6 +1362,277 @@ class ScriptedGame final : public Host::Game
   private:
 	std::vector<Pong> &m_applied;
 };
+
+
+namespace
+{
+// What scripts ask of their screens, written down, refusing what it is told to.
+struct Shown final : Script::Screens
+{
+	std::vector<std::string> asked;
+	std::string refuses;
+	bool opens{true};
+
+
+	void Note(const Script::ScreenOwner &owner, std::string what)
+	{
+		if (!refuses.empty() && what.starts_with(refuses))
+			throw std::invalid_argument{"not yours"};
+		asked.push_back(std::format("{}: {}", owner.script, what));
+	}
+
+
+	bool Open(
+	    const Script::ScreenOwner &owner, std::string_view document, std::string_view place) override
+	{
+		Note(owner, std::format("open {} in '{}' of mount {}", document, place, owner.mount));
+		return opens;
+	}
+
+
+	void Close(const Script::ScreenOwner &owner, std::string_view document) override
+	{
+		Note(owner, std::format("close {}", document));
+	}
+
+
+	void SetText(
+	    const Script::ScreenOwner &owner, std::string_view name, std::uint32_t row,
+	    std::string_view text) override
+	{
+		Note(owner, std::format("{}[{}] = '{}'", name, row, text));
+	}
+
+
+	void SetNumber(
+	    const Script::ScreenOwner &owner, std::string_view name, std::uint32_t row,
+	    double number) override
+	{
+		Note(owner, std::format("{}[{}] = {}", name, row, number));
+	}
+
+
+	void SetFlag(
+	    const Script::ScreenOwner &owner, std::string_view name, std::uint32_t row, bool flag) override
+	{
+		Note(owner, std::format("{}[{}] = {}", name, row, flag));
+	}
+
+
+	void SetRows(const Script::ScreenOwner &owner, std::string_view list, std::uint32_t count) override
+	{
+		Note(owner, std::format("{} rows in {}", count, list));
+	}
+
+
+	void Forget(std::string_view script) override
+	{
+		asked.push_back(std::format("{}: forgotten", script));
+	}
+
+
+	std::vector<std::string> Take()
+	{
+		return std::exchange(asked, {});
+	}
+};
+
+constexpr std::array<const char *, 2> kScreenModules{"screens.wasm", "screens_rs.wasm"};
+
+
+Script::ScriptDefinition ScreensOf(const char *module)
+{
+	Script::ScriptDefinition definition;
+	definition.module = module;
+	definition.capabilities = {"log", "ui"};
+	definition.events = {
+	    {"Screen.Ready", "on_ready"},
+	    {"Screen.Pressed", "on_pressed"},
+	    {"Screen.Typed", "on_typed"},
+	    {"Screen.Closed", "on_closed"}};
+	return definition;
+}
+
+using Lines = std::vector<std::string>;
+} // namespace
+
+
+TEST_CASE("Script: a script granted ui alone, with no world, fills a screen and hears it")
+{
+	for (const char *module : kScreenModules)
+	{
+		CAPTURE(module);
+		const Vfs::FileSystem files = Modules();
+		Script::ScriptHost host{files};
+		host.Load("bids", ScreensOf(module));
+		host.Load("other", ScreensOf(module));
+		host.TellReady(); // with nothing to show on, not yet
+		Shown shown;
+		host.ShowOn(&shown);
+		host.Unload("other");
+		shown.Take();
+		host.TellReady();
+		CHECK(
+		    shown.Take() == Lines{
+		                        "bids: title[0] = 'Bids'", "bids: 2 rows in bids",
+		                        "bids: bids.who[1] = 'Anna'", "bids: bids.offer[1] = 12.5",
+		                        "bids: open[0] = true",
+		                        "bids: open ui/bids.rml in 'console' of mount modules"});
+
+		// Once an instance.
+		host.TellReady();
+		CHECK(shown.Take().empty());
+
+		host.Tell(
+		    "bids", entt::meta_any{
+		                Script::ScreenPressed{"ui/bids.rml", "bid", {{"7 crates", 0.0}, {"1", 1.0}}}});
+		CHECK(
+		    shown.Take() ==
+		    Lines{"bids: pressed[0] = 'bid'", "bids: argument[0] = '7 crates'", "bids: number[0] = 0"});
+		host.Tell("bids", entt::meta_any{Script::ScreenTyped{"offer", 3, "21", 21.0, true}});
+		CHECK(
+		    shown.Take() ==
+		    Lines{"bids: typed[3] = '21'", "bids: number[0] = 21", "bids: flag[0] = true"});
+		host.Tell("bids", entt::meta_any{Script::ScreenClosed{"ui/bids.rml", true}});
+		CHECK(shown.Take() == Lines{"bids: by_player[0] = true", "bids: close ui/bids.rml"});
+
+		// For a script not loaded, no one's.
+		host.Tell("nobody", entt::meta_any{Script::ScreenClosed{"ui/bids.rml", true}});
+		CHECK(shown.Take().empty());
+		CHECK(Traps(host, "bids") == 0);
+	}
+}
+
+
+TEST_CASE("Script: an event told to one script is heard by no other")
+{
+	const Vfs::FileSystem files = Modules();
+	Script::ScriptHost host{files};
+	host.Load("bids", ScreensOf(kScreenModules[0]));
+	host.Load("rival", ScreensOf(kScreenModules[1]));
+	Shown shown;
+	host.ShowOn(&shown);
+	host.Tell("bids", entt::meta_any{Script::ScreenPressed{"ui/bids.rml", "bid", {}}});
+	CHECK(shown.Take() == Lines{"bids: pressed[0] = 'bid'"});
+}
+
+
+TEST_CASE("Script: with no screens a script that asks for one is told so, once, and goes on")
+{
+	for (const char *module : kScreenModules)
+	{
+		CAPTURE(module);
+		const Vfs::FileSystem files = Modules();
+		Script::ScriptHost host{files};
+		host.Load("bids", ScreensOf(module));
+		const Said said;
+		host.Tell("bids", entt::meta_any{Script::ScreenReady{}});
+		host.Tell("bids", entt::meta_any{Script::ScreenReady{}});
+		CHECK(said.Contains("Script 'bids' asks for a screen, and there is none here"));
+		CHECK(std::ranges::count(said.Messages(), "bids: goes on without") == 2);
+		CHECK(
+		    std::ranges::count_if(
+		        said.Messages(), [](const std::string &line)
+		        { return line.find("there is none here") != std::string::npos; }) == 1);
+		CHECK(Traps(host, "bids") == 0);
+	}
+}
+
+
+TEST_CASE("Script: a ui call refused traps, saying why, and the script's screens are forgotten")
+{
+	for (const char *module : kScreenModules)
+	{
+		CAPTURE(module);
+		const Vfs::FileSystem files = Modules();
+		Script::ScriptHost host{files};
+		Script::ScriptDefinition definition = ScreensOf(module);
+		definition.inputs = {{"asks", "asks"}};
+		host.Load("bids", definition);
+		Shown shown;
+		host.ShowOn(&shown);
+		const Said said;
+		shown.refuses = "open ui/";
+		host.TellReady();
+		CHECK(said.Contains("Script 'bids': on_ready trapped: ui_open: not yours"));
+		CHECK(shown.Take().back() == "bids: forgotten");
+
+		// A trap is not made again by hearing once more that it may open.
+		host.TellReady();
+		CHECK(shown.Take().empty());
+
+		CHECK_FALSE(host.Call("bids", "bad_text", {}).has_value());
+		CHECK(said.Contains("bad_text trapped: ui_text: a text that is not UTF-8"));
+		CHECK_FALSE(host.Call("bids", "wild_text", {}).has_value());
+		CHECK(said.Contains("wild_text trapped: Exception: out of bounds memory access"));
+		CHECK(shown.Take() == Lines{"bids: forgotten", "bids: forgotten"});
+
+		const Script::Inputs none = [](std::string_view) { return 0.0; };
+		CHECK(host.Input("asks", none) == 0.0);
+		CHECK(said.Contains("asks trapped: ui_open while answering an input"));
+		CHECK(shown.Take().empty());
+		CHECK(Traps(host, "bids") == 4);
+	}
+}
+
+
+TEST_CASE("Script: a module that imports a screen's functions is refused without the grant")
+{
+	const Vfs::FileSystem files = Modules();
+	Script::ScriptHost host{files};
+	Script::ScriptDefinition definition = ScreensOf(kScreenModules[0]);
+	definition.capabilities = {"log"};
+	CHECK_THROWS_WITH_AS(host.Load("bids", definition), doctest::Contains("'ui_"), Script::ScriptError);
+}
+
+
+TEST_CASE("Script: a script's screens go as it is unloaded or stopped, and stay as it is loaded again")
+{
+	const Vfs::FileSystem files = Modules();
+	Script::ScriptHost host{files};
+	Shown shown;
+	host.ShowOn(&shown);
+	host.Load("bids", ScreensOf(kScreenModules[0]));
+	host.TellReady();
+	shown.Take();
+
+	// Loaded again, as a reload does: nothing is closed, and it hears that it may open again.
+	host.Load("bids", ScreensOf(kScreenModules[1]));
+	CHECK(shown.Take().empty());
+	host.TellReady();
+	CHECK(shown.Take().size() == 6);
+
+	// A save's keys make its instance afresh, and what it showed was the game's before.
+	host.SetStore({});
+	CHECK(shown.Take() == Lines{"bids: forgotten"});
+	host.TellReady();
+	CHECK(shown.Take().size() == 6);
+
+	// Without the grant it may show nothing more.
+	Script::ScriptDefinition bare;
+	bare.module = "limits.wasm";
+	host.Load("bids", bare);
+	CHECK(shown.Take() == Lines{"bids: forgotten"});
+	host.Unload("bids");
+	CHECK(shown.Take().empty());
+
+	// Stopped, past the time limit.
+	Script::HostLimits limits;
+	limits.fuel = 2'000'000'000;
+	limits.time = std::chrono::milliseconds{50};
+	Script::ScriptHost slow{files, limits};
+	slow.ShowOn(&shown);
+	Script::ScriptDefinition spins;
+	spins.module = "limits.wasm";
+	spins.fuel = limits.fuel;
+	spins.capabilities = {"ui"};
+	slow.Load("spins", spins);
+	CHECK_FALSE(slow.Call("spins", "spin", {}).has_value());
+	CHECK(slow.Scripts().front().stopped);
+	CHECK(shown.Take() == Lines{"spins: forgotten"});
+	slow.ShowOn(nullptr);
+	host.ShowOn(nullptr);
+}
 
 
 TEST_CASE("Script: a session runs a mod's scripts beside its world, a server's as a client's")

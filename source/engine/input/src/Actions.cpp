@@ -214,8 +214,33 @@ void InputSystem::PopContext()
 void InputSystem::SetButton(InputCode input, bool down)
 {
 	Raw &raw = m_raw[input];
-	raw.value = down ? 1.0f : 0.0f;
-	raw.latched = raw.latched || down;
+	raw.withheld = raw.withheld && down;
+	const bool pressed = down && !raw.withheld;
+	raw.value = pressed ? 1.0f : 0.0f;
+	raw.latched = raw.latched || pressed;
+}
+
+
+void InputSystem::Withhold()
+{
+	const auto isButton = [](Device device)
+	{
+		return device == Device::Keyboard || device == Device::MouseButton ||
+		       device == Device::GamepadButton || device == Device::JoystickButton;
+	};
+	for (auto &[input, raw] : m_raw)
+		if (isButton(input.device))
+		{
+			raw.withheld = true;
+			raw.latched = false;
+			raw.value = 0.0f;
+		}
+	for (std::size_t number = 0; number < m_pads.size(); ++number)
+	{
+		m_withheldPads[number].set();
+		if (m_pads[number])
+			m_pads[number]->buttons.fill(false);
+	}
 }
 
 
@@ -320,6 +345,17 @@ float InputSystem::Read(InputCode input, float deadZone, PlayerDevice device) co
 void InputSystem::SetPad(std::uint8_t number, const std::optional<PadState> &state)
 {
 	m_pads.at(number) = state;
+	std::bitset<PadState::kButtons> &withheld = m_withheldPads[number];
+	if (!state)
+	{
+		withheld.reset();
+		return;
+	}
+	for (std::size_t button = 0; button < PadState::kButtons; ++button)
+	{
+		withheld[button] = withheld[button] && state->buttons[button];
+		m_pads[number]->buttons[button] = state->buttons[button] && !withheld[button];
+	}
 }
 
 

@@ -1,0 +1,174 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <jettison/script/Screens.h>
+#include <jettison/ui/UiSystem.h>
+#include <jettison/ui/ValueModel.h>
+
+#include <entt/entt.hpp>
+
+namespace Jettison::Script
+{
+class ScriptHost;
+}
+namespace Jettison::Sim
+{
+struct SimEvent;
+}
+namespace Jettison::Vfs
+{
+class FileSystem;
+}
+
+namespace Jettison::App
+{
+// How long a mod may open no window by itself once the player has put one of its away: long enough that
+// one opened again at every event does not keep the player from the game.
+inline constexpr double kReopenSeconds = 2.0;
+
+// The most presses and typed values that wait for the scripts in one frame; more than a hand makes.
+inline constexpr std::size_t kMaxWaitingEvents = 256;
+
+// The scripts' screens on the game UI (docs/scripts.md, "A screen of the mod's own"): it joins the
+// script host, which knows no UI, to the UI, which knows no script. Each mod's documents are the UI's
+// (Ui::UiSystem::OpenDocument) with one set of values a script, under the script's name; what the
+// player does in them waits for Deliver, so no script is called from inside RmlUi.
+class ModScreens final : public Script::Screens
+{
+  public:
+	// Shows the host's scripts their screens from now on, until it is destroyed, before the UI and the
+	// host. The files are those the UI reads.
+	ModScreens(Ui::UiSystem &ui, const Vfs::FileSystem &files, Script::ScriptHost &scripts);
+
+	~ModScreens() override;
+
+	ModScreens(const ModScreens &) = delete;
+
+	ModScreens &operator=(const ModScreens &) = delete;
+
+	// A screen the game made, which mods may open a document on by that name, one mod at a time, or
+	// null to have it back.
+	void GivePlace(std::string_view name, Scene::ScreenHandle screen);
+
+	// The event to every script with a handler for it. A window one opens as it hears an event the
+	// player asked for has the keyboard at once; any other waits for the player to go to it.
+	void Dispatch(const Sim::SimEvent &event, bool asked);
+
+	// Once a frame, before the UI lays out: what waits is told to the scripts, with the time the UI is
+	// updated by.
+	void Deliver(double presentationSeconds);
+
+	// The front window of the mods' closed by the player. False where there is none.
+	bool CloseFront();
+
+	// A press the player makes without a window, by a script's name: Screen.Pressed with no document.
+	// Throws std::invalid_argument for a script that is not loaded or has no screens.
+	void Press(std::string_view script, std::string_view name, std::span<const std::string> values);
+
+	// A line for each document open, the front one first.
+	std::vector<std::string> Describe() const;
+
+	bool Open(
+	    const Script::ScreenOwner &owner, std::string_view document, std::string_view place) override;
+
+	void Close(const Script::ScreenOwner &owner, std::string_view document) override;
+
+	void SetText(
+	    const Script::ScreenOwner &owner, std::string_view name, std::uint32_t row,
+	    std::string_view text) override;
+
+	void SetNumber(
+	    const Script::ScreenOwner &owner, std::string_view name, std::uint32_t row,
+	    double number) override;
+
+	void SetFlag(
+	    const Script::ScreenOwner &owner, std::string_view name, std::uint32_t row, bool flag) override;
+
+	void SetRows(const Script::ScreenOwner &owner, std::string_view list, std::uint32_t count) override;
+
+	void Forget(std::string_view script) override;
+
+  private:
+	// The sign over the front window while it waits for the keyboard, naming the key that gives it.
+	void ShowSign();
+
+	struct Shown
+	{
+		std::string path;
+		std::string place;
+		Ui::DocumentHandle handle;
+	};
+
+	struct Mod
+	{
+		// The mount's name without the prefix every mod's has, as the log and the UI name it.
+		std::string name;
+		Ui::ModHandle handle;
+
+		// The mount in the UI's file system.
+		std::size_t mount{0};
+
+		// Until when it may open no window by itself.
+		double closedUntil{0.0};
+	};
+
+	struct Owner
+	{
+		std::string mount;
+		Ui::ValueModel *pValues{nullptr};
+		std::vector<Shown> shown;
+
+		// What it has been told once why it goes without.
+		std::set<std::string> told;
+	};
+
+	struct Waiting
+	{
+		std::string script;
+		entt::meta_any event;
+		bool asked{false};
+	};
+
+	// Throws std::invalid_argument for a mod that can have no screens.
+	Mod &ModOf(std::string_view mount);
+
+	Owner &OwnerOf(const Script::ScreenOwner &owner);
+
+	// Refuses a document that is not one of the mod's own, saying whose it is.
+	void CheckOwn(const Mod &mod, std::string_view document) const;
+
+	// Whether a window of the mod's that opens now has the keyboard.
+	bool TakesKeyboard(const Mod &mod) const;
+
+	void Wait(std::string_view script, entt::meta_any event, bool asked);
+
+	void Tell(const Waiting &waiting);
+
+	Ui::UiSystem &m_ui;
+	const Vfs::FileSystem &m_files;
+	Script::ScriptHost &m_scripts;
+
+	// By the mounts' names, and by the scripts'.
+	std::map<std::string, Mod, std::less<>> m_mods;
+	std::map<std::string, Owner, std::less<>> m_owners;
+	std::map<std::string, Scene::ScreenHandle, std::less<>> m_places;
+	std::vector<Waiting> m_waiting;
+	double m_seconds{0.0};
+
+	// While a script hears what the player asked for.
+	bool m_asked{false};
+
+	Ui::DocumentHandle m_sign;
+	Ui::DataModel &m_signModel;
+	Ui::FrameBox m_signAt;
+};
+} // namespace Jettison::App

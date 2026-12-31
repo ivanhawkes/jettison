@@ -1,0 +1,15 @@
+<rml>
+<head>
+	<title>[[windows.title]]</title>
+	<link type="text/rcss" href="base.rcss"/>
+	<style>
+		/* On the window's upper left corner, just over its edge, and through it the mouse goes to the window. */
+		#sign { position: absolute; margin-left: 8dp; margin-top: -13dp; padding: 3dp 8dp; pointer-events: none;
+		        border-width: 1dp; border-radius: 4dp; font-size: 12dp; white-space: nowrap; }
+	</style>
+</head>
+<!-- On the front window of a mod's that opened by itself and waits for the keyboard (app/src/ModScreens.h). -->
+<body data-model="window_waits">
+	<div id="sign" class="panel" data-style-left="left + 'px'" data-style-top="top + 'px'">[[windows.waits]]</div>
+</body>
+</rml>

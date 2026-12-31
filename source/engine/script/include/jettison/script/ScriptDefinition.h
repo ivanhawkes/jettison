@@ -55,8 +55,8 @@ struct ScriptDefinition
 	std::uint32_t memoryPages{16};
 
 	// What the module may import beyond answering inputs: "log"; "store", for the imports store and
-	// load, which keep bytes by key in the game's saves; and "send:<Command>" for each command it may
-	// send, by the command's registered name.
+	// load, which keep bytes by key in the game's saves; "ui", for screens of its own mod's (Screens);
+	// and "send:<Command>" for each command it may send, by the command's registered name.
 	std::vector<std::string> capabilities;
 	std::vector<EventHandler> events;
 	std::vector<InputFunction> inputs;
@@ -71,6 +71,13 @@ inline constexpr char kStoreCapability[] = "store";
 inline constexpr char kStoreImport[] = "store";
 inline constexpr char kLoadImport[] = "load";
 inline constexpr char kInputImport[] = "input";
+inline constexpr char kScreenCapability[] = "ui";
+inline constexpr char kScreenOpenImport[] = "ui_open";
+inline constexpr char kScreenCloseImport[] = "ui_close";
+inline constexpr char kScreenTextImport[] = "ui_text";
+inline constexpr char kScreenNumberImport[] = "ui_number";
+inline constexpr char kScreenFlagImport[] = "ui_flag";
+inline constexpr char kScreenRowsImport[] = "ui_rows";
 
 // Registers the types with Reflect, once however often it is called.
 void RegisterTypes();

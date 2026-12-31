@@ -1,7 +1,6 @@
 #include "GlfwInput.h"
 
 #include <GLFW/glfw3.h>
-#include <RmlUi/Core/Context.h>
 
 #include <jettison/ui/UiSystem.h>
 
@@ -152,17 +151,26 @@ static_assert(Input::PadState::kButtons == GLFW_GAMEPAD_BUTTON_LAST + 1);
 static_assert(Input::PadState::kAxes == GLFW_GAMEPAD_AXIS_LAST + 1);
 
 
-bool GivenToUi(const WindowEvent &event, bool listening, std::set<int> &withheld)
+bool GivenToUi(const WindowEvent &event, bool listening, UiKeys &keys)
 {
 	if (event.kind == WindowEvent::Kind::Text)
-		return !listening && withheld.empty();
+		return !listening && !keys.textWithheld;
 	if (event.kind != WindowEvent::Kind::Key)
 		return true;
+	const bool wasWithheld = keys.withheld.contains(event.code);
 	if (!event.pressed)
-		return withheld.erase(event.code) == 0;
+	{
+		keys.down.erase(event.code);
+		keys.withheld.erase(event.code);
+		if (keys.withheld.empty())
+			keys.textWithheld = false;
+		return !wasWithheld;
+	}
+	keys.down.insert(event.code);
 	if (listening)
-		withheld.insert(event.code);
-	return !withheld.contains(event.code);
+		keys.withheld.insert(event.code);
+	keys.textWithheld = keys.withheld.contains(event.code);
+	return !keys.textWithheld;
 }
 
 
@@ -227,40 +235,28 @@ Rml::Input::KeyIdentifier RmlKey(int glfwKey)
 
 bool FeedRml(Ui::UiSystem &ui, const WindowEvent &event, const glm::dvec2 &scale)
 {
-	Rml::Context &context = ui.Context();
 	const int modifiers = RmlModifiers(event);
 	bool over = false;
 	if (event.kind == WindowEvent::Kind::MouseButton || event.kind == WindowEvent::Kind::Wheel)
 	{
 		const glm::dvec2 position = event.cursor * scale;
-		context.ProcessMouseMove(static_cast<int>(position.x), static_cast<int>(position.y), modifiers);
+		ui.MouseMove(static_cast<int>(position.x), static_cast<int>(position.y), modifiers);
 		over = ui.WantsMouse();
 	}
 	switch (event.kind)
 	{
 		case WindowEvent::Kind::MouseButton:
-			if (event.pressed)
-				context.ProcessMouseButtonDown(event.code, modifiers);
-			else
-				context.ProcessMouseButtonUp(event.code, modifiers);
+			ui.MouseButton(event.code, event.pressed, modifiers);
 			break;
 		case WindowEvent::Kind::Wheel:
 			// RmlUi scrolls down for a positive delta, and GLFW's wheel is positive away from the user.
-			context.ProcessMouseWheel(static_cast<float>(-event.wheel.y), 0);
+			ui.MouseWheel(static_cast<float>(-event.wheel.y), 0);
 			break;
 		case WindowEvent::Kind::Key:
-		{
-			const Rml::Input::KeyIdentifier key = RmlKey(event.code);
-			if (key != Rml::Input::KI_UNKNOWN && event.pressed)
-				context.ProcessKeyDown(key, modifiers);
-			else if (key != Rml::Input::KI_UNKNOWN)
-				context.ProcessKeyUp(key, modifiers);
+			if (const Rml::Input::KeyIdentifier key = RmlKey(event.code); key != Rml::Input::KI_UNKNOWN)
+				ui.Key(key, event.pressed, modifiers);
 			break;
-		}
-		case WindowEvent::Kind::Text:
-			if (ui.WantsKeyboard())
-				context.ProcessTextInput(static_cast<Rml::Character>(event.character));
-			break;
+		case WindowEvent::Kind::Text: ui.Text(event.character); break;
 	}
 	return over;
 }

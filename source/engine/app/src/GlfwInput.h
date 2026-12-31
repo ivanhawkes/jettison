@@ -85,10 +85,27 @@ struct SceneMouse
 	glm::dvec2 wheel{0.0};
 };
 
-// Whether the game UI is given the event, as the input system listens or not (Input::InputSystem::
-// Listen): not a key that goes down while it does, nor that key again until it is released, which
-// withheld keeps between calls, so the key heard does not also press the button that has the focus.
-bool GivenToUi(const WindowEvent &event, bool listening, std::set<int> &withheld);
+// The keys as the game UI is given them: what is down, and what of it is withheld until it is let go.
+struct UiKeys
+{
+	// As the keyboard passes from one document to another, or between them and the game: what is down
+	// does nothing in the one it comes to, not its repeats nor their text, until it is pressed anew.
+	void Withhold()
+	{
+		withheld = down;
+		textWithheld = !down.empty();
+	}
+
+	std::set<int> down;
+	std::set<int> withheld;
+
+	// The key pressed or repeated last is withheld, and so is the text that follows it.
+	bool textWithheld{false};
+};
+
+// Whether the event is the game UI's. A key pressed while the input system listens is not, nor are its
+// repeats and its release after, so the key heard does not also press the button that has the focus.
+bool GivenToUi(const WindowEvent &event, bool listening, UiKeys &keys);
 
 // A gamepad axis's reading as the input system takes it: GLFW's, but a trigger 0 released to 1 pressed
 // home, where GLFW has -1 to 1.

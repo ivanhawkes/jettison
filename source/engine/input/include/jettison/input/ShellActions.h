@@ -32,9 +32,24 @@ struct ShellActions
 
 	// What is under the cursor, picked.
 	ActionId pick;
+
+	// The keyboard to the front window of a mod's that waits for it, and back to the game.
+	ActionId takeWindow;
+
+	// While a mod's window has the keyboard, a gamepad's way about it: the arrows, choosing, the next
+	// field and the one before, and closing it.
+	ActionId windowUp;
+	ActionId windowDown;
+	ActionId windowLeft;
+	ActionId windowRight;
+	ActionId windowChoose;
+	ActionId windowNext;
+	ActionId windowPrevious;
+	ActionId windowClose;
 };
 
-// Defines them in the contexts "shell" and the opaque "console", which binds the three that work while
-// it is open, on their defaults. Pushes neither context.
+// Defines them on their defaults in the context "shell" and in two opaque ones, "windows", while a
+// mod's window has the keyboard, and "console", which each bind those that work while they are up.
+// Pushes none of the three.
 ShellActions DefineShellActions(InputSystem &input);
 } // namespace Jettison::Input

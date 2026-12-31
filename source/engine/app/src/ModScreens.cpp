@@ -1,0 +1,375 @@
+#include "ModScreens.h"
+
+#include <algorithm>
+#include <format>
+#include <stdexcept>
+#include <utility>
+
+#include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
+#include <jettison/host/Package.h>
+#include <jettison/script/ScriptHost.h>
+#include <jettison/sim/Events.h>
+#include <jettison/vfs/FileSystem.h>
+
+namespace Jettison::App
+{
+namespace
+{
+constexpr Core::Category kModScreens{"mods"};
+constexpr std::string_view kDocumentExtension = ".rml";
+constexpr std::string_view kSignDocument = "ui/window-waits.rml";
+
+
+// The name as the player knows it: "copper" for "mod:copper".
+std::string_view ModName(std::string_view mount)
+{
+	if (mount.starts_with(Host::kModMountPrefix))
+		mount.remove_prefix(Host::kModMountPrefix.size());
+	return mount;
+}
+
+
+Script::ScreenArgument ToArgument(const Ui::PressedValue &value)
+{
+	return {value.text, value.number};
+}
+} // namespace
+
+
+ModScreens::ModScreens(Ui::UiSystem &ui, const Vfs::FileSystem &files, Script::ScriptHost &scripts)
+    : m_ui{ui}, m_files{files}, m_scripts{scripts}, m_signModel{ui.CreateDataModel("window_waits")}
+{
+	m_signModel.Bind("left", &m_signAt.left);
+	m_signModel.Bind("top", &m_signAt.top);
+	m_scripts.ShowOn(this);
+}
+
+
+ModScreens::~ModScreens()
+{
+	m_scripts.ShowOn(nullptr);
+}
+
+
+void ModScreens::GivePlace(std::string_view name, Scene::ScreenHandle screen)
+{
+	m_places.insert_or_assign(std::string{name}, screen);
+}
+
+
+ModScreens::Mod &ModScreens::ModOf(std::string_view mount)
+{
+	if (const auto found = m_mods.find(mount); found != m_mods.end())
+		return found->second;
+	const std::vector<Vfs::Mount> &mounts = m_files.Mounts();
+	const auto own = std::ranges::find(mounts, mount, &Vfs::Mount::name);
+	if (own == mounts.end())
+		throw std::invalid_argument{std::format("the shell has no mount '{}'", mount)};
+
+	// The engine's and the game's, and neither another mod's nor the player's own, which can be
+	// written.
+	Mod mod;
+	mod.name = ModName(mount);
+	mod.mount = static_cast<std::size_t>(own - mounts.begin());
+	Ui::ModFiles files{.name = mod.name, .mount = mod.mount, .beneath = {}};
+	for (std::size_t index = 0; index < mounts.size(); ++index)
+		if (!mounts[index].name.starts_with(Host::kModMountPrefix) && !mounts[index].writable)
+			files.beneath.push_back(index);
+	mod.handle = m_ui.AddMod(std::move(files));
+	return m_mods.emplace(std::string{mount}, std::move(mod)).first->second;
+}
+
+
+ModScreens::Owner &ModScreens::OwnerOf(const Script::ScreenOwner &owner)
+{
+	const auto found = m_owners.find(owner.script);
+	if (found != m_owners.end() && found->second.mount == owner.mount)
+		return found->second;
+	const Mod &mod = ModOf(owner.mount);
+	Ui::ValueModel &values = m_ui.Values(mod.handle, owner.script);
+	const Script::HostLimits &limits = m_scripts.Limits();
+	values.SetLimits({.names = limits.values, .rows = limits.rows, .textBytes = limits.textBytes});
+	values.Hear(
+	    [this, script = std::string{owner.script}](Ui::PressedEvent event)
+	    {
+		    Script::ScreenPressed pressed{std::move(event.document), std::move(event.name), {}};
+		    std::ranges::transform(event.arguments, std::back_inserter(pressed.arguments), ToArgument);
+		    Wait(script, std::move(pressed), event.byPlayer);
+	    },
+	    [this, script = std::string{owner.script}](Ui::TypedEvent event)
+	    {
+		    constexpr bool kAsked = true;
+		    Wait(
+		        script,
+		        Script::ScreenTyped{
+		            std::move(event.name), event.row, std::move(event.text), event.number, event.flag},
+		        kAsked);
+	    });
+	Owner made{.mount = std::string{owner.mount}, .pValues = &values, .shown = {}, .told = {}};
+	return m_owners.insert_or_assign(std::string{owner.script}, std::move(made)).first->second;
+}
+
+
+void ModScreens::CheckOwn(const Mod &mod, std::string_view document) const
+{
+	if (!Vfs::FileSystem::IsValidPath(document) || !document.ends_with(kDocumentExtension))
+		throw std::invalid_argument{std::format("'{}' is not the path of a document", document)};
+	if (m_files.FindInMount(mod.mount, document))
+		return;
+	const std::optional<Vfs::FileInfo> found = m_files.Find(document);
+	throw std::invalid_argument{std::format(
+	    "'{}' is not a document of the mod '{}': {}", document, mod.name,
+	    found ? std::format("it is of '{}'", ModName(m_files.Mounts()[found->mount].name))
+	          : "there is no such file")};
+}
+
+
+bool ModScreens::TakesKeyboard(const Mod & /*mod*/) const
+{
+	// Whether the player lets this mod's windows have the keyboard as they open by themselves is asked
+	// here, once there is a setting for it (J230).
+	constexpr bool kAllowed = false;
+	return m_asked || kAllowed;
+}
+
+
+bool ModScreens::Open(
+    const Script::ScreenOwner &owner, std::string_view document, std::string_view place)
+{
+	Owner &by = OwnerOf(owner);
+	const Mod &mod = ModOf(owner.mount);
+	CheckOwn(mod, document);
+	const bool keyboard = TakesKeyboard(mod);
+	if (const auto open = std::ranges::find(by.shown, document, &Shown::path);
+	    open != by.shown.end() && m_ui.IsOpen(open->handle))
+	{
+		if (keyboard && open->place.empty())
+			m_ui.TakeKeyboard(open->handle);
+		return true;
+	}
+
+	const auto without = [&](std::string why)
+	{
+		if (by.told.insert(why).second)
+			Core::Log(
+			    Core::Severity::Warning, kModScreens, "Script '{}' does not open '{}': {}",
+			    owner.script, document, why);
+		return false;
+	};
+	if (by.shown.size() >= m_scripts.Limits().documents)
+		return without(std::format("it has {} open, the most it may", by.shown.size()));
+	Scene::ScreenHandle screen;
+	if (place.empty())
+	{
+		if (!m_asked && m_seconds < mod.closedUntil)
+			return without("the player has just closed one of its mod's");
+	}
+	else
+	{
+		const auto given = m_places.find(place);
+		if (given == m_places.end() || given->second.IsNull())
+			return without(std::format("the game gives no place '{}'", place));
+		for (const auto &[script, other] : m_owners)
+			for (const Shown &shown : other.shown)
+				if (shown.place == place && other.mount != owner.mount && m_ui.IsOpen(shown.handle))
+					return without(std::format("'{}' has the place '{}'", ModName(other.mount), place));
+		screen = given->second;
+	}
+	by.shown.push_back(
+	    {std::string{document}, std::string{place},
+	     m_ui.OpenDocument(mod.handle, document, keyboard, screen)});
+	return true;
+}
+
+
+void ModScreens::Close(const Script::ScreenOwner &owner, std::string_view document)
+{
+	Owner &by = OwnerOf(owner);
+	const auto open = std::ranges::find(by.shown, document, &Shown::path);
+	if (open == by.shown.end())
+		return;
+	m_ui.Close(open->handle);
+	by.shown.erase(open);
+}
+
+
+void ModScreens::SetText(
+    const Script::ScreenOwner &owner, std::string_view name, std::uint32_t row, std::string_view text)
+{
+	OwnerOf(owner).pValues->SetText(name, row, text);
+}
+
+
+void ModScreens::SetNumber(
+    const Script::ScreenOwner &owner, std::string_view name, std::uint32_t row, double number)
+{
+	OwnerOf(owner).pValues->SetNumber(name, row, number);
+}
+
+
+void ModScreens::SetFlag(
+    const Script::ScreenOwner &owner, std::string_view name, std::uint32_t row, bool flag)
+{
+	OwnerOf(owner).pValues->SetFlag(name, row, flag);
+}
+
+
+void ModScreens::SetRows(const Script::ScreenOwner &owner, std::string_view list, std::uint32_t count)
+{
+	OwnerOf(owner).pValues->SetRows(list, count);
+}
+
+
+void ModScreens::Forget(std::string_view script)
+{
+	// What waited for the instance that is gone is not the next one's.
+	std::erase_if(m_waiting, [&](const Waiting &each) { return each.script == script; });
+	const auto found = m_owners.find(script);
+	if (found == m_owners.end())
+		return;
+	for (const Shown &shown : std::exchange(found->second.shown, {}))
+		m_ui.Close(shown.handle);
+	found->second.pValues->Clear();
+	found->second.told.clear();
+}
+
+
+void ModScreens::Wait(std::string_view script, entt::meta_any event, bool asked)
+{
+	if (m_waiting.size() < kMaxWaitingEvents)
+		m_waiting.push_back({std::string{script}, std::move(event), asked});
+}
+
+
+void ModScreens::Tell(const Waiting &waiting)
+{
+	const bool before = std::exchange(m_asked, waiting.asked);
+	m_scripts.Tell(waiting.script, waiting.event.as_ref());
+	m_asked = before;
+}
+
+
+void ModScreens::Dispatch(const Sim::SimEvent &event, bool asked)
+{
+	const bool before = std::exchange(m_asked, asked);
+	m_scripts.Dispatch(event);
+	m_asked = before;
+}
+
+
+void ModScreens::Deliver(double presentationSeconds)
+{
+	m_seconds = presentationSeconds;
+	m_scripts.TellReady();
+
+	// Gone with the screen it was on, or closed by the UI.
+	constexpr bool kByPlayer = true;
+	constexpr bool kAsked = true;
+	for (auto &[script, owner] : m_owners)
+		std::erase_if(
+		    owner.shown,
+		    [&](const Shown &shown)
+		    {
+			    if (m_ui.IsOpen(shown.handle))
+				    return false;
+			    Wait(script, Script::ScreenClosed{shown.path, !kByPlayer}, !kAsked);
+			    return true;
+		    });
+
+	// What a script does as it hears one may make another wait, for the next frame.
+	for (const Waiting &waiting : std::exchange(m_waiting, {}))
+		Tell(waiting);
+	ShowSign();
+}
+
+
+void ModScreens::ShowSign()
+{
+	const std::vector<Ui::DocumentHandle> documents = m_ui.ModDocuments();
+	const std::optional<Ui::FrameBox> window =
+	    documents.empty() || m_ui.ModHasKeyboard() ? std::nullopt : m_ui.Bounds(documents.front());
+	if (!window)
+	{
+		m_ui.Hide(m_sign);
+		return;
+	}
+	if (!m_ui.IsOpen(m_sign))
+		m_sign = m_ui.LoadDocument(kSignDocument);
+	if (m_signAt != *window)
+	{
+		m_signAt = *window;
+		m_signModel.Changed("left");
+		m_signModel.Changed("top");
+	}
+	if (!m_ui.IsShown(m_sign))
+		m_ui.Show(m_sign);
+}
+
+
+bool ModScreens::CloseFront()
+{
+	const std::vector<Ui::DocumentHandle> documents = m_ui.ModDocuments();
+	if (documents.empty())
+		return false;
+	m_ui.Close(documents.front());
+	for (auto &[script, owner] : m_owners)
+	{
+		const auto open = std::ranges::find(owner.shown, documents.front(), &Shown::handle);
+		if (open == owner.shown.end())
+			continue;
+		ModOf(owner.mount).closedUntil = m_seconds + kReopenSeconds;
+		constexpr bool kByPlayer = true;
+		constexpr bool kAsked = true;
+		Wait(script, Script::ScreenClosed{open->path, kByPlayer}, !kAsked);
+		owner.shown.erase(open);
+		break;
+	}
+	return true;
+}
+
+
+void ModScreens::Press(
+    std::string_view script, std::string_view name, std::span<const std::string> values)
+{
+	const std::vector<Script::ScriptStatus> loaded = m_scripts.Scripts();
+	if (std::ranges::find(loaded, script, &Script::ScriptStatus::name) == loaded.end())
+		throw std::invalid_argument{std::format("there is no script '{}'", script)};
+	if (values.size() > Ui::kMaxPressedValues)
+		throw std::invalid_argument{
+		    std::format("a press has {} values at most", Ui::kMaxPressedValues)};
+	Script::ScreenPressed pressed{{}, std::string{name}, {}};
+	for (const std::string &value : values)
+		pressed.arguments.push_back({value, Core::ParseNumber<double>(value).value_or(0.0)});
+	constexpr bool kAsked = true;
+	Wait(script, std::move(pressed), kAsked);
+}
+
+
+std::vector<std::string> ModScreens::Describe() const
+{
+	std::vector<std::string> lines;
+	const std::vector<Ui::DocumentHandle> over = m_ui.ModDocuments();
+	const auto add = [&](const std::string &script, const Owner &owner, const Shown &shown)
+	{
+		const bool front = !over.empty() && over.front() == shown.handle;
+		lines.push_back(
+		    std::format(
+		        "{}: {} of the mod {}, {}{}", script, shown.path, ModName(owner.mount),
+		        shown.place.empty() ? "over the game" : std::format("in '{}'", shown.place),
+		        !front                  ? ""
+		        : m_ui.ModHasKeyboard() ? ", with the keyboard"
+		                                : ", waiting for the keyboard"));
+	};
+	for (const Ui::DocumentHandle handle : over)
+		for (const auto &[script, owner] : m_owners)
+			for (const Shown &shown : owner.shown)
+				if (shown.handle == handle)
+					add(script, owner, shown);
+	for (const auto &[script, owner] : m_owners)
+		for (const Shown &shown : owner.shown)
+			if (!shown.place.empty())
+				add(script, owner, shown);
+	return lines;
+}
+} // namespace Jettison::App

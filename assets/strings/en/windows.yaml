@@ -1,0 +1,5 @@
+# The sign on a mod's window that waits for the keyboard (ui/window-waits.rml).
+version: 1
+windows:
+  title: 'A window that waits'
+  waits: '<key action="shell.take_window"/> to type here'

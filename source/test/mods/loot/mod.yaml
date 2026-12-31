@@ -1,0 +1,7 @@
+# The engine's test mod (docs/scripts.md, "A screen of the mod's own"): a window for sharing out goods,
+# a table with a filter over it, by a script with the grant "ui" alone. The app suite runs it, built from
+# src/loot.c and from src/loot.rs, which do the same.
+version: 1
+name: Sharing out
+release: 1.0.0
+side: both

@@ -23,12 +23,15 @@
 #include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "Reach.h"
+
 // What RmlUi is given to reach the engine: files through the VFS, time and messages through the
 // engine's clock and log, and drawing into a Render::Overlay.
 namespace Jettison::Ui::Detail
 {
 // Every file RmlUi opens (documents, stylesheets, templates, fonts, images) is read whole through the
-// VFS when it is opened, so a mod's mount over the base shadows any of them.
+// VFS when it is opened, so a mod's mount over the base shadows any of them. While a mod's documents
+// are at work (SetReach) it opens that mod's documents and stylesheets alone.
 class FileInterface final : public Rml::FileInterface
 {
   public:
@@ -60,6 +63,10 @@ class FileInterface final : public Rml::FileInterface
 		return std::exchange(m_missing, {});
 	}
 
+	// Whose files are opened from now on: a mod's, which stays known for TakeChanged, or null for the
+	// engine's and the game's. Gives what it was.
+	const Reach *SetReach(const Reach *pReach);
+
   private:
 	struct OpenFile
 	{
@@ -69,6 +76,12 @@ class FileInterface final : public Rml::FileInterface
 
 	// The file's bytes as RmlUi is to have them, or none, logged, for one it cannot.
 	std::optional<std::vector<std::byte>> Contents(const std::string &path);
+
+	// The same of a mod's, by its key.
+	std::optional<std::vector<std::byte>> ContentsOf(const Reach &reach, const std::string &key);
+
+	// The info of the file a path or a mod's key names now, for telling that it has changed.
+	std::optional<Vfs::FileInfo> Stamp(const std::string &path) const;
 
 	OpenFile *Find(Rml::FileHandle file);
 
@@ -83,6 +96,8 @@ class FileInterface final : public Rml::FileInterface
 	// seen once something above it changes.
 	std::map<std::string, std::optional<Vfs::FileInfo>, std::less<>> m_opened;
 	std::set<std::string> m_missing;
+	const Reach *m_pReach{nullptr};
+	std::set<const Reach *> m_reaches;
 	Rml::FileHandle m_next{1};
 };
 
@@ -106,6 +121,20 @@ class SystemInterface final : public Rml::SystemInterface
 	void SetClipboard(Clipboard clipboard)
 	{
 		m_clipboard = std::move(clipboard);
+	}
+
+	// A path a document or a stylesheet writes, as the file it means: a mod's as the mod's own.
+	void JoinPath(Rml::String &joined, const Rml::String &document, const Rml::String &path) override;
+
+	// Whose documents are at work, as FileInterface::SetReach.
+	Reach *SetReach(Reach *pReach)
+	{
+		return std::exchange(m_pReach, pReach);
+	}
+
+	Reach *ActiveReach() const
+	{
+		return m_pReach;
 	}
 
 	// Every text RmlUi reads passes here, a data view's included, so a character no face loaded maps
@@ -146,6 +175,7 @@ class SystemInterface final : public Rml::SystemInterface
 	std::size_t m_problems{0};
 	StringTable m_strings;
 	Clipboard m_clipboard;
+	Reach *m_pReach{nullptr};
 	std::unordered_set<char32_t> m_covered;
 	std::unordered_set<char32_t> m_uncovered;
 };
@@ -154,6 +184,10 @@ class SystemInterface final : public Rml::SystemInterface
 // it each attribute holding a [[key]] as the element is made, a placeholder, a title or a value, so
 // it reads in the language as element text does. A data-* attribute is an expression, not text, and
 // is left as it is.
+//
+// Every element is made past here, so it is where a mod's are counted (Reach::CountElement) and lose
+// what a mod's may not have: data-rml, which makes markup of a value while the game runs, past the
+// checks of a document as it is read.
 class AttributeTranslator final : public Rml::Plugin
 {
   public:
@@ -216,7 +250,15 @@ class RenderInterface final : public Rml::RenderInterface
 	//
 	// screen:<name> is the screen of that name (NameScreen), as large as it is then, and draws nothing
 	// while there is none.
+	//
+	// For a mod's documents (SetReach) a source is a key of the mod's, and names no screen.
 	Rml::TextureHandle LoadTexture(Rml::Vector2i &dimensions, const Rml::String &source) override;
+
+	// Whose documents draw through this: a mod's, or null for the engine's and the game's.
+	void SetReach(const Reach *pReach)
+	{
+		m_pReach = pReach;
+	}
 
 	// What screen:<name> shows from now on, and its size in pixels; null for nothing.
 	void NameScreen(const std::string &name, Scene::ScreenHandle screen, Rml::Vector2i size);
@@ -307,7 +349,13 @@ class RenderInterface final : public Rml::RenderInterface
 
 	Rml::TextureHandle Add(Render::OverlayTexture texture);
 
+	// The image at once, on the main thread, from a file's bytes.
+	Rml::TextureHandle LoadNow(
+	    Rml::Vector2i &dimensions, const std::optional<std::vector<std::byte>> &bytes,
+	    const std::string &source);
+
 	Render::Overlay &m_overlay;
+	const Reach *m_pReach{nullptr};
 	const Vfs::FileSystem &m_files;
 	Resource::ResourceManager *m_pResources;
 

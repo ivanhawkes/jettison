@@ -1,0 +1,33 @@
+<rml>
+<head>
+	<title>[[loot.title]]</title>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<link type="text/rcss" href="loot.rcss"/>
+</head>
+<!-- What the script loot sets (src/loot.c, src/loot.rs): filter, chosen, offer, and the rows of goods. -->
+<body data-model="loot">
+	<div id="window" class="panel">
+		<button id="close" data-event-click="press('close')">[[loot.close]]</button>
+		<h1>[[loot.title]]</h1>
+		<p class="field"><span class="muted">[[loot.filter]]</span>
+			<input id="filter" type="text" autofocus data-value="filter"/></p>
+		<table>
+			<thead class="muted">
+				<tr><td>[[loot.good]]</td><td class="number">[[loot.offer]]</td><td></td></tr>
+			</thead>
+			<tbody>
+				<tr data-for="good, i : goods" data-class-chosen="good.name == chosen">
+					<td data-attr-id="'good-' + i">{{good.name}}</td>
+					<td class="number" data-attr-id="'offer-' + i">{{good.offer}}</td>
+					<td class="choose"><button data-attr-id="'choose-' + i"
+						data-event-click="press('choose', good.name)">[[loot.choose]]</button></td>
+				</tr>
+			</tbody>
+		</table>
+		<p class="faint" data-if="goods.size == 0">[[loot.none]]</p>
+		<p class="field" data-if="chosen != ''"><span id="chosen">{{chosen}}</span>
+			<input id="offer" type="text" data-value="offer"/>
+			<button id="bid" data-event-click="press('bid')">[[loot.bid]]</button></p>
+	</div>
+</body>
+</rml>

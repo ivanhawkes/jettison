@@ -1,0 +1,5 @@
+# The sign on a mod's window that waits for the keyboard, in French.
+version: 1
+windows:
+  title: 'Une fenêtre qui attend'
+  waits: '<key action="shell.take_window"/> pour écrire ici'

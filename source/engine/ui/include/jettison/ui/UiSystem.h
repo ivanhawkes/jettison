@@ -14,6 +14,8 @@
 #include <jettison/ui/DataModel.h>
 #include <jettison/ui/StringTable.h>
 
+#include <RmlUi/Core/Input.h>
+
 namespace Rml
 {
 class Context;
@@ -39,6 +41,31 @@ namespace Jettison::Ui
 {
 // A document the UI has loaded; a handle to one closed names nothing.
 using DocumentHandle = Core::Handle<struct DocumentTag>;
+
+// A mod that has screens of its own (UiSystem::AddMod), for as long as the UI.
+using ModHandle = Core::Handle<struct ModTag>;
+
+class ValueModel;
+
+// Whose files a mod's documents are read from: the mod's own mount, over the mounts beneath that any
+// mod may read, the engine's and the game's, by their indices in Vfs::FileSystem::Mounts.
+struct ModFiles
+{
+	std::string name;
+	std::size_t mount{0};
+	std::vector<std::size_t> beneath;
+};
+
+// A place on the frame, in pixels from its top left.
+struct FrameBox
+{
+	float left{0.0f};
+	float top{0.0f};
+	float width{0.0f};
+	float height{0.0f};
+
+	bool operator==(const FrameBox &) const = default;
+};
 
 namespace Detail
 {
@@ -163,7 +190,52 @@ class UiSystem
 	// one that is missing or that RmlUi cannot parse, and std::logic_error for a screen that is gone.
 	DocumentHandle LoadDocument(std::string_view virtualPath, Scene::ScreenHandle screen = {});
 
-	// Do nothing for a handle to a document that is closed.
+	// A mod's screens are kept apart from the game's and from each other's (docs/ui.md, "A mod's own
+	// screens"): each mod has a context of its own under the frame's documents, sees no data model but
+	// its scripts', and reads no file but its own, the engine's and the game's. Throws
+	// std::invalid_argument for a name that cannot be part of an address, or that another mod has.
+	ModHandle AddMod(ModFiles mod);
+
+	// The mod's values under that name, for its documents to read by data-model, made the first time
+	// and kept as long as the UI.
+	ValueModel &Values(ModHandle mod, std::string_view name);
+
+	// Loads a document of the mod's and shows it: over the game and under the frame's documents, or on
+	// a screen the game has given for it, which must hold nothing of the game's or of another mod's.
+	// One over the game that takes the keyboard has it at once, in the field with autofocus; one that
+	// does not is shown and waits (TakeKeyboard). Throws std::runtime_error for one that does not load,
+	// and std::invalid_argument for a screen that is not free.
+	DocumentHandle OpenDocument(
+	    ModHandle mod, std::string_view virtualPath, bool takesKeyboard,
+	    Scene::ScreenHandle screen = {});
+
+	// Whether the handle's document is still there: closed, gone with its screen, or closed by the UI
+	// for making more elements than a mod's may.
+	bool IsOpen(DocumentHandle document) const;
+
+	// The mods' documents shown over the game, the front one first: the mod the player last pressed in,
+	// and the last it opened.
+	std::vector<DocumentHandle> ModDocuments() const;
+
+	// What a document of the frame's or of a mod's over it covers: itself where it takes the mouse, or
+	// what is in it that does. Nothing for one that is closed.
+	std::optional<FrameBox> Bounds(DocumentHandle document) const;
+
+	// The keyboard passes to the front one of the mods' documents, or to the one named, which comes to
+	// the front. False where there is no such one.
+	bool TakeKeyboard(DocumentHandle document = {});
+
+	void ReturnKeyboard();
+
+	// Whether a mod's documents have the keyboard: the game hears no key then but the shell's own.
+	bool ModHasKeyboard() const;
+
+	// Rises as the keyboard passes from one to another. What is held as it does is let go for both, by
+	// whoever feeds the keys, until it is pressed anew (App::GivenToUi, Input::InputSystem::Withhold).
+	std::uint64_t KeyboardPasses() const;
+
+	// Do nothing for a handle to a document that is closed. A document of the frame's shown takes the
+	// keyboard back from a mod's.
 	void Show(DocumentHandle document);
 
 	void Hide(DocumentHandle document);
@@ -187,7 +259,8 @@ class UiSystem
 
 	std::size_t OpenDocuments() const;
 
-	// The documents shown, on the frame and on the screens, by their paths; where others opened at the
+	// The documents shown, on the frame and on the screens, by their paths, a mod's with @<mod>/ before
+	// its own; where others opened at the
 	// same path are before it, one has #2, #3 and so on after its own.
 	std::vector<std::string> ShownDocuments() const;
 
@@ -197,20 +270,35 @@ class UiSystem
 	// document that is not shown.
 	std::vector<ElementInfo> Elements(std::string_view document) const;
 
-	// Clicks an element of a document of the frame's by those names, as the mouse would, and gives what
-	// it was. Throws std::invalid_argument, saying why, for one a player could not press: there is
-	// none, it is hidden or disabled, the mouse passes through it, or no RML has it or one it is in do
-	// something (data-event-click, onclick, a button or a box to tick).
+	// Clicks an element of a document of the frame's, or of a mod's over it, by those names, as the
+	// mouse would, and gives what it was. Throws std::invalid_argument, saying why, for one a player
+	// could not press: there is none, it is hidden or disabled, the mouse passes through it, or no RML
+	// has it or one it is in do something (data-event-click, onclick, a button or a box to tick).
 	ElementInfo Press(std::string_view document, std::string_view element);
 
 	// The frame's size in pixels, and how many pixels a density-independent pixel (dp) is.
 	void SetSize(int width, int height, float pixelsPerDp = 1.0f);
 
-	// RmlUi's context the frame's documents are in, not a screen's, which no input reaches; used
-	// through RmlUi's own interface: the shell gives it the window's input (ProcessMouseMove and the
-	// rest, in the frame's pixels), and a game may read or drive what RmlUi offers. A document is
-	// loaded, shown and closed through UiSystem, whose handle would otherwise name a document RmlUi has
-	// freed.
+	// The window's input, in the frame's pixels and with RmlUi's modifiers: the mouse to the front
+	// document under it, the frame's before the mods', which keeps it from a button's press to its
+	// release; and the keyboard to the frame's documents, or to a mod's that has it. A press in a mod's
+	// window gives it the keyboard, and one anywhere else takes it back.
+	void MouseMove(int x, int y, int modifiers);
+
+	void MouseLeave();
+
+	void MouseButton(int button, bool pressed, int modifiers);
+
+	void MouseWheel(float down, int modifiers);
+
+	void Key(Rml::Input::KeyIdentifier key, bool pressed, int modifiers);
+
+	void Text(char32_t character);
+
+	// RmlUi's context the frame's documents are in, not a screen's, which no input reaches, nor a
+	// mod's; used through RmlUi's own interface, for what a game reads or drives of what RmlUi offers.
+	// A document is loaded, shown and closed through UiSystem, whose handle would otherwise name a
+	// document RmlUi has freed.
 	Rml::Context &Context();
 
 	// Whether the mouse is over a shown document's element, so a click there is not a click on the

@@ -95,4 +95,23 @@ std::size_t Utf8SequenceLength(unsigned char lead)
 		return 3;
 	return lead < kPastFour ? kLongestSequence : 0;
 }
+
+
+bool IsUtf8(std::string_view text)
+{
+	const auto continues = [](char byte)
+	{
+		const auto value = static_cast<unsigned char>(byte);
+		return value >= kContinuation && value < kTwo;
+	};
+	while (!text.empty())
+	{
+		const std::size_t length = Utf8SequenceLength(static_cast<unsigned char>(text.front()));
+		if (length == 0 || length > text.size() ||
+		    !std::ranges::all_of(text.substr(1, length - 1), continues))
+			return false;
+		text.remove_prefix(length);
+	}
+	return true;
+}
 } // namespace Jettison::Core

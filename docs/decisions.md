@@ -615,6 +615,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   `Host::Game::ScriptSender`; the session drives no loop, so what steps the world gives the host
   its events and a snapshot, as the shell does. [Scripts](scripts.md#host-scripts-in-a-game)
 
+- **A mod's screens are kept apart by a context a mod, and by path** (2027-01-01, J224). Tried in RmlUi 6.3: in the game's
+  context a mod's document read the game's data model by its name; and even in a context of its own a mod's template took
+  the place of the game's of that name the next time the game's document was read, since templates, stylesheets and
+  pictures are tables for the whole process. So each mod has a context, its paths carry its name, and a template is
+  refused. Turned down: one context with names held to a prefix, which leaves the elements and focus shared; and a
+  context a script, since one mod's scripts trust each other. [UI](ui.md#a-mods-own-screens)
+- **Who opened a mod's window settles the keyboard, and nothing else** (2027-01-01, J224, the user's). A window opened by the
+  player's asking is typed in at once, as a table with a filter over it must be; one that opens by itself waits. The rule
+  is for comfort. World of Warcraft's rules against macro play do not apply here: no import and no check asks that a press
+  came first, and how far a mod may play for the player is each game's to grant. [Scripts](scripts.md#a-screen-of-the-mods-own)
+
 ## Networking
 
 - **The network seam is ENet over UDP, with a game's verifier and bearer tokens** (2026-11-20, the

@@ -2,6 +2,7 @@
 
 #include <jettison/core/Log.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/script/Screens.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/sim/DefinitionRegistry.h>
 
@@ -32,6 +33,23 @@ void RegisterTypes()
 		    .Field<&ScriptDefinition::capabilities>("capabilities", kDefined)
 		    .Field<&ScriptDefinition::events>("events", kDefined)
 		    .Field<&ScriptDefinition::inputs>("inputs", kDefined);
+		RegisterType<ScreenReady>("Screen.Ready", Attribute::Script);
+		RegisterType<ScreenArgument>("Screen.Argument")
+		    .Field<&ScreenArgument::text>("text")
+		    .Field<&ScreenArgument::number>("number");
+		RegisterType<ScreenPressed>("Screen.Pressed", Attribute::Script)
+		    .Field<&ScreenPressed::document>("document")
+		    .Field<&ScreenPressed::name>("name")
+		    .Field<&ScreenPressed::arguments>("arguments");
+		RegisterType<ScreenTyped>("Screen.Typed", Attribute::Script)
+		    .Field<&ScreenTyped::name>("name")
+		    .Field<&ScreenTyped::row>("row")
+		    .Field<&ScreenTyped::text>("text")
+		    .Field<&ScreenTyped::number>("number")
+		    .Field<&ScreenTyped::flag>("flag");
+		RegisterType<ScreenClosed>("Screen.Closed", Attribute::Script)
+		    .Field<&ScreenClosed::document>("document")
+		    .Field<&ScreenClosed::byPlayer>("byPlayer");
 		return true;
 	}();
 	(void)registered;

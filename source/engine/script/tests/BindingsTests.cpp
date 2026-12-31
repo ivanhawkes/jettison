@@ -3,6 +3,7 @@
 
 #include <jettison/core/File.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/script/Screens.h>
 #include <jettison/script/ScriptDefinition.h>
 
 #include <doctest/doctest.h>
@@ -215,8 +216,12 @@ TEST_CASE(
     "ones its types make")
 {
 	ScriptTest::RegisterTypes();
+	Script::RegisterTypes();
 	Script::Bindings bindings;
-	const std::array types{entt::resolve<Ping>()};
+	const std::array types{
+	    entt::resolve<Ping>(), entt::resolve<Script::ScreenReady>(),
+	    entt::resolve<Script::ScreenPressed>(), entt::resolve<Script::ScreenTyped>(),
+	    entt::resolve<Script::ScreenClosed>()};
 	const std::array commands{entt::resolve<Pong>()};
 	const std::array reads{entt::resolve<ScriptTest::Hold>()};
 	const std::string header = Script::Header(bindings, types, commands, reads);

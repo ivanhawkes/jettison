@@ -19,7 +19,7 @@ copied and pasted back and forth. Not placed yet.
 
 ## What remains
 
-**The window,** a [panel the player arranges](../ui-and-localisation/p0-ft-j224-screens-of-a-mods-own.md) like any other:
+**The window,** a [panel the player arranges](../../02-in-progress/ui-and-localisation/p0-ft-j224-screens-of-a-mods-own.md) like any other:
 - Tabs, each showing the channels the player picks, in colours of the player's choosing; lines not yet read are marked. It fades when nothing is said, and a key brings it up to write.
 - **Copy and paste both ways:** any lines picked by the mouse, or one whole, and a paste of many lines kept as they are. The shell has the clipboard for a field already (`Ui::Clipboard`); picking text that is not in a field is new.
 - Commands by a stroke: `/w name` to one person, and the game's own. Up brings back what was written. Names complete themselves.

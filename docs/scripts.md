@@ -86,6 +86,7 @@ the definition:
 | `log` | `log` | A line in the game's log, under the script's name |
 | `store` | `store`, `load` | Keep bytes under a key, and read them back (below) |
 | `send:<Command>` | `send:<Command>` | Put a command of that registered type into the world's queue |
+| `ui` | `ui_open`, `ui_close`, `ui_text`, `ui_number`, `ui_flag`, `ui_rows` | Open a document of the script's own mod, and set what it shows ([below](#a-screen-of-the-mods-own)) |
 | `read:<Component>` | `read:<Component>` | Read an entity's copy of a component from the newest snapshot (below) |
 | (answering inputs) | `input` | Ask the game for one of the option's other inputs |
 
@@ -156,6 +157,37 @@ game](persistence.md#the-save-game)). They are not in the world's state, its has
 handlers run outside the step. The host keeps a script's keys whether it is loaded or not, so a
 script left out of one run finds them in the next.
 
+### A screen of the mod's own
+
+A script granted `ui` opens documents of its own mod, fills them and hears what the player does in them. It needs no
+world and no other grant. What keeps one mod's screens from another's and from the game's is in
+[UI](ui.md#a-mods-own-screens).
+
+- **Opening.** `ui_open(document, place)` opens a document by its path in the mod's own files: over the game for an empty
+  place, or in a place the game gives by that name (`App::Shell::GiveModsPlace`). It says no, and logs why once, where a
+  script should go on without: there is no screen (a server), too many are open, the place is not given or is another
+  mod's, or the player has just closed one of the mod's. A document that is not the mod's traps, naming whose it is.
+- **What it shows.** A document reads a [data model](ui.md#data-models-the-screen-and-the-simulation) of the script's name.
+  `ui_text("title", 0, ...)` sets `{{title}}`; `ui_rows("bids", 2)` and then `ui_text("bids.who", 1, ...)` set the second
+  row's `{{row.who}}` under `data-for="row : bids"`. A name not set reads as nothing.
+- **What it hears,** by events that go to it alone, listed in its definition as any other:
+
+| Event | When | Holds |
+| --- | --- | --- |
+| `Screen.Ready` | There is a screen to open on, and again each time the script's instance is made anew by a reload or a loaded save | Nothing |
+| `Screen.Pressed` | `data-event-click="press('bid', row.who)"`, or another event's | The document, the name, and up to eight values as text and as numbers |
+| `Screen.Typed` | The player changed what a control is bound to (`data-value="filter"`), which must have been set first | The name, the row, and the value as text, a number and a flag |
+| `Screen.Closed` | The player closed it, or its place went | The document, and whether the player did |
+
+- **When a script ends.** A trap, a stop, an unload or a loaded save closes its documents and forgets what it set. After a
+  trap it does not hear `Screen.Ready` again, or it would trap again. A module saved anew keeps its documents open and
+  hears `Screen.Ready`.
+
+Who opened a window settles only whether it has the keyboard at once ([UI](ui.md#a-mods-own-screens)). No import and no
+check asks that a press came first: **what a mod may do for the player is the game's to grant**, by the commands and
+components it marks for scripts, and a game that wants its players to play by scripts grants more. Settle it early,
+since players build on what they are given and a grant taken back takes their mods with it.
+
 ### Limits: fuel, memory and time
 
 `Script::HostLimits` holds the host's ceilings, which no definition may exceed.
@@ -166,6 +198,9 @@ script left out of one run finds them in the next.
 | `memoryPages` | 256 (16 MiB) | The most pages a definition may ask for |
 | `storeBytes` | 64 KiB | A script's keys and their bytes together |
 | `storeKeys` | 256 | How many keys a script may keep; a key is 1 to 64 bytes |
+| `documents` | 4 | Documents a script may have open at once |
+| `values`, `rows` | 64, 256 | Names a script may set, a list's columns each one, and rows in a list |
+| `textBytes` | 64 KiB | All the text a script's documents show together |
 | `time` | 250 ms | A call's wall time, the host's alone |
 
 Fuel is WAMR's instruction metering, counted the same on every run, so a call out of fuel traps at
@@ -360,6 +395,70 @@ JETTISON_EXPORT("doubled") double doubled(void)
 `s_pings` survives between handler calls, as a handler's instance is kept; in an input it would
 always start from zero.
 
+### A window with a filter over a table
+
+The engine's test mod, `source/test/mods/loot`, whole: its description, its definition, its document and stylesheet, its
+strings, and its script in C (`src/loot.c`) and in Rust (`src/loot.rs`), which do the same. The app suite runs both. Its
+definition grants `ui` alone:
+
+```yaml
+version: 1
+module: scripts/loot.wasm
+capabilities: [ui]
+events:
+  - {event: Screen.Ready, function: on_ready}
+  - {event: Screen.Pressed, function: on_pressed}
+  - {event: Screen.Typed, function: on_typed}
+```
+
+The document names the field to type in by `autofocus`, and each row's button presses with the row's name:
+
+```xml
+<body data-model="loot">
+	<input type="text" autofocus data-value="filter"/>
+	<tr data-for="good : goods">
+		<td>{{good.name}}</td>
+		<td><button data-event-click="press('choose', good.name)">Choose</button></td>
+	</tr>
+</body>
+```
+
+The script fills the rows again at each letter. In C, shortened:
+
+```c
+JETTISON_EXPORT("on_ready") void on_ready(const Screen_Ready *event)
+{
+	jettison_ui_text(TEXT("filter"), 0, s_filter, s_filterSize);
+}
+
+JETTISON_EXPORT("on_pressed") void on_pressed(const Screen_Pressed *event)
+{
+	if (is(&event->name, TEXT("open")))
+	{
+		fill();
+		jettison_ui_open(TEXT("ui/loot/loot.rml"), TEXT(""));
+	}
+	else if (is(&event->name, TEXT("close")))
+		jettison_ui_close(TEXT("ui/loot/loot.rml"));
+}
+```
+
+And in Rust, the rows:
+
+```rust
+fn fill(&self) {
+    let passing = || GOODS.iter().zip(self.offers).filter(|(name, _)| name.contains(self.filter()));
+    ui_rows("goods", passing().count() as u32);
+    for (row, (name, offer)) in (0u32..).zip(passing()) {
+        ui_text("goods.name", row, name);
+        ui_number("goods.offer", row, offer);
+    }
+}
+```
+
+Keep a mod's documents in a directory of its own, `ui/loot/`: a file at a path the game has takes the place of the game's.
+Until a mod has a key of its own, the console opens its window: `mod_screens press loot open`.
+
 ### Keep a value across saves, in Rust
 
 From `source/engine/script/tests/scripts/keys.rs`, shortened. The definition grants `store`.
@@ -479,6 +578,7 @@ The shell's console has two commands for script authors:
 | Command | What it does |
 | --- | --- |
 | `script_bindings <directory>` | Writes `jettison_script.h` and `jettison_script.rs` for this build's types |
+| `mod_screens [close \| take \| return \| press <script> <name> [value...]]` | Lists the documents the scripts have open; closes the front window, gives it the keyboard or gives that back; or presses something for a script to hear |
 | `scripts` | Lists each loaded script: its calls, its traps, the fuel its last call and its dearest used, whether it is stopped, and its last trap |
 
 Write the bindings from the build a mod targets, and build the mod's scripts against them
@@ -499,6 +599,8 @@ The settled choices are in [decisions](decisions.md#scripts).
 | Path | Holds |
 | --- | --- |
 | `source/engine/script/include/jettison/script/ScriptHost.h` | `ScriptHost`, `HostLimits`, `ScriptStore`, `ScriptStatus`, `ScriptError` |
+| `source/engine/script/include/jettison/script/Screens.h` | `Screens`, what shows the scripts' documents, and the `Screen.` events |
+| `source/engine/app/src/ModScreens.h` | The scripts' screens joined to the game UI |
 | `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction` |
 | `source/external/wamr/fuel-left.patch` | The change to WAMR that hands back the fuel a call left |
 | `source/engine/script/src/Bindings.h` | The layouts, `Header` and `RustModule`, private to the module: the host's `WriteHeader` and `WriteRustModule` generate the bindings |

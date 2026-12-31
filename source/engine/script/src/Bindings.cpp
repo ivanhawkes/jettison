@@ -629,6 +629,27 @@ void jettison_store(const char *key, uint32_t key_size, const void *data, uint32
 JETTISON_IMPORT("load")
 int32_t jettison_load(const char *key, uint32_t key_size, void *buffer, uint32_t capacity);
 
+/* Granted by "ui", for a handler: a screen of this script's own mod, a document in the mod's own files,
+ * read for what the script sets by a data model of the script's name. A refusal traps.
+ *
+ * Opens a document over the game, for an empty place, or in the place the game gives by that name. 1
+ * once it is open, and 0 where it is not and the script should go on: there are no screens (a server),
+ * the player has just put the mod's away, too many are open, or the place is not given or is taken. */
+JETTISON_IMPORT("ui_open")
+int32_t jettison_ui_open(const char *document, uint32_t size, const char *place, uint32_t place_size);
+JETTISON_IMPORT("ui_close") void jettison_ui_close(const char *document, uint32_t size);
+/* Sets what the documents show under a name: "title", or "bids.who" for the row of the list "bids",
+ * counted from 0. The row is passed over for a name in no list. */
+JETTISON_IMPORT("ui_text")
+void jettison_ui_text(
+    const char *name, uint32_t size, uint32_t row, const char *text, uint32_t text_size);
+JETTISON_IMPORT("ui_number")
+void jettison_ui_number(const char *name, uint32_t size, uint32_t row, double number);
+JETTISON_IMPORT("ui_flag")
+void jettison_ui_flag(const char *name, uint32_t size, uint32_t row, int32_t flag);
+/* How many rows a list has: those past it go, and those it gains are empty. */
+JETTISON_IMPORT("ui_rows") void jettison_ui_rows(const char *list, uint32_t size, uint32_t count);
+
 )";
 } // namespace
 
@@ -869,6 +890,59 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 
 )";
 
+// The Rust bindings' screen imports, in the extern block, and the safe function over each.
+constexpr std::string_view kRustScreenImports =
+    R"(    /// Granted by "ui", for a handler: see ui_open and the rest below.
+    #[link_name = "ui_open"]
+    pub fn jettison_ui_open(document: *const u8, size: u32, place: *const u8, place_size: u32) -> i32;
+    #[link_name = "ui_close"]
+    pub fn jettison_ui_close(document: *const u8, size: u32);
+    #[link_name = "ui_text"]
+    pub fn jettison_ui_text(name: *const u8, size: u32, row: u32, text: *const u8, text_size: u32);
+    #[link_name = "ui_number"]
+    pub fn jettison_ui_number(name: *const u8, size: u32, row: u32, number: f64);
+    #[link_name = "ui_flag"]
+    pub fn jettison_ui_flag(name: *const u8, size: u32, row: u32, flag: i32);
+    #[link_name = "ui_rows"]
+    pub fn jettison_ui_rows(list: *const u8, size: u32, count: u32);
+)";
+
+constexpr std::string_view kRustScreenFunctions = R"(
+/// Granted by "ui", for a handler: opens a document of this script's own mod, in the mod's own files,
+/// over the game, for an empty place, or in the place the game gives by that name. True once it is
+/// open, and false where it is not and the script should go on: there are no screens (a server), the
+/// player has just put the mod's away, too many are open, or the place is not given or is taken. A
+/// document that is not the mod's traps.
+pub fn ui_open(document: &str, place: &str) -> bool {
+    let (size, place_size) = (document.len() as u32, place.len() as u32);
+    unsafe { jettison_ui_open(document.as_ptr(), size, place.as_ptr(), place_size) != 0 }
+}
+
+pub fn ui_close(document: &str) {
+    unsafe { jettison_ui_close(document.as_ptr(), document.len() as u32) }
+}
+
+/// Sets what the documents show under a name: "title", or "bids.who" for the row of the list "bids",
+/// counted from 0. The row is passed over for a name in no list.
+pub fn ui_text(name: &str, row: u32, text: &str) {
+    let (size, text_size) = (name.len() as u32, text.len() as u32);
+    unsafe { jettison_ui_text(name.as_ptr(), size, row, text.as_ptr(), text_size) }
+}
+
+pub fn ui_number(name: &str, row: u32, number: f64) {
+    unsafe { jettison_ui_number(name.as_ptr(), name.len() as u32, row, number) }
+}
+
+pub fn ui_flag(name: &str, row: u32, flag: bool) {
+    unsafe { jettison_ui_flag(name.as_ptr(), name.len() as u32, row, flag as i32) }
+}
+
+/// How many rows a list has: those past it go, and those it gains are empty.
+pub fn ui_rows(list: &str, count: u32) {
+    unsafe { jettison_ui_rows(list.as_ptr(), list.len() as u32, count) }
+}
+)";
+
 // The bytes of the layouts' section, each line with its newline.
 std::size_t LayoutBytes(std::span<const TypeLayout *const> layouts)
 {
@@ -984,6 +1058,7 @@ std::string RustModule(
 	        "    #[link_name = \"load\"]\n"
 	        "    pub fn jettison_load(key: *const u8, key_size: u32, buffer: *mut u8, capacity: u32) "
 	        "-> i32;\n";
+	text += kRustScreenImports;
 	for (const TypeLayout *pLayout : sent)
 		text += std::format(
 		    "    /// Granted by \"{0}\": the command, into the game's queue, applied at the start of "
@@ -1014,6 +1089,7 @@ std::string RustModule(
 	    "u32)\n"
 	    "    };\n"
 	    "    if kept < 0 { None } else { Some(kept as usize) }\n}\n";
+	text += kRustScreenFunctions;
 	for (const TypeLayout *pLayout : sent)
 		text += std::format(
 		    "\npub fn send_{0}(command: &{0}) {{\n    unsafe {{ jettison_send_{0}(command) }}\n}}\n",

@@ -7,6 +7,7 @@ namespace Jettison::Input
 ShellActions DefineShellActions(InputSystem &input)
 {
 	constexpr const char *kShell = "shell";
+	constexpr const char *kWindows = "windows";
 	constexpr const char *kConsole = "console";
 	ShellActions actions;
 	actions.toggleUi = input.DefineAction("toggle_ui", ActionType::Button);
@@ -24,9 +25,32 @@ ShellActions DefineShellActions(InputSystem &input)
 	actions.toggleSaves = input.DefineAction("toggle_saves", ActionType::Button);
 	actions.quickSave = input.DefineAction("quicksave", ActionType::Button);
 	actions.quickLoad = input.DefineAction("quickload", ActionType::Button);
+	actions.takeWindow = input.DefineAction("take_window", ActionType::Button);
+	actions.windowUp = input.DefineAction("window_up", ActionType::Button);
+	actions.windowDown = input.DefineAction("window_down", ActionType::Button);
+	actions.windowLeft = input.DefineAction("window_left", ActionType::Button);
+	actions.windowRight = input.DefineAction("window_right", ActionType::Button);
+	actions.windowChoose = input.DefineAction("window_choose", ActionType::Button);
+	actions.windowNext = input.DefineAction("window_next", ActionType::Button);
+	actions.windowPrevious = input.DefineAction("window_previous", ActionType::Button);
+	actions.windowClose = input.DefineAction("window_close", ActionType::Button);
 	input.DefineContext(kShell);
+	input.DefineContext(kWindows, true);
 	input.DefineContext(kConsole, true);
-	for (const char *context : {kShell, kConsole})
+	for (const char *context : {kShell, kWindows})
+	{
+		input.Bind(context, actions.takeWindow, {Keys::F7});
+		input.Bind(context, actions.takeWindow, {Gamepad::Back});
+	}
+	input.Bind(kWindows, actions.windowUp, {Gamepad::DpadUp});
+	input.Bind(kWindows, actions.windowDown, {Gamepad::DpadDown});
+	input.Bind(kWindows, actions.windowLeft, {Gamepad::DpadLeft});
+	input.Bind(kWindows, actions.windowRight, {Gamepad::DpadRight});
+	input.Bind(kWindows, actions.windowChoose, {Gamepad::A});
+	input.Bind(kWindows, actions.windowNext, {Gamepad::RightBumper});
+	input.Bind(kWindows, actions.windowPrevious, {Gamepad::LeftBumper});
+	input.Bind(kWindows, actions.windowClose, {Gamepad::B});
+	for (const char *context : {kShell, kWindows, kConsole})
 	{
 		input.Bind(context, actions.toggleUi, {Keys::F1});
 		input.Bind(context, actions.toggleConsole, {Keys::GraveAccent});

@@ -3,6 +3,7 @@
 #include <glm/vec2.hpp>
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -175,6 +176,11 @@ class InputSystem
 	// The gamepads connected, by number. One plugged in or pulled out is this changing.
 	std::vector<PlayerDevice> ConnectedPads() const;
 
+	// What is down now reads as let go, for every action of every player's, until it is let go and
+	// pressed anew: as the keyboard passes to a window over the game or back from it, so no figure goes
+	// on walking by a key held for another. The mouse's buttons too; a stick is where it is held.
+	void Withhold();
+
 	// Listens for the next key, gamepad or joystick input, for a screen that binds what the player
 	// presses; the mouse is not listened to, since the pointer works the screen. The source feeds every
 	// input while Listening, not only the bound ones. The next poll takes the readings as they stand,
@@ -263,6 +269,9 @@ class InputSystem
 		float delta{0.0f};
 		bool latched{false};
 
+		// Down since Withhold, a button's.
+		bool withheld{false};
+
 		// Latched only by a button pressed since the last poll, which reads as held for this one.
 		float Level() const
 		{
@@ -309,6 +318,7 @@ class InputSystem
 	bool m_heldThrough{false};
 	std::map<InputCode, Raw> m_raw;
 	std::array<std::optional<PadState>, kPadCount> m_pads;
+	std::array<std::bitset<PadState::kButtons>, kPadCount> m_withheldPads;
 
 	DeviceGroup m_lastUsed{DeviceGroup::KeyboardMouse};
 	std::uint64_t m_revision{0};

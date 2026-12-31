@@ -10,6 +10,7 @@
 #include <array>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -82,6 +83,7 @@ struct Loaded
 Loaded LoadHidden(Detail::UiState &state, Rml::Context &context, const std::string &path)
 {
 	const Profile::ScopedEvent event{"documents", path};
+	const Detail::Acting acting{state, state.SurfaceOf(&context)};
 	state.fileInterface.TakeMissing();
 	Loaded loaded;
 	loaded.pDocument = context.LoadDocument(path);
@@ -107,8 +109,9 @@ Loaded Stage(Detail::UiState &state, const Detail::DocumentSlot &slot)
 
 
 // The slot's document replaced by the one staged, shown if it was.
-void Replace(Detail::DocumentSlot &slot, Loaded staged)
+void Replace(Detail::UiState &state, Detail::DocumentSlot &slot, Loaded staged)
 {
+	const Detail::Acting acting{state, state.SurfaceOf(slot.pDocument->GetContext())};
 	const bool shown = slot.pDocument->IsVisible();
 	slot.pDocument->Close();
 	slot.pDocument = staged.pDocument;
@@ -130,7 +133,7 @@ bool ReadAgain(Detail::UiState &state, Detail::DocumentSlot &slot)
 		    slot.path);
 		return false;
 	}
-	Replace(slot, std::move(staged));
+	Replace(state, slot, std::move(staged));
 	return true;
 }
 
@@ -164,11 +167,33 @@ void Free(Detail::DocumentSlot &slot)
 }
 
 
-void LayOut(Detail::Surface &surface)
+// A screen's. The frame's overlay has the mods' documents too (UiSystem::Update).
+void LayOut(Detail::UiState &state, Detail::Surface &surface)
 {
+	const Detail::Acting acting{state, surface};
 	surface.pContext->Update();
 	surface.overlay.Clear();
 	surface.pContext->Render();
+}
+
+
+// The documents of a mod that made more elements than a mod's may are closed, whichever surface they
+// are on, before another frame lays them out.
+void CloseOverfull(Detail::UiState &state, Detail::Mod &mod)
+{
+	if (!mod.reach.TakeOverfull())
+		return;
+	Core::Log(
+	    Core::Severity::Error, kUi, "The mod '{}' made more than {} elements at once, and is closed",
+	    mod.reach.Name(), Detail::kMaxModElements);
+	for (Detail::DocumentSlot &slot : state.documents)
+		if (slot.pDocument != nullptr &&
+		    state.SurfaceOf(slot.pDocument->GetContext()).pReach == &mod.reach)
+		{
+			state.MarkDirty(*slot.pDocument);
+			slot.pDocument->Close();
+			Free(slot);
+		}
 }
 
 
@@ -221,6 +246,26 @@ Detail::Surface *Detail::UiState::Find(Scene::ScreenHandle screen)
 		return nullptr;
 	Surface &surface = *screens[screen.index];
 	return surface.pContext != nullptr && surface.generation == screen.generation ? &surface : nullptr;
+}
+
+
+Detail::Surface &Detail::UiState::SurfaceOf(const Rml::Context *pContext)
+{
+	for (const std::unique_ptr<Mod> &pMod : mods)
+		if (pMod->surface.pContext == pContext)
+			return pMod->surface;
+	for (const std::unique_ptr<Surface> &pSurface : screens)
+		if (pSurface->pContext == pContext)
+			return *pSurface;
+	return frame;
+}
+
+
+Detail::Mod &Detail::UiState::Get(ModHandle mod)
+{
+	if (mod.IsNull() || mod.index >= mods.size())
+		throw std::logic_error("UiSystem: there is no such mod");
+	return *mods[mod.index];
 }
 
 
@@ -321,6 +366,8 @@ void UiSystem::SetTheme(std::string_view theme)
 		if (m_pState->theme.empty())
 			return;
 		m_pState->frame.pContext->ActivateTheme(m_pState->theme, active);
+		for (const std::unique_ptr<Detail::Mod> &pMod : m_pState->mods)
+			pMod->surface.pContext->ActivateTheme(m_pState->theme, active);
 		for (const std::unique_ptr<Detail::Surface> &pSurface : m_pState->screens)
 			if (pSurface->pContext != nullptr)
 				pSurface->pContext->ActivateTheme(m_pState->theme, active);
@@ -373,7 +420,12 @@ void UiSystem::DestroyScreen(Scene::ScreenHandle screen)
 
 	// The models go after the context, whose documents read through them.
 	Rml::RemoveContext(std::string{pSurface->pContext->GetName()});
+	for (const std::unique_ptr<Detail::Mod> &pMod : m_pState->mods)
+		for (const auto &[name, pValues] : pMod->values)
+			pValues->State().Detach(*pSurface);
+	pSurface->SetReach(nullptr);
 	pSurface->pContext = nullptr;
+	pSurface->transforms = false;
 	pSurface->models.clear();
 	pSurface->overlay.Clear();
 	pSurface->generation = Core::NextGeneration(pSurface->generation);
@@ -412,13 +464,15 @@ DataModel &UiSystem::CreateDataModel(std::string_view name, Scene::ScreenHandle 
 {
 	Detail::Surface &surface = m_pState->Get(screen);
 	const std::string key{name};
+	if (surface.pReach != nullptr)
+		throw std::logic_error(
+		    std::format("UiSystem: the screen for the data model '{}' is a mod's", name));
 	if (surface.models.contains(key))
 		throw std::logic_error(std::format("UiSystem: the data model '{}' is made already", name));
 	Rml::DataModelConstructor constructor = surface.pContext->CreateDataModel(key);
 	if (!constructor)
 		throw std::logic_error(std::format("UiSystem: RmlUi refused the data model '{}'", name));
-	if (surface.models.empty())
-		Detail::RegisterTransforms(constructor, m_pState->system.Strings());
+	surface.NeedTransforms(constructor, m_pState->system.Strings());
 	auto pModel = std::make_unique<DataModel>(
 	    std::make_unique<Detail::DataModelState>(key, constructor, surface));
 	DataModel &model = *pModel;
@@ -442,10 +496,15 @@ void UiSystem::SetLanguage(std::string_view language)
 		if (slot.pDocument == nullptr)
 			continue;
 		Loaded document = Stage(*m_pState, slot);
-		if (!document.pDocument)
+
+		// A mod's that no longer loads keeps the one it has: the player's language is not a mod's to
+		// say.
+		const bool ofMod = m_pState->SurfaceOf(slot.pDocument->GetContext()).pReach != nullptr;
+		if (!document.pDocument && !ofMod)
 		{
 			for (const Loaded &each : staged)
-				each.pDocument->Close();
+				if (each.pDocument)
+					each.pDocument->Close();
 			std::swap(m_pState->system.Strings(), strings);
 			throw std::runtime_error(
 			    std::format("UiSystem: the document '{}' did not load again", slot.path));
@@ -455,7 +514,11 @@ void UiSystem::SetLanguage(std::string_view language)
 	auto next = staged.begin();
 	for (Detail::DocumentSlot &slot : m_pState->documents)
 		if (slot.pDocument != nullptr)
-			Replace(slot, std::move(*next++));
+		{
+			Loaded document = std::move(*next++);
+			if (document.pDocument)
+				Replace(*m_pState, slot, std::move(document));
+		}
 }
 
 
@@ -465,33 +528,177 @@ const StringTable &UiSystem::Strings() const
 }
 
 
+namespace
+{
+DocumentHandle LoadOnto(Detail::UiState &state, const Detail::Surface &surface, std::string path)
+{
+	const std::size_t problems = state.system.Problems();
+	Loaded loaded = LoadHidden(state, *surface.pContext, path);
+	if (!loaded.pDocument)
+		throw std::runtime_error(std::format("UiSystem: the document '{}' did not load", path));
+	if (state.system.Problems() != problems)
+		Core::Log(
+		    Core::Severity::Warning, kUi, "'{}' loaded with {} problems, which the log has", path,
+		    state.system.Problems() - problems);
+	auto slot = std::ranges::find(state.documents, nullptr, &Detail::DocumentSlot::pDocument);
+	if (slot == state.documents.end())
+		slot = state.documents.insert(slot, Detail::DocumentSlot{});
+	slot->pDocument = loaded.pDocument;
+	slot->path = std::move(path);
+	slot->missing = std::move(loaded.missing);
+	return {static_cast<std::uint32_t>(slot - state.documents.begin()), slot->generation};
+}
+
+
+// The screen for the mod's documents, with its values on it.
+void TakeScreen(Detail::UiState &state, Detail::Surface &screen, Detail::Mod &mod)
+{
+	if (screen.pReach == &mod.reach)
+		return;
+	const bool used = std::ranges::any_of(
+	    state.documents, [&](const Detail::DocumentSlot &slot)
+	    { return slot.pDocument != nullptr && slot.pDocument->GetContext() == screen.pContext; });
+	if (screen.pReach != nullptr || !screen.models.empty() || used)
+		throw std::invalid_argument{std::format(
+		    "the screen is not free for the mod '{}': it is the game's or another mod's",
+		    mod.reach.Name())};
+	screen.SetReach(&mod.reach);
+	for (const auto &[name, pValues] : mod.values)
+		pValues->State().Attach(screen, state.system.Strings());
+}
+} // namespace
+
+
+void Detail::UiState::ReturnScreens()
+{
+	for (const std::unique_ptr<Surface> &pScreen : screens)
+	{
+		const bool used = std::ranges::any_of(
+		    documents, [&](const DocumentSlot &slot)
+		    { return slot.pDocument != nullptr && slot.pDocument->GetContext() == pScreen->pContext; });
+		if (pScreen->pReach == nullptr || used)
+			continue;
+
+		// The documents closed are RmlUi's until its next update, and read through the models.
+		const Acting acting{*this, *pScreen};
+		pScreen->pContext->Update();
+		for (const std::unique_ptr<Mod> &pMod : mods)
+			if (&pMod->reach == pScreen->pReach)
+				for (const auto &[name, pValues] : pMod->values)
+				{
+					pValues->State().Detach(*pScreen);
+					pScreen->pContext->RemoveDataModel(name);
+				}
+		pScreen->SetReach(nullptr);
+		pScreen->dirty = true;
+	}
+}
+
+
 DocumentHandle UiSystem::LoadDocument(std::string_view virtualPath, Scene::ScreenHandle screen)
 {
-	const std::size_t problems = m_pState->system.Problems();
-	Loaded loaded = LoadHidden(*m_pState, *m_pState->Get(screen).pContext, std::string{virtualPath});
-	if (!loaded.pDocument)
-		throw std::runtime_error(std::format("UiSystem: the document '{}' did not load", virtualPath));
-	if (m_pState->system.Problems() != problems)
-		Core::Log(
-		    Core::Severity::Warning, kUi, "'{}' loaded with {} problems, which the log has",
-		    virtualPath, m_pState->system.Problems() - problems);
-	for (std::uint32_t index = 0; index < m_pState->documents.size(); ++index)
+	const Detail::Surface &surface = m_pState->Get(screen);
+	if (surface.pReach != nullptr)
+		throw std::runtime_error(std::format("UiSystem: the screen for '{}' is a mod's", virtualPath));
+	return LoadOnto(*m_pState, surface, std::string{virtualPath});
+}
+
+
+ModHandle UiSystem::AddMod(ModFiles mod)
+{
+	const std::string name = mod.name;
+	const auto isIt = [&](const std::unique_ptr<Detail::Mod> &pMod)
+	{ return pMod->reach.Name() == name; };
+	if (std::ranges::any_of(m_pState->mods, isIt))
+		throw std::invalid_argument{std::format("there is a mod '{}' with screens already", name)};
+	auto pMod = std::make_unique<Detail::Mod>(
+	    m_pState->files, std::move(mod), m_pState->frame.overlay, m_pState->pResources);
+	Rml::Context &frame = *m_pState->frame.pContext;
+	pMod->surface.pContext =
+	    Rml::CreateContext("mod " + name, frame.GetDimensions(), &pMod->surface.render);
+	if (pMod->surface.pContext == nullptr)
+		throw std::runtime_error("UiSystem: RmlUi did not make a mod's context");
+	pMod->surface.pContext->SetDensityIndependentPixelRatio(frame.GetDensityIndependentPixelRatio());
+	if (!m_pState->theme.empty())
+		pMod->surface.pContext->ActivateTheme(m_pState->theme, true);
+	m_pState->order.push_back(pMod.get());
+	m_pState->mods.push_back(std::move(pMod));
+	return {static_cast<std::uint32_t>(m_pState->mods.size() - 1), 1};
+}
+
+
+ValueModel &UiSystem::Values(ModHandle mod, std::string_view name)
+{
+	Detail::Mod &of = m_pState->Get(mod);
+	if (const auto found = of.values.find(name); found != of.values.end())
+		return *found->second;
+	auto pValues = std::make_unique<Detail::ValueModelState>(std::string{name}, of.reach);
+	Detail::UiState *pState = m_pState.get();
+	pValues->pathOf = [pState, &of](const Rml::Event &event)
 	{
-		Detail::DocumentSlot &slot = m_pState->documents[index];
-		if (slot.pDocument == nullptr)
-		{
-			slot.pDocument = loaded.pDocument;
-			slot.path = virtualPath;
-			slot.missing = std::move(loaded.missing);
-			return {index, slot.generation};
-		}
+		const Rml::ElementDocument *pDocument = event.GetTargetElement()->GetOwnerDocument();
+		const auto slot =
+		    std::ranges::find(pState->documents, pDocument, &Detail::DocumentSlot::pDocument);
+		return slot != pState->documents.end()
+		           ? std::string{of.reach.PathOf(slot->path).value_or(std::string_view{})}
+		           : std::string{};
+	};
+	pValues->byPlayer = [pState] { return pState->byPlayer; };
+	pValues->Attach(of.surface, m_pState->system.Strings());
+	for (const std::unique_ptr<Detail::Surface> &pScreen : m_pState->screens)
+		if (pScreen->pReach == &of.reach)
+			pValues->Attach(*pScreen, m_pState->system.Strings());
+	return *of.values.emplace(std::string{name}, std::make_unique<ValueModel>(std::move(pValues)))
+	            .first->second;
+}
+
+
+DocumentHandle UiSystem::OpenDocument(
+    ModHandle mod, std::string_view virtualPath, bool takesKeyboard, Scene::ScreenHandle screen)
+{
+	Detail::Mod &of = m_pState->Get(mod);
+	Detail::Surface &surface = screen.IsNull() ? of.surface : m_pState->Get(screen);
+	if (!screen.IsNull())
+		TakeScreen(*m_pState, surface, of);
+	of.reach.StartCounting();
+	DocumentHandle document;
+	try
+	{
+		document = LoadOnto(*m_pState, surface, of.reach.Key(virtualPath));
 	}
-	const Detail::DocumentSlot &slot = m_pState->documents.emplace_back(
-	    Detail::DocumentSlot{
-	        .pDocument = loaded.pDocument,
-	        .path = std::string{virtualPath},
-	        .missing = std::move(loaded.missing)});
-	return {static_cast<std::uint32_t>(m_pState->documents.size() - 1), slot.generation};
+	catch (...)
+	{
+		m_pState->ReturnScreens();
+		throw;
+	}
+	if (of.reach.IsOverfull())
+	{
+		CloseOverfull(*m_pState, of);
+		m_pState->ReturnScreens();
+		throw std::runtime_error(
+		    std::format("UiSystem: '{}' is of more elements than a mod's may be", virtualPath));
+	}
+
+	const bool keyboard = takesKeyboard && screen.IsNull();
+	Rml::ElementDocument &opened = *m_pState->Find(document);
+	{
+		const Detail::Acting acting{*m_pState, surface};
+		opened.Show(Rml::ModalFlag::None, keyboard ? Rml::FocusFlag::Auto : Rml::FocusFlag::None);
+	}
+	m_pState->MarkDirty(opened);
+	if (!screen.IsNull())
+		return document;
+	if (keyboard)
+		m_pState->GiveKeyboard(&surface);
+	if (keyboard || m_pState->pKeyboard == nullptr)
+		m_pState->BringForward(surface);
+	return document;
+}
+
+
+bool UiSystem::IsOpen(DocumentHandle document) const
+{
+	return m_pState->Find(document) != nullptr;
 }
 
 
@@ -499,8 +706,13 @@ void UiSystem::Show(DocumentHandle document)
 {
 	if (Rml::ElementDocument *pDocument = m_pState->Find(document))
 	{
+		const bool appears = !pDocument->IsVisible();
+		const Detail::Surface &surface = m_pState->SurfaceOf(pDocument->GetContext());
+		const Detail::Acting acting{*m_pState, surface};
 		pDocument->Show();
 		m_pState->MarkDirty(*pDocument);
+		if (appears && &surface == &m_pState->frame)
+			m_pState->GiveKeyboard(nullptr);
 	}
 }
 
@@ -511,6 +723,7 @@ void UiSystem::Hide(DocumentHandle document)
 	{
 		pDocument->Hide();
 		m_pState->MarkDirty(*pDocument);
+		m_pState->CheckKeyboard();
 	}
 }
 
@@ -523,6 +736,8 @@ void UiSystem::Close(DocumentHandle document)
 	m_pState->MarkDirty(*pDocument);
 	pDocument->Close();
 	Free(m_pState->documents[document.index]);
+	m_pState->CheckKeyboard();
+	m_pState->ReturnScreens();
 }
 
 
@@ -609,32 +824,31 @@ std::vector<ElementInfo> UiSystem::Elements(std::string_view document) const
 ElementInfo UiSystem::Press(std::string_view document, std::string_view element)
 {
 	Rml::ElementDocument &shown = Shown(m_pState->documents, document);
-	if (shown.GetContext() != m_pState->frame.pContext)
+	Detail::Surface &surface = m_pState->SurfaceOf(shown.GetContext());
+	const std::vector<Detail::Surface *> reached = m_pState->OverFrame();
+	if (std::ranges::find(reached, &surface) == reached.end())
 		throw std::invalid_argument{
 		    std::format("'{}' is on a screen in the world, which no mouse reaches", document)};
+	const Detail::Acting acting{*m_pState, surface};
+	const Detail::ByPlayer byPlayer{*m_pState};
 	return Detail::PressElement(shown, element);
 }
 
 
 void UiSystem::SetSize(int width, int height, float pixelsPerDp)
 {
-	m_pState->frame.pContext->SetDimensions({width, height});
-	m_pState->frame.pContext->SetDensityIndependentPixelRatio(pixelsPerDp);
+	for (const Detail::Surface *pSurface : m_pState->OverFrame())
+	{
+		const Detail::Acting acting{*m_pState, *pSurface};
+		pSurface->pContext->SetDimensions({width, height});
+		pSurface->pContext->SetDensityIndependentPixelRatio(pixelsPerDp);
+	}
 }
 
 
 Rml::Context &UiSystem::Context()
 {
 	return *m_pState->frame.pContext;
-}
-
-
-bool UiSystem::WantsMouse() const
-{
-	const Rml::Element *pHover = m_pState->frame.pContext->GetHoverElement();
-
-	// The context's root is hovered when no document is under the mouse.
-	return pHover != nullptr && pHover != m_pState->frame.pContext->GetRootElement();
 }
 
 
@@ -646,7 +860,9 @@ void UiSystem::SetClipboard(Clipboard clipboard)
 
 bool UiSystem::WantsKeyboard() const
 {
-	const Rml::Element *pFocus = m_pState->frame.pContext->GetFocusElement();
+	const Detail::Surface &surface =
+	    m_pState->pKeyboard != nullptr ? *m_pState->pKeyboard : m_pState->frame;
+	const Rml::Element *pFocus = surface.pContext->GetFocusElement();
 	if (pFocus == nullptr)
 		return false;
 	const Rml::String &tag = pFocus->GetTagName();
@@ -676,9 +892,18 @@ void UiSystem::Update(double presentationSeconds)
 {
 	m_pState->system.SetTime(presentationSeconds);
 
-	m_pState->frame.render.TakeArrived();
-	ReadOutdated(*m_pState, m_pState->frame);
-	LayOut(m_pState->frame);
+	// From the back to the front, into the one overlay.
+	m_pState->frame.overlay.Clear();
+	for (const std::unique_ptr<Detail::Mod> &pMod : m_pState->mods)
+		pMod->reach.StartCounting();
+	for (Detail::Surface *pSurface : std::ranges::reverse_view(m_pState->OverFrame()))
+	{
+		pSurface->render.TakeArrived();
+		ReadOutdated(*m_pState, *pSurface);
+		const Detail::Acting acting{*m_pState, *pSurface};
+		pSurface->pContext->Update();
+		pSurface->pContext->Render();
+	}
 
 	const std::uint64_t keys = m_pState->keys.Revision();
 	for (const std::unique_ptr<Detail::Surface> &pSurface : m_pState->screens)
@@ -695,11 +920,16 @@ void UiSystem::Update(double presentationSeconds)
 		screen.dirty = false;
 		screen.keys = keys;
 		const Render::OverlayDrawList before = screen.overlay.DrawList();
-		LayOut(screen);
+		LayOut(*m_pState, screen);
 		screen.updateBy = presentationSeconds + screen.pContext->GetNextUpdateDelay();
 		if (screen.overlay.DrawList() != before)
 			++screen.revision;
 	}
+
+	for (const std::unique_ptr<Detail::Mod> &pMod : m_pState->mods)
+		CloseOverfull(*m_pState, *pMod);
+	m_pState->CheckKeyboard();
+	m_pState->ReturnScreens();
 }
 
 
@@ -733,6 +963,8 @@ bool UiSystem::Click(DocumentHandle document, std::string_view id)
 	if (!pElement)
 		return false;
 	m_pState->MarkDirty(*pDocument);
+	const Detail::Acting acting{*m_pState, m_pState->SurfaceOf(pDocument->GetContext())};
+	const Detail::ByPlayer byPlayer{*m_pState};
 	pElement->Click();
 	return true;
 }

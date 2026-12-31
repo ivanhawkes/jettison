@@ -15,9 +15,12 @@
 #include <jettison/render/Overlay.h>
 #include <jettison/ui/DataModel.h>
 #include <jettison/ui/UiSystem.h>
+#include <jettison/ui/ValueModel.h>
 
 #include "KeyElement.h"
+#include "Reach.h"
 #include "RmlInterfaces.h"
+#include "ValueModelState.h"
 
 namespace Rml
 {
@@ -94,12 +97,38 @@ struct Surface
 	{
 	}
 
+	// A mod's over the frame, which draws into the frame's overlay.
+	Surface(
+	    Render::Overlay &over, const Vfs::FileSystem &files, Resource::ResourceManager *pResources,
+	    Reach &mod)
+	    : render{over, files, pResources}
+	{
+		SetReach(&mod);
+	}
+
+	void SetReach(Reach *pMod)
+	{
+		pReach = pMod;
+		render.SetReach(pMod);
+	}
+
+	// RegisterTransforms, once for the context.
+	void NeedTransforms(Rml::DataModelConstructor &constructor, const StringTable &strings)
+	{
+		if (!std::exchange(transforms, true))
+			RegisterTransforms(constructor, strings);
+	}
+
 	Render::Overlay overlay;
 	RenderInterface render;
 
 	// Null for a slot with no screen.
 	Rml::Context *pContext{nullptr};
 	std::map<std::string, std::unique_ptr<DataModel>, std::less<>> models;
+	bool transforms{false};
+
+	// The mod whose documents it has, over the frame or on a screen given to it; null for the game's.
+	Reach *pReach{nullptr};
 
 	// A screen's alone, since the frame's UI is laid out every frame: whether something it shows may
 	// have changed since it was last laid out, what the inputs' names were then (KeyNames::Revision),
@@ -109,6 +138,20 @@ struct Surface
 	std::uint64_t keys{0};
 	double updateBy{0.0};
 	std::uint64_t revision{0};
+};
+
+// A mod with screens: its context over the frame, and its values, which it keeps as long as the UI.
+struct Mod
+{
+	Mod(const Vfs::FileSystem &files, ModFiles mod, Render::Overlay &over,
+	    Resource::ResourceManager *pResources)
+	    : reach{files, std::move(mod)}, surface{over, files, pResources, reach}
+	{
+	}
+
+	Reach reach;
+	Surface surface;
+	std::map<std::string, std::unique_ptr<ValueModel>, std::less<>> values;
 };
 
 struct DocumentSlot
@@ -144,7 +187,20 @@ class UiState
 
 	// By the screens' handles, each at an address its models and RmlUi keep.
 	std::vector<std::unique_ptr<Surface>> screens;
+
+	// The mods with screens, by their handles, and as they are drawn, the front one last.
+	std::vector<std::unique_ptr<Mod>> mods;
+	std::vector<Mod *> order;
 	std::vector<DocumentSlot> documents;
+
+	// The surface with a mouse button's press, until its release, and the one with the keyboard: null
+	// for none, and for the frame's.
+	Surface *pPressed{nullptr};
+	Surface *pKeyboard{nullptr};
+	std::uint64_t keyboardPasses{0};
+
+	// RmlUi is handling a button or a key of the player's, or a program's press for them.
+	bool byPlayer{false};
 	std::string theme;
 	bool debuggerShown{false};
 	bool debuggerMade{false};
@@ -159,6 +215,75 @@ class UiState
 
 	void MarkDirty(Rml::ElementDocument &document);
 
+	// What the context's documents are laid out on.
+	Surface &SurfaceOf(const Rml::Context *pContext);
+
+	Mod &Get(ModHandle mod);
+
+	// The surfaces over the frame that have documents, the front one first: the frame's, then the
+	// mods'.
+	std::vector<Surface *> OverFrame();
+
+	void GiveKeyboard(Surface *pSurface);
+
+	// The mod's in front of the others.
+	void BringForward(const Surface &surface);
+
+	// The keyboard back to the frame's where the mod that has it shows nothing more.
+	void CheckKeyboard();
+
+	// A screen the mod no longer has a document on is anyone's again.
+	void ReturnScreens();
+
 	void MarkAllDirty();
+};
+
+// While it lives RmlUi is at work for the surface's documents, so what they open and name is held to
+// their mod's. Every call into a context that may read or make anything has one.
+class Acting
+{
+  public:
+	Acting(UiState &state, const Surface &surface)
+	    : m_state{state}, m_pFiles{state.fileInterface.SetReach(surface.pReach)},
+	      m_pSystem{state.system.SetReach(surface.pReach)}
+	{
+	}
+
+	~Acting()
+	{
+		m_state.fileInterface.SetReach(m_pFiles);
+		m_state.system.SetReach(m_pSystem);
+	}
+
+	Acting(const Acting &) = delete;
+
+	Acting &operator=(const Acting &) = delete;
+
+  private:
+	UiState &m_state;
+	const Reach *m_pFiles;
+	Reach *m_pSystem;
+};
+
+// While it lives, what RmlUi handles is the player's doing.
+class ByPlayer
+{
+  public:
+	explicit ByPlayer(UiState &state) : m_state{state}, m_before{std::exchange(state.byPlayer, true)}
+	{
+	}
+
+	~ByPlayer()
+	{
+		m_state.byPlayer = m_before;
+	}
+
+	ByPlayer(const ByPlayer &) = delete;
+
+	ByPlayer &operator=(const ByPlayer &) = delete;
+
+  private:
+	UiState &m_state;
+	bool m_before;
 };
 } // namespace Jettison::Ui::Detail

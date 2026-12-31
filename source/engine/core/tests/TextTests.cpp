@@ -94,6 +94,15 @@ TEST_CASE("JsonQuote: quotes and backslashes escaped, control bytes by number, U
 }
 
 
+TEST_CASE("IsUtf8: whole sequences alone")
+{
+	for (const char *text : {"", "bid", "Grüße", "日本", "\xF0\x9F\x9A\x80"})
+		CHECK(IsUtf8(text));
+	for (const char *text : {"\xC3", "\xC3(", "a\x80", "\xE6\x97", "\xFF"})
+		CHECK_FALSE(IsUtf8(text));
+}
+
+
 TEST_CASE("Utf8SequenceLength: from the lead byte, 0 for a byte no sequence starts with")
 {
 	CHECK(Utf8SequenceLength('a') == 1);

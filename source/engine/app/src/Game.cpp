@@ -96,6 +96,12 @@ bool Game::Hears(const Sim::SimEvent & /*event*/) const
 }
 
 
+bool Game::AskedByPlayer(const Sim::SimEvent & /*event*/) const
+{
+	return false;
+}
+
+
 std::optional<Input::PlayerDevice> Game::Feels(const Cues::Cue & /*cue*/) const
 {
 	return Input::PlayerDevice::All;

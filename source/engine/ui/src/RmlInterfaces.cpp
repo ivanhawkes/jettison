@@ -30,6 +30,7 @@
 
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/render/Texture.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/vfs/FileSystem.h>
@@ -57,8 +58,13 @@ constexpr std::size_t kMaxDocumentBytes = Core::kMebibyte;
 // ten deep, at most 8 (2026-11-28).
 constexpr std::size_t kMaxDocumentDepth = 256;
 
-// A line between the texts, so a patch is not glued to a last line the file left unterminated.
-constexpr std::byte kStylesheetSeparator{'\n'};
+// Makes markup of a value as a document runs, and where RmlUi keeps the markup a data-for repeats.
+constexpr const char *kMarkupAttribute = "data-rml";
+constexpr const char *kRepeatedAttribute = "rmlui-inner-rml";
+
+// RmlUi's templates are one table by name for every context, so one of a mod's would take the place of
+// the game's of that name, in the game's documents.
+constexpr std::string_view kTemplateTag = "template";
 
 // An attribute RmlUi reads as a data binding's expression (data-if, data-attr-id), never as text.
 constexpr std::string_view kDataAttributePrefix = "data-";
@@ -83,14 +89,10 @@ std::optional<std::vector<std::byte>> ReadStylesheet(
 	std::optional<Vfs::PatchedFile> found = files.ReadPatched(path);
 	if (!found)
 		return std::nullopt;
-	std::vector<std::byte> text;
+	std::vector<std::vector<std::byte>> texts;
 	for (Vfs::PatchedLayer &layer : found->layers)
-	{
-		if (!text.empty())
-			text.push_back(kStylesheetSeparator);
-		text.insert(text.end(), layer.bytes.begin(), layer.bytes.end());
-	}
-	return text;
+		texts.push_back(std::move(layer.bytes));
+	return JoinStylesheets(texts);
 }
 
 
@@ -178,6 +180,24 @@ bool CheckDocument(std::span<const std::byte> bytes, const std::string &path)
 	Core::Log(Core::Severity::Error, kUi, "'{}' is refused: {}", path, problem);
 	return false;
 }
+
+
+// Whether the text has a template's tag as RmlUi would find it (XMLParseTools::FindTag): the word in
+// any case, with spaces or a slash between it and the bracket.
+bool HoldsTemplate(std::string_view text)
+{
+	const std::string lower = Core::ToLowerAscii(text);
+	for (std::size_t at = lower.find(kTemplateTag); at != std::string::npos;
+	     at = lower.find(kTemplateTag, at + 1))
+	{
+		const std::size_t before =
+		    at == 0 ? std::string::npos : lower.find_last_not_of(" \t\r\n/", at - 1);
+		if (before != std::string::npos && lower[before] == '<')
+			return true;
+	}
+	return false;
+}
+
 
 // The Filter Effects spec's luminance weights (its saturate and hue-rotate), Rec. 709's rounded,
 // which its grayscale also uses unrounded: one set serves all three here.
@@ -271,10 +291,70 @@ Rml::FileHandle FileInterface::Open(const Rml::String &path)
 }
 
 
+const Reach *FileInterface::SetReach(const Reach *pReach)
+{
+	if (pReach != nullptr)
+		m_reaches.insert(pReach);
+	return std::exchange(m_pReach, pReach);
+}
+
+
+std::optional<Vfs::FileInfo> FileInterface::Stamp(const std::string &path) const
+{
+	for (const Reach *pReach : m_reaches)
+		if (const std::optional<std::string_view> own = pReach->PathOf(path))
+		{
+			try
+			{
+				return pReach->Find(*own);
+			}
+			catch (const std::exception &)
+			{
+				// As Vfs::FileSystem::Stamp: a path that cannot be looked up is a change, and the read
+				// that follows says why.
+				return std::nullopt;
+			}
+		}
+	return m_files.Stamp(path);
+}
+
+
+std::optional<std::vector<std::byte>> FileInterface::ContentsOf(
+    const Reach &reach, const std::string &key)
+{
+	const auto refuse = [&](std::string_view why)
+	{
+		Core::Log(
+		    Core::Severity::Error, kUi, "'{}' is refused to the mod '{}': {}", key, reach.Name(), why);
+		return std::nullopt;
+	};
+	const std::optional<std::string_view> path = reach.PathOf(key);
+	if (!path)
+		return refuse("it is not one of its files");
+	const bool sheet = path->ends_with(kStylesheetExtension);
+	if (!sheet && !path->ends_with(kDocumentExtension))
+		return refuse("a mod's document reads documents and stylesheets alone");
+	Note(key);
+	if (sheet)
+		Note(reach.Key(Vfs::FileSystem::PatchPath(*path)));
+	auto bytes = sheet ? reach.ReadStylesheet(*path) : reach.Read(*path);
+	if (!bytes || !CheckDocument(*bytes, key))
+		return std::nullopt;
+	if (!Core::IsUtf8(Core::AsText(*bytes)))
+		return refuse("it is not UTF-8");
+	if (HoldsTemplate(Core::AsText(*bytes)))
+		return refuse("it has a template, and every document shares those by name");
+	return bytes;
+}
+
+
 std::optional<std::vector<std::byte>> FileInterface::Contents(const std::string &path)
 {
 	try
 	{
+		if (m_pReach != nullptr)
+			return ContentsOf(*m_pReach, path);
+
 		// RmlUi asks for a path a document wrote, which may not be one the VFS accepts; that is a file
 		// it does not have, not a reason to stop.
 		if (!Vfs::FileSystem::IsValidPath(path))
@@ -302,7 +382,7 @@ std::vector<std::string> FileInterface::TakeChanged()
 	std::vector<std::string> changed;
 	for (auto &[path, info] : m_opened)
 	{
-		std::optional<Vfs::FileInfo> now = m_files.Stamp(path);
+		std::optional<Vfs::FileInfo> now = Stamp(path);
 		if (now == info)
 			continue;
 		info = now;
@@ -314,7 +394,7 @@ std::vector<std::string> FileInterface::TakeChanged()
 
 void FileInterface::Note(const std::string &path)
 {
-	m_opened.insert_or_assign(path, m_files.Stamp(path));
+	m_opened.insert_or_assign(path, Stamp(path));
 }
 
 
@@ -426,8 +506,32 @@ int SystemInterface::TranslateString(Rml::String &translated, const Rml::String 
 }
 
 
+void SystemInterface::JoinPath(
+    Rml::String &joined, const Rml::String &document, const Rml::String &path)
+{
+	if (m_pReach != nullptr)
+		joined = m_pReach->Join(document, path);
+	else
+		Rml::SystemInterface::JoinPath(joined, document, path);
+}
+
+
 void AttributeTranslator::OnElementCreate(Rml::Element *element)
 {
+	if (Reach *pReach = m_system.ActiveReach())
+	{
+		pReach->CountElement();
+		if (element->HasAttribute(kMarkupAttribute))
+		{
+			element->RemoveAttribute(kMarkupAttribute);
+			Core::Log(
+			    Core::Severity::Error, kUi, "{} is refused to the mod '{}': text is shown as it is",
+			    kMarkupAttribute, pReach->Name());
+		}
+		if (DocumentDepth(element->GetAttribute<Rml::String>(kRepeatedAttribute, {})) >
+		    kMaxDocumentDepth)
+			element->SetAttribute(kRepeatedAttribute, Rml::String{});
+	}
 	Rml::ElementAttributes translated;
 	for (const auto &[name, value] : element->GetAttributes())
 	{
@@ -556,9 +660,21 @@ Rml::Vector2i SizeOf(const Vfs::FileSystem &files, const std::string &source)
 } // namespace
 
 
+Rml::TextureHandle RenderInterface::LoadNow(
+    Rml::Vector2i &dimensions, const std::optional<std::vector<std::byte>> &bytes,
+    const std::string &source)
+{
+	if (!bytes)
+		throw std::runtime_error("there is no such file");
+	Render::OverlayTexture texture = DecodeForOverlay(*bytes, source);
+	dimensions = {static_cast<int>(texture.width), static_cast<int>(texture.height)};
+	return Add(std::move(texture));
+}
+
+
 Rml::TextureHandle RenderInterface::LoadTexture(Rml::Vector2i &dimensions, const Rml::String &source)
 {
-	if (source.starts_with(kScreenSource))
+	if (m_pReach == nullptr && source.starts_with(kScreenSource))
 	{
 		const std::string name = source.substr(kScreenSource.size());
 		const NamedScreen &named = m_screens[name];
@@ -572,22 +688,30 @@ Rml::TextureHandle RenderInterface::LoadTexture(Rml::Vector2i &dimensions, const
 	}
 	try
 	{
-		if (!Vfs::FileSystem::IsValidPath(source))
+		std::string path = source;
+		if (m_pReach != nullptr)
+		{
+			const std::optional<std::string_view> own = m_pReach->PathOf(source);
+			if (!own)
+				throw std::runtime_error(
+				    std::format("it is not one of the files of the mod '{}'", m_pReach->Name()));
+			path = *own;
+
+			// The resource manager reads what is topmost of all the mounts, which may be another's.
+			const std::optional<Vfs::FileInfo> found = m_pReach->Find(path);
+			const std::optional<Vfs::FileInfo> topmost = m_files.Find(path);
+			if (!found || !topmost || found->mount != topmost->mount)
+				return LoadNow(dimensions, m_pReach->Read(path), source);
+		}
+		if (!Vfs::FileSystem::IsValidPath(path))
 			throw std::runtime_error("it is not a path in the asset tree");
 		if (!m_pResources)
-		{
-			const auto bytes = m_files.Read(source);
-			if (!bytes)
-				throw std::runtime_error("there is no such file");
-			Render::OverlayTexture texture = DecodeForOverlay(*bytes, source);
-			dimensions = {static_cast<int>(texture.width), static_cast<int>(texture.height)};
-			return Add(std::move(texture));
-		}
+			return LoadNow(dimensions, m_files.Read(path), source);
 
-		dimensions = SizeOf(m_files, source);
+		dimensions = SizeOf(m_files, path);
 		const Rml::TextureHandle texture = m_nextTexture++;
 		m_textures.emplace(texture, Render::kNoOverlayTexture);
-		m_images.emplace(texture, ImageLoad{{*m_pResources, source}, source, dimensions});
+		m_images.emplace(texture, ImageLoad{{*m_pResources, path}, source, dimensions});
 		return texture;
 	}
 	catch (const std::exception &error)

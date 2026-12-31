@@ -56,6 +56,7 @@
 #include "DisplayControl.h"
 #include "FramePacer.h"
 #include "GlfwInput.h"
+#include "ModScreens.h"
 #include "PadMotors.h"
 #include "Recorder.h"
 #include "Saves.h"
@@ -403,6 +404,16 @@ class Application final : private Shell
 	// the keyboard.
 	void FeedGameUi();
 
+	// What is held as the keyboard passed to a mod's window or back is let go for both, once for each
+	// pass (Ui::UiSystem::KeyboardPasses).
+	void NoteKeyboardPass();
+
+	void ModScreensCommand(Console::Console &console, std::span<const std::string> arguments);
+
+	// A gamepad's presses to the mod's window that has the keyboard, and the two actions over any: the
+	// keyboard taken and given back, and the window closed.
+	void PollModWindows();
+
 	// The saved-games screen, its list read again from the user mount as it is shown.
 	void ShowSaves(bool shown);
 
@@ -424,9 +435,9 @@ class Application final : private Shell
 
 	void ReportBenchmark() const;
 
-	// Pushes and pops the game's and the console's input contexts to match the game's
-	// (SetGameContext) and whether the console is open: the console's over the game's, over the
-	// shell's.
+	// Pushes and pops the input contexts to match the game's (SetGameContext), whether a mod's window
+	// has the keyboard and whether the console is open: the console's over the windows', over the
+	// game's, over the shell's.
 	void SyncContexts();
 
 	void PlaySequence(std::string_view name, double from) override;
@@ -572,6 +583,8 @@ class Application final : private Shell
 	void SetGameContext(std::string_view context) override;
 
 	void HoldMouse(bool held) override;
+
+	void GiveModsPlace(std::string_view name, Scene::ScreenHandle screen) override;
 
 	Sim::Controller Player() const override;
 
@@ -838,9 +851,11 @@ class Application final : private Shell
 	std::optional<PadMotors> m_padMotors;
 
 	// The keys down the game UI is not given (GivenToUi).
-	std::set<int> m_withheldKeys;
+	UiKeys m_uiKeys;
+	std::uint64_t m_keyboardPasses{0};
 	SceneMouse m_sceneMouse;
 	bool m_consoleContext{false};
+	bool m_windowsContext{false};
 
 	// The game's context, and the one pushed.
 	std::string m_gameContext;
@@ -889,6 +904,9 @@ class Application final : private Shell
 	// The game UI: RmlUi, drawing into the overlay the renderer draws over the scene. Made after the
 	// window, so its size is the frame's, and released before the renderer.
 	std::unique_ptr<Ui::UiSystem> m_pUi;
+
+	// The mods' screens on it, which join it to the session's scripts; before both on the way down.
+	std::unique_ptr<ModScreens> m_pModScreens;
 
 	// The game's sound, which the events of the player's own vehicle play through. Released before the
 	// UI; it holds nothing of the renderer's.

@@ -33,6 +33,8 @@ struct Snapshot;
 
 namespace Jettison::Script
 {
+class Screens;
+
 // The Wasm host for mod behaviour (docs/scripts.md): scripts as definitions, each a
 // module read through the VFS from whichever mount has it, run by WAMR's interpreter under a fuel
 // limit and a time limit, and given only what its definition grants. It calls a script from two
@@ -66,6 +68,14 @@ struct HostLimits
 	// keys, so no mod grows every save. A key is 1 to kMaxKeyBytes bytes.
 	std::uint32_t storeBytes{64 * 1024};
 	std::uint32_t storeKeys{256};
+
+	// What each script may show (Screens): documents open at once, values and lists' columns by name,
+	// rows in a list, and the bytes of all its text together. More than a window for a guild's bids
+	// takes, and little enough that laying it out costs a frame nothing to speak of.
+	std::uint32_t documents{4};
+	std::uint32_t values{64};
+	std::uint32_t rows{256};
+	std::uint32_t textBytes{64 * 1024};
 
 	// A call's wall time. Fuel bounds what a script does; this bounds what fuel cannot see (a
 	// machine stalled, a definition with fuel enough for seconds), well past what the most fuel
@@ -164,6 +174,33 @@ class ScriptHost
 	// may not read: its answer is the option's inputs' alone.
 	void ReadFrom(const Sim::Snapshot &snapshot);
 
+	// What scripts granted "ui" show their screens on, which outlives the host or is taken back with
+	// null. Each hears ScreenReady at the next TellReady. Without one, as on a server, an open says no
+	// and what is set goes nowhere, so a script goes on.
+	void ShowOn(Screens *pScreens);
+
+	// ScreenReady, once, to each script granted "ui" that has not heard it since its instance was made:
+	// what shows the screens calls it once a frame. Nothing while there is nothing to show them on.
+	void TellReady();
+
+	// Gives an event to that script alone, if it has a handler for its type; nothing for a script not
+	// loaded. What it sends is from whom the game's Sender says for the event, as in Dispatch.
+	void Tell(std::string_view script, entt::meta_any event);
+
+	const HostLimits &Limits() const
+	{
+		return m_limits;
+	}
+
+	// The name of one of the mounts the scripts are read from.
+	std::string_view MountOf(std::size_t mount) const;
+
+	// What ShowOn gave, null for none.
+	Screens *ShownOn() const
+	{
+		return m_pScreens;
+	}
+
 	// Loads a script under its name: its definition checked against the host's limits, its module
 	// read and parsed, every import checked against what it is granted, every handler's and input's
 	// export against its signature, and an instance made. Throws ScriptError naming the script and
@@ -242,6 +279,7 @@ class ScriptHost
 	Sim::SimWorld *m_pWorld{nullptr};
 	Sender m_sender;
 	const Sim::Snapshot *m_pSnapshot{nullptr};
+	Screens *m_pScreens{nullptr};
 
 	// The sender the call running now sends as.
 	std::optional<Sim::Controller> m_calling;

@@ -7,6 +7,7 @@
 #include <jettison/platform/Cores.h>
 #include <jettison/platform/Crash.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/script/Screens.h>
 #include <jettison/serialise/Binary.h>
 #include <jettison/sim/CommandQueue.h>
 #include <jettison/sim/DefinitionRegistry.h>
@@ -196,6 +197,33 @@ std::int32_t LoadNative(
     wasm_exec_env_t environment, const char *pKey, std::uint32_t keySize, std::byte *pBuffer,
     std::uint32_t capacity);
 
+
+std::int32_t ScreenOpenNative(
+    wasm_exec_env_t environment, const char *pDocument, std::uint32_t documentSize, const char *pPlace,
+    std::uint32_t placeSize);
+
+
+void ScreenCloseNative(wasm_exec_env_t environment, const char *pDocument, std::uint32_t documentSize);
+
+
+void ScreenTextNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t nameSize, std::uint32_t row,
+    const char *pText, std::uint32_t textSize);
+
+
+void ScreenNumberNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t nameSize, std::uint32_t row,
+    double number);
+
+
+void ScreenFlagNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t nameSize, std::uint32_t row,
+    std::int32_t flag);
+
+
+void ScreenRowsNative(
+    wasm_exec_env_t environment, const char *pList, std::uint32_t listSize, std::uint32_t count);
+
 // The process's runtime, started by the first host and destroyed with the last. WAMR's natives are
 // the process's too, registered by name under the module "jettison": the fixed ones as the runtime
 // starts, and a send for each command as the first script granted it loads, its attachment the
@@ -285,6 +313,12 @@ class Runtime
 	          {kInputImport, reinterpret_cast<void *>(&InputNative), "(*~)F", nullptr},
 	          {kStoreImport, reinterpret_cast<void *>(&StoreNative), "(*~*~)", nullptr},
 	          {kLoadImport, reinterpret_cast<void *>(&LoadNative), "(*~*~)i", nullptr},
+	          {kScreenOpenImport, reinterpret_cast<void *>(&ScreenOpenNative), "(*~*~)i", nullptr},
+	          {kScreenCloseImport, reinterpret_cast<void *>(&ScreenCloseNative), "(*~)", nullptr},
+	          {kScreenTextImport, reinterpret_cast<void *>(&ScreenTextNative), "(*~i*~)", nullptr},
+	          {kScreenNumberImport, reinterpret_cast<void *>(&ScreenNumberNative), "(*~iF)", nullptr},
+	          {kScreenFlagImport, reinterpret_cast<void *>(&ScreenFlagNative), "(*~ii)", nullptr},
+	          {kScreenRowsImport, reinterpret_cast<void *>(&ScreenRowsNative), "(*~i)", nullptr},
 	      }}
 	{
 	}
@@ -292,7 +326,7 @@ class Runtime
 	int m_users{0};
 
 	// WAMR keeps these pointers: the arrays live as long as the process.
-	std::array<NativeSymbol, 4> m_fixed;
+	std::array<NativeSymbol, 10> m_fixed;
 	std::map<std::string_view, std::unique_ptr<Typed>, std::less<>> m_typed;
 };
 
@@ -510,6 +544,22 @@ struct ScriptHost::Impl
 	std::uint32_t Read(const entt::meta_type &type, entt::entity entity, wasm_exec_env_t environment);
 
 
+	void Remove(decltype(scripts)::iterator script);
+
+
+	// Gives the event to the script's handlers of its type. The game is asked who it is from before the
+	// first handler called, by whichever script's, and asked says it has been.
+	void Give(Script &script, const Sim::SimEvent &event, bool &asked);
+
+
+	// The handlers' instance made again from the module, or the script stopped where it cannot be.
+	void Remake(Script &script);
+
+
+	// What the script shows closed and forgotten, as its instance is lost.
+	void LoseScreens(const Script &script);
+
+
 	~Impl()
 	{
 		answers.clear();
@@ -565,6 +615,12 @@ struct ScriptHost::Script
 	// What a host function refused, in full; WAMR keeps 128 bytes of a trap's message.
 	std::string refusal;
 	ScriptStatus status;
+
+	// Granted "ui"; whether it has heard ScreenReady since its instance was made, and whether it has
+	// been told that there is nothing to show a screen on.
+	bool shows{false};
+	bool ready{false};
+	bool toldNone{false};
 
 
 	Script() = default;
@@ -807,12 +863,123 @@ std::uint32_t ReadNative(wasm_exec_env_t environment, std::uint32_t entity)
 		return 0;
 	}
 }
+
+
+// Whether every text a script passed to a ui import is UTF-8, which RmlUi takes for granted.
+template <typename... Texts> bool AllUtf8(Texts... texts)
+{
+	return (Core::IsUtf8(texts) && ...);
+}
+
+
+// Calls act with what shows the host's screens and the script that asks, and gives what it answers, or
+// none where there is nothing to show them on, which the script is told once and goes on. What act
+// throws is the call's trap, as nothing may unwind through the interpreter's frames.
+template <typename Act>
+void OnScreens(wasm_exec_env_t environment, std::string_view import, bool utf8, Act &&act)
+{
+	HostScript *pScript = CallingScript(environment);
+	if (pScript == nullptr)
+		return;
+	if (pScript->pGame != nullptr)
+		return Refuse(environment, *pScript, std::format("{} while answering an input", import));
+	if (!utf8)
+		return Refuse(environment, *pScript, std::format("{}: a text that is not UTF-8", import));
+	Screens *pScreens = pScript->pHost->host.ShownOn();
+	if (pScreens == nullptr)
+	{
+		if (!std::exchange(pScript->toldNone, true))
+			Core::Log(
+			    Core::Severity::Info, kScript,
+			    "Script '{}' asks for a screen, and there is none here, as on a server", pScript->name);
+		return;
+	}
+	try
+	{
+		std::forward<Act>(act)(
+		    *pScreens,
+		    ScreenOwner{pScript->name, pScript->pHost->host.MountOf(pScript->moduleInfo->mount)});
+	}
+	catch (const std::exception &error)
+	{
+		Refuse(environment, *pScript, std::format("{}: {}", import, error.what()));
+	}
+}
+
+
+std::int32_t ScreenOpenNative(
+    wasm_exec_env_t environment, const char *pDocument, std::uint32_t documentSize, const char *pPlace,
+    std::uint32_t placeSize)
+{
+	const std::string_view document = Text(pDocument, documentSize);
+	const std::string_view place = Text(pPlace, placeSize);
+	bool opened = false;
+	OnScreens(
+	    environment, kScreenOpenImport, AllUtf8(document, place),
+	    [&](Screens &screens, const ScreenOwner &owner)
+	    { opened = screens.Open(owner, document, place); });
+	return opened ? 1 : 0;
+}
+
+
+void ScreenCloseNative(wasm_exec_env_t environment, const char *pDocument, std::uint32_t documentSize)
+{
+	const std::string_view document = Text(pDocument, documentSize);
+	OnScreens(
+	    environment, kScreenCloseImport, AllUtf8(document),
+	    [&](Screens &screens, const ScreenOwner &owner) { screens.Close(owner, document); });
+}
+
+
+void ScreenTextNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t nameSize, std::uint32_t row,
+    const char *pText, std::uint32_t textSize)
+{
+	const std::string_view name = Text(pName, nameSize);
+	const std::string_view text = Text(pText, textSize);
+	OnScreens(
+	    environment, kScreenTextImport, AllUtf8(name, text),
+	    [&](Screens &screens, const ScreenOwner &owner) { screens.SetText(owner, name, row, text); });
+}
+
+
+void ScreenNumberNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t nameSize, std::uint32_t row,
+    double number)
+{
+	const std::string_view name = Text(pName, nameSize);
+	OnScreens(
+	    environment, kScreenNumberImport, AllUtf8(name), [&](Screens &screens, const ScreenOwner &owner)
+	    { screens.SetNumber(owner, name, row, number); });
+}
+
+
+void ScreenFlagNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t nameSize, std::uint32_t row,
+    std::int32_t flag)
+{
+	const std::string_view name = Text(pName, nameSize);
+	OnScreens(
+	    environment, kScreenFlagImport, AllUtf8(name), [&](Screens &screens, const ScreenOwner &owner)
+	    { screens.SetFlag(owner, name, row, flag != 0); });
+}
+
+
+void ScreenRowsNative(
+    wasm_exec_env_t environment, const char *pList, std::uint32_t listSize, std::uint32_t count)
+{
+	const std::string_view list = Text(pList, listSize);
+	OnScreens(
+	    environment, kScreenRowsImport, AllUtf8(list),
+	    [&](Screens &screens, const ScreenOwner &owner) { screens.SetRows(owner, list, count); });
+}
 } // namespace
 
 
 ScriptHost::ScriptHost(const Vfs::FileSystem &fileSystem, HostLimits limits)
     : m_fileSystem{fileSystem}, m_limits{limits}, m_pImpl{std::make_unique<Impl>(*this)}
 {
+	RegisterTypes();
 }
 
 
@@ -1085,6 +1252,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	// command it is granted.
 	std::set<std::string, std::less<>> allowed;
 	std::vector<const TypeLayout *> used;
+	bool shows = false;
 	for (const std::string &capability : definition.capabilities)
 	{
 		if (capability == kLogCapability)
@@ -1096,6 +1264,15 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 		{
 			allowed.emplace(kStoreImport);
 			allowed.emplace(kLoadImport);
+			continue;
+		}
+		if (capability == kScreenCapability)
+		{
+			shows = true;
+			for (const char *pImport :
+			     {kScreenOpenImport, kScreenCloseImport, kScreenTextImport, kScreenNumberImport,
+			      kScreenFlagImport, kScreenRowsImport})
+				allowed.emplace(pImport);
 			continue;
 		}
 		if (capability.starts_with(kReadPrefix))
@@ -1114,7 +1291,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 		if (!capability.starts_with(kSendPrefix))
 			throw fail(
 			    std::format(
-			        "'{}' is not a capability: log, store, send:<command> or read:<component>",
+			        "'{}' is not a capability: log, store, ui, send:<command> or read:<component>",
 			        capability));
 		const entt::meta_type type =
 		    Reflect::Resolve(std::string_view{capability}.substr(kSendPrefix.size()));
@@ -1134,6 +1311,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	pScript->name = std::string{name};
 	pScript->definition = definition;
 	pScript->status.name = pScript->name;
+	pScript->shows = shows;
 
 	for (const EventHandler &handler : definition.events)
 	{
@@ -1162,7 +1340,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	}
 	pScript->moduleInfo = m_fileSystem.Find(definition.module);
 	const std::optional<std::vector<std::byte>> bytes = m_fileSystem.Read(definition.module);
-	if (!bytes)
+	if (!bytes || !pScript->moduleInfo)
 		throw fail(std::format("there is no module at '{}'", definition.module));
 	pScript->bytes.resize(bytes->size());
 	std::ranges::transform(
@@ -1280,7 +1458,15 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	}
 	if (!m_pImpl->pWatchdog)
 		m_pImpl->pWatchdog = std::make_unique<Watchdog>();
-	Unload(name);
+
+	// A script loaded again for the same mod keeps its screens open, and hears ScreenReady again.
+	if (const auto found = m_pImpl->scripts.find(name); found != m_pImpl->scripts.end())
+	{
+		const Script &before = *found->second;
+		if (!pScript->shows || before.moduleInfo->mount != pScript->moduleInfo->mount)
+			m_pImpl->LoseScreens(before);
+		m_pImpl->Remove(found);
+	}
 	Script &loaded = *m_pImpl->scripts.emplace(std::string{name}, std::move(pScript)).first->second;
 	for (const InputFunction &input : loaded.definition.inputs)
 		m_pImpl->answers.emplace(input.input, &loaded);
@@ -1380,72 +1566,120 @@ void ScriptHost::Unload(std::string_view name)
 	const auto found = m_pImpl->scripts.find(name);
 	if (found == m_pImpl->scripts.end())
 		return;
-	const auto ours = [&](const auto &entry) { return entry.second == found->second.get(); };
-	std::erase_if(m_pImpl->answers, ours);
-	m_pImpl->scripts.erase(found);
+	m_pImpl->LoseScreens(*found->second);
+	m_pImpl->Remove(found);
+}
+
+
+void ScriptHost::ShowOn(Screens *pScreens)
+{
+	m_pScreens = pScreens;
+	for (const auto &[name, pScript] : m_pImpl->scripts)
+		pScript->ready = false;
+}
+
+
+std::string_view ScriptHost::MountOf(std::size_t mount) const
+{
+	return m_fileSystem.Mounts()[mount].name;
+}
+
+
+void ScriptHost::TellReady()
+{
+	if (m_pScreens == nullptr)
+		return;
+	for (const auto &[name, pScript] : m_pImpl->scripts)
+		if (pScript->shows && !std::exchange(pScript->ready, true))
+			Tell(name, ScreenReady{});
+}
+
+
+void ScriptHost::Tell(std::string_view script, entt::meta_any event)
+{
+	const auto found = m_pImpl->scripts.find(script);
+	if (found == m_pImpl->scripts.end() || !event)
+		return;
+	bool asked = false;
+	m_pImpl->Give(*found->second, Sim::SimEvent{.event = std::move(event)}, asked);
+}
+
+
+void ScriptHost::Impl::Remove(decltype(scripts)::iterator script)
+{
+	std::erase_if(answers, [&](const auto &entry) { return entry.second == script->second.get(); });
+	scripts.erase(script);
+}
+
+
+void ScriptHost::Impl::LoseScreens(const Script &script)
+{
+	if (script.shows && host.m_pScreens != nullptr)
+		host.m_pScreens->Forget(script.name);
+}
+
+
+void ScriptHost::Impl::Remake(Script &script)
+{
+	try
+	{
+		script.pHandlers = Instantiate(script, script.module);
+	}
+	catch (const ScriptError &error)
+	{
+		script.status.stopped = true;
+		Core::Log(Core::Severity::Error, kScript, "{}; it is not called again this run", error.what());
+	}
 }
 
 
 void ScriptHost::Dispatch(const Sim::SimEvent &event)
 {
-	const entt::meta_type type = event.event.type();
-	if (!type)
+	if (!event.event)
 		return;
-	const entt::id_type id = type.info().hash();
 	bool asked = false;
 	for (const auto &[name, pScript] : m_pImpl->scripts)
+		m_pImpl->Give(*pScript, event, asked);
+}
+
+
+void ScriptHost::Impl::Give(Script &script, const Sim::SimEvent &event, bool &asked)
+{
+	const entt::meta_type type = event.event.type();
+	for (const Script::Handler &handler : script.handlers)
 	{
-		Script &script = *pScript;
-		for (const Script::Handler &handler : script.handlers)
+		if (handler.event != type.info().hash() || script.status.stopped)
+			continue;
+		if (!std::exchange(asked, true))
+			host.m_calling = host.m_sender ? host.m_sender(event) : std::nullopt;
+
+		// A trap made the instance again; the handlers' instance is whatever it is now.
+		Instance &instance = *script.pHandlers;
+		const std::uint32_t size = bindings.SizeOf(*handler.pLayout, ObjectOf(event.event));
+		void *pNative = nullptr;
+		const std::uint64_t offset = wasm_runtime_module_malloc(instance.instance, size, &pNative);
+		if (offset == 0)
 		{
-			if (handler.event != id || script.status.stopped)
-				continue;
-			if (!asked)
-			{
-				m_calling = m_sender ? m_sender(event) : std::nullopt;
-				asked = true;
-			}
-
-			// A trap made the instance again; the handlers' instance is whatever it is now.
-			Instance &instance = *script.pHandlers;
-			const std::uint32_t size =
-			    m_pImpl->bindings.SizeOf(*handler.pLayout, ObjectOf(event.event));
-			void *pNative = nullptr;
-			const std::uint64_t offset = wasm_runtime_module_malloc(instance.instance, size, &pNative);
-			if (offset == 0)
-			{
-				const std::string trap =
-				    std::format("no room in its heap for a {} of {} bytes", type.name(), size);
-				RecordTrap(script, trap, trap);
-				continue;
-			}
-			m_pImpl->bindings.Write(
-			    *handler.pLayout, ObjectOf(event.event), instance.Memory(),
-			    static_cast<std::uint32_t>(offset));
-			std::array<std::uint32_t, 1> cells{static_cast<std::uint32_t>(offset)};
-			if (Run(script, instance, *m_pImpl->pWatchdog, m_limits.time, handler.function, cells, 1))
-			{
-				wasm_runtime_module_free(instance.instance, offset);
-				continue;
-			}
-			if (script.status.stopped)
-				break;
-
-			// A trap leaves the shadow stack where it was and the heap as it was: the handlers start
-			// again from the module, and what they had kept is lost.
-			try
-			{
-				script.pHandlers = Instantiate(script, script.module);
-			}
-			catch (const ScriptError &error)
-			{
-				script.status.stopped = true;
-				Core::Log(
-				    Core::Severity::Error, kScript, "{}; it is not called again this run",
-				    error.what());
-				break;
-			}
+			const std::string trap =
+			    std::format("no room in its heap for a {} of {} bytes", type.name(), size);
+			RecordTrap(script, trap, trap);
+			continue;
 		}
+		bindings.Write(
+		    *handler.pLayout, ObjectOf(event.event), instance.Memory(),
+		    static_cast<std::uint32_t>(offset));
+		std::array<std::uint32_t, 1> cells{static_cast<std::uint32_t>(offset)};
+		if (Run(script, instance, *pWatchdog, host.m_limits.time, handler.function, cells, 1))
+		{
+			wasm_runtime_module_free(instance.instance, offset);
+			continue;
+		}
+
+		// A trap leaves the shadow stack where it was and the heap as it was: the handlers start
+		// again from the module, and what they had kept is lost.
+		LoseScreens(script);
+		if (!script.status.stopped)
+			Remake(script);
 	}
 }
 
@@ -1488,6 +1722,8 @@ double ScriptHost::Input(std::string_view input, const Inputs &game)
 	const bool returned =
 	    Run(script, *pInstance, *m_pImpl->pWatchdog, m_limits.time, answer->function, cells, 0);
 	script.pGame = enclosingGame;
+	if (script.status.stopped)
+		m_pImpl->LoseScreens(script);
 	if (!returned)
 		return 0.0;
 	double value = 0.0;
@@ -1540,8 +1776,9 @@ std::optional<std::vector<std::int32_t>> ScriptHost::Call(
 	        script, instance, *m_pImpl->pWatchdog, m_limits.time, function, cells,
 	        static_cast<std::uint32_t>(arguments.size())))
 	{
+		m_pImpl->LoseScreens(script);
 		if (!script.status.stopped)
-			script.pHandlers = Instantiate(script, script.module);
+			m_pImpl->Remake(script);
 		return std::nullopt;
 	}
 	std::vector<std::int32_t> returned(results);
@@ -1626,16 +1863,9 @@ void ScriptHost::SetStore(ScriptStore store)
 		Script &script = *pScript;
 		if (script.status.stopped)
 			continue;
-		try
-		{
-			script.pHandlers = Instantiate(script, script.module);
-		}
-		catch (const ScriptError &error)
-		{
-			script.status.stopped = true;
-			Core::Log(
-			    Core::Severity::Error, kScript, "{}; it is not called again this run", error.what());
-		}
+		m_pImpl->LoseScreens(script);
+		script.ready = false;
+		m_pImpl->Remake(script);
 	}
 }
 
