@@ -77,15 +77,9 @@ std::optional<CastHit> Under(
 
 
 // The share of its grip a tyre has on what a ray met.
-double GripOn(
-    const entt::registry &registry, const PhysicsWorld &physics, const TyreDefinition &tyre,
-    const CastHit &hit)
+double GripOn(const PhysicsWorld &physics, const TyreDefinition &tyre, const CastHit &hit)
 {
-	const ShapeDefinition *shape = physics.FindShapeDefinition(registry.get<Body>(hit.entity).shape);
-	if (shape == nullptr)
-		return 1.0;
-	const auto found = std::ranges::find(
-	    tyre.surfaces, SurfaceOf(*shape, hit.part, hit.surface), &SurfaceGrip::surface);
+	const auto found = std::ranges::find(tyre.surfaces, physics.SurfaceOf(hit), &SurfaceGrip::surface);
 	return found == tyre.surfaces.end() ? 1.0 : found->grip;
 }
 
@@ -234,7 +228,7 @@ std::optional<WheelContact> MeetGround(
 	contact.load = std::max(push, 0.0) * fixedStep;
 	contact.side = glm::normalize(glm::cross(heading, contact.normal));
 	contact.ahead = glm::cross(contact.normal, contact.side);
-	const double grip = GripOn(registry, physics, tyre, *hit);
+	const double grip = GripOn(physics, tyre, *hit);
 	contact.along = tyre.along * grip;
 	contact.across = tyre.across * grip;
 	return contact;

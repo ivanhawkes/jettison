@@ -2131,6 +2131,15 @@ std::optional<CastHit> PhysicsWorld::CastRay(
 }
 
 
+std::string_view PhysicsWorld::SurfaceOf(const CastHit &hit) const
+{
+	const auto record = m_pImpl->records.find(hit.entity);
+	const ShapeDefinition *shape =
+	    record == m_pImpl->records.end() ? nullptr : FindShapeDefinition(record->second.body.shape);
+	return shape == nullptr ? std::string_view{} : Physics::SurfaceOf(*shape, hit.part, hit.surface);
+}
+
+
 std::optional<CastHit> PhysicsWorld::CastRayOnShape(
     std::string_view shape, const glm::dvec3 &origin, const glm::dvec3 &direction,
     double maxDistance) const

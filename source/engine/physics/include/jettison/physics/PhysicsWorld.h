@@ -511,6 +511,10 @@ class PhysicsWorld final : public Sim::WorldService
 	    std::uint64_t frame, const glm::dvec3 &origin, const glm::dvec3 &direction, double maxDistance,
 	    const CastOptions &options = {}) const;
 
+	// What a cast since the last step met is of (Physics::SurfaceOf), by the body as that step left it:
+	// the entity may have another shape since, or be gone. Empty for a shape that says nothing of it.
+	std::string_view SurfaceOf(const CastHit &hit) const;
+
 	// The first body the shape meets swept from where it starts along the direction, within the
 	// distance: whether a vehicle fits through a gap, or how far it can go before it meets the
 	// platform. A shape that starts overlapping a body meets it at once. Throws std::invalid_argument

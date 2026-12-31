@@ -224,6 +224,29 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Wheels: a tyre grips what the last step left under it, whatever has become of that since")
+{
+	Yard yard;
+	entt::registry &registry = yard.world.Registry();
+	const entt::entity ground = yard.Put("tar", {300.0, -0.5, 0.0}, BodyKind::Static);
+	yard.world.Step();
+	const glm::dvec3 over{300.0, 0.7, 0.0};
+	REQUIRE(yard.Meet(over));
+	CHECK(yard.Meet(over)->along == doctest::Approx(0.9));
+	registry.get<Body>(ground).shape = "ice";
+	CHECK(yard.Meet(over)->along == doctest::Approx(0.9));
+	yard.world.Step();
+	REQUIRE(yard.Meet(over));
+	CHECK(yard.Meet(over)->along == doctest::Approx(0.09));
+
+	registry.destroy(ground);
+	REQUIRE(yard.Meet(over));
+	CHECK(yard.Meet(over)->along == doctest::Approx(0.09));
+	yard.world.Step();
+	CHECK_FALSE(yard.Meet(over));
+}
+
+
 TEST_CASE("Wheels: a tyre's grip is its surface's share, and its best on one it does not name")
 {
 	Yard yard;

@@ -197,7 +197,8 @@ is of a shape written as data or code; a mesh has one name for all its triangles
 
 A height field has a surface a square: `HeightField::surfaces` names them and `squares` has each square's index, a byte, row after row.
 A cast gives the index of the square it met (`CastHit::surface`), and `Physics::SurfaceOf` the name, of the
-square, or the part, or the shape. The [cook](terrain.md#the-paint) writes them.
+square, or the part, or the shape. A cast meets the bodies as the last step left them, so what is of the step asks
+`PhysicsWorld::SurfaceOf` of the hit, by the shape the body had then: the entity may have another since, or be gone. The [cook](terrain.md#the-paint) writes them.
 
 #### Height fields
 
