@@ -164,6 +164,41 @@ TEST_CASE("Navigation: what stands on a mesh shuts it, for ways alone")
 }
 
 
+TEST_CASE("Navigation: no way goes through ground that is shut whole")
+{
+	// Three squares of 10 m in a row along X, joined by their sides.
+	constexpr std::uint16_t kSide = 100;
+	constexpr std::uint16_t kGround = 1000;
+	Ai::NavigationPiece piece;
+	piece.tileCells = kSide;
+	for (std::int32_t square = 0; square < 3; ++square)
+	{
+		Ai::NavigationTile &tile = piece.tiles.emplace_back();
+		tile.column = square;
+		tile.vertices = {0, 0, 0, kSide, 0, 0, kSide, 0, kSide, 0, 0, kSide};
+		tile.sides = {4};
+		tile.surfaces = {0};
+		tile.corners = {0, 1, 2, 3};
+		tile.triangleCounts = {2};
+		tile.triangles = {0, 1, 2, 0, 2, 3};
+		tile.points = {0, 0, 0, kGround, 0, 0, kGround, 0, kGround, 0, 0, kGround};
+	}
+	const NavigationMesh mesh{"three", {}, std::span{&piece, 1}};
+	const glm::dvec3 from{5.0, 0.0, 5.0};
+	const glm::dvec3 to{25.0, 0.0, 5.0};
+	CHECK(WayOf(mesh, from, to).whole);
+
+	// Widened by the walker's radius, over the middle one alone.
+	const std::vector<Blocker> middle{*Ai::BoxBlocker({10.2f, 0.0f, 0.0f}, {19.8f, 2.0f, 10.0f}, {})};
+	const NavigationCuts cuts{mesh, middle};
+	CHECK_FALSE(cuts.Empty());
+	const Way way = WayOf(mesh, from, to, cuts);
+	CHECK_FALSE(way.whole);
+	REQUIRE_FALSE(way.corners.empty());
+	CHECK(way.corners.back().x < 10.1);
+}
+
+
 TEST_CASE("Navigation: a place that is none is refused")
 {
 	const auto pMesh = MeshOf(TwoRooms(1.0f));

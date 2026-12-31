@@ -424,6 +424,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **The first by entity goes first** (2026-12-28, J156; a best guess, open to change). Avoidance alone leaves two people head on in a doorway
   for ever, each waiting. A rule that ranks any two the same way in every machine cannot, and whoever makes way takes
   the rank of the one it is for, so a crowd at a door lets one through at a time. [AI](ai.md#walking)
+- **A walker has arrived only where it was sent** (2026-12-31). One whose destination a crate or a door stands on was once
+  taken to the nearest open ground, up to 6 m off, and said to have arrived, so a game sent it on as if it had been there. Now it
+  waits beside, blocked, and gets there once it can: what else to do is the game's to say. Within the walker's own arrival
+  distance the open ground is as good. [AI](ai.md#walking)
 - **Agents act through commands applied at once** (2026-11-12). A behaviour tree's task sends the
   commands a player would, and `Sim::SimWorld::Apply` applies each as it is sent, through the same
   handler and checks. They are not queued, because the queue is what a session records, and a replay

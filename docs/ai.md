@@ -123,7 +123,10 @@ An entity with `Ai::Walker`, a [character](physics.md#characters) that names its
    off the mesh, by up to 6 m, goes straight back onto it;
 2. **heads for the next corner,** aside from the others by the velocity, of some twenty tried, that keeps it nearest its
    way and longest clear of them. Of two who meet each takes half the turn, and both turn right;
-3. **has way made,** for one that has not moved in three quarters of a second. Whoever is on its way, standing or
+3. **waits beside a destination that is covered.** Where a body with `Ai::Blocks` stands on it, so that the nearest open
+   ground is further from it than `Walker::arrival`, the walker goes there, says `WalkBlocked` (`no_way`), and goes on once
+   the body is gone. It has arrived nowhere else than where it was sent;
+4. **has way made,** for one that has not moved in three quarters of a second. Whoever is on its way, standing or
    coming, steps aside to the nearest place clear of it, waits two seconds, and goes on. **The first by entity goes
    first,** and who makes way for it goes in its place, so of any number that meet where one can pass, one always does.
 
@@ -149,7 +152,7 @@ A walker is never still in silence; these events say why:
 | `reason.ai.no_such_mesh` | It is no walker, or of a mesh there is not |
 | `reason.ai.not_on_mesh` | The destination is not a number, or not on the mesh nor over ground that is not held |
 | `reason.ai.off_mesh` | It is too far off the mesh to get back |
-| `reason.ai.no_way` | It is as near as it can get |
+| `reason.ai.no_way` | It is as near as it can get, by what shuts its way or stands on its destination |
 | `reason.ai.in_the_way` | It has not moved in five seconds, by something the mesh does not know of |
 | `reason.ai.destination_gone`, `destination_other_frame` | What its mesh is on has gone, or is in another frame |
 | `reason.ai.not_controller` | The sender does not command it |

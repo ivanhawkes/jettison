@@ -438,7 +438,7 @@ class NavigationCuts
 
 	bool Empty() const
 	{
-		return m_pieces.empty();
+		return m_cut.empty();
 	}
 
   private:

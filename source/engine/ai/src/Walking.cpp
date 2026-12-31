@@ -643,6 +643,13 @@ void Walking::LookForWays(Sim::SimWorld &world, std::vector<Person> &people)
 				found.way = mesh.FindWay(*from, *to, cuts);
 			else
 				found.way = Way{{from->point}, 0.0, false, {}};
+
+			// Where something stands on it, beside that is not there.
+			if (to && to->polygon != NavigationMesh::kNoPolygon && !cuts.Empty())
+				if (const std::optional<NavigationPlace> bare = mesh.Nearest(destination, kOffMesh);
+				    bare &&
+				    glm::length(Across(to->point - bare->point)) > double{person.pWalker->arrival})
+					found.way->whole = false;
 			if (glm::length(Across(from->point - person.feet)) > kStrayed)
 				found.onto = from->point;
 			return found;

@@ -422,6 +422,39 @@ TEST_CASE("Walking: a door that shuts turns them round, and both shut stop them 
 }
 
 
+TEST_CASE("Walking: one whose destination is covered waits beside it, and arrives once it is not")
+{
+	Fixture fixture{{Solid({10.0f, -0.25f, 10.0f}, {10.0f, 0.25f, 10.0f})}};
+	fixture.physics.DefineShape("crate", Solid({0.0f, 1.0f, 0.0f}, {3.0f, 1.0f, 3.0f}));
+	fixture.Build();
+	const entt::entity crate =
+	    fixture.Add(Physics::BodyKind::Static, "crate", kRoom, {10.0, 0.0, 10.0});
+	fixture.world.Registry().emplace<Ai::Blocks>(crate);
+	const entt::entity person = fixture.Person({2.0, 0.0, 10.0});
+	const glm::dvec3 covered{9.0, 0.0, 10.0};
+	fixture.Send(person, covered);
+	fixture.Run(12.0);
+	CHECK(fixture.arrived.empty());
+	REQUIRE(fixture.blocked.size() == 1);
+	CHECK(fixture.blocked.front().second == Sim::MakeReason(Ai::Reason::NoWay));
+	CHECK(fixture.Feet(person).x > 6.0);
+
+	fixture.world.Registry().destroy(crate);
+	CHECK(fixture.UntilArrived({person}, 8.0));
+	CHECK(Across(fixture.Feet(person), covered) <= 0.5);
+	CHECK(fixture.arrived == std::vector{person});
+	CHECK(fixture.blocked.size() == 1);
+
+	// No further off than it would arrive: there.
+	const entt::entity beside =
+	    fixture.Add(Physics::BodyKind::Static, "crate", kRoom, {6.7, 0.0, 10.0});
+	fixture.world.Registry().emplace<Ai::Blocks>(beside);
+	fixture.world.Registry().get<Sim::Transform>(person).position.x = 14.0;
+	fixture.Send(person, {9.6, 0.0, 10.0});
+	CHECK(fixture.UntilArrived({person}, 8.0));
+}
+
+
 TEST_CASE("Walking: two who meet in a doorway one wide get by each other")
 {
 	// Head on, wide enough for one: at 0.7 m two of 0.4 cannot pass.
