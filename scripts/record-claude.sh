@@ -17,7 +17,9 @@ directory="$HOME/projects/jettison-asciinema"
 }
 
 # Run inside tmux; if the session is already up, attach to it rather than start a second recording.
-[[ -n ${TMUX-} ]] || exec tmux new -A -s jettison "$PWD/scripts/record-claude.sh" "$@"
+# A server of its own (-L), as a shared one would give this session another project's environment.
+# To reattach by hand: tmux -L jettison attach
+[[ -n ${TMUX-} ]] || exec tmux -L jettison new -A -s jettison "$PWD/scripts/record-claude.sh" "$@"
 
 next=0
 shopt -s nullglob
