@@ -36,14 +36,18 @@ spacing 1.5 is the one to try: 0.164 (`waves` 2.4 for 3.2 in `lake.material.yaml
 
 ## The budget
 
-At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **Neither level meets them:** 1.11 and 1.90 over the whole view,
-and 0.85 and 1.61 from the shore (2026-12-31). Since then the opaque copy, 0.15 of each, is made only where water is and with no smaller levels, and the search for the bed stops where it has met it: 0.06 to 0.07 ms less on the
-[RTX 5070 Ti](../../../rendering.md#water).
+At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **Neither level meets them:** 1.07 and 1.70 over the whole view, and 0.77 and
+1.44 from the shore (2026-12-31, with the ripples). So from the shore everyday is over by 0.17 and the full one by 0.24.
+
+Where everyday's goes, from the shore on the RTX 5070 Ti, where it is 0.40, by leaving out one thing at a time: the mirror's ray 0.10, the tent's 32 reads 0.056 (0.107 looking down), two of the waves' three tiles 0.073, the sun's ray 0.02;
+the breeze and the search for the bed next to nothing.
 
 ## What remains
 
-- **The levels' timings on the RTX 5060 Ti** since the copy was cut down.
-- **At its best, a grain** under the far bank, plainest at a low sun: one ray a pixel for the waves too fine to draw, averaged over two by two. Everyday's is gone. Where many waves are lost it could read everyday's mean in place of its own ray.
+- **Everyday nearer its mark:** the tent in two passes at half size, along and then down, and one read of it by the surface: about 0.04 ms less from the shore and 0.09 looking down on the RTX 5070 Ti, by what the reads cost now. Reading the waves once
+  in the traced pass is 0.007 more. By that everyday would be near 0.67 on the RTX 5060 Ti; the rest could come only from fewer rays.
+- **At its best, a grain** under the far bank, plainest at a low sun: one ray a pixel for the waves too fine to draw, averaged over two by two. Everyday's is gone. Reading everyday's mean where many waves are lost was tried
+  (2026-12-31) and left: everyday's rays are then traced besides, for 0.19 ms more from the shore on the RTX 5070 Ti and 0.23 looking down.
 - **How much it reflects:** far off the tower's mirror is paler than by 32 rays a pixel, by 36% under the far bank and 26% from the shore in all, by the engine's term for rough surfaces: with the plain Fresnel term at the waves drawn it is 1% out in
   all, and 11% too strong in the farthest row (2026-12-31, each facet of the 32 weighed by the area it shows). It would make far water brighter, so it waits to be judged by eye.
 - **Waves that rise,** to a sea's swell: vertices moved, each one's place last frame given with it for the motion. A river's flow.
