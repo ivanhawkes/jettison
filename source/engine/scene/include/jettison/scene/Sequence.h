@@ -74,7 +74,8 @@ namespace Jettison::Scene
 //       flares: 0.6           # how strongly bright lights flare in the lens, up to 1; none for the
 //                             # camera's own (CameraComponent::flares)
 //       exposure: 9           # the exposure value the shot holds (Scene::ExposureComponent); none for
-//                             # the scene's own
+//                             # the scene's own, which a cut starts settled on the shot; or eye, to
+//                             have # it come from the shot before's as an eye adapts
 
 //       handheld: {strength: 1, speed: 1, seed: 7}  # held in the hand: a little drift and sway, the
 //                             # same for a seed in every run; handheld: 1 for the strength alone
@@ -260,6 +261,10 @@ struct SequenceShot
 
 	// The exposure value held while the shot is seen, none for the scene's.
 	std::optional<float> exposure;
+
+	// Whether a cut to it leaves the scene's exposure where the shot before had it, to adapt from there
+	// as an eye does (docs/rendering.md, "Exposure").
+	bool eyeAdapts{false};
 };
 
 // A tag track (docs/characters.md, "Tag-based control"): the tag a role's entity holds while the
@@ -379,6 +384,9 @@ struct SequenceView
 	// shown, as the depth of field is.
 	float exposure{0.0f};
 	float exposureHeld{0.0f};
+
+	// SequenceShot::eyeAdapts, of the shot it is of.
+	bool eyeAdapts{false};
 };
 
 // How far a shot's rail trails the role it follows, in the axes of the shot's frame, and where the

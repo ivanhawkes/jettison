@@ -118,6 +118,9 @@ layout(std430, set = 0, binding = 31) readonly buffer ExposureState
 	float value;
 	float adapted;
 	uint metered[kMeterBins];
+
+	// What the finished frame is multiplied by as it is shown: 1, but in the first frame of a shot.
+	float shown;
 } exposure;
 
 // Light in nits as the frame holds it: in the display's whites, and no more of them than a half float takes.

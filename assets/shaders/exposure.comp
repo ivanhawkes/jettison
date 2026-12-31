@@ -4,6 +4,9 @@
 // The frame's exposure (docs/rendering.md, "Exposure"), before anything is lit: the scene's own, or on its way to
 // what the last frame's light was metered at (meter.comp), or a shot's or the console's held over it. What the last
 // frame's was multiplied by goes with it, for what is kept from one frame to the next.
+//
+// With AT_CUT it is again once the first frame of a shot is metered, which was drawn at the last shot's exposure
+// and is shown at its own (docs/rendering.md, "Exposure").
 #define WRITES_EXPOSURE
 #include "frame.glsl"
 
@@ -26,20 +29,26 @@ void main()
 		darker += held;
 		taken += share;
 		powers += share * MeterBinPower(bin);
+#ifndef AT_CUT
 		exposure.metered[bin] = 0u;
+#endif
 	}
 
+	float towards = taken > 0.0 ? clamp(
+	                                  MeteredValue(powers / taken), frame.exposureRange.y, frame.exposureRange.z)
+	                            : exposure.adapted;
+#ifdef AT_CUT
+	exposure.shown = ExposureOf(mix(towards, frame.exposing.y, frame.exposing.z)) / exposure.scale;
+#else
 	float adapted = frame.exposureRange.w != 0.0 ? frame.exposureRange.x : exposure.adapted;
 	if (frame.exposing.w > 0.0 && taken > 0.0)
-	{
-		float towards =
-		    clamp(MeteredValue(powers / taken), frame.exposureRange.y, frame.exposureRange.z);
 		adapted = AdaptedValue(adapted, towards, frame.exposing.w);
-	}
 	float value = mix(adapted, frame.exposing.y, frame.exposing.z);
 	float scale = frame.exposing.x > 0.0 ? frame.exposing.x : ExposureOf(value);
 	exposure.change = scale / exposure.scale;
 	exposure.scale = scale;
+	exposure.shown = 1.0;
 	exposure.value = value;
 	exposure.adapted = adapted;
+#endif
 }

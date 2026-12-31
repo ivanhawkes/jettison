@@ -1523,6 +1523,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **The exposure is metered by a histogram, the darkest 70% and the brightest 2% left out and the middle counted eight times** (2026-12-27, J133b; the numbers are best guesses, open to change). The mean of everything, which costs less, takes black space round a hull for dimness and burns the hull out.
   The dark share is large for the two views there will be most of, a hull in space and a windscreen from a dark cabin, in each of which what matters is the brighter part. It adapts by 3 a second
   towards brighter and 1 towards darker; eyes take minutes for the dark, which no player would wait for. [Exposure](rendering.md#exposure)
+- **At a cut the exposure settles at once** (2027-01-01, J220, the user's, over a film of three ways). As it was, an eye's own pace, a cut from a tunnel to the day was white for half a second, and one back nearly black for a second;
+  starting most of the way there and closing in half a second still read as a small flash or a dip. A cut is no movement of an eye. The first frame is metered before it is shown, one small pass in that frame alone, and not drawn twice. One flag on a shot, `exposure: eye`, has the
+  slow way, and there is no other setting. A walk with no cut adapts as before. [Exposure](rendering.md#exposure)
 - **An outline's colour and a debug line's stay in the display's whites** (2026-12-27, J133b): they are marks on the screen, as bright in a dark cabin as in the sun. [Light units](rendering.md#light-units)
 
 - **Ground is tiles cooked to models, painted by weights and loaded in clusters** (2026-12-27, the

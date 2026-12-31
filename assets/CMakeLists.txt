@@ -280,6 +280,9 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.frag OUTPUT shaders/particle_soft_rays.frag DEFINES RAY_QUERY SOFT)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/sky.frag OUTPUT shaders/sky_capture.frag DEFINES CAPTURE)
+# The exposure again at a cut, which the frame just drawn is shown at.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/exposure.comp OUTPUT shaders/exposure_cut.comp DEFINES AT_CUT)
 # A UI draw coloured by a CSS gradient: the overlay's stages, its fragment stage with GRADIENT.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/overlay.vert OUTPUT shaders/overlay_gradient.vert)

@@ -310,7 +310,8 @@ TEST_CASE("Exposure: a bright hull in black space, and a dark cabin about a brig
 
 TEST_CASE("Exposure: from a bright window to a dark passage it adapts one way, the same in every run")
 {
-	// The camera moves from before one wall to before the other over two seconds.
+	// The camera moves from before one wall to before the other over two seconds, and is no leap at
+	// either end.
 	std::vector<std::vector<float>> runs;
 	for (int run = 0; run < 2; ++run)
 	{
@@ -328,7 +329,7 @@ TEST_CASE("Exposure: from a bright window to a dark passage it adapts one way, t
 		for (int frame = 0; frame < 5 * kWalk; ++frame)
 		{
 			registry.get<Scene::CameraComponent>(stage.camera).position.x =
-			    60.0 * std::min(1.0, static_cast<double>(frame) / kWalk);
+			    60.0 * glm::smoothstep(0.0, 1.0, static_cast<double>(frame) / kWalk);
 			stage.Frames(1, kWalkStep);
 			values.push_back(stage.Shown());
 		}
@@ -342,6 +343,62 @@ TEST_CASE("Exposure: from a bright window to a dark passage it adapts one way, t
 		CHECK(most < (values.front() - values.back()) * Glsl::kAdaptToDark * kWalkStep * 1.05);
 	}
 	CHECK(runs[0] == runs[1]);
+}
+
+
+TEST_CASE("Exposure: a shot starts at its own light's, brighter or darker, and one for an eye does not")
+{
+	ExposedStage stage{kAdapts};
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	registry.destroy(stage.box);
+	struct Wall
+	{
+		double x;
+		float nits;
+	};
+	constexpr Wall kBright{0.0, 4000.0f};
+	constexpr Wall kDark{60.0, 20.0f};
+	for (const Wall &wall : {kBright, kDark})
+		stage.Glow({wall.x, 0.0, 0.0}, {30.0, 30.0, 0.1}, wall.nits);
+	auto &player = registry.emplace<Scene::SequencePlayerComponent>(stage.camera);
+	player.started = true;
+	player.weight = 1.0f;
+	player.verticalFovDegrees = 90.0f;
+	const auto shot = [&](const Wall &wall)
+	{
+		player.pose.position = {wall.x, 0.0, Stage::kCameraDistance};
+		player.cut = true;
+		const TextureData first = stage.Shot();
+		player.cut = false;
+		return Channel(first, first.width / 2, first.height / 2, 0);
+	};
+	const auto settled = [&]
+	{
+		stage.Frames(kAdapted, kStep);
+		const TextureData frame = stage.Shot();
+		return Channel(frame, frame.width / 2, frame.height / 2, 0);
+	};
+	(void)shot(kBright);
+	(void)settled();
+	for (const Wall &wall : {kDark, kBright})
+	{
+		CAPTURE(wall.nits);
+		const int first = shot(wall);
+		stage.Frames(4);
+		CHECK(std::abs(stage.Shown() - Metered(wall.nits)) < 0.15f);
+		CHECK(std::abs(first - settled()) <= 1);
+	}
+	player.eyeAdapts = true;
+	for (const Wall &wall : {kDark, kBright})
+	{
+		CAPTURE(wall.nits);
+		const int first = shot(wall);
+		stage.Frames(4);
+		CHECK(std::abs(stage.Shown() - Metered(wall.nits)) > 3.0f);
+		CHECK(std::abs(first - settled()) > 50);
+	}
 }
 
 

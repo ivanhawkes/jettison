@@ -610,7 +610,7 @@ A feature with a history adds what shows it to those rooms, or measures its own 
 | The last depth pyramid | Kept, to choose which pass draws what | Yes: what it hides is asked again of this frame's | Measured, the same to the byte |
 | Motion blur | Left out for the frame | Yes | Read, and a test |
 | Bloom, lens flares, depth of field, the sorted lights | Nothing is kept | Yes | Read |
-| **The exposure** | **Kept, and closes on the new view as an eye does** | **No, for a cut to other light: from a tunnel to the day the whole picture is 114 of 255 levels off, and 24 after half a second. Meant so, for a walk; a shot may hold its own** | Measured |
+| The exposure | Settled at once on the new view, whose first frame is metered before it is [shown](rendering.md#exposure); a shot may ask to have it adapt as an eye does | Yes, the user's choice (2027-01-01) | Measured |
 | A level of detail that changes, a draw, meshlets or a texture coming in | Whole at once: every fade under way is done at the cut (`Renderer::NoteCut`) | Yes: it is the shot before's distance that chose the old level | A test |
 | **Finer meshlets, levels and textures not in yet** | **Come as they are read, and then fade in over 0.3 s each** | **Coming late cannot be helped where the cut was not foreseen; that each then fades is meant, so that nothing pops** | Measured |
 | A draw first drawn after its scene is shown | Fades in; whole where a cut's own frame is its first, or comes upon it as it fades | Yes | A test |

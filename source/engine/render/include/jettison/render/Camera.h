@@ -33,6 +33,9 @@ struct CameraView
 	// How much of it is a sequence's, and whether that has just cut to it from another shot.
 	float staged{0.0f};
 	bool cut{false};
+
+	// Whether that shot has the exposure adapt from the last one's (Scene::SequenceShot::eyeAdapts).
+	bool eyeAdapts{false};
 };
 
 // The tangent of half the vertical field of view, in double precision: how far the screen's top edge

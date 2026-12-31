@@ -687,6 +687,10 @@ Adapting is the GPU's alone; the CPU is told the value a frame or two later, for
    brighter light and 1 towards darker (best guesses, open to change). It never passes what it closes on, and by the frame's own time step, so a fixed-step run is
    the same to the byte. A frame the clock is held in, as a capture's are while it loads, neither counts nor adapts. A new scene, or a changed component, starts at its `value`.
 
+**At [a cut](rendering-effects.md#what-a-cut-is) it settles at once** (the user's choice, 2027-01-01): a cut is no movement of an eye. The shot's first frame is drawn before its light is known, at the last shot's exposure; so once it is metered,
+`exposure-cut` finds the value it asks for, and the output pass shows the finished frame multiplied by the ratio of the two (`exposure.shown`, 1 in every other frame), as the lens flares are taken from it. The next frame starts at that value, and adapts from
+there. A sequence's shot that says [`exposure: eye`](animation.md#sequences) is left to adapt from the shot before's, for the dazzle of coming out of the dark. `FrameStats::exposureValue` has the new value a frame after the picture does.
+
 **What outlasts a frame was drawn at another exposure**, so it is brought to this one's by the ratio of the two (`exposure.change`) as it is read: temporal anti-aliasing's
 history, the glossy reflections' history, and their tiles' spread, which is of squares and takes the ratio's square. A ray's bound is in whites and follows by itself. A new pass that keeps light
 from one frame to the next does so too; what keeps a share, a depth or a mask has nothing to do.
@@ -3885,7 +3889,7 @@ committed images.
 - The cluster range, shadow distance and level-of-detail threshold are constants of the backend;
   `IRenderer` has no setter for them.
 - The [metering](#exposure) does not see the particles that are light alone, which are laid over the frame after its history is made, and its shares and
-  speeds are the same for every scene. A cut to another camera adapts as a walk does; a shot that must not holds its own exposure.
+  speeds are the same for every scene.
 - Transparency and the post chain have their own open work ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md),
   [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md)).
 

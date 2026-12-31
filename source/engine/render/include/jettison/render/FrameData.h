@@ -231,8 +231,11 @@ struct GpuExposure
 	float value{0.0f};
 	float adapted{0.0f};
 	std::array<std::uint32_t, kMeterBins> metered{};
+
+	// What the finished frame is multiplied by as it is shown (frame.glsl).
+	float shown{1.0f};
 };
-static_assert(sizeof(GpuExposure) == 1040);
+static_assert(sizeof(GpuExposure) == 1044);
 static_assert(offsetof(GpuExposure, value) == 8);
 static_assert(offsetof(GpuExposure, metered) == 16);
 

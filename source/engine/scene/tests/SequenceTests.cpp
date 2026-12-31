@@ -290,9 +290,16 @@ TEST_CASE("Sequence: a shot holds its exposure over the scene's, by its share of
 
 	CHECK(
 	    SampleSequence(ReadSequence(OneShot(rail), "none"), 2.0, {}, game, 45.0f).exposureHeld == 0.0f);
-	CHECK(
-	    Refusal(OneShot(rail + "\n    exposure: 100")).find("an exposure other than") !=
-	    std::string::npos);
+	for (const char *bad : {"100", "bright"})
+		CHECK(
+		    Refusal(OneShot(rail + "\n    exposure: " + bad)).find("an exposure other than") !=
+		    std::string::npos);
+
+	// Or has the scene's adapt as an eye does, and holds none.
+	const Sequence eye = ReadSequence(OneShot(rail + "\n    exposure: eye"), "eye");
+	CHECK(SampleSequence(eye, 2.0, {}, game, 45.0f).eyeAdapts);
+	CHECK(SampleSequence(eye, 2.0, {}, game, 45.0f).exposureHeld == 0.0f);
+	CHECK_FALSE(held(2.0).eyeAdapts);
 }
 
 

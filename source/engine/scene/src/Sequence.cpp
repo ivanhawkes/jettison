@@ -11,10 +11,12 @@
 #include <format>
 #include <numbers>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/Rig.h>
+#include <jettison/core/Text.h>
 #include <jettison/math/Random.h>
 #include <jettison/math/Spline.h>
 #include <jettison/math/Vector.h>
@@ -27,6 +29,9 @@ namespace Jettison::Scene
 {
 namespace
 {
+// What a shot's exposure says in a value's place to have it adapt as an eye does.
+constexpr std::string_view kEyeExposure = "eye";
+
 // The widest field of view and the furthest roll either way, in degrees.
 constexpr float kHalfTurnDegrees = 180.0f;
 
@@ -153,7 +158,7 @@ struct ShotRecord
 	float shutter{};
 	float flares{};
 	bool cinematicHair{};
-	std::optional<float> exposure;
+	std::optional<std::string> exposure;
 };
 
 struct TagRecord
@@ -548,16 +553,20 @@ SequenceShot ToShot(
 			              where, kMostHandheld, kMostHandheld));
 		shot.handheld = {hand.strength, hand.speed, hand.seed};
 	}
-	if (record.exposure &&
-	    !(*record.exposure >= kLeastExposureValue && *record.exposure <= kMostExposureValue))
-		Refuse(
-		    file, std::format(
-		              "{} has an exposure other than a value from {} to {}", where, kLeastExposureValue,
-		              kMostExposureValue));
+	shot.eyeAdapts = record.exposure == kEyeExposure;
+	if (record.exposure && !shot.eyeAdapts)
+	{
+		shot.exposure = Core::ParseNumber<float>(*record.exposure);
+		if (!shot.exposure ||
+		    !(*shot.exposure >= kLeastExposureValue && *shot.exposure <= kMostExposureValue))
+			Refuse(
+			    file, std::format(
+			              "{} has an exposure other than a value from {} to {}, or {}", where,
+			              kLeastExposureValue, kMostExposureValue, kEyeExposure));
+	}
 	shot.shutter = record.shutter;
 	shot.flares = record.flares;
 	shot.cinematicHair = record.cinematicHair;
-	shot.exposure = record.exposure;
 	return shot;
 }
 
@@ -1220,6 +1229,7 @@ SequenceView SampleSequence(
 	view.cinematicHair = pose.cinematicHair;
 	view.exposure = pose.exposure;
 	view.exposureHeld = pose.exposureHeld;
+	view.eyeAdapts = sequence.shots[index].eyeAdapts;
 	return view;
 }
 

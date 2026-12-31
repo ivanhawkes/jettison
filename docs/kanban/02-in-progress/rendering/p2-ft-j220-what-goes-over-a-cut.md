@@ -86,7 +86,18 @@ Each history was broken on purpose, to be read where it was on the screen whatev
 
 ## Worst first
 
-1. **The exposure**, half a second of white or of dark. Whether a cut should jump to its own light is a look, so the user's to say: a film first.
+1. **The exposure** (mended): it settles at once at a cut, the user's choice (2027-01-01) over a film of three ways; a shot that says `exposure: eye` adapts as an eye does. [How](../../../rendering.md#exposure), [why](../../../decisions.md#rendering). The mean level of 255 of the
+   whole picture, 2560 x 1440 on the RTX 5070 Ti:
+
+   | Cut | Way | 1st frame | 0.25 s | 0.5 s | 2 s | 6 s |
+   | --- | --- | --- | --- | --- | --- | --- |
+   | A tunnel to the day | An eye's pace | 200 | 139 | 109 | 87 | 86 |
+   | | At once | 87 | 87 | 87 | 86 | 86 |
+   | The day to a tunnel | An eye's pace | 9 | 12 | 16 | 31 | 37 |
+   | | At once | 36 | 36 | 36 | 37 | 37 |
+
+   `render.exposure` holds the first frame to a level of the settled one both ways, and the flag to the slow way; `render.cuts` holds the two rooms with an exposure that adapts to the same bounds as with a fixed one. A drive through the tunnel with no cut is
+   the same to the byte.
 2. **Fades after a cut** (mended in part): what was fading as the cut came, or changes level by it, is whole at once. What is still read after the cut comes some three frames late and then fades over 0.3 s, as was agreed, and that is what the rocks and
    the rooms show: they measure the same as before, to the last digit. On lavapipe at 480 x 270, the eighth frame of the rocks is 4.69 levels off, and 0.20 with no fades; of the corridor to its door 1.05, and 0.55. To have it whole too is a look, a step in
    detail at the third frame in place of a third of a second of dither: to be decided.

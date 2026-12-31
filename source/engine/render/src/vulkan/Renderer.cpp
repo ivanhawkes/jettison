@@ -1586,6 +1586,10 @@ void Renderer::CreatePassList()
 	m_meterPass = m_passes.AddPass(
 	    "exposure-meter", PassKind::Compute,
 	    {{m_hdrResource, Usage::SampledCompute}, {m_exposureResource, Usage::StorageWriteCompute}});
+
+	// And in the first frame of a shot what it is shown at, by its own light.
+	m_exposureCutPass = m_passes.AddPass(
+	    "exposure-cut", PassKind::Compute, {{m_exposureResource, Usage::StorageWriteCompute}});
 	const auto readsFrame = [&](std::vector<PassUse> uses)
 	{
 		uses.push_back({m_sceneColourResource, Usage::SampledFragment});
@@ -1675,6 +1679,7 @@ void Renderer::CreatePassList()
 	    "flare-bright", PassKind::Graphics,
 	    readsFrame(
 	        {{m_hdrResource, Usage::SampledFragment},
+	         {m_exposureResource, Usage::StorageReadFragment},
 	         {m_flareBrightResource, Usage::ColorAttachment}}));
 	m_flareDiscsPass = m_passes.AddPass(
 	    "flare-discs", PassKind::Graphics,
@@ -2949,6 +2954,7 @@ void Renderer::CreatePipelines()
 	m_temporalDepthsPipeline = m_pPipelines->AskCompute("temporal_depths", m_clusterLayout);
 	m_exposurePipeline = m_pPipelines->AskCompute("exposure", m_clusterLayout);
 	m_meterPipeline = m_pPipelines->AskCompute("meter", m_clusterLayout);
+	m_exposureCutPipeline = m_pPipelines->AskCompute("exposure_cut", m_clusterLayout);
 
 	m_clusterBoundsPipeline = m_pPipelines->AskCompute("cluster_bounds", m_clusterLayout);
 	m_clusterLightsPipeline = m_pPipelines->AskCompute("cluster_lights", m_clusterLayout);
@@ -3713,11 +3719,20 @@ void Renderer::PlanExposure(FrameUBO &constants, const entt::registry &sceneRegi
 	    adapts && (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear));
 	const bool follows = adapts && !changed && wasMetered && m_pView->clockRuns;
 
+	// A cut is no movement of an eye: the shot starts at what its own first frame is metered at, which
+	// the next frame that can follow takes up, unless the shot has it as an eye would.
+	if (m_pView->frameCut)
+		m_pView->exposureUnsettled = adapts && !m_pView->cameraView.eyeAdapts;
+	const bool settles = m_pView->exposureUnsettled && !m_pView->frameCut && follows;
+	if (settles)
+		m_pView->exposureUnsettled = false;
+	constexpr double kAtOnceSeconds = 1.0e6;
+
 	// One held is the window's: a screen's view sees by what is before it.
 	const float share = IsWindowView() || m_pView->half ? m_exposureShare : 0.0f;
 	constants.exposing = {
 	    adapts ? 0.0f : ExposureOf(std::lerp(scene.value, m_heldExposure, share)), m_heldExposure,
-	    share, follows ? static_cast<float>(seconds) : 0.0f};
+	    share, follows ? static_cast<float>(settles ? kAtOnceSeconds : seconds) : 0.0f};
 	constants.exposureRange = {scene.value, scene.least, scene.most, adapts && !changed ? 0.0f : 1.0f};
 }
 
@@ -7026,11 +7041,16 @@ void Renderer::RecordPasses(
 		else if (planned.pass == m_temporalDepthsPass)
 			RecordTemporalDepths(viewFrame, commandBuffer);
 		else if (planned.pass == m_exposurePass)
-			RecordExposure(viewFrame, commandBuffer);
+			RecordExposure(viewFrame, commandBuffer, m_exposurePipeline);
 		else if (planned.pass == m_exposureReadbackPass)
 			RecordExposureReadback(viewFrame, commandBuffer);
 		else if (planned.pass == m_meterPass)
 			RecordMeter(viewFrame, commandBuffer);
+		else if (planned.pass == m_exposureCutPass)
+		{
+			if (m_pView->exposureUnsettled && m_pView->frameMeters)
+				RecordExposure(viewFrame, commandBuffer, m_exposureCutPipeline);
+		}
 		else if (m_sunShadowPasses.Has(planned.pass))
 			RecordSoftShadows(viewFrame, commandBuffer, planned.pass, false);
 		else if (m_lampShadowPasses.Has(planned.pass))
@@ -7510,9 +7530,10 @@ void Renderer::RecordTemporalDepths(const ViewFrame &frame, VkCommandBuffer comm
 }
 
 
-void Renderer::RecordExposure(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordExposure(
+    const ViewFrame &frame, VkCommandBuffer commandBuffer, VkPipeline pipeline) const
 {
-	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_exposurePipeline);
+	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_clusterLayout, 0, 1, &frame.frameSet, 0,
 	    nullptr);

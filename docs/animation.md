@@ -433,7 +433,8 @@ ready where it cuts to. Its first shot is not foreseen: a game asks for that gro
 
 **Exposure.** A shot's `exposure` is the [exposure value](rendering.md#exposure) it holds over the scene's, by the share of a blend that is
 the shot's; between two shots that each have one it is mixed. A scene that adapts goes on adapting to the frame underneath, and shows
-what it has come to once the shot is over.
+what it has come to once the shot is over. A shot with none starts, where it is cut to, settled on its own light; `exposure: eye` has it start where the shot before was and adapt
+as an eye does.
 
 **Events.** A sequence's events (`Sequence::events`) are crossed by the rules a clip's are: one is
 heard as the time moves on from it, and those at the end as the end is reached, each once. The clock
@@ -768,7 +769,7 @@ The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`, 
 blend longer than itself, a rail with the same point twice in a row, a field of view outside 0 to
 180 degrees, a roll outside -180 to 180 degrees, an aperture below 0, a focus of other than one or two
 distances above 0 or one with no aperture, a shutter or flares outside 0 to 1, keys that are not all timed or whose times do not rise within the shot, two ways of aiming,
-zooming or moving one shot (a `pan` and a `look`, a `dollyZoom` and a `fov`, a `camera` and a `rail`), an exposure outside -10 to 24, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it, and a light track of no role, of one another track lights, or of a brightness, colour or delay below 0.
+zooming or moving one shot (a `pan` and a `look`, a `dollyZoom` and a `fov`, a `camera` and a `rail`), an exposure neither `eye` nor within -10 to 24, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it, and a light track of no role, of one another track lights, or of a brightness, colour or delay below 0.
 
 In code, a game binds the roles and adds the player to its camera, as the sequence suite does
 (`source/engine/scene/tests/SequenceTests.cpp`):

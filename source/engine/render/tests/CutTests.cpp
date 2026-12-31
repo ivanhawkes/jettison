@@ -161,9 +161,16 @@ TEST_CASE("Cuts: a shot's first frames are near what it settles to")
 		cuts.push_back({"a turn on the spot", {kAside, 65.0f}});
 		cuts.push_back({"a turn too small for a cut", {kAside, 30.0f}});
 	}
+	entt::registry &registry = stage.scene.Registry();
+	SUBCASE("with an exposure that adapts")
+	{
+		registry.emplace<Scene::ExposureComponent>(
+		    registry.create(),
+		    Scene::ExposureComponent{
+		        .value = Scene::kDefaultExposureValue, .least = 0.0f, .most = 16.0f});
+	}
 	SUBCASE("in a haze with shafts of light")
 	{
-		entt::registry &registry = stage.scene.Registry();
 		const entt::entity haze = registry.create();
 		registry.emplace<Scene::HazeComponent>(
 		    haze, Scene::HazeComponent{

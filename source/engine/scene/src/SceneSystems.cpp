@@ -1453,6 +1453,7 @@ void SequenceSystem::Update(
 		player.cinematicHair = view.cinematicHair;
 		player.exposure = view.exposure;
 		player.exposureHeld = view.exposureHeld;
+		player.eyeAdapts = view.eyeAdapts;
 		for (const SequenceTag &tag : sequence.tags)
 			if (player.time >= tag.start && player.time < tag.end)
 			{

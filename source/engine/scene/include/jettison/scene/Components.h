@@ -1246,6 +1246,9 @@ struct SequencePlayerComponent
 	float exposure{0.0f};
 	float exposureHeld{0.0f};
 
+	// Whether a cut to the shot leaves the scene's exposure to adapt as an eye does (SequenceView).
+	bool eyeAdapts{false};
+
 	// Where the sequence has the camera, and its field of view, once it has started: the camera's view
 	// while the player is on it (Render::ActiveCameraView). The rigs' pose, CameraPoseComponent, is
 	// what it blends from and back to, and is never written, so the camera is the rigs' again, or as

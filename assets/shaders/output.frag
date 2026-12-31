@@ -63,9 +63,9 @@ void main()
 #ifdef SHOWS_MEAN
 	// All by the last sample's exposure, as a camera has one for the whole of a picture.
 	vec4 sum = texelFetch(samples, pixel, 0);
-	vec3 scene = sum.rgb / sum.a * exposure.scale;
+	vec3 scene = sum.rgb / sum.a * exposure.scale * exposure.shown;
 #else
-	vec3 scene = SceneLight(pixel);
+	vec3 scene = SceneLight(pixel) * exposure.shown;
 #endif
 	bool linear = frame.counts.y == kDebugViewLinear || frame.counts.y == kDebugViewMotion ||
 	              frame.counts.y == kDebugViewSunShadow;

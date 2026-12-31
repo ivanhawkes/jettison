@@ -634,5 +634,9 @@ struct ViewState
 	// next's.
 	std::optional<Scene::ExposureComponent> sceneExposure;
 	bool frameMeters{false};
+
+	// Whether a cut's shot has yet to have its exposure from its own light: from the cut's frame until
+	// one that follows on from what it was metered at.
+	bool exposureUnsettled{false};
 };
 } // namespace Jettison::Render

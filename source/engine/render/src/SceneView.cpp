@@ -34,6 +34,7 @@ CameraView CameraViewOf(const entt::registry &registry, entt::entity cameraEntit
 		view.flares = std::max(view.flares, player->flares);
 		view.staged = player->weight;
 		view.cut = player->cut;
+		view.eyeAdapts = player->eyeAdapts;
 	}
 	view.position = camera.pose.position;
 	view.orientation = camera.pose.orientation;

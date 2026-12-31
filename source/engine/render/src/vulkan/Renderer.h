@@ -1044,7 +1044,8 @@ class Renderer : private GradeTables
 
 	// The exposure made for the frame (docs/rendering.md, "Exposure"), copied out for the stats, and
 	// the finished frame metered for the next one's.
-	void RecordExposure(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
+	void RecordExposure(
+	    const ViewFrame &frame, VkCommandBuffer commandBuffer, VkPipeline pipeline) const;
 
 	void RecordExposureReadback(ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
@@ -1578,6 +1579,7 @@ class Renderer : private GradeTables
 	PipelineRef m_laidTentPipeline;
 	PipelineRef m_temporalDepthsPipeline;
 	PipelineRef m_exposurePipeline;
+	PipelineRef m_exposureCutPipeline;
 	PipelineRef m_meterPipeline;
 	PipelineRef m_depthOfFieldCirclesPipeline;
 	PipelineRef m_depthOfFieldTilesPipeline;
@@ -1938,6 +1940,7 @@ class Renderer : private GradeTables
 	uint32_t m_exposurePass{kNoPass};
 	uint32_t m_exposureReadbackPass{kNoPass};
 	uint32_t m_meterPass{kNoPass};
+	uint32_t m_exposureCutPass{kNoPass};
 	uint32_t m_overlaidMotionPass{kNoPass};
 	uint32_t m_outlineMotionPass{kNoPass};
 	uint32_t m_temporalPass{kNoPass};
