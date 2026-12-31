@@ -40,6 +40,14 @@ float ShareEachFrame(double hertz)
 {
 	return static_cast<float>(1.0 - std::exp(-2.0 * std::numbers::pi * hertz / kRate));
 }
+
+
+// As far back as the line is read. A silent aim may be further, and may then come near enough that
+// the copy goes there by steps, so no copy ever starts past it.
+float Delay(const Reflection &aim)
+{
+	return std::clamp(aim.delay, 0.0f, static_cast<float>(Reflections::kMostDelay));
+}
 } // namespace
 
 
@@ -61,7 +69,7 @@ void Reflections::Begin(const Each &aims)
 	for (std::size_t index = 0; index < kCount; ++index)
 	{
 		const Reflection &aim = aims[index];
-		m_copies[index] = {aim.delay, aim.delay, aim.sides, aim.low, aim.high};
+		m_copies[index] = {Delay(aim), Delay(aim), aim.sides, aim.low, aim.high};
 	}
 }
 
@@ -124,7 +132,7 @@ void Reflections::Take(std::span<const float> in)
 
 void Reflections::Give(Copy &copy, const Reflection &aim, std::size_t frames, float share)
 {
-	const float aimed = std::clamp(aim.delay, 0.0f, static_cast<float>(kMostDelay));
+	const float aimed = Delay(aim);
 	bool far = std::abs(aimed - copy.followed) > kFarFrames;
 	if (far && copy.sides == std::array<float, kChannels>{})
 	{

@@ -12,7 +12,8 @@ namespace Jettison::Acoustics
 // A sound as one wall gives it back.
 struct Reflection
 {
-	// How many frames after the sound itself it comes, Reflections::kMostDelay at most.
+	// How many frames after the sound itself it comes. Past Reflections::kMostDelay it is heard at
+	// that.
 	float delay{0.0f};
 
 	// How loud its middle is in the left and in the right, linear gains, and its lows and its highs

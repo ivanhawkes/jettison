@@ -108,6 +108,40 @@ TEST_CASE("Reflections: each comes back when and as loud as it is aimed, whateve
 }
 
 
+TEST_CASE("Reflections: a wall silent past the line comes nearer and is read within it")
+{
+	const std::vector<float> tone = Tone(200.0, 960);
+	const std::vector<float> nothing(3 * 8192);
+
+	// What a click and a silence and a sound give, the wall first silent so far off, then heard.
+	const auto back = [&](float far, bool silence)
+	{
+		Reflections::Each silent;
+		silent[0] = {far, {0.0f, 0.0f}};
+		Reflections::Each near;
+		near[0] = {8000.0f, {1.0f, 1.0f}};
+		Reflections reflections;
+		reflections.Begin(silent);
+		std::vector<float> out(2 * tone.size());
+		if (silence)
+		{
+			reflections.Process(tone, out, silent);
+			std::vector<float> quiet(2 * nothing.size());
+			reflections.Process(nothing, quiet, silent);
+		}
+		std::ranges::fill(out, 0.0f);
+		reflections.Process(tone, out, near);
+		return out;
+	};
+	constexpr auto kMost = static_cast<float>(Reflections::kMostDelay);
+	for (const bool silence : {false, true})
+	{
+		CAPTURE(silence);
+		CHECK(back(8300.0f, silence) == back(kMost, silence));
+	}
+}
+
+
 TEST_CASE("Reflections: a wall gives back the lows, the middle and the highs as it is said to")
 {
 	// Trodden earth, grass and sheet metal, by what they take (docs/audio.md, "What a room is of").
