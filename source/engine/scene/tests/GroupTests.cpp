@@ -581,6 +581,7 @@ TEST_CASE(
 	Fixture fixture;
 	fixture.scene.LoadText(std::string{kTwoLamps} + "  - {id: moth, parent: near/sparks}\n");
 	const std::string saved = fixture.scene.SaveText();
+	const entt::entity bulb = fixture.At("near/bulb");
 	Test::LogCapture log{"scene", Core::Severity::Warning};
 	const auto refuses = [&](std::string_view lamp, std::string_view reason)
 	{
@@ -593,7 +594,10 @@ TEST_CASE(
 		CHECK(fixture.scene.ReloadChangedGroups() == 0);
 		CHECK(log.Records().empty());
 		CHECK(fixture.Count() == 11);
+		CHECK(fixture.At("near/bulb") == bulb);
 		CHECK(fixture.Get<LightComponent>("near/bulb").range == 6.0f);
+		CHECK(fixture.Get<ClipPlayerComponent>("near/bulb").nodes.size() == 2);
+		CHECK(fixture.Get<ParticleEmitterComponent>("near/sparks").rate == 5.0f);
 		CHECK(fixture.scene.SaveText() == saved);
 	};
 	refuses("version: 3\nentities: [", "groups/lamp.yaml in 'base'");
@@ -603,6 +607,27 @@ TEST_CASE(
 	std::string lamp = kLamp;
 	lamp.resize(lamp.find("  - id: sparks"));
 	refuses(lamp, "Invalid parent 'near/sparks'");
+
+	// Two parts changed, the first's flame read and the second's not there to be.
+	fixture.scratch.Put(
+	    "base/materials/green.material.yaml",
+	    "version: 1\nprogram: particle\nheat:\n  - {at: 0, color: [0, 1, 0.5], nits: 100}\n");
+	lamp = kLamp;
+	const auto change = [&](const std::string &from, const std::string &to)
+	{
+		REQUIRE(lamp.find(from) != std::string::npos);
+		lamp.replace(lamp.find(from), from.size(), to);
+	};
+	change("range: 6, color: [1, 0.5, 0.25]", "range: 7, flame: materials/green.material.yaml");
+	change(
+	    "rate: 5, frame: arm}",
+	    "rate: 8, frame: arm}\n    light: {range: 2, flame: materials/none.material.yaml}");
+	refuses(lamp, "Flame 'materials/none.material.yaml' is in no mount");
+
+	// The file as it was changes nothing, and nothing is missing.
+	fixture.scratch.Put("base/groups/lamp.yaml", kLamp);
+	CHECK(fixture.scene.ReloadChangedGroups() == 0);
+	CHECK(fixture.scene.SaveText() == saved);
 
 	// One that waits for a group not yet written is read as that is.
 	refuses(

@@ -2035,6 +2035,9 @@ struct Scene::File
 	// given.
 	std::unordered_map<std::string, entt::entity> entities;
 
+	// The colours of the flames its lamps name, by their materials, for Make to read no other.
+	std::unordered_map<std::string, glm::vec3> flames;
+
 	// How far Make is: the records whose entities are there, those whose components are, and the
 	// holders that have their still things.
 	std::size_t created{0};
@@ -2265,7 +2268,10 @@ bool Scene::Make(File &file, std::size_t &steps)
 						    "' takes a flame's colour, whose material is read through a resource "
 						    "manager "
 						    "this scene was not given");
-					light.color = FlameColorOf(m_pResources->Files(), light.flame);
+					const auto read = file.flames.find(light.flame);
+					light.color = read != file.flames.end()
+					                  ? read->second
+					                  : FlameColorOf(m_pResources->Files(), light.flame);
 				}
 				m_registry.emplace<LightComponent>(entity, std::move(light));
 			}
@@ -2653,6 +2659,11 @@ std::size_t Scene::ReloadChangedGroups()
 				gone.push_back(part);
 		}
 		Validate(whole);
+
+		// Read before anything is changed, as one that does not read refuses the whole.
+		for (const EntityRecord &part : file.document.entities)
+			if (part.light && !part.light->flame.empty())
+				file.flames.try_emplace(part.light->flame, FlameColorOf(*pMounts, part.light->flame));
 
 		// shortcut: all of a changed placement's parts are entities until its group is read again; part
 		// it anew once a large level is tuned as it runs.
