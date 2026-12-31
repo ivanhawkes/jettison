@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <deque>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -33,6 +34,11 @@ constexpr Clock::duration kAhead = 2s;
 // if less than so much of it is left once all is worked out anew, that is done again.
 constexpr Clock::duration kGuard = 10ms;
 constexpr Clock::duration kLeastGuard = 5ms;
+
+// Worked out again, it is given so many times as long as it last took, and it is no more than so many
+// times in a frame.
+constexpr int kSlower = 2;
+constexpr int kMostGoes = 3;
 
 // Music that began this long ago or less is still played from its beginning, late by so much.
 constexpr Clock::duration kLate = 30ms;
@@ -181,6 +187,10 @@ struct MidiOutput::Port
 	Clock::duration delay{0};
 	std::uint64_t partNumber{0};
 	std::vector<MidiPartMessage> part{};
+
+	// Where in it each controller, programme, pressure and bend is set, by its status and the
+	// controller's number: the last before a place is found without reading all that comes before it.
+	std::map<std::pair<std::uint8_t, std::uint8_t>, std::vector<std::size_t>> sets{};
 	std::optional<MidiClaim> clock{};
 
 	// The delay the music was last given with, and up to when it was.
@@ -209,8 +219,9 @@ struct MidiOutput::Port
 MidiOutput::MidiOutput() = default;
 
 
-MidiOutput::MidiOutput(std::function<void(const MidiMessage &)> gone)
-    : m_gone{std::move(gone)}, m_alone{true}
+MidiOutput::MidiOutput(
+    std::function<void(const MidiMessage &)> gone, std::function<Clock::time_point()> clock)
+    : m_gone{std::move(gone)}, m_alone{true}, m_clock{std::move(clock)}
 {
 }
 
@@ -225,8 +236,8 @@ MidiOutput::~MidiOutput()
 {
 	if (!m_gone)
 		return;
-	if (m_pSender)
-		m_now = std::max(m_now, Clock::now());
+	if (m_clock)
+		m_now = std::max(m_now, m_clock());
 	for (std::uint32_t number = 0; number < m_ports.size(); ++number)
 	{
 		Settle(number);
@@ -294,8 +305,17 @@ void MidiOutput::SetPart(std::uint32_t port, std::vector<MidiPartMessage> part)
 			throw std::invalid_argument{"MIDI: a part's message has a place that is no number"};
 	}
 	std::ranges::stable_sort(part, {}, &MidiPartMessage::place);
-	At(port).part = std::move(part);
-	++At(port).partNumber;
+	Port &played = At(port);
+	played.sets.clear();
+	for (std::size_t index = 0; index < part.size(); ++index)
+	{
+		const std::vector<std::uint8_t> &bytes = part[index].bytes;
+		const int kind = bytes[0] & 0xF0;
+		if (kind >= 0xB0 && kind <= 0xE0)
+			played.sets[{bytes[0], kind == 0xB0 ? bytes[1] : std::uint8_t{0}}].push_back(index);
+	}
+	played.part = std::move(part);
+	++played.partNumber;
 	m_changed = true;
 }
 
@@ -319,8 +339,8 @@ void MidiOutput::Send(MidiMessage message)
 	Port &port = At(message.port);
 	if (port.joined == 0)
 		return;
-	if (m_pSender)
-		m_now = std::max(m_now, Clock::now());
+	if (m_clock)
+		m_now = std::max(m_now, m_clock());
 	port.waiting.emplace(std::max(m_now, message.at + port.delay), Bytes{message.bytes});
 	GiveOwn(message.port);
 }
@@ -329,11 +349,10 @@ void MidiOutput::Send(MidiMessage message)
 void MidiOutput::Update(const Time::MusicClock &music, Clock::time_point now)
 {
 	m_now = std::max(m_now, now);
+	if (m_clock)
+		m_now = std::max(m_now, m_clock());
 	if (m_pSender)
-	{
-		m_now = std::max(m_now, Clock::now());
 		m_pSender->Look();
-	}
 	for (std::uint32_t number = 0; number < m_ports.size(); ++number)
 	{
 		Port &port = *m_ports[number];
@@ -355,25 +374,43 @@ void MidiOutput::Update(const Time::MusicClock &music, Clock::time_point now)
 
 	// All is worked out first, so that hardly a moment passes between the taking back and the giving.
 	const bool changed = m_changed || !(music == m_music);
-	do
+	Clock::duration took{0};
+	bool late = false;
+	for (int go = 0; go == 0 || (late && go < kMostGoes); ++go)
 	{
-		if (m_pSender)
-			m_now = std::max(m_now, Clock::now());
+		if (m_clock)
+			m_now = std::max(m_now, m_clock());
 		if (changed)
-			m_cut = std::max(m_now + kGuard, m_cut + 1ns);
+			m_cut = std::max(m_now + kGuard + took * kSlower, m_cut + 1ns);
 		for (const std::unique_ptr<Port> &pPort : m_ports)
 			if (pPort->joined != 0)
 				Plan(*pPort, music, changed);
-	} while (changed && m_pSender && Clock::now() > m_cut - kLeastGuard);
-	if (changed && m_pSender)
+		if (changed && m_clock)
+		{
+			const Clock::time_point done = m_clock();
+			took = done - m_now;
+			late = done > m_cut - kLeastGuard;
+		}
+	}
+	if (late && !std::exchange(m_saidLate, true))
+		Core::Log(
+		    Core::Severity::Warning, kMidi,
+		    "What is to be sent took {} to work out, too long to give it: what was given goes on",
+		    std::chrono::round<std::chrono::milliseconds>(took));
+	if (changed && !late && m_pSender)
 		m_pSender->TakeBack(m_cut);
 	for (std::uint32_t number = 0; number < m_ports.size(); ++number)
 		if (m_ports[number]->joined != 0)
 		{
-			GiveMusic(number);
+			if (!late)
+				GiveMusic(number);
 			GiveOwn(number);
 			TellSounding(number);
 		}
+
+	// What was not given is worked out again in the next frame.
+	if (late)
+		return;
 	m_music = music;
 	m_changed = false;
 }
@@ -394,6 +431,7 @@ MidiSender *MidiOutput::Sender()
 		try
 		{
 			m_pSender = std::make_unique<MidiSender>();
+			m_clock = &Clock::now;
 		}
 		catch (const std::system_error &error)
 		{
@@ -442,6 +480,9 @@ void MidiOutput::Plan(Port &port, const Time::MusicClock &music, bool changed) c
 	port.fresh.clear();
 	port.kept = port.music.size();
 	Clock::time_point from = port.until;
+
+	// Nothing was given for longer than it was given ahead: the gear is told anew where the music is.
+	const bool dry = port.until + kLate < m_now;
 	if (changed)
 	{
 		port.kept = static_cast<std::size_t>(
@@ -455,9 +496,6 @@ void MidiOutput::Plan(Port &port, const Time::MusicClock &music, bool changed) c
 		                           : nullptr;
 	};
 	Stage stage = last() != nullptr ? last()->after : port.gone;
-
-	// Nothing was given for longer than it was given ahead: the gear is told anew where the music is.
-	const bool dry = from + kLate < m_now;
 	if (from < m_now)
 		from = m_now + kGuard;
 	const Clock::time_point floor = from;
@@ -501,18 +539,12 @@ void MidiOutput::Plan(Port &port, const Time::MusicClock &music, bool changed) c
 		const auto first = std::ranges::lower_bound(
 		    port.part, place - kNear / kTicksPerCrotchet, {}, &MidiPartMessage::place);
 		stage.next = static_cast<std::size_t>(first - port.part.begin());
-		std::map<std::pair<std::uint8_t, std::uint8_t>, std::size_t> last;
-		for (std::size_t index = 0; index < stage.next; ++index)
-		{
-			const std::vector<std::uint8_t> &bytes = port.part[index].bytes;
-			const int kind = bytes[0] & 0xF0;
-			if (kind >= 0xB0 && kind <= 0xE0)
-				last[{bytes[0], kind == 0xB0 ? bytes[1] : std::uint8_t{0}}] = index;
-		}
 		std::vector<std::size_t> set;
-		set.reserve(last.size());
-		for (const auto &[what, index] : last)
-			set.push_back(index);
+		set.reserve(port.sets.size());
+		for (const auto &[what, indices] : port.sets)
+			if (const auto past = std::ranges::lower_bound(indices, stage.next);
+			    past != indices.begin())
+				set.push_back(*std::prev(past));
 		std::ranges::sort(set);
 		put(at - kStartAhead, {});
 		for (const std::size_t index : set)

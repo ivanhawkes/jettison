@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <jettison/input/MidiFollower.h>
+#include <jettison/test/LogCapture.h>
 #include <jettison/time/MusicClock.h>
 
 using namespace Jettison;
@@ -335,23 +336,98 @@ TEST_CASE(
 
 TEST_CASE("MIDI output: a frame longer than what is given ahead leaves the gear where the music is")
 {
-	Played played;
-	played.output->SetPart(0, Notes(40));
-	played.output->SendClock(0, true);
-	played.music.Set(kStart + 20ms, 0.0, 120.0);
-	played.Until(kStart + 1s);
-	played.now += 7s;
-	played.Until(played.now + 2s);
-	for (const MidiMessage &note : played.Of(0x90))
-		CHECK(std::abs(Milliseconds(note.at - *played.music.TimeOf(note.bytes[1]))) < 11.0);
-	CHECK(played.Of(0xFC).size() == 1);
-	CHECK(played.Of(0xFB).size() == 1);
-	MidiFollower follower{0};
-	for (const MidiMessage &message : played.sent)
-		follower.Hear(message);
-	CHECK(
-	    *follower.Music().PlaceAt(played.now) ==
-	    doctest::Approx(*played.music.PlaceAt(played.now)).epsilon(0.001));
+	// Another tempo as it comes back is no reason to make up for what was missed.
+	for (const double tempo : {120.0, 121.0})
+	{
+		CAPTURE(tempo);
+		Played played;
+		played.output->SetPart(0, Notes(40));
+		played.output->SendClock(0, true);
+		played.music.Set(kStart + 20ms, 0.0, 120.0);
+		played.Until(kStart + 1s);
+		played.now += 7s;
+		played.music.SetTempo(played.now, tempo);
+		const std::size_t before = played.Of(0xF8).size();
+		played.Until(played.now + 100ms);
+
+		// Those given before it, two seconds' at 48 a second, and those of the tenth since.
+		CHECK(played.Of(0xF8).size() - before < 105);
+		CHECK(played.Sounding().size() < 2);
+		played.Until(played.now + 1900ms);
+		for (const MidiMessage &note : played.Of(0x90))
+			CHECK(std::abs(Milliseconds(note.at - *played.music.TimeOf(note.bytes[1]))) < 11.0);
+		CHECK(played.Of(0xFC).size() == 1);
+		CHECK(played.Of(0xFB).size() == 1);
+		MidiFollower follower{0};
+		for (const MidiMessage &message : played.sent)
+			follower.Hear(message);
+		CHECK(
+		    *follower.Music().PlaceAt(played.now) ==
+		    doctest::Approx(*played.music.PlaceAt(played.now)).epsilon(0.001));
+	}
+}
+
+
+TEST_CASE("MIDI output: work that is slow is not done over for ever, and what was given goes on")
+{
+	// Each time it is asked, the clock has gone on by so much, and then by so many times that.
+	Clock::time_point now{kStart};
+	Clock::duration slow{0};
+	int slower = 1;
+	int asked = 0;
+	std::vector<MidiMessage> sent;
+	MidiOutput output{
+	    [&](const MidiMessage &message) { sent.push_back(message); },
+	    [&]
+	    {
+		    constexpr int kForEver = 1000;
+		    if (++asked > kForEver)
+			    throw std::runtime_error{"the update does not end"};
+		    now += slow;
+		    slow *= slower;
+		    return now;
+	    }};
+	output.Open("piano");
+	output.SetPart(0, Notes(40));
+	Time::MusicClock music;
+	music.Set(kStart, 0.0, 120.0);
+	const auto until = [&](Clock::duration end)
+	{
+		for (; now < kStart + end; now += kFrame)
+			output.Update(music, now);
+	};
+	until(1s);
+
+	// Longer than what it leaves itself at first, which it then leaves more.
+	slow = 6ms;
+	music.SetTempo(now, 125.0);
+	asked = 0;
+	output.Update(music, now);
+	CHECK(asked < 10);
+	slow = 0ms;
+	until(3s);
+
+	// More each time than it left: given up for that frame, said once, and done in the next.
+	const Test::LogCapture log{"midi", Core::Severity::Warning};
+	slow = 6ms;
+	slower = 2;
+	music.SetTempo(now, 130.0);
+	asked = 0;
+	output.Update(music, now);
+	CHECK(asked < 10);
+	slow = 0ms;
+	until(8s);
+	CHECK(log.Messages().size() == 1);
+
+	int key = 0;
+	for (const MidiMessage &message : sent)
+		if ((message.bytes[0] & 0xF0) == 0x90)
+		{
+			CAPTURE(key);
+			CHECK(message.bytes[1] == key++);
+			CHECK(std::abs(Milliseconds(message.at - *music.TimeOf(message.bytes[1]))) < 30.0);
+		}
+	CHECK(key > 14);
 }
 
 

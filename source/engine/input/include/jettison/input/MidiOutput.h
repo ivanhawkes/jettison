@@ -42,8 +42,9 @@ class MidiOutput
 
 	// With none of the machine's MIDI, for a test or to record: every port that is opened is there, and
 	// each message is given to this instead, with its port, once Update is told of a time it has gone
-	// by.
-	explicit MidiOutput(std::function<void(const MidiMessage &)> gone);
+	// by. With a clock too, that is asked for the time as the machine's is, while an Update works.
+	explicit MidiOutput(
+	    std::function<void(const MidiMessage &)> gone, std::function<Clock::time_point()> clock = {});
 	~MidiOutput();
 
 	// Has each message given to this too, as it goes to the machine's ports, for a game to show or to
@@ -106,11 +107,17 @@ class MidiOutput
 	// Whether that is all there is, and none of the machine's MIDI.
 	bool m_alone{false};
 	std::unique_ptr<MidiSender> m_pSender;
+
+	// What the time is as an Update works: the machine's once there is a sender, or what a test gave.
+	std::function<Clock::time_point()> m_clock;
 	std::vector<std::unique_ptr<Port>> m_ports;
 
 	// The music as it was last given, and whether something else of what was given has changed.
 	Time::MusicClock m_music;
 	bool m_changed{false};
+
+	// Whether it has been said that an Update had no time to give what it worked out.
+	bool m_saidLate{false};
 
 	Clock::time_point m_now;
 

@@ -302,7 +302,7 @@ output.Update(music);         // once a frame, a Time::MusicClock, or follower.M
 - **It goes at its time, not a frame's.** The kernel is given what is to come two seconds ahead and sends each message itself, so a frame of less than that makes nothing late.
 - **The music is whoever's leads**: the engine's own `MusicClock`, or a `MidiFollower`'s.
 - **What is no longer right is taken back**, as the music stops, jumps or changes tempo, a delay is turned or a part is another, and what is right is given instead; but not what is due within 10 ms, which goes as it
-  was. As it stops or jumps, what sounds is let go, pedals too. As it begins or jumps, the last of each controller, programme, channel pressure and bend before that place is sent first, so that the part sounds as if played from its start.
+  was, or longer where that took longer to work out: past three tries in a frame, what was given goes on and the next frame tries again. After a frame of more than the two seconds, what was missed is not made up for: the gear is told anew where the music is. As it stops or jumps, what sounds is let go, pedals too. As it begins or jumps, the last of each controller, programme, channel pressure and bend before that place is sent first, so that the part sounds as if played from its start.
 - **The clock** is 24 ticks a crotchet, with a start at the music's beginning and a stop as it stands. From any other place it is a song position and a continue. That counts in semiquavers, so gear goes on from the next one, and is at
   most 4096 crotchets.
 - **`Send`** gives one message at a time of its own, which is never taken back. No system exclusive message is sent.
