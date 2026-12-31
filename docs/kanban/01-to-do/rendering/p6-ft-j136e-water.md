@@ -28,6 +28,8 @@ costs is in [rendering](../../../rendering.md#water).
 **Waves with no pattern** (2026-12-31): 384 at random, summed into three tiles once a frame, in place of 14 that crossed in diamonds, which the user saw at both levels
 ([how it works](../../../rendering.md#water)). Looking down, the strongest narrow peak in the picture's spectrum stands 28 times over its surroundings where it stood 1909.
 
+**On real ground** (2026-12-31): the ground sample's dip as [a lake](../../../sample-game.md#the-lake), its shore on sloping grass, dirt and gravel with plants and boulders in it, wet at the edge by a decal.
+
 ## The budget
 
 At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **Neither level meets them:** 1.11 and 1.90 over the whole view,
@@ -37,13 +39,16 @@ and 0.85 and 1.61 from the shore (2026-12-31). Since then the opaque copy, 0.15 
 ## What remains
 
 - **The levels' timings on the RTX 5060 Ti** since the copy was cut down.
-- **At its best, a grain** under the far bank, plainest at a low sun: one ray a pixel for the waves too fine to draw, averaged over two by two. Everyday's is gone. Where many waves are lost it could read everyday's mean in place of its own ray.- **How much it reflects:** far off the tower's mirror is 6 to 27% paler than by 32 rays a pixel, which the engine's term for rough surfaces may be the cause of; not shown by a test.
+- **At its best, a grain** under the far bank, plainest at a low sun: one ray a pixel for the waves too fine to draw, averaged over two by two. Everyday's is gone. Where many waves are lost it could read everyday's mean in place of its own ray.
+- **How much it reflects:** far off the tower's mirror is paler than by 32 rays a pixel, by 36% under the far bank and 26% from the shore in all, by the engine's term for rough surfaces: with the plain Fresnel term at the waves drawn it is 1% out in
+  all, and 11% too strong in the farthest row (2026-12-31, each facet of the 32 weighed by the area it shows). It would make far water brighter, so it waits to be judged by eye.
 - **Waves that rise,** to a sea's swell: vertices moved, each one's place last frame given with it for the motion. A river's flow.
 - **The view into the water by a ray,** at its best. Now what is seen there is found by the depth on the screen, which has no bed behind a thing wider
   than 0.75 m, none past the frame's edge, and leaves a ragged edge by a post's sides.
 - **Seen from close to the surface** the edges of what is bent leave fine lines for a few frames, since temporal anti-aliasing does not know how they moved.
 - **A lake in pieces,** or bounds closer than a ball: beside one, with none in view, its passes still take 0.06 ms, most of it the waves' tiles.
-- **The shore:** foam, and wet ground.
+- **The shore:** foam. The wet ground is a decal the game lays, not the water's own. Its edge goes in steps where the bank is a low slope: flat water cuts the ground's triangles, a metre a square in the ground sample. It would be mended by water that thins
+  and fades out over its last centimetres of depth, or by heights at half a metre.
 - **In what else sees it:** no ray hits the water, so a mirror shows the bed without it.
 - **Below it** is [fog](../../00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md) of another colour, with the
   light's pattern on the bed.

@@ -1,0 +1,8 @@
+# A still camera on the lake's shore, over the shallows towards the bridge (docs/sample-game.md, "The lake"), for ten
+# minutes: the console's sequence lake.
+version: 1
+shots:
+  - duration: 600
+    rail: [[57, -1.4, 124]]
+    lookAt: [48, -3.4, 98]
+    fov: [60]

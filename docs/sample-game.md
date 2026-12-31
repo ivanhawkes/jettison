@@ -108,7 +108,7 @@ configured, as it does the models and textures:
 | --- | --- | --- |
 | Level | x -78 to 110, z -122 to 40, and the straight to z -192 | The proving ground, the walker's steps and the lander's pad |
 | A hill, 12 high | x -141, z 12 | A run-up of 11 to 14 degrees from the start's side, and 28 at its back |
-| A dip, 8 deep | x 52, z 98 | 14 degrees all round |
+| A dip, 8 deep | x 52, z 98 | 14 degrees all round; it can be [a lake](#the-lake) |
 | Rolling ground | about x -32, z 128 | Swells 46 apart, across a join |
 | A rough stretch | about x 156, z 10 | Bumps of some 20 cm, a metre and a half to three apart |
 | A bank, 2 high | along z -136, but for the straight | 17 degrees up and down, to cross |
@@ -263,6 +263,19 @@ the scene's alone and in no save.
 build/clang-release/source/samples/ground/ground --run 'mist on' --run 'sequence road'
 ```
 
+### The lake
+
+`lake on` fills the hills' dip to 3 m under the level ground, a [lake](rendering.md#water) 48 m across and 5 deep at its middle, with the second road's bridge over it, and `lake off` drains it.
+It is a flat box as wide as the dip, whose sides are in the ground (`DrawLake`), with three of the cave's boulders by its south shore. The ground at its edge is wet by a
+[decal](rendering.md#decals) as wide as the lake and 40 cm high, which so follows the shore wherever it goes. What grows in the dip grows on under the water. Like the mist it is off until it is asked for, the scene's alone and in no save, so
+nothing floats in it and the rover drives along its bed.
+
+`sequence lake` looks over it from its south shore, and `lake-round` goes along that past the boulders and up over the bank, in twenty seconds.
+
+```bash
+build/clang-release/source/samples/ground/ground --ray-reflections --run 'lake on' --run 'sequence lake'
+```
+
 ### Walkers
 
 The walker of the stroll goes by the clock alone. The console's `ramblers on` sends twenty more from the start by a
@@ -293,7 +306,7 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
 | `Register` | As the shell is made: the game's input actions, and what it listens for | The rover's keys and pad, and the lamp that answers the lander's landing |
-| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate`, `trailer`, `wood` and `mist`, and `board`, `players` and `drive`, the vehicles |
+| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate`, `trailer`, `wood`, `mist` and `lake`, and `board`, `players` and `drive`, the vehicles |
 | `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the vehicles' wheels are, the lander's landing and its lamp, and the engine of the one driven, before the shell's sound |
 | `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the vehicles', the walker's, the lander's, the cones', the gate's and any trailer's proxies and draws the proving ground and any wood, takes the drive context |
 | `Loaded` | A save loaded into the world | [Mends](persistence.md#a-save-and-a-changed-level) the walker's steps, named content, to what the sample has now; finds the vehicles, the walker and the lander again and takes their saved controls as the last sent |

@@ -1,0 +1,7 @@
+# The lake in the hills' dip (docs/sample-game.md, "The lake"), on the water program: small and sheltered, so its waves are
+# short and low.
+version: 1
+program: water
+parameters:
+  - name: waves
+    value: [1.6, 0.07, 25, 0]

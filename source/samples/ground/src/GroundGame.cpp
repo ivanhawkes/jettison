@@ -79,6 +79,29 @@ constexpr glm::vec3 kMistLight{420.0f, 450.0f, 490.0f};
 constexpr float kMistDensity = 0.02f;
 constexpr float kMistHeight = 6.0f;
 
+// The lake in the hills' dip, by its middle: a flat box whose top is its surface, wide enough to go
+// into the ground all round; the wet ground at its edge, a decal as wide, laid by so much of the height
+// above and below; and its boulders.
+constexpr glm::dvec3 kLakePlace{52.0, -3.0, 98.0};
+constexpr const char *kLakeMaterial = "materials/lake.material.yaml";
+constexpr glm::vec3 kLakeHalfExtents{30.0f, 0.01f, 30.0f};
+constexpr const char *kLakeEdgeMaterial = "materials/lake-edge.material.yaml";
+constexpr float kLakeEdgeHeight = 0.2f;
+
+struct LakeBoulder
+{
+	const char *model{};
+	glm::dvec3 place{0.0};
+	float turn{0.0f};
+	float scale{1.0f};
+};
+
+constexpr std::array kLakeBoulders{
+    LakeBoulder{"models/landforms/boulder-2.glb", {-1.0, -0.3, 21.5}, 0.6f, 1.4f},
+    LakeBoulder{"models/landforms/boulder-1.glb", {9.0, 0.0, 22.5}, 2.1f, 1.0f},
+    LakeBoulder{"models/landforms/boulder-2.glb", {-8.0, -0.3, 22.0}, 3.9f, 0.8f},
+};
+
 // How often ground that has been edited is looked for, in seconds.
 constexpr double kWatchSeconds = 0.5;
 
@@ -143,6 +166,38 @@ entt::entity Draw(
 	mesh.color = colour;
 	scene.emplace<Scene::MeshComponent>(part, std::move(mesh));
 	return part;
+}
+
+
+// The lake (docs/sample-game.md, "The lake").
+entt::entity DrawLake(entt::registry &scene, Resource::ResourceManager &resources)
+{
+	const entt::entity lake = scene.create();
+	scene.emplace<Scene::BuiltComponent>(lake);
+	scene.emplace<Scene::TransformComponent>(lake, kLakePlace);
+	const entt::entity water =
+	    Draw(scene, lake, Scene::Shape::Box, glm::vec3{1.0f}, {{}, {}, kLakeHalfExtents});
+	scene.get<Scene::MeshComponent>(water).material = kLakeMaterial;
+
+	// Laid from above.
+	const entt::entity edge = scene.create();
+	scene.emplace<Scene::BuiltComponent>(edge);
+	scene.emplace<Scene::TransformComponent>(
+	    edge, glm::dvec3{0.0}, glm::vec3{-glm::half_pi<float>(), 0.0f, 0.0f},
+	    glm::vec3{kLakeHalfExtents.x, kLakeHalfExtents.z, kLakeEdgeHeight});
+	scene.emplace<Scene::ParentComponent>(edge, lake);
+	scene.emplace<Scene::DecalComponent>(edge).material = kLakeEdgeMaterial;
+	for (const LakeBoulder &boulder : kLakeBoulders)
+	{
+		const entt::entity drawn = Draw(
+		    scene, lake, Scene::Shape::Box, glm::vec3{1.0f},
+		    {boulder.place, {0.0f, boulder.turn, 0.0f}, glm::vec3{boulder.scale}});
+		Scene::MeshComponent &mesh = scene.get<Scene::MeshComponent>(drawn);
+		mesh.shape.reset();
+		mesh.model = boulder.model;
+		scene.emplace<Scene::RigComponent>(drawn, resources.Load<Animation::Rig>(boulder.model));
+	}
+	return lake;
 }
 
 
@@ -435,6 +490,17 @@ void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    if (m_mist != entt::null)
 			    shell.Scene().Destroy(m_mist);
 		    m_mist = arguments[0] == "on" ? DrawMist(shell.Scene().Registry()) : entt::null;
+	    });
+	console.RegisterCommand(
+	    "lake", "Fills the dip in the hills with a lake, or drains it: lake on|off",
+	    [this, &shell](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() != 1 || (arguments[0] != "on" && arguments[0] != "off"))
+			    throw std::invalid_argument{"takes on or off"};
+		    if (m_lake != entt::null)
+			    shell.Scene().DestroyTree(m_lake);
+		    m_lake = arguments[0] == "on" ? DrawLake(shell.Scene().Registry(), shell.Resources())
+		                                  : entt::null;
 	    });
 	console.RegisterCommand(
 	    "ramblers",
@@ -760,6 +826,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 	m_woodDrawn = entt::null;
 	KeepWood(shell);
 	m_mist = entt::null;
+	m_lake = entt::null;
 	m_ramblers.clear();
 	KeepRamblers(shell);
 	m_vehicles.clear();

@@ -1,0 +1,8 @@
+# Ground wet by the lake (docs/sample-game.md, "The lake"), laid as a decal: darker, and smooth with water.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.03, 0.025, 0.018, 0.5]
+  - name: metallicRoughness
+    value: [0, 0.25, 0, 0]

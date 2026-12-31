@@ -277,6 +277,9 @@ class GroundGame final : public App::Game
 	// The mist, null for none: the scene's alone, the world having nothing to do with it.
 	entt::entity m_mist{entt::null};
 
+	// The lake, as the mist is: nothing floats in it or is slowed by it.
+	entt::entity m_lake{entt::null};
+
 	// A rambler, its proxy, and the proxy's child that draws its model.
 	struct DrawnRambler
 	{

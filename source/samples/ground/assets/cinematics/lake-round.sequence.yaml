@@ -1,0 +1,8 @@
+# Along the lake's shore past its boulders and up over the bank, twenty seconds (docs/sample-game.md, "The lake"): the
+# console's sequence lake-round.
+version: 1
+shots:
+  - duration: 20
+    rail: [[45, -1.3, 124.5], [55, -1.6, 124.5], [66, -1.1, 122], [76, 3.5, 112]]
+    lookAt: [[50, -3.2, 104], [46, -3, 96]]
+    fov: 60
