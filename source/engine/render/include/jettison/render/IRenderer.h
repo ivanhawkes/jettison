@@ -26,6 +26,7 @@
 #include <jettison/render/RayTracing.h>
 #include <jettison/render/Screen.h>
 #include <jettison/render/Screenshot.h>
+#include <jettison/render/WaterWaves.h>
 
 struct GLFWwindow;
 struct ImFont;
@@ -439,6 +440,12 @@ class IRenderer
 	virtual void SetBloom(float strength) = 0;
 
 	virtual float GetBloom() const = 0;
+
+	// What every water's ripples are multiplied by, for whoever tunes them by eye (docs/rendering.md,
+	// "Water").
+	virtual void SetRipples(const Ripples &ripples) = 0;
+
+	virtual Ripples GetRipples() const = 0;
 
 	// The pixels a level of detail's error may cover where it is drawn, Render::kDefaultLodThreshold
 	// unless set (render/Culling.h, SelectLod): smaller draws finer levels further off. Throws

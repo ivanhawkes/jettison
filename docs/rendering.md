@@ -3370,10 +3370,15 @@ A lake is an entity with a mesh whose top is level, a flat box say, and a materi
 component for it, and a scene without one draws and costs what it did. It is [refractive](rendering-effects.md#refraction), so it is drawn among the transparent draws and reads the
 copy of the opaque surfaces and their depth. It is made to be seen from above.
 
-- **Waves** are 384 plain ones, all as steep, from the longest to a 47th of it, about the way they go (`waves`: the longest's length, how steep they are altogether, the way), the shorter the further to either side of it. Their
+- **Waves** are 384 plain ones, from the longest to a 47th of it, about the way they go, the shorter the further to either side of it and the steeper (by the 0.15 power of their length). Their
   lengths, ways and starts are drawn at random, the same ones every time (`WaterWaves`), so that they are in no step with each other: 14 that crossed evenly stood in the picture as a grid of diamonds. Each
   goes at the speed deep water gives its length, brought to whole times in the slow turn of 24 s that trees swing by, so nothing jumps as that comes round. They turn the normal
   and move no vertex, so the line where a post stands in the water is straight.
+- **Its author's controls** are the material's. `waves` has the ripples' spacing, the longest wave's length in metres; their strength, how steep they are altogether, as a root mean square slope; and the way they go. `surface`'s second number is
+  the breeze. A wider spacing makes broad calm crests, and more strength shows more of the bed and spreads the sun's glitter, which dims it. To find them by eye, the console's `render.ripples <strength> <spacing>`, or the Renderer panel's two
+  sliders, multiply what every water's material says at once, for the run; the product goes into the material.
+- **A breeze** makes the water rougher in some patches and calmer in others, about 3 m broad, as cat's paws are: by 0.3 of its strength either way unless the material says otherwise, 0 being alike all over. They are the wind's own field
+  (`GustAt`), three times as fine as the gusts that bend the grass, and drift with it; that comes round after 768 m. At 0.6 the calm patches mirror so much sky that they read as mist lying on the water, and a ragged edge makes them cloud.
 - **Their tiles** are summed once a frame by `water-waves` (`water_waves.comp`, `WaterTiles`): three, each of 128 waves in 256 x 256 texels, 16, 4.6 and 1.37 times the longest wave across. A wave goes whole times across its
   tile, 16 to 64, so the tile joins up; the tiles' sizes do not go into each other and no two lie the same way, so the three together do not come round. Each longest wave the frame's materials have takes three of its own, as speed
   goes by length, up to four of them; a fifth goes at the speeds of the one nearest it. They take 8 MiB, from the first frame with water.

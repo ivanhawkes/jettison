@@ -357,6 +357,18 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void SetRipples(const Ripples &ripples) override
+	{
+		m_pRenderer->SetRipples(ripples);
+	}
+
+
+	Ripples GetRipples() const override
+	{
+		return m_pRenderer->GetRipples();
+	}
+
+
 	void SetLodThreshold(float pixels) override
 	{
 		m_pRenderer->SetLodThreshold(pixels);

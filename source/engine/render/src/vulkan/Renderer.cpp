@@ -593,6 +593,18 @@ void Renderer::ReadSlot(std::uint32_t slot)
 }
 
 
+void Renderer::SetRipples(const Ripples &ripples)
+{
+	m_pMaterials->SetRipples(ripples);
+}
+
+
+Ripples Renderer::GetRipples() const
+{
+	return m_pMaterials->GetRipples();
+}
+
+
 void Renderer::SetTextureBudget(std::uint64_t bytes)
 {
 	m_textureBudget = bytes;

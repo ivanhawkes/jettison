@@ -402,6 +402,9 @@ constexpr std::array<glm::vec4, 3> kNavigationLines{{
 constexpr glm::vec4 kNavigationWay{1.0f, 1.0f, 1.0f, 1.0f};
 constexpr double kNavigationLift = 0.05;
 
+// Up to how much the Renderer panel's sliders go of what the water's materials say.
+constexpr float kMostTunedRipples = 3.0f;
+
 
 glm::vec4 BodyColour(const Physics::Body &body)
 {
@@ -868,6 +871,30 @@ Application::Application(
 		    console.Print(
 		        m_heldExposure ? std::format("{:.2f}, held", *m_heldExposure)
 		                       : std::format("{:.2f}", m_pRenderer->GetFrameStats().exposureValue));
+	    });
+	m_console.RegisterCommand(
+	    "render.ripples",
+	    "Multiplies how steep all water's ripples are and how far apart, over what each material says, "
+	    "for the run, or says by what: render.ripples [strength] [spacing], 1 1 being as they are",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    Render::Ripples ripples = m_pRenderer->GetRipples();
+		    const auto read = [&arguments](std::size_t index, float least, float &into)
+		    {
+			    if (index >= arguments.size())
+				    return;
+			    const std::optional<float> value = Core::ParseNumber<float>(arguments[index]);
+			    if (!(value && *value >= least && *value <= Render::kMostRipples))
+				    throw std::invalid_argument{std::format(
+				        "'{}' is not a number from {} to {}", arguments[index], least,
+				        Render::kMostRipples)};
+			    into = *value;
+		    };
+		    read(0, 0.0f, ripples.strength);
+		    read(1, Render::kLeastRippleSpacing, ripples.spacing);
+		    m_pRenderer->SetRipples(ripples);
+		    console.Print(
+		        std::format("strength {:.2f}, spacing {:.2f}", ripples.strength, ripples.spacing));
 	    });
 	m_console.RegisterCommand(
 	    "layer",
@@ -2917,6 +2944,13 @@ void Application::DrawRendererPanel()
 	float bloom = m_pRenderer->GetBloom();
 	if (ImGui::SliderFloat("Bloom", &bloom, 0.0f, 0.2f, "%.3f"))
 		m_pRenderer->SetBloom(bloom);
+	Render::Ripples ripples = m_pRenderer->GetRipples();
+	bool rippled =
+	    ImGui::SliderFloat("Ripple strength", &ripples.strength, 0.0f, kMostTunedRipples, "%.2f");
+	rippled |= ImGui::SliderFloat(
+	    "Ripple spacing", &ripples.spacing, Render::kLeastRippleSpacing, kMostTunedRipples, "%.2f");
+	if (rippled)
+		m_pRenderer->SetRipples(ripples);
 	if (ImGui::Button("Reset means"))
 		m_pRenderer->ResetPassTimings();
 	if (ImGui::BeginTable("passes", 3, ImGuiTableFlags_RowBg))

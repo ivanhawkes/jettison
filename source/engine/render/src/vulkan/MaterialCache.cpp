@@ -914,6 +914,8 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 			// The block ends in its parameters, in the program's order.
 			glm::vec4 &waves = parameters.at(
 			    parameters.size() - material.resolved.parameters.size() + *bound.binding.waves);
+			waves.x *= m_ripples.spacing;
+			waves.y *= m_ripples.strength;
 			waves.w = static_cast<float>(WaterLength(waves.x));
 		}
 		bound.parameterFrame = m_frame;

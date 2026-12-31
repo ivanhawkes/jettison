@@ -30,6 +30,10 @@ costs is in [rendering](../../../rendering.md#water).
 
 **On real ground** (2026-12-31): the ground sample's dip as [a lake](../../../sample-game.md#the-lake), its shore on sloping grass, dirt and gravel with plants and boulders in it, wet at the edge by a decal.
 
+**Ripples to tune by eye** (2026-12-31): strength and spacing, in the material and live by `render.ripples` or two sliders, and a breeze that ruffles the water in patches ([how](../../../rendering.md#water)). The user chose strength 1.5
+and spacing 2, now the ground sample's; its breeze is 0.3, as the 0.6 they saw looked like mist. The lozenges they had seen again at a low sun are 5% weaker by our number, taken on water alone, 0.176 for 0.185. If they are seen again,
+spacing 1.5 is the one to try: 0.164 (`waves` 2.4 for 3.2 in `lake.material.yaml`).
+
 ## The budget
 
 At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **Neither level meets them:** 1.11 and 1.90 over the whole view,

@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/color_space.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -66,6 +67,8 @@ TEST_CASE("Water: its waves are as steep as asked, and about as much across the 
 		squares += 0.5f * slope * slope;
 	}
 	CHECK(squares.x + squares.y == doctest::Approx(1.0));
+	const auto [shortest, longest] = std::ranges::minmax(waves, {}, &Render::WaterWave::length);
+	CHECK(shortest.steep > 1.5f * longest.steep);
 
 	// By the sea's glitter, as Cox and Munk measured it.
 	CHECK(squares.y / squares.x > 0.54f);

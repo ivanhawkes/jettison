@@ -30,7 +30,11 @@ constexpr double kMostAcross = 64.0;
 // How far to either side of the way they go the waves are spread, in radians: the longest, and the
 // shortest, which go nearly every way.
 constexpr double kSpread = 0.7;
-constexpr double kShortSpread = 2.6;
+constexpr double kShortSpread = 2.3;
+
+// By what power of their length the shorter waves are the steeper: all as steep, the longest stood out
+// as even crests that crossed in lozenges.
+constexpr double kShortSteeper = 0.15;
 
 constexpr double kGravity = 9.81;
 
@@ -67,9 +71,19 @@ std::vector<WaterWave> WaterWaves()
 			        [&](const WaterWave &wave) { return wave.across == across; }))
 				continue;
 			waves.push_back(
-			    {across, random.NextFloat(), Glsl::Waves::kWaterTileSizes[tile] / glm::length(across)});
+			    {.across = across,
+			     .start = random.NextFloat(),
+			     .length = Glsl::Waves::kWaterTileSizes[tile] / glm::length(across)});
 		}
 	}
+	double squares = 0.0;
+	for (WaterWave &wave : waves)
+	{
+		wave.steep = static_cast<float>(std::pow(double{wave.length}, -kShortSteeper));
+		squares += 0.5 * double{wave.steep} * double{wave.steep};
+	}
+	for (WaterWave &wave : waves)
+		wave.steep /= static_cast<float>(std::sqrt(squares));
 	return waves;
 }
 
@@ -83,9 +97,8 @@ glm::vec4 GpuWaterWave(const WaterWave &wave, float longest, double seconds)
 	const double times = std::max(
 	    std::round(std::sqrt(kGravity / (kTurn * metres)) * double{Glsl::Waves::kTreeTurn}), 1.0);
 	const double round = double{wave.start} - (times * seconds / double{Glsl::Waves::kTreeTurn});
-	const float steep =
-	    std::sqrt(2.0f / static_cast<float>(Glsl::Waves::kWaterTiles * Glsl::Waves::kWaterTileWaves));
 	return {
-	    wave.across, static_cast<float>(round - std::floor(round)), steep / glm::length(wave.across)};
+	    wave.across, static_cast<float>(round - std::floor(round)),
+	    wave.steep / glm::length(wave.across)};
 }
 } // namespace Jettison::Render

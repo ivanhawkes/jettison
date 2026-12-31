@@ -81,6 +81,11 @@ const float kNearerShare = 0.01;
 // The least a wave's mirrored view goes up, of a unit: one that went down would show the bed as if it were the sky.
 const float kLeastUp = 0.02;
 
+// How many of the breaths of wind that ruffle the water go across a gust: a whole number, or they would jump as the wind's
+// field comes round. And how weak one is where the water is as calm as it gets, the strongest being as far from the whole.
+const float kBreathsAcross = 3.0;
+const float kStillBreath = 0.2;
+
 // How much of the way from one pixel shaded to the next a pixel of the frame is, and how many of those are on a side of the square whose rays share
 // out the finer waves' slopes, which what they meet is averaged over.
 #ifdef TRACED_ALONE
@@ -185,6 +190,11 @@ void main()
 	vec3 up = normalize(fragNormal);
 	vec3 toViewer = normalize(-fragRenderPosition);
 	vec4 waves = MaterialParameter(kWaves);
+	// Rougher where a breath of wind is and calmer between, as cat's paws are: rough alike all over, its crests made an even
+	// pattern.
+	float breath = GustAt(kBreathsAcross * fragRenderPosition.xz, kBreathsAcross * frame.wind.moment);
+	float breeze = MaterialParameter(kSurface).y;
+	waves.y *= mix(1.0 - breeze, 1.0 + breeze, smoothstep(kStillBreath, 1.0 - kStillBreath, breath));
 	vec3 drawn = WavesBy(kWaterDrawnBy, waves);
 	vec3 normal = Mirrors(up, toViewer, drawn.xy);
 

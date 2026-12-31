@@ -257,6 +257,18 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetRipples(const Render::Ripples &asked) override
+	{
+		ripples = asked;
+	}
+
+
+	Render::Ripples GetRipples() const override
+	{
+		return ripples;
+	}
+
+
 	void SetLodThreshold(float /*pixels*/) override
 	{
 	}
@@ -509,6 +521,7 @@ class QuietRenderer final : public Render::IRenderer
 		return state;
 	}
 
+	Render::Ripples ripples;
 	bool tracesRays{true};
 	bool cpu{false};
 	std::vector<Render::Vsync> offered{Render::Vsync::On, Render::Vsync::Mailbox, Render::Vsync::Off};

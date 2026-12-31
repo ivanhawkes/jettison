@@ -546,6 +546,11 @@ class Renderer : private GradeTables
 		return m_bloom;
 	}
 
+	// IRenderer::SetRipples.
+	void SetRipples(const Ripples &ripples);
+
+	Ripples GetRipples() const;
+
 	// The last frame's counts, and the GPU's time in each pass (vulkan/GpuProfiler.h).
 	const FrameStats &GetFrameStats() const
 	{

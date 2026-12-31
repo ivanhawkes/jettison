@@ -27,6 +27,7 @@
 #include <jettison/geometry/Material.h>
 #include <jettison/render/FrameData.h>
 #include <jettison/render/Texture.h>
+#include <jettison/render/WaterWaves.h>
 #include <jettison/resource/ResourceManager.h>
 
 namespace Jettison::Resource
@@ -321,6 +322,17 @@ class MaterialCache
 	std::span<const float> WaterLengths() const
 	{
 		return m_waterLengths;
+	}
+
+	// IRenderer::SetRipples.
+	void SetRipples(const Ripples &ripples)
+	{
+		m_ripples = ripples;
+	}
+
+	const Ripples &GetRipples() const
+	{
+		return m_ripples;
 	}
 
 	// The copies of the textures placed since the last frame, at the head of the frame's command
@@ -776,6 +788,8 @@ class MaterialCache
 	// models logged for having more materials than the one a screen's draw can bind.
 	std::deque<Binding> m_screenBindings;
 	std::vector<float> m_waterLengths;
+
+	Ripples m_ripples;
 	std::set<std::string> m_screensRefused;
 	std::vector<Retired> m_retired;
 	std::uint64_t m_frame{0};

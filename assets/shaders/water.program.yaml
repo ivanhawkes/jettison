@@ -8,16 +8,18 @@ restless: true
 # It reads what is behind it from the copy of the opaque surfaces, and its colour is all that is seen there.
 blend: Refractive
 parameters:
-  # x: the longest wave's length in metres, y: how steep the waves are altogether, as a root mean square slope, z: the
-  # way they go in degrees, from x towards z. w is the renderer's: which of the frame's longest waves its is.
+  # x: ripple spacing, the longest wave's length in metres, y: ripple strength, how steep the waves are altogether as a
+  # root mean square slope, z: the way they go in degrees, from x towards z. w is the renderer's: which of the frame's
+  # longest waves its is. The console's render.ripples multiplies the first two as the water is watched.
   - name: waves
     default: [3, 0.1, 30, 0]
     components: 3
     range: [0, 360]
-  # x: perceptual roughness of the water itself, before the waves too fine to draw.
+  # x: perceptual roughness of the water itself, before the waves too fine to draw. y: the breeze, by how much of their
+  # steepness the waves are steeper in the wind's gusts and flatter in its lulls.
   - name: surface
-    default: [0.04, 0, 0, 0]
-    components: 1
+    default: [0.04, 0.3, 0, 0]
+    components: 2
     range: [0, 1]
   # rgb: the share of light left, by colour, after a metres of it.
   - name: volume

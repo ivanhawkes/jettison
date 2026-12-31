@@ -1722,6 +1722,15 @@ TEST_CASE("Game: a shot's exposure gives way to the console's while it holds one
 		CHECK_THROWS(shown("exposure 99"));
 		CHECK(shown("exposure") == glm::vec2{8.0f, 1.0f});
 		CHECK(shown("exposure auto") == glm::vec2{12.0f, 0.5f});
+
+		// The water's ripples likewise, one number leaving the other.
+		App::ApplicationProbe::RunLine(shell, "render.ripples 1.5 2");
+		App::ApplicationProbe::RunLine(shell, "render.ripples 0.5");
+		CHECK(renderer.ripples.strength == 0.5f);
+		CHECK(renderer.ripples.spacing == 2.0f);
+		CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "render.ripples 1 0"));
+		CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "render.ripples strong"));
+		CHECK(renderer.ripples.spacing == 2.0f);
 		scene.remove<Scene::SequencePlayerComponent>(camera);
 		CHECK(shown("exposure") == glm::vec2{0.0f, 0.0f});
 	}
