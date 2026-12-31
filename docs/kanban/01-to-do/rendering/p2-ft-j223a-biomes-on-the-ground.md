@@ -24,7 +24,7 @@ A biome is a file that lists what grows in it and how thick. An artist paints wh
 - **Where it is:** by rules laid first (height, slope, and how near water is, and of which kind), then by paint, which wins, as [the ground's paint](../../../terrain.md#the-paint) does. The
   Blender add-on paints it. What no biome claims is the first of the list.
 - **The paint is a grey image a biome a cluster,** as a material's is, at one texel a square metre (the user's, 2027-01-01): half as fine as a material's, which is enough for a country. Large even
-  areas pack to next to nothing. It is a source: the cook works it into the [images of what grows](../../../terrain.md#plants) that are there already, so a frame and the card's memory do not know it.
+  areas pack to next to nothing. It is a source: what the game is given of it is [to be settled](#to-settle-first).
 - **One small map is kept for the game,** the strongest biome of each few metres, a byte each, in the cluster's definition: for a sound of the place, its weather, or what lives there. A
   server has it too.
 - **What a kind says for itself still holds:** its material, slope, height and water limit it inside its biome. A kind in no biome grows as it does now.
@@ -39,6 +39,9 @@ A biome is a file that lists what grows in it and how thick. An artist paints wh
   countries meet. Tried first (the user's, 2027-01-01: biomes to the metre, not to the tile): the biome map itself goes to the card, a byte a square metre, and `plant_place.comp` looks up the biome's list there. What
   the cook works out besides (slope, water, dead ground, paint by hand) needs a place then too, for a kind or for all. Measure both, in memory and in the placing's time on the RTX 5060 Ti; if the
   first is dearer than it is worth, the images stay, with a limit of eight a tile.
+- **The graphics card's memory is the budget that counts** (the user's, 2027-01-01): it is what most players have least of, and main memory is not short. So the map stays in main memory, 1 MB a
+  cluster, and the card has the part within the plants' reach of the camera. The models and textures of all the kinds will cost more than any map: count them for each biome, load those of the biomes near
+  by alone, and have kinds of one family share a texture. The measurements give the memory by each of these.
 
 ## Why
 
