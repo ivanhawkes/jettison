@@ -31,6 +31,8 @@ On the RTX 5070 Ti, `sequence two-rooms` at 14 s, 2560x1440, medians of 3 (2026-
 - **The lamps' rays are not the cost:** four a pixel are 0.40.
 - **To work a lamp's light out before its ray is dearer** than the rays it saves: what is held across a trace takes registers from every pixel.
 - **What is left, over 1.5 ms,** goes with the program that holds the rays and not with any one of them. Read as the registers a shader of this size needs once it traces; not proved.
+- **A loop about the pane's ray says the same** (J209, a trial not kept): rays to the rim of the sun, asked for only at a soft shadow's edge, made a frame in the lounge 7.01 to 7.50 ms and at its window 5.61 to 5.97
+  with soft shadows off, when none of them is traced.
 - What glass mirrors says the same: the ray itself is next to nothing, and lighting what it meets is nearly all of it.
 
 ## What remains

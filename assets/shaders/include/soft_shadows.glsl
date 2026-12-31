@@ -206,7 +206,14 @@ bool SameSurface(float viewDepth, float historyDepth, float slope)
 	return abs(historyDepth / viewDepth - 1.0f) <= most;
 }
 
-// The share of its age a history keeps, by the mean of a tile's evidence.
+// What a tile says, by the sum of its rays' evidence. The tiles are read between their middles, where a thin shadow's two
+// sides, in two of them, would cancel by their signs.
+vec3 TileChange(vec3 sum)
+{
+	return vec3(abs(sum.x), sum.y, sum.z) / float(kShadowTile * kShadowTile);
+}
+
+// The share of its age a history keeps, by what the tiles say.
 float ShadowKept(vec3 evidence)
 {
 	float rays = float(kShadowTile * kShadowTile);

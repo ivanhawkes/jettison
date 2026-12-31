@@ -50,6 +50,8 @@ binary's hash, the build's changes and one run's account are in `~/projects/jett
 6. **A lead, not checked:** NVIDIA's forum, thread 385129, has reports that drivers since 615 let a task program read another stage's descriptor set, and that the disk cache's key leaves out the task and mesh stages.
 7. **Apart from the hang: why GPU-assisted validation loses the two rooms and the lab** and not `every-hit` ([the row](../../../faults-of-others.md#drivers-and-tools-gone-round)). Take the two rooms apart towards `every-hit` until they run, on lavapipe, where a loss costs no card.
    The two rooms have not been tried there with the layer yet, only the lab.
+8. **The hang, tried by hand since the probes' rays meet panes** (from [J209](../../02-in-progress/rendering/p4-ft-j209-coloured-shadows-through-glass.md)). What a probe's ray does at a hit has changed, and [any such change may bring the
+   hang back](../../../faults-of-others.md#the-probes-in-two-steps). `every-hit` ends on the RTX 5070 Ti, but the hang needs another program beside it. That trial is meant to hang the card, so its user says when.
 
 **Done when** NVIDIA has the small program, or `scripts/driver-probe.sh one-step` ends on a newer driver, and the two steps are kept or taken out by that.
 

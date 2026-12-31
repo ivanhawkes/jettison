@@ -1217,9 +1217,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   record read, for 0.03 to 0.05 ms more by a trial that drew it wrong; it would want eight bits a channel in place of ten, and a way for panes of two colours in one structure.
   [Rendering](rendering.md#coloured-shadows)
 - **A sheet of glass is a whole pane, both of its surfaces** (2026-12-31, J209). A window was a slab 2 cm thick, so each of its pixels was shaded, and its
-  mirrored ray traced and lit, twice for two mirrors that far apart: half of all the glass cost. One face told to stand for both by a parameter would have
+  mirrored ray traced and lit, twice for two mirrors that far apart: half of all the glass cost (at the lounge's window at 2560x1440, 7.54 ms a frame to 5.62 on
+  the RTX 5070 Ti and 14.31 to 10.63 on the 5060 Ti, the machine busy). One face told to stand for both by a parameter would have
   kept slabs and been one more thing to know. A closed thing of glass is two panes to look through, which a jar is. The cook does not warn of a slab: it would have to
   tell one from a jar. [Transparency](rendering-effects.md#transparency)
+- **A tile of soft shadow says how far it has changed and not which way** (2026-12-31, J209). A window bar's shadow that moved was a string of beads: its two sides fell in two tiles, and between
+  those their signs cancelled, so the history was kept. The worst of the four tiles about a pixel in place of their mean mends it too, but takes the history from still shadows. [Soft shadows](rendering.md#soft-shadows)
+- **The split blend stays 0.8** (2026-12-31, J209). 0.9 is better in rooms and a little worse out of doors, and moves nearly every sunlit view drawn by maps. [Sun shadows](rendering.md#sun-shadows)
 - **Bounced light takes a pane's colour, and light shafts and mirrors do not** (2026-12-31, J209). The probes' rays hold a room for many frames, so theirs costs a frame
   at rest nothing, and white light about a room behind red glass is seen. The shafts keep one number for the sun and would want three. [Rendering](rendering.md#coloured-shadows)
 - **Skin takes one ray a local light** (2026-12-24, J45), where the sun takes up to three, so the bound on lights

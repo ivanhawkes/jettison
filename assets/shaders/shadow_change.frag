@@ -34,5 +34,5 @@ void main()
 			if (ray.w > 0.0)
 				evidence += ShadowEvidence(ray.x, ray.z, ray.w * kStillShadowFrames);
 		}
-	outTile = vec4(evidence / float(kShadowTile * kShadowTile), width / max(stopped, 1.0));
+	outTile = vec4(TileChange(evidence), width / max(stopped, 1.0));
 }

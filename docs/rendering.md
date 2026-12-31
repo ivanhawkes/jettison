@@ -825,7 +825,8 @@ compile as C++. Five passes, between the ambient occlusion and the opaque pass:
    ([where the ray starts](#sun-shadows-by-rays)), which the depth prepass works out and leaves in its normals' alpha, floats in a
    frame that may need it. Beside the ray it leaves the history there, for the next pass to hold it against.
 2. **`shadow-change`**: for each tile of 8 by 8 pixels, whether its rays are further from the history than chance has
-   them (`ShadowEvidence`), and how wide the edges there are.
+   them (`ShadowEvidence`), and how wide the edges there are. It keeps how far and not which way (`TileChange`): the next pass reads between
+   the tiles, and where a thin shadow moves, one tile grows darker as the one beside it grows lighter.
 3. **`shadow-history`**: each pixel's mean light, over up to 32 frames where it is still and 12 where it moves, less
    where its tile has changed. Each texel holds its surface's depth, and is read for no other surface.
 4. **`shadow-blur-across`**, **`shadow-blur`**: as wide as the shadow's edge while the history is young, and nothing
@@ -967,8 +968,7 @@ the lamps, where [their shadows are by rays](#sun-shadows-by-rays). It is the sh
 - **A device with no rays** has no coloured shadows: a shadow map holds one depth.
 - **What it costs** (RTX 5070 Ti, 2560x1440, all by rays, medians of three runs beside other work, 2026-12-31): in the lounge, whose window is clear glass, a
   frame takes 0.09 ms more (7.65 to 7.74), and at the window 0.20 (7.36 to 7.55), or 0.33 with soft shadows (8.79 to 9.12). With no pane met, 0.06 and 0.09
-  were the code alone, before the last of it was saved. Red glass costs what clear does. On the RTX 5060 Ti only the first loop was timed, at 0.47 and 0.68 ms, where it took 0.26 and 0.38 on
-  this card; [J209](kanban/02-in-progress/rendering/p4-ft-j209-coloured-shadows-through-glass.md) waits for the new one's figure there.
+  were the code alone, before the last of it was saved. Red glass costs what clear does. On the RTX 5060 Ti 0.18 ms in the lounge (14.48 to 14.66) and 0.41 at the window (13.95 to 14.36), at a load of 16 to 27.
 
 The `stained` reference view is a window of six panes and a lamp through a ball of glass, and `stained-soft` the same with soft shadows.
 

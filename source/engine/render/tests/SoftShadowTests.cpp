@@ -75,7 +75,7 @@ glm::vec3 TileEvidence(const Edge &shadow, const Edge &history, float age, int f
 			sum += Glsl::ShadowEvidence(
 			    shadow.Lit(x, Glsl::DiscPlace(frame, Glsl::PixelShares(x, y))) ? 1.0f : 0.0f,
 			    history.Share(x), age);
-	return sum / static_cast<float>(Glsl::kShadowTile * Glsl::kShadowTile);
+	return Glsl::TileChange(sum);
 }
 
 
@@ -352,6 +352,20 @@ TEST_CASE("Soft shadows: a still edge is hardly ever a change, and one that move
 }
 
 
+TEST_CASE(
+    "Soft shadows: between two tiles that each have a side of a thin shadow, one that moved is changed")
+{
+	// As one side darkens the other lightens, by as much.
+	constexpr float kBreadth = 6.0f;
+	const float age = Glsl::kStillShadowFrames;
+	const glm::vec3 behind = TileEvidence({3.0f, kBreadth}, {5.0f, kBreadth}, age, 0);
+	const glm::vec3 before = TileEvidence({5.0f, kBreadth}, {3.0f, kBreadth}, age, 0);
+	CHECK(Glsl::ShadowKept((behind + before) * 0.5f) < 0.5f);
+	const glm::vec3 still = TileEvidence({4.0f, kBreadth}, {4.0f, kBreadth}, age, 0);
+	CHECK(Glsl::ShadowKept(still) > 0.95f);
+}
+
+
 TEST_CASE("Soft shadows: a history one frame old, all light or none, is no change to a soft edge")
 {
 	for (int frame = 0; frame + 1 < Glsl::kDiscPlaces; ++frame)
@@ -369,9 +383,7 @@ TEST_CASE("Soft shadows: a history one frame old, all light or none, is no chang
 					};
 					sum += Glsl::ShadowEvidence(ray(frame + 1), ray(frame), 1.0f);
 				}
-			CHECK(
-			    Glsl::ShadowKept(sum / static_cast<float>(Glsl::kShadowTile * Glsl::kShadowTile)) ==
-			    1.0f);
+			CHECK(Glsl::ShadowKept(Glsl::TileChange(sum)) == 1.0f);
 		}
 }
 
