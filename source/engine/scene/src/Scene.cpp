@@ -1961,19 +1961,35 @@ std::vector<StillHolder> TakeStill(SceneDocument &document)
 }
 
 
+// What Make puts on an entity by what its record says.
+using Authored = entt::type_list<
+    SceneEntityId, TransformComponent, ParentComponent, GroupComponent, LayerComponent, CameraComponent,
+    OrbitCameraComponent, LightComponent, RoomComponent, ProbeVolumeComponent, DoorComponent,
+    DecalComponent, AirComponent, SoundRanksComponent, StructureComponent, OutlineComponent,
+    MaskComponent, SunComponent, SkyComponent, HazeComponent, FogComponent, ColourGradeComponent,
+    ExposureComponent, BodyComponent, AtmosphereComponent, RingsComponent, RigComponent, MeshComponent,
+    ParticleEmitterComponent, ForceFieldComponent, RotationAnimationComponent, AnimationPlayerComponent,
+    Animation::AnimationControlComponent, ClipPlayerComponent>;
+
+
+template <typename Component, typename... Arguments>
+decltype(auto) Give(entt::registry &registry, entt::entity entity, Arguments &&...arguments)
+{
+	static_assert(
+	    entt::type_list_contains_v<Authored, Component>,
+	    "Authored names it too, or a part changed as the scene runs would keep it (StripAuthored)");
+	return registry.emplace<Component>(entity, std::forward<Arguments>(arguments)...);
+}
+
+
 // Takes from an entity what a scene file says of it, for its record to be made on it again, and the
 // pose of the model it had.
-void StripAuthored(entt::registry &registry, entt::entity entity)
+template <typename... Components>
+void StripAuthored(
+    entt::registry &registry, entt::entity entity, entt::type_list<Components...> /*authored*/)
 {
-	registry.remove<
-	    SceneEntityId, TransformComponent, LayerComponent, CameraComponent, OrbitCameraComponent,
-	    LightComponent, RoomComponent, ProbeVolumeComponent, DoorComponent, DecalComponent,
-	    AirComponent, SoundRanksComponent, StructureComponent, OutlineComponent, MaskComponent,
-	    SunComponent, SkyComponent, HazeComponent, FogComponent, ColourGradeComponent, BodyComponent,
-	    AtmosphereComponent, RingsComponent, RigComponent, MeshComponent, ParticleEmitterComponent,
-	    ForceFieldComponent, RotationAnimationComponent, AnimationPlayerComponent,
-	    Animation::AnimationControlComponent, ClipPlayerComponent, ParentComponent,
-	    Animation::SkeletonComponent, Animation::ControlRigComponent>(entity);
+	registry.remove<Components..., Animation::SkeletonComponent, Animation::ControlRigComponent>(
+	    entity);
 }
 
 
@@ -2219,9 +2235,9 @@ bool Scene::Make(File &file, std::size_t &steps)
 			{
 				if (const auto *pRig = m_registry.try_get<RigComponent>(entity))
 					file.oldRigs.push_back(pRig->rig);
-				StripAuthored(m_registry, entity);
+				StripAuthored(m_registry, entity, Authored{});
 			}
-			m_registry.emplace<TransformComponent>(entity, record.transform);
+			Give<TransformComponent>(m_registry, entity, record.transform);
 		}
 
 		// Validate has checked that every parent and target exists.
@@ -2232,20 +2248,21 @@ bool Scene::Make(File &file, std::size_t &steps)
 			if (record.built)
 				m_registry.emplace_or_replace<BuiltComponent>(entity);
 			if (record.parent)
-				m_registry.emplace<ParentComponent>(entity, entities.at(*record.parent));
+				Give<ParentComponent>(m_registry, entity, entities.at(*record.parent));
 			else if (file.under != entt::null)
-				m_registry.emplace<ParentComponent>(entity, file.under);
+				Give<ParentComponent>(m_registry, entity, file.under);
 			if (record.group && record.placement.empty())
-				m_registry.emplace<GroupComponent>(
-				    entity, *record.group, record.changes.value_or(std::vector<Serialise::YamlTree>{}));
-			m_registry.emplace<SceneEntityId>(entity, record.id);
+				Give<GroupComponent>(
+				    m_registry, entity, *record.group,
+				    record.changes.value_or(std::vector<Serialise::YamlTree>{}));
+			Give<SceneEntityId>(m_registry, entity, record.id);
 			if (record.layer)
-				m_registry.emplace<LayerComponent>(entity, *record.layer);
+				Give<LayerComponent>(m_registry, entity, *record.layer);
 			if (const auto &camera = record.camera)
 			{
-				m_registry.emplace<CameraComponent>(
-				    entity, camera->position, camera->rotation, camera->fov, camera->nearPlane,
-				    camera->active, camera->flares);
+				Give<CameraComponent>(
+				    m_registry, entity, camera->position, camera->rotation, camera->fov,
+				    camera->nearPlane, camera->active, camera->flares);
 				if (const auto &orbit = camera->orbit)
 				{
 					OrbitCameraComponent component;
@@ -2254,7 +2271,7 @@ bool Scene::Make(File &file, std::size_t &steps)
 					component.yaw = orbit->yaw;
 					component.pitch = orbit->pitch;
 					component.minDistance = orbit->minDistance;
-					m_registry.emplace<OrbitCameraComponent>(entity, std::move(component));
+					Give<OrbitCameraComponent>(m_registry, entity, std::move(component));
 				}
 			}
 			if (record.light)
@@ -2273,45 +2290,46 @@ bool Scene::Make(File &file, std::size_t &steps)
 					                  ? read->second
 					                  : FlameColorOf(m_pResources->Files(), light.flame);
 				}
-				m_registry.emplace<LightComponent>(entity, std::move(light));
+				Give<LightComponent>(m_registry, entity, std::move(light));
 			}
 			if (record.room)
-				m_registry.emplace<RoomComponent>(entity, *record.room);
+				Give<RoomComponent>(m_registry, entity, *record.room);
 			if (record.probes)
-				m_registry.emplace<ProbeVolumeComponent>(entity, *record.probes);
+				Give<ProbeVolumeComponent>(m_registry, entity, *record.probes);
 			if (record.door)
-				m_registry.emplace<DoorComponent>(entity, *record.door);
+				Give<DoorComponent>(m_registry, entity, *record.door);
 			if (record.decal)
-				m_registry.emplace<DecalComponent>(entity, *record.decal);
+				Give<DecalComponent>(m_registry, entity, *record.decal);
 			if (record.air)
-				m_registry.emplace<AirComponent>(entity, *record.air);
+				Give<AirComponent>(m_registry, entity, *record.air);
 			if (record.soundRanks)
-				m_registry.emplace<SoundRanksComponent>(entity, *record.soundRanks);
+				Give<SoundRanksComponent>(m_registry, entity, *record.soundRanks);
 			if (record.structure)
-				m_registry.emplace<StructureComponent>(entity, *record.structure);
+				Give<StructureComponent>(m_registry, entity, *record.structure);
 			if (record.outline)
-				m_registry.emplace<OutlineComponent>(entity, *record.outline);
+				Give<OutlineComponent>(m_registry, entity, *record.outline);
 			if (const auto &mask = record.mask)
-				m_registry.emplace<MaskComponent>(
-				    entity, mask->cockpit, mask->unprocessed, static_cast<std::uint8_t>(mask->game));
+				Give<MaskComponent>(
+				    m_registry, entity, mask->cockpit, mask->unprocessed,
+				    static_cast<std::uint8_t>(mask->game));
 			if (record.sun)
-				m_registry.emplace<SunComponent>(entity, *record.sun);
+				Give<SunComponent>(m_registry, entity, *record.sun);
 			if (record.sky)
-				m_registry.emplace<SkyComponent>(entity, ToComponent(*record.sky));
+				Give<SkyComponent>(m_registry, entity, ToComponent(*record.sky));
 			if (record.haze)
-				m_registry.emplace<HazeComponent>(entity, *record.haze);
+				Give<HazeComponent>(m_registry, entity, *record.haze);
 			if (record.fog)
-				m_registry.emplace<FogComponent>(entity, *record.fog);
+				Give<FogComponent>(m_registry, entity, *record.fog);
 			if (record.grade)
-				m_registry.emplace<ColourGradeComponent>(entity, *record.grade);
+				Give<ColourGradeComponent>(m_registry, entity, *record.grade);
 			if (record.exposure)
-				m_registry.emplace<ExposureComponent>(entity, *record.exposure);
+				Give<ExposureComponent>(m_registry, entity, *record.exposure);
 			if (record.body)
-				m_registry.emplace<BodyComponent>(entity, *record.body);
+				Give<BodyComponent>(m_registry, entity, *record.body);
 			if (record.atmosphere)
-				m_registry.emplace<AtmosphereComponent>(entity, *record.atmosphere);
+				Give<AtmosphereComponent>(m_registry, entity, *record.atmosphere);
 			if (record.rings)
-				m_registry.emplace<RingsComponent>(entity, *record.rings);
+				Give<RingsComponent>(m_registry, entity, *record.rings);
 			if (record.mesh)
 			{
 				MeshComponent mesh = ToComponent(*record.mesh);
@@ -2322,21 +2340,21 @@ bool Scene::Make(File &file, std::size_t &steps)
 						    "Entity '" + record.id +
 						    "' draws a model, whose rig loads through a resource manager this scene "
 						    "was not given");
-					m_registry.emplace<RigComponent>(
-					    entity, m_pResources->Load<Animation::Rig>(mesh.model));
+					Give<RigComponent>(
+					    m_registry, entity, m_pResources->Load<Animation::Rig>(mesh.model));
 				}
-				m_registry.emplace<MeshComponent>(entity, std::move(mesh));
+				Give<MeshComponent>(m_registry, entity, std::move(mesh));
 			}
 			if (record.particles)
-				m_registry.emplace<ParticleEmitterComponent>(entity, ToComponent(*record.particles));
+				Give<ParticleEmitterComponent>(m_registry, entity, ToComponent(*record.particles));
 			if (record.forceField)
-				m_registry.emplace<ForceFieldComponent>(entity, *record.forceField);
+				Give<ForceFieldComponent>(m_registry, entity, *record.forceField);
 			if (const auto &animation = record.transformAnimation)
 			{
 				RotationAnimationComponent rotation;
 				rotation.rotationAxis = animation->axis;
 				rotation.rotationSpeed = animation->speed;
-				m_registry.emplace<RotationAnimationComponent>(entity, rotation);
+				Give<RotationAnimationComponent>(m_registry, entity, rotation);
 			}
 			if (const auto &animation = record.animation)
 			{
@@ -2345,10 +2363,10 @@ bool Scene::Make(File &file, std::size_t &steps)
 				player.playbackSpeed = animation->speed;
 				player.looping = animation->loop;
 				player.playing = animation->playing;
-				m_registry.emplace<AnimationPlayerComponent>(entity, std::move(player));
+				Give<AnimationPlayerComponent>(m_registry, entity, std::move(player));
 			}
 			if (record.control)
-				m_registry.emplace<Animation::AnimationControlComponent>(entity).file = *record.control;
+				Give<Animation::AnimationControlComponent>(m_registry, entity).file = *record.control;
 			if (const auto &clip = record.clip)
 			{
 				ClipPlayerComponent player;
@@ -2359,7 +2377,7 @@ bool Scene::Make(File &file, std::size_t &steps)
 				player.playing = clip->playing;
 				for (const ClipNodeRecord &node : clip->nodes)
 					player.nodes.push_back({node.node, entities.at(node.entity)});
-				m_registry.emplace<ClipPlayerComponent>(entity, std::move(player));
+				Give<ClipPlayerComponent>(m_registry, entity, std::move(player));
 			}
 			if (!record.placement.empty())
 				m_registry.emplace_or_replace<GroupPartComponent>(
