@@ -339,6 +339,7 @@ How: [runtime: core and platform](runtime.md).
 | Crash handling | In | A report of the stack and the log's tail on a fatal signal or a lost device, the last five kept with their whole logs; more is [J11](kanban/01-to-do/runtime-and-platform/p3-ft-j11-crash-reports-sent-and-minidumps.md) |
 | Linux | In | Wayland on the desktop, X11 for headless runs |
 | Windows | Deferred | Built near the end of this development phase (the user's, 2026-11-25); until then code is written for Linux with no design compromise made for Windows, and dependencies stay portable ([decisions](decisions.md#build-and-platform)) |
+| Android | Deferred | Not intended now; if ever, high-end phones and tablets only ([J221](kanban/01-to-do/runtime-and-platform/p6-ft-j221-android-on-high-end-phones-and-tablets.md)) |
 | CPU baseline | In | x86-64 with AVX2, checked before any static initialiser runs ([decisions](decisions.md#build-and-platform)) |
 | Profiling | In | Tracy, compiled in on demand, with GPU zones per pass |
 | I/O worker | In | One thread reads and decodes assets, so loading does not stall the frame |

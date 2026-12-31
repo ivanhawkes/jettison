@@ -10,7 +10,8 @@ params:
     references: null
 ---
 
-The Linux-only code a Windows build must replace, kept as a list as it lands.
+The Linux-only code a Windows build must replace, kept as a list as it lands. Android, not intended now, would stand on
+the same work ([J221](p6-ft-j221-android-on-high-end-phones-and-tablets.md)).
 
 <!--more-->
 

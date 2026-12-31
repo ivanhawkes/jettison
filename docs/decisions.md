@@ -2463,6 +2463,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   code is designed for Linux alone, with no compromise made for a Windows build; platform code stays
   behind `platform`, and every dependency chosen builds on Windows, so the port is work, not a
   redesign. [Scope](scope.md)
+- **Android, if it ever comes, is for high-end phones and tablets of the last six years** (2027-01-01, the
+  user's). It is not intended now. The narrow choice is meant: supporting the widest range of devices would
+  hold the engine back. [J221](kanban/01-to-do/runtime-and-platform/p6-ft-j221-android-on-high-end-phones-and-tablets.md) has what it would take.
 - **x86-64 with AVX2 is the minimum CPU** (2026-11-10): Intel Haswell (2013), AMD Excavator (2015)
   and later. Jolt adds its AVX2 flags publicly, so they reach `physics`, which links it privately,
   and nothing above it; the engine accepts that rather than building Jolt for an older instruction
