@@ -49,7 +49,7 @@ OpenRigLogic's DNA library on 2026-12-02 and RigLogic on 2026-12-03.
 | Jolt Physics | v5.6.0 | `physics`, privately | Double precision, deterministic across build types |
 | FreeType | 2.15.0 | `ui`, RmlUi, ImGui | Answers RmlUi's `find_package(Freetype)` |
 | RmlUi | 6.3 | `ui`, publicly | Three patches, two null pointers from FreeType it followed, what it shared between contexts of several render interfaces, and a closed document's data views run once more (`source/external/CMakeLists.txt`) |
-| miniaudio | 0.11.26 | `audio`, privately | Vorbis and Opus off; backends loaded at run time; one patch, a loop made quicker (`source/external/CMakeLists.txt`) |
+| miniaudio | 0.11.26 | `audio`, privately | libvorbis and libopus off, Ogg Vorbis by the stb_vorbis it carries; backends loaded at run time; two patches, a loop made quicker, and Vorbis (`source/external/CMakeLists.txt`) |
 | KTX-Software | v4.4.2 | `render` (`ktx_read`), `jettison_cook` (`ktx`, the encoder), never both in one program | **Held back** from v5.0.0-rc2, a release candidate on 2026-11-11; fetched in every tree; both built against the engine's zstd; four patches, a deterministic encoding, two leaks and an ETC1S file's bad data (`source/external/CMakeLists.txt`) |
 | WAMR | 2.4.5 | `script`, privately | Fast interpreter with instruction metering; no libc or WASI ([scripts](scripts.md)); one patch, the fuel a call left (`source/external/wamr/CMakeLists.txt`) |
 | zstd | v1.5.7 | `vfs` and `net`, privately; `ktx_read` and `ktx` | The library alone, static |
@@ -998,7 +998,8 @@ same inputs or a change of documents alone. A gate without `--full` tries none, 
 Fuzzing covers the engine's own loaders only: the code this project wrote that reads a file a mod can
 ship, or a peer's bytes. The libraries it imports (miniaudio, FreeType, RmlUi, WAMR, stb_image,
 libktx, ENet and the rest) are not fuzzed, and an adversarial review does not hunt for defects in
-them: their authors own that. It is on demand, not a gate stage, normal or heavy: run it when asked,
+them: their authors own that. The one exception is stb_vorbis, inside miniaudio, since a player's own music may be anyone's
+file, its faults with hostile ones are published, and its author has not mended them ([decisions](decisions.md#audio)). It is on demand, not a gate stage, normal or heavy: run it when asked,
 typically at the end of a major rework or new work, with `scripts/fuzz.sh` and the `clang-fuzz`
 preset.
 
@@ -1011,7 +1012,7 @@ a file (size limits, structure) are its own code and are fuzzed through the targ
 
 The `clang-fuzz` preset builds them (`JETTISON_FUZZ=ON`): the headless tree, tests off, every unit
 of the project's own code compiled with libFuzzer's coverage (`-fsanitize=fuzzer-no-link`), ASan and
-UBSan, the libraries uninstrumented as in [the sanitised tree](#sanitisers), at `-O1` for speed with
+UBSan, the libraries uninstrumented as in [the sanitised tree](#sanitisers) but for miniaudio, whose Vorbis lets a page's wrong checksum pass there, at `-O1` for speed with
 assertions kept; each target links libFuzzer's `main` (`-fsanitize=fuzzer`). `jettison_fuzz` builds them all.
 
 | Target | Loading path |
@@ -1022,6 +1023,7 @@ assertions kept; each target links libFuzzer's `main` (`-fsanitize=fuzzer`). `je
 | `net` | An offer packet, and an opened message's kind, hello and snapshot step (`Net::Wire`): the plaintext after the AEAD layer |
 | `collision` | `ReadCollisionFile`, and the shape defined in a physics world |
 | `clip`, `strings` | `ReadClipFile`; `StringTable::Load` and the calls that index its numbers' formats |
+| `vorbis` | An Ogg file opened, read and sought by miniaudio's decoder, with no check before it, then played as music |
 
 Each target's seed corpus is written into the tree as it builds (`build/clang-fuzz/source/test/fuzz/seeds/<target>`):
 the repository's files of the format, the small ones, and what `jettison_fuzz_seeds` makes of those

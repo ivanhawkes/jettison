@@ -465,7 +465,7 @@ What each does, and numbers to start from, are in [the guide for artists](tuning
 
 **Nothing is written until the button is pressed.** Above it is what it would write, file by file: the keys changed, in the files of the source tree (`source/samples/sound-lab/assets/defs/rooms`, the frame's and the helmet's beside them in `defs/structures` and `defs/helmets`, and the surfaces' in the ground sample's `defs/surfaces`, their home), with all else in them, comments included, as it was. How many sounds have reflections is not saved: it is the machine's ([`rooms reflections`](audio.md#in-the-shell)).
 
-**Clips of your own**, WAV, FLAC or MP3 and best mono, go in `audio/clips` in the lab's [data directory](app-shell.md#the-users-directories), `~/.local/share/jettison-sound-lab`; the script puts those of `build/show/cc0-clips` there. One whose name starts with `voice` is what is played as a voice.
+**Clips of your own**, WAV, FLAC, MP3 or Ogg Vorbis and best mono, go in `audio/clips` in the lab's [data directory](app-shell.md#the-users-directories), `~/.local/share/jettison-sound-lab`; the script puts those of `build/show/cc0-clips` there. One whose name starts with `voice` is what is played as a voice.
 
 The console's `lab` does all of it by words, for a run with no hands on it: `lab go hall`, `lab line walls carpet`, `lab set seconds 3`, `lab swap`, `lab vacuum on`, `lab helmet on`, `lab headphones on`, `lab head small`, `lab set head-size 95`, `lab say`.
 

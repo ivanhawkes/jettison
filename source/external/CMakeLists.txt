@@ -193,12 +193,16 @@ if(JETTISON_PRESENTATION)
 	endblock()
 
 	# Audio, behind audio (phase 8c). The libvorbis and libopus decoders are off: each is a system
-	# library found on one machine and not another, and miniaudio decodes WAV, FLAC and MP3 itself.
+	# library found on one machine and not another, and miniaudio decodes WAV, FLAC, MP3 and, with the
+	# stb_vorbis it carries, Ogg Vorbis itself.
 	# Its playback backends (PulseAudio, ALSA, JACK) are loaded at run time, not linked. In every
-	# presentation tree since 8c. One patch, for speed: miniaudio-gains.patch has the loop that gives a
+	# presentation tree since 8c. Two patches. For speed, miniaudio-gains.patch has the loop that gives a
 	# sound its gains, twice for each sound mixed, know that it has one channel or two, where upstream has
 	# a TODO. The samples are the same to the bit, and 40 sounds mix in 34 us for each 10 ms, not 52
-	# (2026-12-28, J182).
+	# (2026-12-28, J182). For Ogg Vorbis, miniaudio-vorbis.patch compiles stb_vorbis in, gives it a file
+	# whole, so that its length is known and it is sought to the sample, asks it before the MP3 decoder,
+	# which may find a frame in any file, and mends stb_vorbis's faults with a file made to do harm, the
+	# published ones, unmended in the library, and those the fuzz target found (2026-12-31, J213).
 	block()
 		set(MINIAUDIO_NO_LIBVORBIS ON)
 		set(MINIAUDIO_NO_LIBOPUS ON)
@@ -206,7 +210,8 @@ if(JETTISON_PRESENTATION)
 		set(MINIAUDIO_BUILD_TESTS OFF)
 		set(MINIAUDIO_BUILD_TOOLS OFF)
 		jettison_patches_hash(miniaudio_patches_hash
-			"${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-gains.patch")
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-gains.patch"
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-vorbis.patch")
 		FetchContent_Declare(
 		  miniaudio
 		  GIT_REPOSITORY https://github.com/mackron/miniaudio.git
@@ -215,6 +220,7 @@ if(JETTISON_PRESENTATION)
 		  PATCH_COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> checkout -- .
 		  COMMAND "${CMAKE_COMMAND}" -E echo "patches ${miniaudio_patches_hash}"
 		  COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> apply "${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-gains.patch"
+		    "${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-vorbis.patch"
 		  SYSTEM
 		  EXCLUDE_FROM_ALL
 		)
@@ -223,6 +229,13 @@ if(JETTISON_PRESENTATION)
 		# sees only in instrumented code: uninstrumented, every sound it starts reads as a race.
 		if ("thread" IN_LIST JETTISON_SANITIZE)
 			target_compile_options(miniaudio PRIVATE -fsanitize=thread)
+		endif()
+		# The one library that is fuzzed (source/test/fuzz/Vorbis.cpp), its pages' checksums let pass. The
+		# checks left out are of what C leaves undefined and every compiler of ours does alike.
+		if (JETTISON_FUZZ)
+			target_compile_definitions(miniaudio PRIVATE FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
+			target_compile_options(miniaudio PRIVATE -fsanitize=fuzzer-no-link,address,undefined
+				-fno-sanitize=float-cast-overflow,shift,alignment,pointer-overflow -fno-sanitize-recover=all)
 		endif()
 	endblock()
 

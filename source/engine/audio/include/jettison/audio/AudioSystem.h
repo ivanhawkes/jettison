@@ -563,7 +563,7 @@ class AudioState;
 
 // The game's sound (docs/audio.md): miniaudio behind an engine interface, so nothing
 // above it includes miniaudio. Sounds are read through the VFS, so a mod's mount replaces one by
-// shadowing its file; miniaudio decodes WAV, FLAC and MP3.
+// shadowing its file; miniaudio decodes WAV, FLAC, MP3 and Ogg Vorbis.
 //
 // Positions are in the system frame in double precision, as the presentation world's are, and the
 // listener is too. Each Update places every positioned source relative to the listener, in its axes,

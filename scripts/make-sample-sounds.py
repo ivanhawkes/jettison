@@ -11,6 +11,11 @@
 #   python3 scripts/make-sample-sounds.py
 #   flac --best --force --silent -o source/test/content/audio/music/drift.flac drift.wav
 #
+# One effect is there as Ogg Vorbis too, for the tests to hear it beside its WAV, by devenv's ffmpeg:
+#
+#   cd source/test/content/audio/effects
+#   ffmpeg -bitexact -i docked.wav -map_metadata -1 -fflags +bitexact -flags:a +bitexact -c:a libvorbis -q:a 6 docked.ogg
+#
 # The effects are mono, as a positioned sound must be for miniaudio to place it, and the music is
 # stereo. Everything is 48 kHz and 16-bit. The seed is fixed: the same script makes the same sounds.
 import math, os, random, struct, wave

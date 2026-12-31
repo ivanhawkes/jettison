@@ -261,6 +261,33 @@ constexpr unsigned kMp3ReservedLayer = 0;
 constexpr unsigned kMp3BadBitrate = 15;
 constexpr unsigned kMp3ReservedRate = 3;
 
+// Ogg: pages of a 27-byte header, the count of its segments the last of it, their sizes and what they
+// hold. Vorbis's first page is one segment, its 30-byte identification, which has the two block sizes
+// in a byte, as powers of two. A page's granule position is how many frames there are to its end, all
+// ones for one on which no packet ends.
+constexpr std::size_t kOggHeaderBytes = 27;
+constexpr std::size_t kOggGranuleAt = 6;
+constexpr std::size_t kOggSerialAt = 14;
+constexpr std::size_t kOggSegmentsAt = 26;
+constexpr std::uint64_t kOggNoGranule = std::numeric_limits<std::uint64_t>::max();
+constexpr std::size_t kVorbisHeaderAt = kOggHeaderBytes + 1;
+constexpr std::size_t kVorbisHeaderBytes = 30;
+constexpr std::size_t kVorbisVersionAt = 7;
+constexpr std::size_t kVorbisChannelsAt = 11;
+constexpr std::size_t kVorbisRateAt = 12;
+constexpr std::size_t kVorbisBlocksAt = 28;
+constexpr unsigned kVorbisLongBlockShift = 4;
+constexpr std::uint32_t kVorbisShortBlock = 0x0f;
+constexpr std::uint32_t kVorbisLeastBlock = 6;
+constexpr std::uint32_t kVorbisMostBlock = 13;
+
+// The rates an Ogg file is played at, those of any recording, and the most samples it may have at the
+// mix's: four hours of stereo, 5.5 GB where a sound is decoded whole. A length in a file is only a
+// number that someone wrote, and what is decoded whole is allocated by it.
+constexpr std::uint64_t kLeastOggRate = 8000;
+constexpr std::uint64_t kMostOggRate = 192000;
+constexpr std::uint64_t kMaxOggSamples = std::uint64_t{4} * 3600 * kMixRate * 2;
+
 
 std::size_t BusIndex(Bus bus)
 {
@@ -558,6 +585,52 @@ std::optional<std::string> Mp3Problem(OpenFile &file)
 // bytes, the container's header and the lengths it declares, which must lie within the file. The
 // one check of a sound's bytes the engine makes; miniaudio's decoders read the rest. Throws as
 // OpenFile::Bytes does.
+// Its first page, and the length its last ones say: the decoder takes that from the last whole page,
+// which begins within the longest a page may be of the end, so within a read-ahead.
+std::optional<std::string> OggProblem(OpenFile &file)
+{
+	const std::uint64_t fileSize = file.Size();
+	if (fileSize < kVorbisHeaderAt + kVorbisHeaderBytes)
+		return "an Ogg file cut short in its first page";
+	const std::span<const std::byte> page = file.Bytes(0, kVorbisHeaderAt + kVorbisHeaderBytes);
+	const std::span<const std::byte> header = page.subspan(kVorbisHeaderAt);
+	if (HasTag(header, 0, "OpusHead"))
+		return "an Ogg file of Opus, not Vorbis";
+	if (ByteAt(page, kOggSegmentsAt) != 1 || ByteAt(page, kOggHeaderBytes) != kVorbisHeaderBytes ||
+	    !HasTag(header, 0, "\x01vorbis"))
+		return "an Ogg file that does not begin with Vorbis";
+	const std::uint32_t channels = ByteAt(header, kVorbisChannelsAt);
+	const std::uint64_t rate = Core::LoadLittleEndian(header.subspan(kVorbisRateAt), 4);
+	const std::uint32_t shortBlock = ByteAt(header, kVorbisBlocksAt) & kVorbisShortBlock;
+	const std::uint32_t longBlock = ByteAt(header, kVorbisBlocksAt) >> kVorbisLongBlockShift;
+	if (Core::LoadLittleEndian(header.subspan(kVorbisVersionAt), 4) != 0 || channels == 0 ||
+	    rate < kLeastOggRate || rate > kMostOggRate || shortBlock < kVorbisLeastBlock ||
+	    longBlock < shortBlock || longBlock > kVorbisMostBlock)
+		return "an Ogg file whose Vorbis header is not one";
+
+	const std::uint64_t serial = Core::LoadLittleEndian(page.subspan(kOggSerialAt), 4);
+	const std::size_t tailBytes =
+	    static_cast<std::size_t>(std::min<std::uint64_t>(fileSize, kReadAheadBytes));
+	const std::span<const std::byte> tail = file.Bytes(fileSize - tailBytes, tailBytes);
+	for (std::size_t at = 0; at + kOggHeaderBytes <= tail.size(); ++at)
+	{
+		if (!HasTag(tail, at, "OggS"))
+			continue;
+		if (Core::LoadLittleEndian(tail.subspan(at + kOggSerialAt), 4) != serial)
+			return "an Ogg file of more than one stream";
+		const std::uint64_t frames = Core::LoadLittleEndian(tail.subspan(at + kOggGranuleAt), 8);
+		if (frames == kOggNoGranule)
+			continue;
+		// A packet is a byte at the least, and gives half a long block at the most.
+		if (frames > fileSize << (longBlock - 1))
+			return std::format("an Ogg file that claims {} frames, more than it can hold", frames);
+		if (frames * channels * kMixRate / rate > kMaxOggSamples)
+			return std::format("an Ogg file of {} frames, more than are played", frames);
+	}
+	return std::nullopt;
+}
+
+
 std::optional<std::string> SoundProblem(OpenFile &file)
 {
 	if (file.Size() > kMaxSoundBytes)
@@ -570,7 +643,9 @@ std::optional<std::string> SoundProblem(OpenFile &file)
 		return FlacProblem(file);
 	if (HasTag(magic, 0, "ID3") || (!magic.empty() && ByteAt(magic, 0) == kMp3SyncByte))
 		return Mp3Problem(file);
-	return "not a WAV, FLAC or MP3 file";
+	if (HasTag(magic, 0, "OggS"))
+		return OggProblem(file);
+	return "not a WAV, FLAC, MP3 or Ogg Vorbis file";
 }
 
 

@@ -221,7 +221,7 @@ disk. A compressed file's frame cannot be entered part-way, so its range is cut 
 file, decompressed: no cheaper than `Read`, and the whole file's range is `Read`'s buffer itself, not a
 copy of it. So the packer stores a file read in ranges as it is,
 however well it would compress (`PackOptions::storedSuffixes`: the cook's meshlet page files,
-whose pages are read one at a time, sound files, `.wav`, `.flac` and `.mp3`, read a
+whose pages are read one at a time, sound files, `.wav`, `.flac`, `.mp3` and `.ogg`, read a
 read-ahead at a time as they play, [audio](audio.md#files-and-formats), textures, `.ktx2`, read a
 level at a time, [rendering](rendering.md#streaming-textures), and films, `.webm`, read a window at a
 time, [video](video.md)), and its ranges are read in place. A
@@ -316,7 +316,7 @@ library's own refusals after them. The engine's own loaders are fuzzed on demand
 | Script module | `Script::ScriptHost::Load` | At most 4 MiB; WebAssembly's magic and version 1; each section one of the format's, within the module, and a section of entries holding no more of them than it has bytes; then WAMR's validation, and its imports and exports ([scripts](scripts.md)) |
 | Film | `Video::Film` | Not compressed in its pack; WebM, by nestegg; its length within 4 hours, at most 8 tracks, one AV1 picture track (not encrypted) of at most 2,048 pixels a side, and Opus sound of one or two channels with a whole Opus header, each a `Video::FilmLimits` a caller may tighten; as it plays, each packet within 8 MiB and each picture the track's size, 8-bit 4:2:0 and of a matrix it plays ([untrusted files](video.md#untrusted-files)) |
 | Film's subtitles (`.srt`) | `Ui::ReadFilmText` | At most 1 MiB and 7,200 lines; UTF-8; each line its number, two times written as the format has them, the second later, and at most 4 KiB of text ([subtitles](ui.md#subtitles)) |
-| Sound | `Audio::AudioSystem` (the VFS bridge) | At most 64 MiB; a WAV's RIFF size, chunks, format and data within the file, and its marks within their chunk; a FLAC's metadata blocks, the first its stream information; an MP3's tag and first frame header |
+| Sound | `Audio::AudioSystem` (the VFS bridge) | At most 64 MiB; a WAV's RIFF size, chunks, format and data within the file, and its marks within their chunk; a FLAC's metadata blocks, the first its stream information; an MP3's tag and first frame header; an Ogg's first page, a Vorbis header of version 0, a channel at least, 8 to 192 kHz and its two block sizes, one stream, and a length no more than its bytes could give and than four hours of stereo |
 | Font | `Render::CheckFontFile`, for the UI's and the dev tools' faces | At most 32 MiB; an sfnt version or a collection, and each table directory and table within the file |
 | RML document, RCSS stylesheet | `Ui`'s file interface | At most 1 MiB; a document's elements nested at most 256 deep |
 

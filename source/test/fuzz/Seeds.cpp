@@ -215,6 +215,7 @@ int main(int argc, char **argv)
 		CollisionFiles(repository, seeds / "collision");
 		Copy(content / "animations", {".clip.yaml"}, seeds / "clip");
 		Copy(assets / "strings", {".yaml"}, seeds / "strings");
+		Copy(content / "audio", {".ogg"}, seeds / "vorbis");
 	}
 	catch (const std::exception &error)
 	{

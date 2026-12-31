@@ -869,9 +869,24 @@ TEST_CASE("Audio: a sound file whose header or lengths do not fit it is refused 
 	const auto wave = [&](const std::string &chunks)
 	{ return "RIFF"s + le32(static_cast<std::uint32_t>(4 + chunks.size())) + "WAVE" + chunks; };
 
+	// An Ogg page of one packet, and Vorbis's first, of blocks of 256 and 2048.
+	const auto page = [&](std::uint32_t serial, const std::string &granule, const std::string &packet)
+	{
+		return "OggS\0\0"s + granule + le32(serial) + le32(0) + le32(0) + '\x01' +
+		       static_cast<char>(packet.size()) + packet;
+	};
+	const std::string none(8, '\0');
+	const auto vorbis = [&](char channels, std::uint32_t rate, char blocks)
+	{
+		return page(
+		    7, none,
+		    "\x01vorbis"s + le32(0) + channels + le32(rate) + std::string(12, '\0') + blocks + '\x01');
+	};
+	const std::string first = vorbis('\x02', 48000, '\xb8');
+
 	Scratch scratch;
 	const std::vector<std::pair<std::string, std::string>> refused{
-	    {"text.wav", "not a WAV, FLAC or MP3 file"},
+	    {"text.wav", "not a WAV, FLAC, MP3 or Ogg Vorbis file"},
 	    {"not-wave.wav", "a RIFF file that is not a WAVE"},
 	    {"claims-more.wav", "a WAVE that claims 1008 bytes and has 36"},
 	    {"last-cut.wav", "a WAVE whose last chunk is cut short"},
@@ -886,6 +901,17 @@ TEST_CASE("Audio: a sound file whose header or lengths do not fit it is refused 
 	    {"tag-size.mp3", "an MP3 file whose tag's size is not one"},
 	    {"tag-past.mp3", "an MP3 file with no frame after its tag"},
 	    {"bad-frame.mp3", "an MP3 file whose first frame's header is not one"},
+	    {"cut.ogg", "an Ogg file cut short in its first page"},
+	    {"opus.ogg", "an Ogg file of Opus, not Vorbis"},
+	    {"other.ogg", "an Ogg file that does not begin with Vorbis"},
+	    {"no-channels.ogg", "an Ogg file whose Vorbis header is not one"},
+	    {"slow.ogg", "an Ogg file whose Vorbis header is not one"},
+	    {"blocks.ogg", "an Ogg file whose Vorbis header is not one"},
+	    {"two.ogg", "an Ogg file of more than one stream"},
+	    {"claims-more.ogg", "an Ogg file that claims 1000000 frames, more than it can hold"},
+	    {"claims-most.ogg",
+	     "an Ogg file that claims 18446744073709551614 frames, more than it can hold"},
+	    {"long.ogg", "an Ogg file of 700000000 frames, more than are played"},
 	    {"large.wav", "67108868 bytes, more than the 67108864 a sound may be"}};
 	scratch.Put("text.wav", "not a sound");
 	scratch.Put("not-wave.wav", "RIFF"s + le32(4) + "AVI ");
@@ -904,6 +930,18 @@ TEST_CASE("Audio: a sound file whose header or lengths do not fit it is refused 
 	scratch.Put("tag-size.mp3", "ID3\x04\0\0\x80\0\0\0"s);
 	scratch.Put("tag-past.mp3", "ID3\x04\0\0\0\0\x7f\x7f"s);
 	scratch.Put("bad-frame.mp3", "\xff\xfb\xf0\0"s);
+	scratch.Put("cut.ogg", first.substr(0, 40));
+	scratch.Put("opus.ogg", page(7, none, "OpusHead" + std::string(22, '\0')));
+	scratch.Put("other.ogg", page(7, none, "\x80theora" + std::string(23, '\0')));
+	scratch.Put("no-channels.ogg", vorbis('\0', 48000, '\xb8'));
+	scratch.Put("slow.ogg", vorbis('\x02', 1, '\xb8'));
+	scratch.Put("blocks.ogg", vorbis('\x02', 48000, '\x8b'));
+	scratch.Put("two.ogg", first + page(8, none, "a"));
+	scratch.Put("claims-more.ogg", first + page(7, le32(1000000) + le32(0), "a"));
+	scratch.Put("claims-most.ogg", first + page(7, "\xfe" + std::string(7, '\xff'), "a"));
+	scratch.Put(
+	    "long.ogg",
+	    first + std::string(std::size_t{1024} * 1024, '\0') + page(7, le32(700000000) + le32(0), "a"));
 	scratch.Put("large.wav", "RIFF"s + std::string(std::size_t{64} * 1024 * 1024, '\0'));
 
 	// A megabyte of samples with no format chunk: the walk reads its chunk's header, not the samples.
@@ -1311,8 +1349,9 @@ TEST_CASE(
 	};
 
 	// The effect whole, and the head of the music, whose frames are all alike to a decoder.
-	const std::array<std::pair<std::string, std::string>, 2> sounds{
+	const std::array<std::pair<std::string, std::string>, 3> sounds{
 	    std::pair{std::string{".wav"}, read(kFilled, std::string::npos)},
+	    std::pair{std::string{".ogg"}, read("effects/docked.ogg", std::string::npos)},
 	    std::pair{std::string{".flac"}, read(kMusic, std::size_t{64} * 1024)}};
 	AudioSystem audio(scratch.Files(), NoDevice());
 	std::vector<float> buffer(std::size_t{2} * 2400);
@@ -1342,7 +1381,7 @@ TEST_CASE(
 			play(changed, extension);
 		}
 	}
-	CHECK(played >= 2);
+	CHECK(played >= 3);
 }
 
 

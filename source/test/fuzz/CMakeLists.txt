@@ -1,6 +1,6 @@
 # The fuzz targets (docs/build-and-gates.md, "Fuzzing"): one libFuzzer program a format the engine
 # loads, each its loading path given an input as a file of that format; only the engine's own code
-# is fuzzed, never an imported library's. Built in the clang-fuzz tree, where the project's own code is
+# is fuzzed, never an imported library's, but for stb_vorbis (Vorbis.cpp). Built in the clang-fuzz tree, where the project's own code is
 # compiled with libFuzzer's coverage and the sanitisers, and linked here with libFuzzer's main. Each target's seed corpus is written into the tree as it builds, and its replay,
 # every seed run once, is a test.
 set(seeds "${CMAKE_CURRENT_BINARY_DIR}/seeds")
@@ -17,6 +17,7 @@ target_link_libraries(jettison_fuzz_seeds PRIVATE
 set_property(TARGET jettison_fuzz_seeds PROPERTY FOLDER "Fuzz")
 file(GLOB_RECURSE seed_sources CONFIGURE_DEPENDS
 	"${PROJECT_SOURCE_DIR}/source/test/content/animations/*"
+	"${PROJECT_SOURCE_DIR}/source/test/content/audio/*.ogg"
 	"${PROJECT_SOURCE_DIR}/source/test/content/grades/*"
 	"${PROJECT_SOURCE_DIR}/source/test/content/materials/*"
 	"${PROJECT_SOURCE_DIR}/source/test/content/models/*"
@@ -64,3 +65,4 @@ jettison_add_fuzz_target(net SOURCE Net.cpp
 jettison_add_fuzz_target(collision SOURCE Collision.cpp LIBRARIES Jettison::Physics Jettison::Sim)
 jettison_add_fuzz_target(clip SOURCE Clip.cpp LIBRARIES Jettison::Animation)
 jettison_add_fuzz_target(strings SOURCE Strings.cpp LIBRARIES Jettison::Ui)
+jettison_add_fuzz_target(vorbis SOURCE Vorbis.cpp LIBRARIES Jettison::Audio miniaudio)

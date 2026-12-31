@@ -955,8 +955,12 @@ reading bytes the checks never saw. A pack removed from the disk is not gone: th
 the pack it holds open until a new one opens ([packs](files-and-mods.md#packs)), so its music plays
 on, as every other reader of the pack still finds its files. A path that is not a valid virtual path (`../outside.wav`) is refused.
 
-miniaudio decodes WAV, FLAC and MP3 itself. Its Vorbis and Opus decoders are off, because each is a
-system library found on one machine and not another ([build and gates](build-and-gates.md)). A file
+miniaudio decodes WAV, FLAC and MP3 itself, and Ogg Vorbis by the stb_vorbis its own sources carry,
+patched ([faults of others](faults-of-others.md)). Its libvorbis and libopus decoders are off, because each is a
+system library found on one machine and not another ([build and gates](build-and-gates.md)). An Ogg file is the one kind
+not streamed from its file: it is read whole as it opens, at most 64 MiB, about a millisecond for ten minutes of music, and held while it plays,
+decoded a page at a time as the others are. So its length, which only its last page says, is known at once, and it is sought to the sample.
+One cut short has the length of its whole pages. A game that decodes by the engine's miniaudio itself (`ma_decode_memory`, `ma_decoder`) has all of this but the check below. A file
 is checked before miniaudio reads it ([what a loader checks](files-and-mods.md#what-a-loader-checks)),
 through the same ranged reads, its size from the file system's `Find`; the WAV check asks for each
 chunk's header alone, and its marks', so a long data chunk is passed over, not read. One refused is logged, naming
@@ -1238,7 +1242,7 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
   the length of its hold.
 - A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
   shuffles the list it passes). The shell plays its one piece, not a playlist.
-- WAV, FLAC and MP3 only.
+- WAV, FLAC, MP3 and Ogg Vorbis only. An Ogg file is of one stream: one of several, end to end or beside each other, is refused, and so is one of Opus, `.opus` files with it.
 - A sound at a set time is one played by code: an event's or an entity's has no `Due`. It is decoded as it is given, so a long one is not for the frame of a beat.
 - Music by a clock has one tempo from end to end: a recording that wanders is as far off the clock as it wandered. A piece of more than two channels cannot go by one.
 - By JACK the mixer runs in real time, where miniaudio's own locks, held for some instructions as a sound starts or stops, could have it wait for the game's thread. Not met yet.

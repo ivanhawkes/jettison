@@ -76,6 +76,7 @@ jettison_add_module(audio
 		tests/JackTests.cpp
 		tests/LiveInputTests.cpp
 		tests/MusicTests.cpp
+		tests/OggTests.cpp
 		tests/RoomTests.cpp
 	PUBLIC_LIBRARIES
 		EnTT::EnTT
