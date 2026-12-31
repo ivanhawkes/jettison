@@ -1,0 +1,71 @@
+---
+title: 'What goes over a cut'
+description: 'Every history looked at and held to a bound'
+date: '2026-12-31'
+author: Ivan Hawkes
+params:
+    completionDate: null
+    due: null
+    dependencies: null
+    references:
+        - p2-is-j219-holes-after-a-cut
+        - p2-ft-j133b-exposure-and-light-units
+---
+
+A cut changes the whole picture at once, and whatever keeps something from the frame before can be wrong after it. The user's rule (2026-12-31): cuts are to be instrumented, inspected and reasoned about.
+
+<!--more-->
+
+## In this order
+
+1. **Inspect** (done): [the table of what is kept](../../../rendering-effects.md#what-goes-over-a-cut), and what each does at a cut.
+2. **Instrument** (first numbers below, by a script): the same in the render suite, on lavapipe.
+3. **Hold it:** a test over a few cuts, a bound for each of the frames, and a rule that a feature with a history says what it does at a cut and is in that test.
+4. **Mend what it finds,** worst first, each its own commit. What costs much or changes a look goes to the user first, with a film.
+
+## The first numbers
+
+How far a frame is from the same view settled, in levels of 255 over the whole picture, at the 1st, 2nd, 4th, 8th, 30th and 120th frame after the cut; 960 x 540, RTX 5070 Ti, rays with soft shadows and glossy reflections, 60 frames a
+second. "Settled" is the mean of 24 frames six seconds on, and the last column is how far one frame is from that then.
+
+By a recording, which draws the first frame again until nothing is being read, and so shows the histories and not the streaming:
+
+| Cut | 1st | 2nd | 4th | 8th | 30th | 120th | Settled |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Ground: a tunnel to the day | 113.62 | 108.89 | 99.49 | 81.58 | 24.19 | 0.18 | 0.02 |
+| the same, the exposure held | 0.38 | 0.33 | 0.27 | 0.21 | 0.11 | 0.02 | 0.01 |
+| Ground: the day to a tunnel | 27.74 | 27.53 | 27.08 | 26.19 | 21.11 | 6.14 | 0.07 |
+| the same, the exposure held | 0.77 | 0.64 | 0.51 | 0.37 | 0.17 | 0.05 | 0.03 |
+| Ground: a lake to a wood | 2.40 | 1.98 | 1.51 | 1.09 | 0.67 | 0.58 | 0.43 |
+| the same, the exposure held | 1.37 | 1.12 | 0.84 | 0.61 | 0.40 | 0.33 | 0.25 |
+| Two rooms: the corridor to its door | 1.67 | 1.31 | 1.02 | 0.77 | 0.45 | 0.23 | 0.17 |
+| the same, no glossy reflections | 1.12 | 0.84 | 0.62 | 0.45 | 0.24 | 0.12 | 0.07 |
+| the same, no soft shadows | 1.59 | 1.21 | 0.92 | 0.67 | 0.42 | 0.24 | 0.17 |
+| Two rooms: the lounge to its window | 1.60 | 1.24 | 0.96 | 0.68 | 0.36 | 0.19 | 0.14 |
+| Two rooms: back to where one was a second ago | 1.65 | 1.25 | 0.97 | 0.73 | 0.44 | 0.23 | 0.17 |
+| Rocks: 600 m off to 100 m | 0.46 | 0.36 | 0.26 | 0.16 | 0.07 | 0.03 | 0.02 |
+
+Occlusion culling off is the same to the last digit in all seven; so are the probes at rest, light shafts off (no scene of these has a haze) and fades off.
+
+As in play, by screenshots, the exposure held on the ground, against four frames about the 300th:
+
+| Cut | 1st | 2nd | 4th | 8th | 22nd |
+| --- | --- | --- | --- | --- | --- |
+| Rocks: 600 m off to 100 m | 2.58 | 2.54 | 2.59 | 2.20 | 1.11 |
+| the same, no fades | 2.61 | 2.57 | 1.09 | 0.12 | 0.07 |
+| Two rooms: the corridor to its door | 2.21 | 1.78 | 3.40 | 1.37 | 0.64 |
+| the same, no fades | 2.21 | 1.78 | 2.89 | 0.86 | 0.52 |
+| Ground: a tunnel to the day | 0.52 | 0.41 | 0.48 | 0.32 | 0.22 |
+| the same, no fades | 0.52 | 0.42 | 0.41 | 0.24 | 0.15 |
+
+- **The rise at the fourth frame** in the rooms is a measure's own: a run of fixed steps holds its clock while it reads, and a frame with the clock held has no history. Play does not hold it.
+- **Not measured well:** a cut back to grass on the ground, which the wind moves by 2.6 levels however long it has stood.
+
+## Worst first
+
+1. **The exposure**, half a second of white or of dark. Whether a cut should jump to its own light is a look, so the user's to say: a film first.
+2. **Fades after a cut:** 18 times as far off at the eighth frame as with none, among the rocks.
+3. **The environment's cube** by a planet, up to 16 frames old: to be measured.
+4. **Clothes' cut** does not know a leap, and **far echoes** do not know a cut of under 30 m: small.
+
+**Done when** the test of step 3 is in the render suite with a bound for each history, and each fault above is mended, or decided on by the user.

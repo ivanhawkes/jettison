@@ -589,6 +589,38 @@ is `render/Temporal.h`.
   the resolve, so their edges are smoothed as the rest, and bloom with it. What a game draws over the scene, its
   waypoints and its UI, comes after the tonemap and is untouched.
 
+#### What goes over a cut
+
+Everything that keeps something from one frame to the next, and what it does at [a cut](#what-a-cut-is) (J220, 2026-12-31). A feature that keeps something says so here. *Measured* is by the cuts of
+[J220](kanban/02-in-progress/rendering/p2-ft-j220-what-goes-over-a-cut.md), or by a test; *read* is by the code alone.
+
+| What is kept | At a cut | Is that right | Known by |
+| --- | --- | --- | --- |
+| Temporal anti-aliasing: the last frame, its depths | Dropped | Yes; the edges are of one frame's samples, and settle in some eight | Measured (J219) |
+| Soft shadows, the sun's and the lamps' | Runs on, each pixel afresh | Yes; its noise is blurred away for the first frames | Measured |
+| Glossy reflections, and the noise their tiles have | The light afresh, and a tile's noise with it | Yes; it is the last to settle, a third of what is left at the eighth frame | Measured |
+| Sharp reflections, hard shadows, occlusion, by rays or samples | Nothing is kept | Yes | Read |
+| What water mirrors, and the probes' light at half size | Nothing is kept: made of this frame | Yes | Read |
+| Light shafts and fog, by cells | Kept, by where each cell stands in the world | Yes, held to this frame's samples; a cell out of the last view begins again | Read: no cut measured has a haze |
+| Probes in a room | Kept: they are of the room and not of the view | Yes; a room not filled yet takes 0.8 s, one whose light changed while it was out of the rays' range follows after | Measured at rest; read for the rest |
+| The last depth pyramid | Kept, to choose which pass draws what | Yes: what it hides is asked again of this frame's | Measured, the same to the byte |
+| Motion blur | Left out for the frame | Yes | Read, and a test |
+| Bloom, lens flares, depth of field, the sorted lights | Nothing is kept | Yes | Read |
+| **The exposure** | **Kept, and closes on the new view as an eye does** | **No, for a cut to other light: from a tunnel to the day the whole picture is 114 of 255 levels off, and 24 after half a second. Meant so, for a walk; a shot may hold its own** | Measured |
+| **A level of detail that changes** | **The old level is dithered into the new over 0.3 s** | **No: it is the shot before's distance that chose the old one** | Measured |
+| **Finer meshlets, levels and textures not in yet** | **Come as they are read, and then fade in over 0.3 s each** | **Coming late cannot be helped where the cut was not foreseen; fading after, over a shot just begun, can** | Measured |
+| A draw first drawn after its scene is shown | Fades in, whether or not it was cut to | Yes for what is new; one that a cut comes upon as it fades goes on | Read |
+| **The environment's cube, with the bodies in it** | **Kept up to 16 frames, for a bake waits for the queue** | **No, for a cut to another place by a planet** | Read |
+| The canopy's shade, terrain's clusters, structures for rays | Made again about the new place, the clusters as they are read; ground [foreseen](terrain.md) is in | Yes, but for a cut nobody foresaw | Read |
+| Plants, water's waves, the wind | A function of the time and the place | Yes | Read |
+| Screens in the world | Kept, and drawn at once when seen and out of date; one that a camera draws goes by its own rate | Yes; a camera's picture may be one of its frames old | Read |
+| Particles, ribbons and debris | Go on, seen or not | Yes; one that fell unseen fell through what the screen does not show | Read |
+| Clothes | A sequence's cut, or one of `PictureCut`'s, chooses at once who has them worked out | Yes, but it does not know a leap of a few metres (`CameraLeapt`) | Read |
+| A camera's springs, a chase or an orbit | Kept by the rig, which goes on under the sequence | Yes | Read |
+| Sound: rooms, first reflections, Doppler | The old place's ring dies away in 50 ms; reflections fade and come up; the new speed's shift at once | Yes | Read; the audio suite tests a step |
+| Sound: far echoes | Forgotten past 30 m; nearer, asked again over half a second | For a cut of under 30 m through a wall, no | Read |
+| Sound: what stands before one | Asked of four sounds a frame, and eased | Late by a few frames where many sound | Read |
+
 ### Post-processing
 
 Each pass of the post chain draws one full-screen triangle into one target, reads its images
