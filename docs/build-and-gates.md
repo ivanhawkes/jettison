@@ -49,7 +49,8 @@ OpenRigLogic's DNA library on 2026-12-02 and RigLogic on 2026-12-03.
 | Jolt Physics | v5.6.0 | `physics`, privately | Double precision, deterministic across build types |
 | FreeType | 2.15.0 | `ui`, RmlUi, ImGui | Answers RmlUi's `find_package(Freetype)` |
 | RmlUi | 6.3 | `ui`, publicly | Three patches, two null pointers from FreeType it followed, what it shared between contexts of several render interfaces, and a closed document's data views run once more (`source/external/CMakeLists.txt`) |
-| miniaudio | 0.11.26 | `audio`, privately | libvorbis and libopus off, Ogg Vorbis by the stb_vorbis it carries; backends loaded at run time; two patches, a loop made quicker, and Vorbis (`source/external/CMakeLists.txt`) |
+| miniaudio | 0.11.26 | `audio`, privately | libvorbis and libopus off, Ogg Vorbis by stb_vorbis; backends loaded at run time; two patches, a loop made quicker, and Vorbis (`source/external/CMakeLists.txt`) |
+| stb_vorbis | `dev` branch, 2026-12-08 (commit) | miniaudio | 1.25 and five commits: one file, put over the 1.22 that miniaudio carries, and [patched](faults-of-others.md#stb_vorbis) |
 | KTX-Software | v4.4.2 | `render` (`ktx_read`), `jettison_cook` (`ktx`, the encoder), never both in one program | **Held back** from v5.0.0-rc2, a release candidate on 2026-11-11; fetched in every tree; both built against the engine's zstd; four patches, a deterministic encoding, two leaks and an ETC1S file's bad data (`source/external/CMakeLists.txt`) |
 | WAMR | 2.4.5 | `script`, privately | Fast interpreter with instruction metering; no libc or WASI ([scripts](scripts.md)); one patch, the fuel a call left (`source/external/wamr/CMakeLists.txt`) |
 | zstd | v1.5.7 | `vfs` and `net`, privately; `ktx_read` and `ktx` | The library alone, static |
@@ -999,7 +1000,7 @@ Fuzzing covers the engine's own loaders only: the code this project wrote that r
 ship, or a peer's bytes. The libraries it imports (miniaudio, FreeType, RmlUi, WAMR, stb_image,
 libktx, ENet and the rest) are not fuzzed, and an adversarial review does not hunt for defects in
 them: their authors own that. The one exception is stb_vorbis, inside miniaudio, since a player's own music may be anyone's
-file, its faults with hostile ones are published, and its author has not mended them ([decisions](decisions.md#audio)). It is on demand, not a gate stage, normal or heavy: run it when asked,
+file, and it has had many faults with hostile ones, some of them new with each version ([decisions](decisions.md#audio)). It is on demand, not a gate stage, normal or heavy: run it when asked,
 typically at the end of a major rework or new work, with `scripts/fuzz.sh` and the `clang-fuzz`
 preset.
 

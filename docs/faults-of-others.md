@@ -18,8 +18,11 @@ Each was seen to fail its test with the patch taken off, on 2026-12-30.
 | KTX-Software 4.4.2, `ktx-uastc-rdo-hash` | Four bytes nothing wrote were hashed, so an image was encoded to other bytes from one run to the next ([reported](https://github.com/BinomialLLC/basis_universal/issues/494)). **Mended upstream** in Basis Universal 1.50 and KTX-Software 5.0's candidates: with a newer pin the patch goes | `cook`: "encoded to the same bytes whatever was on the stack" |
 | KTX-Software 4.4.2, `ktx-writer-leak` | A file that names its writer leaked the entry. **Mended upstream** after 4.4.2: with a newer pin the patch must go, as it would free twice | `cook` in `clang-asan`: "each texture setting…", a leak |
 | KTX-Software 4.4.2, `ktx-short-header-leak` | A file shorter than a header leaked its stream | `cook` in `clang-asan`: "a model's KTX 2 image cut short of its header…", a leak |
-| stb_vorbis 1.22, in miniaudio 0.11.26, `miniaudio-vorbis` (seen 2026-12-31) | A file made to do harm freed what was never allocated, read through null lists, ran on in its header, leaked its tables, and was sought past the end of a buffer. The published faults of sizes that wrap are mended with them, by reading, none having been met | `fuzz_vorbis` in `clang-fuzz`, by `regressions/vorbis`: six files, each of which failed the decoder as it comes |
-| | miniaudio gave it a streamed file a piece at a time, so that its length read as 0, and asked it only after the MP3 decoder, which looks through any file for a frame. The patch also compiles it in | `audio`: "Ogg: …" |
+| stb_vorbis 1.22, in miniaudio 0.11.26 (seen 2026-12-31) | A 5.1 file was noise ten times as loud as its sound. A file made to do harm freed what was never allocated, read through null lists, leaked its tables, and was sought past the end of a buffer. **Mended upstream** in 1.23 to 1.25, but for what is below: so no patch, but [a newer file](#stb_vorbis) in its place | `audio`: "a 5.1 file is its sound…"; `fuzz_vorbis` in `clang-fuzz`, by `regressions/vorbis` |
+| stb_vorbis 1.25 and its `dev` branch of 2026-12-08, `stb-vorbis-bad-files` (seen 2026-12-31, not reported) | A good file with a comment longer than a page, as a cover's picture is, was refused: the page it fills has no position, and that was taken for one too large. New in 1.25 | `audio`: "a file with a page on which no packet ends…" |
+| | A last page with a position past 2^63 made the count of samples read wrong, less than none or more than was asked for. New in 1.23 | `fuzz_vorbis`: `position-past-2-63` |
+| | Sought in a file that begins with a long block among short ones, it asserted, or in a release build went past the end of a frame. An ordinary file cut there does it. Three assertions beside it, of the file's pages, are checks too, by reading | `fuzz_vorbis`: `seek-first-long-block`, an assertion |
+| miniaudio 0.11.26, `miniaudio-vorbis` | It gave stb_vorbis a streamed file a piece at a time, so that its length read as 0, and asked it only after the MP3 decoder, which looks through any file for a frame. The patch also compiles it in, with no comments read (stb_vorbis's own switch): a file of 97 bytes that says its comment is 2 GB long took that much, and six seconds | `audio`: "Ogg: …"; `fuzz_vorbis`: `comment-length`, 2 GB |
 | KTX-Software 4.4.2, `ktx-etc1s-data` | Tables that do not decode were used all the same | `render`: "a file claiming more than it holds…", an assertion |
 | | A run longer than 32 bits asserted | the same test, an assertion |
 
@@ -43,6 +46,22 @@ git -C $source apply $patch
 ```
 
 A leak is only seen in the sanitised tree: `ci.sh --asan`, or the suite of `clang-asan` alone.
+
+#### stb_vorbis
+
+Its file is fetched by a commit of its `dev` branch and put over the one miniaudio carries, the patches then applied
+(`source/external/CMakeLists.txt`). When 1.26 is out, or miniaudio moves:
+
+- take the release for the commit, or drop the download if what miniaudio carries is as new;
+- try `stb-vorbis-bad-files` a hunk at a time, by the `audio` suite and `fuzz_vorbis`. The hunk with
+  `FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION` stays: it mends nothing, and without it the target reaches no seeking;
+- fuzz it for some minutes (`scripts/fuzz.sh vorbis 300 -fork=6`), since a new version has brought new faults before.
+
+Known and left: a file that begins with a long block among short ones gives none of its first samples at the first
+reading, so miniaudio takes it for ended. libvorbis writes no such file; one cut out of another may be.
+
+Their rules (`CONTRIBUTING.md`) take no code and no report that an AI has written, reviewed or analysed, and want faults that
+matter to security in public issues, not by email.
 
 ## Drivers and tools, gone round
 

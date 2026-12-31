@@ -1,0 +1,70 @@
+--- a/extras/stb_vorbis.c
++++ b/extras/stb_vorbis.c
+@@ -1508,7 +1508,8 @@ static int start_page_no_capturepattern(vorb *f)
+    // we want to avid overflows, so this seems like a reasonable limit to enforce.
+    // (we're not worried about someone actually decoding this much data, it's pretty much
+    // only files containing funny values that can trigger this.)
+-   if (loc >= ((uint64)1 << 50)) return error(f, VORBIS_invalid_granule_pos);
++   // (all ones is no position: no packet ends on the page, as in the middle of a long comment.)
++   if (loc >= ((uint64)1 << 50) && loc != ~(uint64)0) return error(f, VORBIS_invalid_granule_pos);
+    // stream serial number -- vorbis doesn't interleave, so discard
+    get32(f);
+    //if (f->serial != get32(f)) return error(f, VORBIS_incorrect_stream_serial_number);
+@@ -4758,6 +4759,9 @@ static uint32 vorbis_find_page(stb_vorbis *f, int64 *end, int64 *last)
+             for (i=0; i < len; ++i)
+                crc = crc32_update(crc, get8(f));
+             // finished parsing probable page
++            #ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
++            crc = goal; // a fuzzer's changed page would never pass, and one made to do harm would
++            #endif
+             if (crc == goal) {
+                // we could now check that it's either got the last
+                // page flag set, OR it's followed by the capture
+@@ -4945,7 +4949,7 @@ static int seek_to_sample_coarse(stb_vorbis *f, stb_vorbis_int64 sample_number)
+          if (mid.last_decoded_sample != -1) break;
+          // (untested) no frames end on this page
+          set_file_offset(f, mid.page_end);
+-         assert(mid.page_start < right.page_start);
++         if (mid.page_start >= right.page_start) goto error;
+       }
+ 
+       // if we've just found the last page again then we're in a tricky file,
+@@ -4968,7 +4972,7 @@ static int seek_to_sample_coarse(stb_vorbis *f, stb_vorbis_int64 sample_number)
+    set_file_offset(f, page_start);
+    if (!start_page(f)) return error(f, VORBIS_seek_failed);
+    end_pos = f->end_seg_with_known_loc;
+-   assert(end_pos >= 0);
++   if (end_pos < 0) goto error;
+ 
+    for (;;) {
+       for (i = end_pos; i > 0; --i)
+@@ -5055,8 +5059,7 @@ int stb_vorbis_seek_frame64(stb_vorbis *f, stb_vorbis_int64 sample_number)
+    if (!seek_to_sample_coarse(f, sample_number))
+       return 0;
+ 
+-   assert(f->current_loc_valid);
+-   assert(f->current_loc <= sample_number);
++   if (!f->current_loc_valid || f->current_loc > sample_number) return error(f, VORBIS_seek_failed);
+ 
+    // linear search for the relevant packet
+    max_frame_samples = (f->blocksize_1*3 - f->blocksize_0) >> 2;
+@@ -5101,8 +5104,8 @@ int stb_vorbis_seek64(stb_vorbis *f, stb_vorbis_int64 sample_number)
+       int n;
+       int64 frame_start = f->current_loc;
+       (void)stb_vorbis_get_frame_float(f, &n, NULL);
+-      assert(sample_number > frame_start);
+-      assert(f->channel_buffer_start + (int) (sample_number-frame_start) <= f->channel_buffer_end);
++      if (sample_number < frame_start || sample_number - frame_start > f->channel_buffer_end - f->channel_buffer_start)
++         return error(f, VORBIS_seek_failed);
+       f->channel_buffer_start += (int) (sample_number - frame_start);
+    }
+ 
+@@ -5185,7 +5188,7 @@ stb_vorbis_int64 stb_vorbis_stream_length_in_samples64(stb_vorbis *f)
+       getn(f, (unsigned char *)header, 6);
+       // extract the absolute granule position
+       total = get64(f);
+-      if (total == ~((uint64)0)) {
++      if (total >= ((uint64)1 << 50)) { // none, or one start_page would refuse
+          f->error = VORBIS_cant_find_last_page;
+          f->total_samples = SAMPLE_unknown;
+          goto done;

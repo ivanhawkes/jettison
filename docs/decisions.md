@@ -1941,10 +1941,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A mechanism sounds as its clip's events** (2026-11-13). An event sound (`Audio::EventSound`)
   answers a clip's event (`clamp.closed`), and is heard from where the entity playing the clip is. A part is then heard as it is seen to move, and for every
   entity that plays the clip, not only the player's. [Audio](audio.md)
-- **Ogg Vorbis is played by the stb_vorbis in miniaudio, patched, and that one library is fuzzed** (2026-12-31, J213). It was
-  here already, so nothing is fetched, and by a patch rather than a decoder of our own a game that decodes by the engine's miniaudio has it too. Rejected: libvorbis, which needs libogg besides.
+- **Ogg Vorbis is played by stb_vorbis inside miniaudio, patched, and that one library is fuzzed** (2026-12-31, J213). miniaudio reads
+  it already, and by a patch rather than a decoder of our own a game that decodes by the engine's miniaudio has it too. Rejected: libvorbis, which needs libogg besides.
+  - **Their newest, not the 1.22 miniaudio carries**, by a commit of their `dev` branch. Most of what was mended here in 1.22 they have mended since October 2026, 5.1 among it, and our patch is 11 lines on theirs for 37 on
+    1.22. Not their release, 1.25, which has an open crash (their issue 2073) that `dev` mends. Their newest as it comes is no good either: it refuses a file with a cover's picture. [What is left](faults-of-others.md#stb_vorbis)
   - **Read whole as it opens**, not streamed: only its last page says its length, and stb_vorbis given pieces seeks back by decoding from the start. A song is a few megabytes.
-  - **Fuzzed, though it is not ours**, against the rule for every other library: players bring their own files, its faults are published, and it is not mended upstream.
+  - **Fuzzed, though it is not ours**, against the rule for every other library: players bring their own files, and though it is mended upstream, and lately often, its newest version had new faults that the target found within minutes.
   - **A length is not believed because a file says it.** What is decoded whole is allocated by it, so it is bounded by what the file's bytes could give, and by four hours of stereo (a best guess).
 - **A film's sound is decoded by libopus directly, not through miniaudio** (2026-12-21, J123).
   miniaudio's Opus decoder reads Ogg Opus files through libopusfile, which needs libogg and libopus

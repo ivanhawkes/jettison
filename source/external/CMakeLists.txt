@@ -193,25 +193,33 @@ if(JETTISON_PRESENTATION)
 	endblock()
 
 	# Audio, behind audio (phase 8c). The libvorbis and libopus decoders are off: each is a system
-	# library found on one machine and not another, and miniaudio decodes WAV, FLAC, MP3 and, with the
-	# stb_vorbis it carries, Ogg Vorbis itself.
+	# library found on one machine and not another, and miniaudio decodes WAV, FLAC, MP3 and, with
+	# stb_vorbis, Ogg Vorbis itself.
 	# Its playback backends (PulseAudio, ALSA, JACK) are loaded at run time, not linked. In every
-	# presentation tree since 8c. Two patches. For speed, miniaudio-gains.patch has the loop that gives a
+	# presentation tree since 8c. Three patches. For speed, miniaudio-gains.patch has the loop that gives a
 	# sound its gains, twice for each sound mixed, know that it has one channel or two, where upstream has
 	# a TODO. The samples are the same to the bit, and 40 sounds mix in 34 us for each 10 ms, not 52
 	# (2026-12-28, J182). For Ogg Vorbis, miniaudio-vorbis.patch compiles stb_vorbis in, gives it a file
 	# whole, so that its length is known and it is sought to the sample, asks it before the MP3 decoder,
-	# which may find a frame in any file, and mends stb_vorbis's faults with a file made to do harm, the
-	# published ones, unmended in the library, and those the fuzz target found (2026-12-31, J213).
+	# which may find a frame in any file (2026-12-31, J213). The stb_vorbis miniaudio carries is 1.22 of 2021,
+	# which is wrong with 5.1 and unsafe with a file made to do harm, so it is replaced by the newest there
+	# is, the dev branch's of 2026-12-08, 1.25 and five commits: one file by its commit and its hash, since
+	# a branch may be written anew. stb-vorbis-bad-files.patch mends what is still wrong in that one.
 	block()
 		set(MINIAUDIO_NO_LIBVORBIS ON)
 		set(MINIAUDIO_NO_LIBOPUS ON)
 		set(MINIAUDIO_BUILD_EXAMPLES OFF)
 		set(MINIAUDIO_BUILD_TESTS OFF)
 		set(MINIAUDIO_BUILD_TOOLS OFF)
+		set(stb_vorbis_file "${FETCHCONTENT_BASE_DIR}/stb_vorbis-142a31d6.c")
+		file(DOWNLOAD
+			https://raw.githubusercontent.com/nothings/stb/142a31d651b375e93e1c43db82b1c9b49d59c126/stb_vorbis.c
+			"${stb_vorbis_file}"
+			EXPECTED_HASH SHA256=e2de39615080a5b3bbfe7e0457c28b3f8d577a8251d4e8cfb91474284c5446c2)
 		jettison_patches_hash(miniaudio_patches_hash
 			"${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-gains.patch"
-			"${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-vorbis.patch")
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-vorbis.patch"
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/stb-vorbis-bad-files.patch")
 		FetchContent_Declare(
 		  miniaudio
 		  GIT_REPOSITORY https://github.com/mackron/miniaudio.git
@@ -219,8 +227,10 @@ if(JETTISON_PRESENTATION)
 		  GIT_SHALLOW TRUE
 		  PATCH_COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> checkout -- .
 		  COMMAND "${CMAKE_COMMAND}" -E echo "patches ${miniaudio_patches_hash}"
+		  COMMAND "${CMAKE_COMMAND}" -E copy "${stb_vorbis_file}" <SOURCE_DIR>/extras/stb_vorbis.c
 		  COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> apply "${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-gains.patch"
 		    "${CMAKE_CURRENT_SOURCE_DIR}/patches/miniaudio-vorbis.patch"
+		    "${CMAKE_CURRENT_SOURCE_DIR}/patches/stb-vorbis-bad-files.patch"
 		  SYSTEM
 		  EXCLUDE_FROM_ALL
 		)

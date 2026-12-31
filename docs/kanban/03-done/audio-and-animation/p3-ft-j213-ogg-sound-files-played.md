@@ -20,15 +20,17 @@ For Oddkind, whose players keep their own music in folders (its K34; the user's,
 
 ## What was built
 
-- **The decoder**, by a patch (`source/external/patches/miniaudio-vorbis.patch`): `stb_vorbis` 1.22 as miniaudio carries it, compiled into the engine's miniaudio, so that a game that decodes by it has Vorbis too. No new dependency.
+- **The decoder**, `stb_vorbis` compiled into the engine's miniaudio by a patch (`source/external/patches/miniaudio-vorbis.patch`), so that a game that decodes by it has Vorbis too. Its file is their newest, of 2026-12-08, in place of the 1.22 of 2021 that miniaudio carries, with a small patch of its own (`stb-vorbis-bad-files.patch`).
 - **Its length and its seeking.** A file is read whole as it opens and decoded from memory, so both are right for a streamed file as for any other ([files and formats](../../../audio.md#files-and-formats)).
 - **The check before it**, `OggProblem` beside the other kinds' ([what a loader checks](../../../files-and-mods.md#what-a-loader-checks)). An Ogg of Opus is refused by that name.
-- **The fuzz target**, `vorbis` ([fuzzing](../../../build-and-gates.md#fuzzing)), and six files that broke the decoder as it comes, kept for its replay.
+- **The fuzz target**, `vorbis` ([fuzzing](../../../build-and-gates.md#fuzzing)), and nine files that broke one version or another, kept for its replay.
 - A pack stores an `.ogg` as it is.
 
 ## What was found
 
-- **The decoder as it comes is not safe with a hostile file.** Two and a half minutes of fuzzing broke it in seven ways: null lists, a bad free, a header that ran on past ten seconds, two leaks and two assertions as it was sought. All are mended, and so by reading are the sizes that wrap ([the faults of others](../../../faults-of-others.md)). Mended, it was fuzzed for four minutes by the project's target, on six processes, and nothing was found.
+- **The 1.22 that miniaudio carries is not safe with a hostile file.** Two and a half minutes of fuzzing broke it in seven ways: null lists, a bad free, a header that ran on past ten seconds, two leaks and two assertions as it was sought. It was mended here first, and pushed so; and it played a 5.1 file as noise ten times too loud, which was only seen as it was compared with libvorbis.
+- **Upstream had mended most of it.** The first word here, that they had not, was wrong and unchecked: stb has some forty commits to that file since October 2026. Of the seven, their newest has mended five, and the sizes that wrap; the header that runs on and one of the assertions are still there.
+- **Their newest has two faults of its own.** It refuses a good file whose comment is longer than a page, as a cover's picture is, and it can say it gave more samples than were asked for. With 11 lines of ours and their switch that leaves comments out, it stands: every file that broke any version, some two million inputs more, and 18 real files of 8 to 192 kHz and one to eight channels, each the same as libvorbis has it and as long ([the faults of others](../../../faults-of-others.md#stb_vorbis)).
 - **Its seeking hid behind a checksum.** A changed page never passed it, so the fuzzer reached none of that code until the tree let the checksum pass.
 - **miniaudio asked the MP3 decoder first**, which looks through any file for a frame. Vorbis is asked before it now.
 

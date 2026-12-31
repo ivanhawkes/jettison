@@ -955,8 +955,8 @@ reading bytes the checks never saw. A pack removed from the disk is not gone: th
 the pack it holds open until a new one opens ([packs](files-and-mods.md#packs)), so its music plays
 on, as every other reader of the pack still finds its files. A path that is not a valid virtual path (`../outside.wav`) is refused.
 
-miniaudio decodes WAV, FLAC and MP3 itself, and Ogg Vorbis by the stb_vorbis its own sources carry,
-patched ([faults of others](faults-of-others.md)). Its libvorbis and libopus decoders are off, because each is a
+miniaudio decodes WAV, FLAC and MP3 itself, and Ogg Vorbis by stb_vorbis, a newer one than its own
+sources carry, patched ([faults of others](faults-of-others.md#stb_vorbis)). A file's comments, a cover's picture among them, are passed over. Its libvorbis and libopus decoders are off, because each is a
 system library found on one machine and not another ([build and gates](build-and-gates.md)). An Ogg file is the one kind
 not streamed from its file: it is read whole as it opens, at most 64 MiB, about a millisecond for ten minutes of music, and held while it plays,
 decoded a page at a time as the others are. So its length, which only its last page says, is known at once, and it is sought to the sample.

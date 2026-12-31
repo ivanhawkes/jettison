@@ -17,10 +17,12 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Ogg Vorbis, as the WAV it was made of is played: effects/docked.wav and docked.ogg are one sound,
-// 1.1 s of it, the second as libvorbis has it (scripts/make-sample-sounds.py).
+// 1.1 s of it, the second as libvorbis has it, and docked-5.1.ogg is that in each of six channels, at
+// half its level (scripts/make-sample-sounds.py).
 using namespace Jettison;
 using Audio::AudioSystem;
 using Audio::Bus;
@@ -47,6 +49,21 @@ float Apart(std::span<const float> first, std::span<const float> second)
 	}
 	REQUIRE(loud > 0.0);
 	return static_cast<float>(std::sqrt(apart / loud));
+}
+
+
+// A whole file in memory, as a game that decodes by the engine's miniaudio has it, Oddkind for one: its
+// samples and how many channels it has.
+std::pair<std::vector<float>, ma_uint32> Decode(const std::string &bytes)
+{
+	ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
+	ma_uint64 frames = 0;
+	void *pDecoded = nullptr;
+	REQUIRE(ma_decode_memory(bytes.data(), bytes.size(), &config, &frames, &pDecoded) == MA_SUCCESS);
+	const auto *const pSamples = static_cast<const float *>(pDecoded);
+	std::vector<float> samples{pSamples, pSamples + frames * config.channels};
+	ma_free(pDecoded, nullptr);
+	return {std::move(samples), config.channels};
 }
 
 
@@ -147,22 +164,14 @@ TEST_CASE("Ogg: a piece by a clock is slowed and quickened as its WAV is")
 }
 
 
-// As a game that decodes by the engine's miniaudio has it, Oddkind for one.
 TEST_CASE("Ogg: miniaudio knows a file's length, and has the same samples from wherever it is sought")
 {
-	const std::string bytes = Core::ReadTextFile(kSounds / kOgg);
-	ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
-	ma_uint64 frames = 0;
-	void *pDecoded = nullptr;
-	REQUIRE(ma_decode_memory(bytes.data(), bytes.size(), &config, &frames, &pDecoded) == MA_SUCCESS);
-	const auto *const pWhole = static_cast<const float *>(pDecoded);
-	const std::vector<float> whole{pWhole, pWhole + frames};
-	ma_free(pDecoded, nullptr);
-	CHECK(config.channels == 1);
-	CHECK(frames == kFrames);
+	const auto [whole, channels] = Decode(Core::ReadTextFile(kSounds / kOgg));
+	CHECK(channels == 1);
+	CHECK(whole.size() == kFrames);
 
 	ma_decoder decoder;
-	config = ma_decoder_config_init(ma_format_f32, 0, 0);
+	ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
 	REQUIRE(ma_decoder_init_file((kSounds / kOgg).c_str(), &config, &decoder) == MA_SUCCESS);
 	ma_uint64 length = 0;
 	CHECK(ma_decoder_get_length_in_pcm_frames(&decoder, &length) == MA_SUCCESS);
@@ -214,4 +223,60 @@ TEST_CASE("Ogg: a file cut short has the length of its whole pages, and plays th
 		CHECK(frames < kFrames);
 		last = frames;
 	}
+}
+
+
+TEST_CASE("Ogg: a 5.1 file is its sound in each channel in front")
+{
+	const std::vector<float> wav = Decode(Core::ReadTextFile(kSounds / kWav)).first;
+	const auto [samples, channels] = Decode(Core::ReadTextFile(kSounds / "effects/docked-5.1.ogg"));
+	REQUIRE(channels == 6);
+	REQUIRE(samples.size() == wav.size() * channels);
+	int alike = 0;
+	for (std::size_t channel = 0; channel < channels; ++channel)
+	{
+		std::vector<float> one(wav.size());
+		for (std::size_t frame = 0; frame < one.size(); ++frame)
+			one[frame] = samples[frame * channels + channel] * 2.0f;
+		alike += Apart(wav, one) < 0.25f ? 1 : 0;
+	}
+
+	// miniaudio places the two behind anew, and the last has only low sounds.
+	CHECK(alike == 3);
+}
+
+
+// As a comment longer than a page is, a cover's picture: a page on which no packet ends has no
+// position.
+TEST_CASE("Ogg: a file with a page on which no packet ends is the same sound")
+{
+	using namespace std::string_literals;
+	constexpr std::size_t kHeader = 27;
+	constexpr std::size_t kSegmentsAt = 26;
+	constexpr std::size_t kSecondPage = 58;
+	const std::string whole = Core::ReadTextFile(kSounds / kOgg);
+	const std::size_t segments = static_cast<unsigned char>(whole[kSecondPage + kSegmentsAt]);
+	const std::string sizes = whole.substr(kSecondPage + kHeader, segments);
+	const std::size_t body = kSecondPage + kHeader + segments;
+	const auto page = [&](char flags, char position, std::size_t from, std::size_t to)
+	{
+		const auto before = [&](std::size_t segment)
+		{
+			std::size_t bytes = 0;
+			for (std::size_t at = 0; at < segment; ++at)
+				bytes += static_cast<unsigned char>(sizes[at]);
+			return bytes;
+		};
+		return "OggS\0"s + flags + std::string(8, position) + whole.substr(14, 4) +
+		       std::string(8, '\0') + static_cast<char>(to - from) + sizes.substr(from, to - from) +
+		       whole.substr(body + before(from), before(to) - before(from));
+	};
+
+	// The second page is the comments and the tables: those apart, and the tables' first piece alone.
+	const std::size_t comments = sizes.find_first_not_of('\xff') + 1;
+	const std::size_t rest = whole.find("OggS", kSecondPage + 1);
+	const std::string split = whole.substr(0, kSecondPage) + page(0, '\0', 0, comments) +
+	                          page(0, '\xff', comments, comments + 1) +
+	                          page(1, '\0', comments + 1, segments) + whole.substr(rest);
+	CHECK(Decode(split) == Decode(whole));
 }
