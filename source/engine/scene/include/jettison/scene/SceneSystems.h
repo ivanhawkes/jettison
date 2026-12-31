@@ -84,10 +84,11 @@ class SceneUpdateSystem
 	SceneUpdateSystem &operator=(const SceneUpdateSystem &) = delete;
 
 	// Appends the clip events crossed this frame to events, if given: the models' first, in the order
-	// of the rigs, then the clip files' players', and for each the order played.
+	// of the rigs, then the clip files' players', and for each the order played. seconds is the
+	// presentation's time, by which the eddies clothes are blown in go round as the particles' do.
 	void Update(
-	    entt::registry &registry, float deltaTime,
-	    std::vector<ClipEventFired> *pEvents = nullptr) const;
+	    entt::registry &registry, float deltaTime, std::vector<ClipEventFired> *pEvents = nullptr,
+	    double seconds = 0.0) const;
 
   private:
 	// Says what a control file asks for that the entity it plays on cannot give: clips its rig lacks
@@ -96,8 +97,9 @@ class SceneUpdateSystem
 	    Animation::AnimationControlComponent &control, const RigComponent &rig,
 	    const MeshComponent &mesh, const Animation::ValuesComponent *pValues) const;
 
-	// The garments of the entities m_rigged has, from where each stood to where it is placed now.
-	void StepWorn(entt::registry &registry, float frameTime) const;
+	// The garments of the entities m_rigged has, from where each stood to where it is placed now, in
+	// the air of the fields about them.
+	void StepWorn(entt::registry &registry, float frameTime, double seconds) const;
 
 	Resource::ResourceManager *m_pResources;
 	Jobs::WorkerPool *m_pWorkers;

@@ -26,6 +26,7 @@
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Decals.h>
+#include <jettison/scene/Fields.h>
 #include <jettison/scene/Scene.h>
 #include <jettison/scene/Terrain.h>
 
@@ -43,6 +44,10 @@ constexpr Core::Category kScene{"scene"};
 // beside a chunk's handing out, and a MetaHuman's rigs cost 0.3 ms more (docs/characters.md, "RigLogic
 // in the engine"), so eight of them spread over eight threads, not two.
 constexpr std::size_t kRigsAChunk = 1;
+
+// How far from where a wearer stands their garments may be, in metres of their own: a field that
+// reaches no nearer blows on none.
+constexpr double kWornAbout = 3.0;
 
 
 // Where an entity is in a frame's walk of the transforms, by its index: not reached yet, being
@@ -532,7 +537,8 @@ std::vector<std::string> DescribeControl(const entt::registry &registry, entt::e
 
 
 void SceneUpdateSystem::Update(
-    entt::registry &registry, float deltaTime, std::vector<ClipEventFired> *pEvents) const
+    entt::registry &registry, float deltaTime, std::vector<ClipEventFired> *pEvents,
+    double seconds) const
 {
 	const float frameTime = std::clamp(deltaTime, 0.0f, 0.1f);
 	for (const entt::entity entity : registry.view<TransformComponent, RotationAnimationComponent>())
@@ -940,12 +946,12 @@ void SceneUpdateSystem::Update(
 		if (walk[static_cast<std::size_t>(entt::to_entity(entity))] != Walk::Composed)
 			ComputeWorldTransform(entity, registry, walk, m_locals);
 	if (dressed.load(std::memory_order_relaxed))
-		StepWorn(registry, frameTime);
+		StepWorn(registry, frameTime, seconds);
 	ApplyLayerVisibility(registry);
 }
 
 
-void SceneUpdateSystem::StepWorn(entt::registry &registry, float frameTime) const
+void SceneUpdateSystem::StepWorn(entt::registry &registry, float frameTime, double seconds) const
 {
 	// The components first and then where they are, as adding one may move the others.
 	std::vector<std::pair<entt::entity, const Animation::Rig *>> wearers;
@@ -966,9 +972,16 @@ void SceneUpdateSystem::StepWorn(entt::registry &registry, float frameTime) cons
 	auto &skeletons = registry.storage<SkeletonComponent>();
 	auto &garments = registry.storage<Animation::GarmentsComponent>();
 	const auto &worlds = registry.storage<WorldTransformComponent>();
+	std::vector<FieldInput> fields;
+	for (const auto [entity, field, world] :
+	     registry.view<ForceFieldComponent, WorldTransformComponent>(entt::exclude<HiddenComponent>)
+	         .each())
+		if (field.active && field.kind != ForceFieldKind::Pull)
+			fields.push_back(FieldAt(field, world.matrix, seconds));
 	const auto step = [&](std::size_t begin, std::size_t end)
 	{
 		std::vector<const Animation::Cloth *> cloths;
+		std::vector<GpuField> blowing;
 		for (std::size_t index = begin; index < end; ++index)
 		{
 			const auto &[entity, pRig] = wearers[index];
@@ -976,9 +989,24 @@ void SceneUpdateSystem::StepWorn(entt::registry &registry, float frameTime) cons
 			for (const Animation::RigGarment &garment : pRig->garments)
 				cloths.push_back(
 				    m_pResources->TryGet(m_cloths.find(garment.shape.mark.cloth)->second.Handle()));
+			const glm::dmat4 &world = worlds.get(entity).matrix;
+			const glm::dvec3 stands{world[3]};
+			const double about = kWornAbout * glm::length(glm::dvec3{world[1]});
+			blowing.clear();
+			for (const FieldInput &field : fields)
+				if (glm::distance(stands, glm::dvec3{field.placed[3]}) < field.field.shape.y + about)
+					blowing.push_back(FieldFrom(field, glm::translate(glm::dmat4{1.0}, stands)));
+			Animation::SceneAir air;
+			if (!blowing.empty())
+				air = [&](const glm::dvec3 &place)
+				{
+					glm::vec3 all{0.0f};
+					for (const GpuField &field : blowing)
+						all += AirAt(field, glm::vec3{place - stands});
+					return all;
+				};
 			Animation::StepGarments(
-			    *pRig, cloths, worlds.get(entity).matrix, frameTime, skeletons.get(entity),
-			    garments.get(entity));
+			    *pRig, cloths, world, frameTime, skeletons.get(entity), garments.get(entity), air);
 		}
 	};
 	if (m_pWorkers != nullptr)

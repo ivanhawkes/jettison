@@ -1088,7 +1088,7 @@ enum class ForceFieldKind : std::uint8_t
 // A field that pushes light things about an entity (docs/rendering-effects.md, "Fields"), whole within
 // half its reach and faded to nothing at its edge. What it is of air carries what has drag, by that
 // drag; a pull moves all alike. Presentation's alone, as a particle is: nothing the simulation decides
-// waits on one. Particles are what reads it.
+// waits on one. Particles read it, and clothes.
 struct ForceFieldComponent
 {
 	ForceFieldKind kind{ForceFieldKind::Wind};

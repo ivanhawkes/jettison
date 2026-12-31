@@ -21,7 +21,6 @@ The rest of cloth on characters: two layers of an outfit, the wind, a level for 
 **The coat no longer goes through its wearer** (2026-12-31, the user's finding). It is kept out by its triangles, by rods of the body's own shape, and hands go over it; its levels of detail are judged
 bent. How, and how much of the body was outside it at each step, is in [Clothes](../../../characters.md#clothes). What is left of it:
 
-- In a turn right round within a third of a second a hand is up to 3.8 cm in the skirt for a few frames. A round thigh was 0.6 cm out just after it, and is not since folds are held by their edges.
 - The fine coat went from 0.75 to 1.3 ms a frame of one core, measured beside other work. The clean time of each step is owed.
 - A sleeve that is not sewn on, as the test content's are not, gapes at the shoulder of someone seated.
 
@@ -34,8 +33,14 @@ down on them when he sits. What is left of it:
 [set beside Blender's](../../../characters.md#clothes), and a rod fitted to a thigh goes on over the square of the hip, through which 9 mm of the round one stood. What is left of it:
 
 - Wool is stiffer than Blender's standing, as softer is dented by a sharp turn. Seated, its front edge hangs within 3.3 mm of a smooth curve below the hip, where the stiffer wool's was within 1.2 and the crumpled one's 7.4.
-- In a sharp turn a shin shows up to 3 mm through silk for a few frames.
+- In a sharp turn a shin shows up to 5 mm through silk for a few frames, and a forearm is up to 1.8 cm in it.
 - Wool 0.55 on the box figure lets its thigh's corner 1.9 mm into the lap, going from standing to sitting in one frame.
+
+**Wind** (2026-12-31) from the scene's fields, as [the guide has it](../../../characters.md#clothes). An arm no longer lets cloth through, so the hand that was up to 4.7 cm in the skirt in a sharp turn is not in wool, canvas or leather.
+What is left of it:
+
+- Silk goes over an arm in a wind of 8 m/s, up to 5.5 cm of it, and there an edge is pulled to three times its length.
+- Someone who rides slower than 15 m/s is blown on as if they ran, inside a cabin too. It wants the cabin's own frame, as particles have.
 
 **The lining beside a path tracer** (2026-12-31): one frozen frame in the sun, the same light in Blender's Cycles. What is lit agrees within 7 %. The lining has 0.34 to 0.57 of the light it should, and so have the trousers
 and the shin in shade, so it is nothing of the lining's. It is mostly light the sun throws back off the floor and the cloth, which outdoors nothing gives. A probe volume of 40 cm about him brings the open parts to 0.7 to 0.95,
@@ -44,7 +49,6 @@ and the inside of the coat only to 0.5 to 0.7, and puts half too much on the tro
 ## What remains
 
 - **Two layers of one outfit** do not pass through one another where it shows.
-- **Wind** from the scene's [fields](../../../rendering-effects.md#fields), as plants and particles have it. The air already holds each triangle by the way it faces, so the wind has only to move it.
 - **Two levels:** full for whoever is close, and skinned as before for the rest, with no step on going from one to the other. Off by a setting.
 - **What breaks cloth:** a teleport, a camera's cut, a long frame, a pause and a clip that starts elsewhere each leave it hanging right, and none makes it burst. A cut to someone sitting settles for less than 8 ms.
 - **Two cloths in one garment,** as a stiff collar on a soft cloak, cannot be said yet: a mesh's mark names one cloth. Two meshes can, the collar held by the bones where it meets the cloak. A cloak

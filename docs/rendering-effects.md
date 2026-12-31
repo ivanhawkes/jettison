@@ -307,8 +307,8 @@ An entity with a `forceField` pushes the particles within its `reach`, whatever 
 - **A turbulence** is six waves of air, each turning about its own way (`EddiesAt`), so it neither gathers dust nor thins it, needs no texture and is the same every run.
 - **What it costs what it does not reach: nothing.** The CPU tells an emitter of the fields that reach where its particles can be (`ParticlePool::Push`), and lets its bounds out by how far
   each can push them. One that none reaches is stepped by the program it always was, to the byte.
-- **Where it lives.** A field knows nothing of particles: `include/fields.glsl` and `render/Fields.h` answer what the air does at a place, from whatever frame the
-  reader keeps its places in. Particles are the one reader there is. [Grass and leaves](rendering.md#plants) bend to the scene's wind alone, and are to add `PushAt` to it when they read fields.
+- **Where it lives.** A field knows nothing of particles: `include/fields.glsl` and `scene/Fields.h` answer what the air does at a place, from whatever frame the
+  reader keeps its places in. Particles read it, and [clothes](characters.md#clothes) on the CPU. [Grass and leaves](rendering.md#plants) bend to the scene's wind alone, and are to add `PushAt` to it when they read fields.
 
 #### Particles that land
 

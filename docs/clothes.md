@@ -141,6 +141,9 @@ Edit the build's copy, `build/clang-debug/assets/cloths/wool.cloth.yaml`, while 
 | Hang heavier | `weight` up |
 | Fold smaller | `bendStiffness` and `shearStiffness` down |
 | Trail behind less | `air` down |
+| Blow about more in a wind | `weight` down |
+
+The wind is the scene's: give an entity a [field](rendering-effects.md#fields) of `wind`, and one of `turbulence` in the same place, or the cloth only leans.
 
 ## What can be wrong
 

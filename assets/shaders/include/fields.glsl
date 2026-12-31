@@ -3,7 +3,7 @@
 // nothing at its edge. Air goes round and does not end there, or dust would heap up where it did. A field knows nothing of what reads it: a place is given in a frame of the reader's own, which
 // the field's matrix is from, so what a particle and a leaf are told of one place is the same.
 //
-// Written in the subset of GLSL that GLM also compiles: render/Fields.h runs this source as C++, which the render suite
+// Written in the subset of GLSL that GLM also compiles: scene/Fields.h runs this source as C++, which the render suite
 // checks.
 
 #ifndef JETTISON_FIELDS_GLSL
@@ -17,7 +17,7 @@ const uint kFieldPull = 1u;
 const uint kFieldWhirl = 2u;
 const uint kFieldTurbulence = 3u;
 
-// A field this frame, std430: Render::GpuField (render/Fields.h).
+// A field this frame, std430: Scene::GpuField (scene/Fields.h).
 struct Field
 {
 	// The reader's frame to the field's own: a turn and a move, its -Z the way its entity points.

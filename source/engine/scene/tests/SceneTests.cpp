@@ -1987,13 +1987,14 @@ TEST_CASE("Scene: coats swing by how their wearers are moved, alike on the worke
 	constexpr int kWearers = 8;
 
 	// Each wearer's coat after a second, each going half a metre a second faster than the one before.
-	const auto run = [&](Jettison::Jobs::WorkerPool *pWorkers)
+	const auto run = [&](Jettison::Jobs::WorkerPool *pWorkers, const std::string &fields = {})
 	{
 		std::string text =
 		    "version: 3\nentities:\n  - id: bare\n    mesh: {model: models/person.glb}\n";
 		for (int wearer = 0; wearer < kWearers; ++wearer)
 			text += "  - id: w" + std::to_string(wearer) +
 			        "\n    mesh: {model: models/person-in-coat.glb}\n";
+		text += fields;
 		Scene scene{&resources};
 		scene.LoadText(text);
 		entt::registry &registry = scene.Registry();
@@ -2035,6 +2036,21 @@ TEST_CASE("Scene: coats swing by how their wearers are moved, alike on the worke
 		CAPTURE(wearer);
 		CHECK(behind(alone[wearer]) < behind(alone[0]) - 0.005f);
 	}
+
+	// A wind that goes the same way has it trail behind one who stands, alike on the workers, and what
+	// is no air, or is off or out of reach, leaves it as it was to the bit.
+	const auto field = [](const std::string &what, double away)
+	{
+		return "  - id: field\n    transform: {translation: [0, 0.8, " + std::to_string(away) +
+		       "]}\n    forceField: {" + what + "}\n";
+	};
+	const std::string wind = field("kind: wind, reach: 9, strength: 6", 2.0);
+	const std::vector<std::vector<glm::vec3>> blown = run(nullptr, wind);
+	CHECK(run(&pool, wind) == blown);
+	CHECK(behind(blown[0]) < behind(alone[0]) - 0.02f);
+	CHECK(run(nullptr, field("kind: pull, reach: 9, strength: 6", 2.0)) == alone);
+	CHECK(run(nullptr, field("kind: wind, reach: 9, strength: 6, active: false", 2.0)) == alone);
+	CHECK(run(nullptr, field("kind: wind, reach: 9, strength: 6", 20.0)) == alone);
 }
 
 

@@ -10,8 +10,8 @@
 
 #include <jettison/math/Bounds.h>
 #include <jettison/render/Culling.h>
-#include <jettison/render/Fields.h>
 #include <jettison/render/FrameData.h>
+#include <jettison/scene/Fields.h>
 
 namespace Jettison::Scene
 {
@@ -115,10 +115,10 @@ class ParticlePool
 	// emitters whose particles can be within it.
 	void Update(
 	    std::span<const EmitterInput> inputs, const glm::dvec3 &camera, double seconds,
-	    std::vector<EmitterDraw> &draws, std::span<const FieldInput> fields = {});
+	    std::vector<EmitterDraw> &draws, std::span<const Scene::FieldInput> fields = {});
 
 	// The last Update's fields, each once for each emitter it reaches, from that emitter's frame.
-	std::span<const GpuField> Fields() const
+	std::span<const Scene::GpuField> Fields() const
 	{
 		return m_fields;
 	}
@@ -210,8 +210,8 @@ class ParticlePool
 	// Gives the emitter the fields that reach where its particles can be, and lets that out by how far
 	// each can push them in the seconds.
 	void Push(
-	    std::span<const FieldInput> fields, const glm::dmat4 &frame, double seconds, State &state,
-	    GpuEmitter &gpu);
+	    std::span<const Scene::FieldInput> fields, const glm::dmat4 &frame, double seconds,
+	    State &state, GpuEmitter &gpu);
 
 	std::uint32_t m_slots{0};
 	std::uint32_t m_used{0};
@@ -227,7 +227,7 @@ class ParticlePool
 	// The free ranges, by their first slot, none touching another.
 	std::vector<Range> m_free;
 
-	std::vector<GpuField> m_fields;
+	std::vector<Scene::GpuField> m_fields;
 
 	// The frame's emitters in the order they are given slots in, and which of them leaves particles in
 	// each.

@@ -74,12 +74,13 @@ struct Wearer
 	SkeletonComponent skeleton{};
 	GarmentsComponent worn{};
 	glm::dmat4 world{1.0};
+	SceneAir air{};
 
 	void Frame(float seconds = kFrame, bool dressed = true)
 	{
 		PoseRig(rig, &player, nullptr, nullptr, nullptr, seconds, skeleton);
 		const std::array<const Cloth *, 1> cloths{dressed ? &cloth : nullptr};
-		StepGarments(rig, cloths, world, seconds, skeleton, worn);
+		StepGarments(rig, cloths, world, seconds, skeleton, worn, air);
 	}
 
 	// Turned about its own axis and then gone ahead, each frame, for frames of kFrame, or as long in
@@ -269,6 +270,38 @@ TEST_CASE("Garments: no part of a body goes through a coat, walked, run, turned 
 }
 
 
+TEST_CASE(
+    "Garments: a wind from the side blows a coat out, and no leg goes through it, nor an arm through "
+    "wool")
+{
+	constexpr float kFresh = 8.0f;
+	for (const bool light : {false, true})
+	{
+		CAPTURE(light);
+		Wearer wearer{.rig = RoundedRig()};
+		wearer.Go("Idle", 120, 0.0);
+		const std::vector<glm::vec3> hung = wearer.Drawn();
+		if (light)
+			wearer.cloth.weight /= 4.0f;
+		wearer.air = [](const glm::dvec3 &) { return glm::vec3{kFresh, 0.0f, 0.0f}; };
+		wearer.Go("Idle", 120, 0.0);
+		const std::vector<glm::vec3> blown = wearer.Drawn();
+		float aside = 0.0f;
+		for (std::size_t vertex = 0; vertex < hung.size(); ++vertex)
+			aside = std::max(aside, blown[vertex].x - hung[vertex].x);
+		CHECK(aside > (light ? 0.3f : 0.15f));
+		wearer.Go("Run", 120, 3.5);
+		wearer.Go("Sit", 90, 0.0);
+		CHECK(wearer.deepest < 0.001f);
+		if (!light)
+		{
+			CHECK(wearer.deepestOver < 0.02f);
+			CHECK(wearer.longest < 2.0f);
+		}
+	}
+}
+
+
 TEST_CASE("Garments: a coat comes to rest, and skinned alone is far into the legs")
 {
 	Wearer wearer;
@@ -353,6 +386,15 @@ TEST_CASE("Garments: a wool coat's swing dies, and what carries it costs it noth
 		behind += (hung[vertex].z - trailing[vertex].z) / static_cast<float>(coat.freeVertices);
 	CHECK(behind > 0.01f);
 	CHECK(behind < 0.1f);
+
+	// To stand in a wind is to go as fast through still air, whichever way he faces.
+	Wearer stands;
+	stands.world = glm::rotate(glm::dmat4{1.0}, 1.0, glm::dvec3{0, 1, 0});
+	stands.Go("Idle", 240, 0.0);
+	stands.air = [&](const glm::dvec3 &)
+	{ return glm::vec3{stands.world * glm::dvec4{0, 0, -3.5, 0}}; };
+	stands.Go("Idle", 240, 0.0);
+	CHECK(Moved(trailing, stands.Drawn()) < 0.002f);
 
 	// Carried at one speed with no air to hold it, and nothing to stick to, it hangs as it does on
 	// someone who stands.

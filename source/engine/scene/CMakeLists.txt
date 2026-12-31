@@ -21,6 +21,7 @@ jettison_add_module(scene
 		include/jettison/scene/Components.h
 		include/jettison/scene/Decals.h
 		include/jettison/scene/EventCue.h
+		include/jettison/scene/Fields.h
 		include/jettison/scene/Scene.h
 		include/jettison/scene/SceneSystems.h
 		include/jettison/scene/Sequence.h
@@ -31,6 +32,7 @@ jettison_add_module(scene
 		src/CameraRigs.cpp
 		src/Decals.cpp
 		src/EventCue.cpp
+		src/Fields.cpp
 		src/FlickerFile.h
 		src/Light.cpp
 		src/Rail.h
@@ -53,6 +55,9 @@ jettison_add_module(scene
 		glm
 		EnTT::EnTT
 )
+
+# What a field does at a place is fields.glsl compiled as C++ (Fields.cpp), the source the particles run.
+target_include_directories(jettison_scene PRIVATE "${PROJECT_SOURCE_DIR}/assets/shaders/include")
 
 # The scene tests load the test content's scenes and models (source/test/content) and hold the ground
 # sample's camera moves to their numbers (its cinematics/moves.sequence.yaml), and drive a control

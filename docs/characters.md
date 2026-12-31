@@ -968,7 +968,7 @@ and does not pass it.
 **The body is kept out all over the cloth, not at its vertices alone.** A rod (`Animation::Rod`) is a limb, narrower at one end, or a box, or between the two, so
 one stands for a square thigh or a chest as well as a round shin. Of each triangle near one the deepest place is found, and the three corners are pushed out by
 their shares of it. **An arm goes over a coat:** its rods and the hand's push the skirt from outside. A sharp turn swings the skirt over a hand all the same, and a coat may be cut
-around one. Cloth found on the arm's far side is drawn in through it, and if that has not freed it in a quarter of a second, the arm is let through until it has. Clips for someone
+around one. Cloth found on the arm's far side is drawn in through it, and the arm goes on pushing what is not: let through cloth that stayed over it, as it was at first, it was swallowed whole by a coat in a wind. Clips for someone
 in a long coat hold the hands off the hips, or there is no room there for the cloth: the test content's do, by 8 degrees.
 
 How much of the body is outside the coat, on the test scene's walk, run, sharp turn, stop and seat (2026-12-31): square centimetres, the mean over that part, and the deepest place in cm. The coat is
@@ -1017,18 +1017,34 @@ Those are from before folds were held by their edges, and before the air's hold 
 someone goes along with them, within a coat and behind it, so it is taken to move at 0.8 of the wearer's speed: held by air that stood still, a coat that stops as soon trailed 10 cm on a run, as in a wind.
 It costs 0.1 to 0.2 ms a frame for the fine coat, measured beside other work.
 
+**The wind is the scene's [fields](rendering-effects.md#fields),** asked at each vertex once a frame (`Scene::AirAt`), by the same source and the same clock as the particles, so dust and a coat go one way. To stand in a wind is to run as
+fast through still air. Past 4 m/s, a run's, what a square metre meets of the air holds the cloth too, by the air's weight: so a wind's push goes by the square of its speed, and by how light the cloth is. A coat that no field reaches costs
+nothing more; the fine one took some 0.4 ms a frame more in a wind, measured beside other work. The breeze that sways [plants](rendering.md#plants) is the same in every scene, indoors too, and is not put on clothes.
+
+How far the hem is blown on someone who stands with his side to a steady wind, the mean and what a tenth of it passes, in cm:
+
+| | 4 m/s | 8 m/s | 12 m/s |
+| --- | --- | --- | --- |
+| Wool | 5, 10 | 12, 24 | 17, 31 |
+| Canvas | 5, 9 | 15, 27 | 17, 29 |
+| Leather | 4, 7 | 10, 22 | 15, 27 |
+| Silk | 4, 9 | 15, 29 | 20, 36 |
+
+With the wind in his face silk goes 33 cm at 8 m/s, wool 10, canvas 8 and leather 5. Blender's wind is no measure of how fast: its cloth weighs a kilogram a vertex. Given the push of a real wind for the real weight, it blew every
+cloth but leather level at 4 m/s, as nothing there stands in the body's lee; the order of the four is the same.
+
 **The four cloths are set by Blender's** on the fine coat and the round body (2026-12-31). Its silk and leather are its presets as they come. It has no wool or canvas: its denim stood for both, with a bending stiffness of 4 for
 wool and 30 for canvas, where denim has 10. Each cell is ours, then Blender's. The edge's turn is the middle one of the skirt's, and the stop the middle one of eight, from a run at 3.5 m/s, at different points of the stride:
 
 | | Edges turn: standing | Running | After a sharp turn | Seated | Folds round the skirt, standing | Hem under 1 cm from rest after a dead stop | Hem's speed, running | Trails, running |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Wool | 1.8°, 3.4° | 3.7°, 5.8° | 6.0°, 5.8° | 4.5°, 6.3° | 2.3, 3.5 | 0.9 s | 0.62, 0.67 m/s | 5.4, 4.6 cm |
-| Canvas | 1.7°, 1.8° | 3.5°, 4.3° | 5.1°, 4.9° | 4.3°, 5.6° | 1.2, 2.0 | 0.9 s | 0.67, 0.63 m/s | 5.0, 5.0 cm |
-| Leather | 1.4°, 2.9° | 3.2°, 3.5° | 4.3°, 3.6° | 4.1°, 6.9° | 1.3, 1.7 | 1.2 s | 0.71, 0.54 m/s | 4.4, 3.9 cm |
-| Silk | 2.4°, 4.2° | 4.5°, 6.7° | 7.5°, 7.2° | 5.3°, 8.8° | 4.7, 4.5 | 1.0 s | 0.64, 0.65 m/s | 5.6, 6.8 cm |
+| Wool | 1.8°, 3.4° | 3.7°, 5.8° | 6.0°, 5.8° | 4.6°, 6.3° | 2.3, 3.5 | 0.9 s | 0.62, 0.67 m/s | 5.4, 4.6 cm |
+| Canvas | 1.7°, 1.8° | 3.5°, 4.3° | 5.0°, 4.9° | 4.3°, 5.6° | 1.2, 2.0 | 0.9 s | 0.67, 0.63 m/s | 5.0, 5.0 cm |
+| Leather | 1.4°, 2.9° | 3.2°, 3.5° | 4.2°, 3.6° | 4.1°, 6.9° | 1.3, 1.7 | 1.2 s | 0.71, 0.54 m/s | 4.4, 3.9 cm |
+| Silk | 2.4°, 4.2° | 4.5°, 6.7° | 7.0°, 7.2° | 5.3°, 8.8° | 4.7, 4.5 | 1.0 s | 0.64, 0.65 m/s | 5.6, 6.8 cm |
 
 Wool at a `bendStiffness` of 0.4 folds more as Blender's does standing, but a sharp turn dents it: 0.55 is the softest that stays smooth. Silk is kept 5 mm off the body and not 2, as its sharp folds cut
-the corner between vertices 4 cm apart: at 2 a shin showed 9 mm through it in a turn, and at 5, 3 mm.
+the corner between vertices 4 cm apart: at 2 a shin showed 9 mm through it in a turn, and at 5, 5 mm and a quarter of the area.
 
 A garment is first put on from the shape it was cut in, the body moved from there to its pose over 16 steps. Started where
 the skin has it, a leg already through the cloth stays through it: 7 cm deep for as long as he ran. A wearer moved faster than 15 m/s
@@ -1044,7 +1060,9 @@ What it does not do yet:
 - It lies on its wearer's body, and not on a seat, the ground or itself: a coat's tail goes into the chair.
 - Gravity is the scene's downward axis, not a planet's.
 - Where the thighs of someone seated meet the lap, a few edges are pulled to twice their length.
-- There is no wind, no second level and no setting ([J204c](kanban/01-to-do/characters/p0-ft-j204c-cloth-layers-wind-and-two-levels.md)).
+- Someone who rides at less than 15 m/s is in the wind of it, inside a cabin too.
+- Cloth as light as silk is blown over an arm by a wind of 8 m/s: up to 5.5 cm of forearm is in it, for wool 1.3 cm of a hand.
+- There is no second level and no setting ([J204c](kanban/01-to-do/characters/p0-ft-j204c-cloth-layers-wind-and-two-levels.md)).
 
 The bench is `scene/coat.yaml` of the test content, and `sequence coat` walks, runs, turns, stops and seats its wearer.
 

@@ -38,6 +38,12 @@ constexpr float kAirHold = 12.0f;
 // it.
 constexpr float kCarriedAir = 0.8f;
 
+// Past the speed someone runs at, in metres a second, at which the cloths' air is set, what a square
+// metre meets of the air holds it too, by the weight of a cubic metre in kilograms: so a wind's push
+// goes by the square of its speed, and a light cloth streams in one that a heavy one hangs in.
+constexpr float kRuns = 4.0f;
+constexpr float kAirWeight = 1.2f;
+
 // How far off the body the cloth is kept beyond its own thickness, in metres: a finished mesh lies
 // within the coarse one it follows by as much, where that bends.
 constexpr float kClear = 0.004f;
@@ -67,9 +73,6 @@ constexpr float kLeastShare = 0.25f;
 constexpr float kOverReach = 0.05f;
 constexpr float kFacesAway = 0.5f;
 constexpr float kDrawn = 0.005f;
-
-// How long that may take, in seconds, before the arm is let through.
-constexpr float kCaughtSeconds = 0.25f;
 
 // Shorter than this, in metres, two places are one and give no way between them.
 constexpr float kSamePlace = 1e-6f;
@@ -137,10 +140,11 @@ class Step
 	{
 	}
 
-	// down is gravity, and air the air's speed, in the model's space.
+	// down is gravity, and air how fast the scene's goes at each vertex, none where it is still, in the
+	// model's space.
 	void Run(
 	    std::span<const glm::vec3> skinned, std::span<const Rod> body, const glm::vec3 &down,
-	    const glm::vec3 &air, float seconds)
+	    std::span<const glm::vec3> air, float seconds)
 	{
 		const int steps =
 		    std::clamp(static_cast<int>(std::ceil(seconds / kStepSeconds - 0.5f)), 1, kMostSteps);
@@ -159,7 +163,6 @@ class Step
 		glm::vec3 wearer{0.0f};
 		for (const glm::vec3 &speed : m_held)
 			wearer += speed / static_cast<float>(m_held.size());
-		const glm::vec3 about = glm::mix(air, wearer, kCarriedAir);
 		for (int index = 0; index < steps; ++index)
 		{
 			const float now = static_cast<float>(index + 1) / static_cast<float>(steps);
@@ -167,7 +170,7 @@ class Step
 				m_all[vertex] = glm::mix(m_state.skinned[vertex], skinned[vertex], now);
 			for (glm::vec3 &velocity : m_state.velocities)
 				velocity += step * down;
-			HoldAir(about, step);
+			HoldAir(wearer, air, step);
 			for (std::size_t vertex = 0; vertex < m_free; ++vertex)
 			{
 				const glm::vec3 &velocity = m_state.velocities[vertex];
@@ -180,7 +183,7 @@ class Step
 			HoldReach(skinned, now);
 			std::swap(m_rods, m_rodsWere);
 			Place(body, now, m_rods);
-			KeepOut(step);
+			KeepOut();
 			for (std::size_t vertex = 0; vertex < m_free; ++vertex)
 				m_state.velocities[vertex] = (m_all[vertex] - m_before[vertex]) / step;
 			Settle(step);
@@ -365,13 +368,11 @@ class Step
 		}
 	}
 
-	void KeepOut(float step)
+	void KeepOut()
 	{
-		FreeCaught(step);
+		DrawIn();
 		for (const auto &[vertex, index] : m_nearVertices)
 		{
-			if (IsLetOff(index))
-				continue;
 			const auto [outside, normal] = m_rods[index].Outside(m_all[vertex]);
 			const float depth = m_keep - outside;
 			if (depth <= 0.0f)
@@ -390,35 +391,22 @@ class Step
 		// And the flat of the cloth between its vertices, which a knee or a corner of a body goes
 		// through.
 		for (const auto &[triangle, index] : m_nearTriangles)
-			if (!IsLetOff(index))
-				KeepOut(m_garment.triangles[triangle], m_rods[index]);
+			KeepOut(m_garment.triangles[triangle], m_rods[index]);
 	}
 
 	// An arm the cloth lies over, which should be outside it, as a coat is cut around the hands and is
-	// swung over one by a sharp turn: what is over it is drawn in through it. Where that has not freed
-	// it for a while, being wrapped about the arm, the arm pushes nothing till it has.
-	void FreeCaught(float step)
+	// swung over one by a sharp turn: what is over it is drawn in through it.
+	void DrawIn()
 	{
-		m_over.assign(m_rods.size(), false);
 		for (const auto &[vertex, index] : m_nearVertices)
 		{
 			// They come first.
 			if (!m_rods[index].IsOver())
 				break;
 			const auto [outside, normal] = m_rods[index].Outside(m_all[vertex]);
-			if (outside >= kOverReach || glm::dot(normal, m_normals[vertex]) <= kFacesAway)
-				continue;
-			m_all[vertex] -= kDrawn * m_normals[vertex];
-			m_over[index] = true;
+			if (outside < kOverReach && glm::dot(normal, m_normals[vertex]) > kFacesAway)
+				m_all[vertex] -= kDrawn * m_normals[vertex];
 		}
-		for (std::size_t index = 0; index < m_rods.size(); ++index)
-			m_state.caught[index] = m_over[index] ? m_state.caught[index] + step : 0.0f;
-	}
-
-	// Whether a rod pushes nothing for now.
-	bool IsLetOff(std::uint32_t rod) const
-	{
-		return m_state.caught[rod] > kCaughtSeconds;
 	}
 
 	// Pushes a triangle out by its place that is furthest into the rod. That is found by going down to
@@ -481,14 +469,15 @@ class Step
 	}
 
 	// The air's hold: each triangle goes on more nearly at the air's speed the way it faces, and slips
-	// through it edge on.
-	void HoldAir(const glm::vec3 &air, float step)
+	// through it edge on. What the wearer carries of the air is not the scene's to blow, so that to
+	// stand in a wind is to run as fast through still air.
+	void HoldAir(const glm::vec3 &wearer, std::span<const glm::vec3> air, float step)
 	{
-		// A corner has a third of the triangle's hold, and the weight FindGives has a vertex be.
-		const float each = m_cloth.air * kAirHold * step * static_cast<float>(m_free) /
-		                   (6.0f * m_cloth.weight * m_garment.area);
-		if (!(each > 0.0f))
+		if (!(m_cloth.air > 0.0f))
 			return;
+
+		// A corner has a third of the triangle's hold, and the weight FindGives has a vertex be.
+		const float each = step * static_cast<float>(m_free) / (6.0f * m_cloth.weight * m_garment.area);
 		const auto speed = [&](std::uint32_t vertex) -> const glm::vec3 &
 		{ return vertex < m_free ? m_state.velocities[vertex] : m_held[vertex - m_free]; };
 		for (const auto &[a, b, c] : m_garment.triangles)
@@ -500,8 +489,11 @@ class Step
 			const glm::vec3 normal = cross / twice;
 
 			// Solved for, not stepped, so that no hold is too much.
-			const float held = each * twice;
-			const float past = glm::dot((speed(a) + speed(b) + speed(c)) / 3.0f - air, normal);
+			const glm::vec3 blows = air.empty() ? glm::vec3{0.0f} : (air[a] + air[b] + air[c]) / 3.0f;
+			const float faster = std::max(glm::distance(blows, wearer) - kRuns, 0.0f);
+			const float held = each * twice * (m_cloth.air * kAirHold + kAirWeight * faster);
+			const glm::vec3 about = glm::mix(blows, wearer, kCarriedAir);
+			const float past = glm::dot((speed(a) + speed(b) + speed(c)) / 3.0f - about, normal);
 			const glm::vec3 slowed = (held / (1.0f + held) * past) * normal;
 			for (const std::uint32_t corner : {a, b, c})
 				if (corner < m_free)
@@ -564,7 +556,6 @@ class Step
 	// The body at the step's end, and at its beginning.
 	std::vector<PlacedRod> m_rods;
 	std::vector<PlacedRod> m_rodsWere;
-	std::vector<bool> m_over;
 };
 
 
@@ -613,11 +604,8 @@ GarmentState Dress(
 	    state.skinned.begin(), state.skinned.begin() + static_cast<std::ptrdiff_t>(shape.freeVertices));
 	state.velocities.assign(shape.freeVertices, glm::vec3{0.0f});
 	for (const RigRod &rod : garment.body)
-	{
 		state.body.push_back(rod.rod);
-		state.caught.push_back(0.0f);
-	}
-	Step{shape, cloth, state}.Run(skinned, body, down, glm::vec3{0.0f}, kDressSeconds);
+	Step{shape, cloth, state}.Run(skinned, body, down, {}, kDressSeconds);
 	std::ranges::fill(state.velocities, glm::vec3{0.0f});
 	state.skinned.assign(skinned.begin(), skinned.end());
 	state.body.assign(body.begin(), body.end());
@@ -639,7 +627,7 @@ glm::mat4 Carried(const glm::dmat4 &before, const glm::dmat4 &now, float seconds
 
 void StepGarments(
     const Rig &rig, std::span<const Cloth *const> cloths, const glm::dmat4 &world, float seconds,
-    SkeletonComponent &skeleton, GarmentsComponent &worn)
+    SkeletonComponent &skeleton, GarmentsComponent &worn, const SceneAir &air)
 {
 	if (worn.source != rig.source || worn.garments.size() != rig.garments.size())
 	{
@@ -651,6 +639,7 @@ void StepGarments(
 	const glm::dmat3 toModel = glm::inverse(glm::dmat3{world});
 	worn.world = world;
 	std::vector<glm::mat4> matrices;
+	std::vector<glm::vec3> blowing;
 	for (std::size_t index = 0; index < rig.garments.size(); ++index)
 	{
 		const RigGarment &garment = rig.garments[index];
@@ -686,7 +675,16 @@ void StepGarments(
 			}
 			if (seconds > 0.0f)
 			{
-				Step{shape, *pCloth, state}.Run(skinned, body, down, glm::vec3{0.0f}, seconds);
+				blowing.clear();
+				if (air)
+					for (std::size_t vertex = 0; vertex < skinned.size(); ++vertex)
+					{
+						const glm::vec3 &place =
+						    vertex < shape.freeVertices ? state.positions[vertex] : skinned[vertex];
+						blowing.emplace_back(
+						    toModel * glm::dvec3{air(glm::dvec3{world * glm::dvec4{place, 1.0}})});
+					}
+				Step{shape, *pCloth, state}.Run(skinned, body, down, blowing, seconds);
 				state.skinned = skinned;
 				state.body = std::move(body);
 			}

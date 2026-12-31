@@ -17,10 +17,10 @@
 
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/Debris.h>
-#include <jettison/render/Fields.h>
 #include <jettison/render/Particles.h>
 #include <jettison/render/Plants.h>
 #include <jettison/scene/Components.h>
+#include <jettison/scene/Fields.h>
 
 // particles.glsl compiled as C++, the source particles.comp runs: it is written in the subset of GLSL
 // that GLM accepts. SurfaceAt is the frame's depth and normals there, and the surfaces below here.
@@ -42,6 +42,8 @@ Field FieldOf(uint index);
 
 using namespace Jettison::Render;
 using doctest::Approx;
+using Jettison::Scene::FieldInput;
+using Jettison::Scene::GpuField;
 using Jettison::Scene::ParticleEmitterComponent;
 
 namespace

@@ -2133,7 +2133,8 @@ void Renderer::CreateFrames()
 		    kInitialMaterialParameters * sizeof(glm::vec4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 		    MemoryUse::Upload, "material-parameters-" + slot);
 		frame.fields = m_pDeviceContext->CreateBuffer(
-		    sizeof(GpuField), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload, "fields-" + slot);
+		    sizeof(Scene::GpuField), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload,
+		    "fields-" + slot);
 	}
 }
 
@@ -4069,7 +4070,7 @@ void Renderer::CollectEmitters(const entt::registry &sceneRegistry)
 	             entt::exclude<Scene::HiddenComponent>)
 	         .each())
 		if (field.active)
-			m_fieldInputs.push_back(FieldAt(field, world.matrix, m_presentationTime));
+			m_fieldInputs.push_back(Scene::FieldAt(field, world.matrix, m_presentationTime));
 
 	m_emitterInputs.clear();
 	const auto emitters =
@@ -4167,7 +4168,7 @@ void Renderer::WriteEmitters(
 	EnsureCapacity(frame.emitters, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "emitters");
 	if (bytes != 0)
 		m_pDeviceContext->WriteBuffer(frame.emitters, m_emitterScratch.data(), bytes);
-	const std::span<const GpuField> fields = m_particlePool.Fields();
+	const std::span<const Scene::GpuField> fields = m_particlePool.Fields();
 	EnsureCapacity(
 	    m_frames[m_currentFrame].fields, fields.size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 	    "fields");

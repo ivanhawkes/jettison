@@ -649,7 +649,7 @@ class Renderer : private GradeTables
 		Buffer lines{};
 		Buffer materials{};
 
-		// The fields that reach the particle emitters (GpuField).
+		// The fields that reach the particle emitters (Scene::GpuField).
 		Buffer fields{};
 
 		// The debris's slots as this slot's frame left them, one emitter's after another's, and whose
@@ -1686,7 +1686,7 @@ class Renderer : private GradeTables
 	// as the pool is, and by the views, each of which sorts them before it draws them.
 	Buffer m_particleOrder{};
 	std::vector<EmitterInput> m_emitterInputs;
-	std::vector<FieldInput> m_fieldInputs;
+	std::vector<Scene::FieldInput> m_fieldInputs;
 	std::vector<GpuEmitter> m_emitterScratch;
 	std::optional<double> m_lastPresentationTime;
 

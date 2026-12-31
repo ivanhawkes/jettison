@@ -477,7 +477,7 @@ struct GpuEmitter
 	glm::vec4 wind{0.0f};
 	std::array<GpuParticlePoint, kGpuParticlePoints> points{};
 
-	// x: the first of the frame's fields that reach its particles (render/Fields.h), y: how many do, z:
+	// x: the first of the frame's fields that reach its particles (scene/Fields.h), y: how many do, z:
 	// one more than which of the frame's emitters they leave particles in, 0 for none, w: where they
 	// do, a Scene::ParticleLeaving.
 	glm::uvec4 pushed{0u};

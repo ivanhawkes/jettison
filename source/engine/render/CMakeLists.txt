@@ -27,7 +27,6 @@ jettison_add_module(render
 		include/jettison/render/DisplayState.h
 		include/jettison/render/DrawBatches.h
 		include/jettison/render/FarHills.h
-		include/jettison/render/Fields.h
 		include/jettison/render/FontFile.h
 		include/jettison/render/FrameData.h
 		include/jettison/render/FrameStats.h
@@ -66,7 +65,6 @@ jettison_add_module(render
 		src/DrawBatches.cpp
 		src/Exposure.cpp
 		src/FarHills.cpp
-		src/Fields.cpp
 		src/FontFile.cpp
 		src/GeometryBudget.cpp
 		src/GradeBlend.cpp

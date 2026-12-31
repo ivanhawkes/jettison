@@ -1202,7 +1202,7 @@ void Application::RegisterFrameSystems()
 	m_frame.Register(
 	    {"scene.update",
 	     TickPhase::Presentation,
-	     Access::Of<TransformComponent, ParentComponent, MeshComponent>()
+	     Access::Of<TransformComponent, ParentComponent, MeshComponent, Scene::ForceFieldComponent>()
 	         .Writing<
 	             RotationAnimationComponent, AnimationPlayerComponent,
 	             Animation::AnimationLayersComponent, Animation::ControlRigComponent, RigComponent,
@@ -1216,7 +1216,8 @@ void Application::RegisterFrameSystems()
 		     if (m_pAudio)
 			     m_soundSources.UpdateSpeech(registry, *m_pAudio);
 		     m_clipEvents.clear();
-		     m_sceneUpdateSystem->Update(registry, static_cast<float>(deltaTime), &m_clipEvents);
+		     m_sceneUpdateSystem->Update(
+		         registry, static_cast<float>(deltaTime), &m_clipEvents, Moment().time);
 	     }});
 
 	// After the world transforms, which the rigs follow, and before anything that reads the pose.

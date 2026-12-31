@@ -148,14 +148,14 @@ void ParticlePool::Free(const Range &range)
 
 
 void ParticlePool::Push(
-    std::span<const FieldInput> fields, const glm::dmat4 &frame, double seconds, State &state,
+    std::span<const Scene::FieldInput> fields, const glm::dmat4 &frame, double seconds, State &state,
     GpuEmitter &gpu)
 {
 	gpu.pushed.x = static_cast<std::uint32_t>(m_fields.size());
 	const glm::dmat3 fromWorld = glm::transpose(glm::dmat3{frame});
-	const auto pulls = [](const FieldInput &field)
+	const auto pulls = [](const Scene::FieldInput &field)
 	{ return field.field.shape.x == static_cast<float>(Scene::ForceFieldKind::Pull); };
-	const auto reaches = [&](const FieldInput &field, const Births &run)
+	const auto reaches = [&](const Scene::FieldInput &field, const Births &run)
 	{
 		// Air carries nothing that has no drag.
 		if (!pulls(field) && gpu.motion.z == 0.0f)
@@ -165,9 +165,9 @@ void ParticlePool::Push(
 		    glm::clamp(middle, run.box.min - run.pushed, run.box.max + run.pushed);
 		return glm::distance(middle, nearest) < double{field.field.shape.y};
 	};
-	for (const FieldInput &field : fields)
+	for (const Scene::FieldInput &field : fields)
 		if (std::ranges::any_of(state.births, [&](const Births &run) { return reaches(field, run); }))
-			m_fields.push_back(FieldFrom(field, frame));
+			m_fields.push_back(Scene::FieldFrom(field, frame));
 	gpu.pushed.y = static_cast<std::uint32_t>(m_fields.size()) - gpu.pushed.x;
 	if (gpu.pushed.y == 0)
 		return;
@@ -175,7 +175,7 @@ void ParticlePool::Push(
 	{
 		double air = 0.0;
 		double pull = 0.0;
-		for (const FieldInput &field : fields)
+		for (const Scene::FieldInput &field : fields)
 			if (reaches(field, run))
 				(pulls(field) ? pull : air) += std::abs(double{field.field.shape.z});
 		run.blown = std::max(run.blown, air);
@@ -186,7 +186,7 @@ void ParticlePool::Push(
 
 void ParticlePool::Update(
     std::span<const EmitterInput> inputs, const glm::dvec3 &camera, double seconds,
-    std::vector<EmitterDraw> &draws, std::span<const FieldInput> fields)
+    std::vector<EmitterDraw> &draws, std::span<const Scene::FieldInput> fields)
 {
 	++m_frame;
 	m_refused = 0;
@@ -256,7 +256,7 @@ void ParticlePool::Update(
 
 		// The emitter in its particles' frame, the scale taken off the frame so a planet's six
 		// million is not in every particle's metres.
-		const glm::dmat4 frame = WithoutScale(input.frame);
+		const glm::dmat4 frame = Scene::WithoutScale(input.frame);
 		const glm::dmat3 turn{frame};
 		const glm::dmat3 fromWorld = glm::transpose(turn);
 		const glm::dvec3 at = fromWorld * (glm::dvec3{input.world[3]} - glm::dvec3{frame[3]});

@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -20,9 +21,6 @@ struct GarmentState
 	std::vector<glm::vec3> velocities;
 	std::vector<glm::vec3> skinned;
 	std::vector<Rod> body;
-
-	// How long each of those the cloth has lain over an arm that should be outside it, in seconds.
-	std::vector<float> caught;
 };
 
 // The garments an entity wears, one for each of its rig's (Rig::garments), and where in the scene it
@@ -37,11 +35,14 @@ struct GarmentsComponent
 	std::uint64_t source{0};
 };
 
+// How fast the air goes at a place in the scene, in metres a second.
+using SceneAir = std::function<glm::vec3(const glm::dvec3 &)>;
+
 // The wearer's garments stepped through seconds of its motion, from where its last step left them to
 // the pose its skeleton has and world, its transform in the scene, whose +Y is up; and each one's
 // vertices written as its mesh's joints, after its skin's own (Geometry::Garment). cloths is each
 // garment's, null for one whose file is not in, which stays as the skin has it. A wearer who is moved
-// faster than anyone runs takes the garments along as they hang.
+// faster than anyone runs takes the garments along as they hang. air blows on them; empty, it is still.
 //
 // Position based, in small steps of one pass each, after Macklin and others' "Small Steps in Physics
 // Simulation" (2019): what is held and the body's rods go from where they were to where they are
@@ -49,5 +50,5 @@ struct GarmentsComponent
 // motion on any thread.
 void StepGarments(
     const Rig &rig, std::span<const Cloth *const> cloths, const glm::dmat4 &world, float seconds,
-    SkeletonComponent &skeleton, GarmentsComponent &worn);
+    SkeletonComponent &skeleton, GarmentsComponent &worn, const SceneAir &air = {});
 } // namespace Jettison::Animation

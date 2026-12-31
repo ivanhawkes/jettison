@@ -2236,9 +2236,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A garment is kept off the body by one kind of rod, from a round limb to a box, narrower at one end** (2026-12-31, J204c, the user's finding that a coat was clipping), and by its triangles, not
   its vertices alone. Rejected: a finer cloth in their place, which costs more for less; the skin's own triangles; and several round rods to a chest. [Clothes](characters.md#clothes)
 - **Arms go over a coat, and the clips hold them off it** (2026-12-31, J204c). Cloth found on an arm's far side is drawn back through it, by which way the skin has it facing and by nothing
-  remembered. Rejected: letting a hand off until it had once come out, which left the skirt hung on it after a turn. [Clothes](characters.md#clothes)
+  remembered. Rejected: letting a hand off until it had once come out, which left the skirt hung on it after a turn; and letting an arm through what stayed over it, by which a coat in a wind
+  swallowed it. [Clothes](characters.md#clothes)
 - **The air holds cloth by the way each triangle faces, and goes along with its wearer at 0.8 of their speed** (2026-12-31, J204c). Rejected: air that stands still, which had to blow a coat out behind on
   a run to stop its swing as soon; and more damping, which does not reach a skirt that swings as one. [Clothes](characters.md#clothes)
+- **Clothes are blown by the scene's fields, and past a run by the weight of the air they meet** (2026-12-31, J204c). Rejected: the plants' breeze, which is in every scene, indoors too; and the air's hold
+  alone, which grew with the speed and not its square and blew silk as little as leather. [Clothes](characters.md#clothes)
 - **A fold is held by how far its edge is out of line, not by the length across it** (2026-12-31, J204c), which hardly changes while the fold is shallow and left a coat crumpled after a turn. Rejected
   untried: stiffer cloth, which would feel a shallow fold as little, and smoother normals, which would hide dents that are there. [Clothes](characters.md#clothes)
 - **A garment's levels of detail are judged bent** (2026-12-31, J204c), not as it lies at rest. Rejected: its finest alone, which twenty of a crowd would pay for. [Clothes](characters.md#clothes)

@@ -7,8 +7,8 @@
 #include <algorithm>
 #include <utility>
 
-#include <jettison/render/Fields.h>
 #include <jettison/scene/Components.h>
+#include <jettison/scene/Fields.h>
 
 // The renderer's debris (docs/rendering-effects.md, "Debris").
 namespace Jettison::Render
@@ -123,7 +123,7 @@ DrawsAfter Renderer::DebrisDraws(const entt::registry &registry)
 		const ModelSet *pSet = m_pModels->Resolve(MeshOf(*emitter.debris));
 		if (pSet == nullptr || pSet->meshes.empty())
 			continue;
-		glm::dmat4 frame = WithoutScale(
+		glm::dmat4 frame = Scene::WithoutScale(
 		    registry.get<Scene::WorldTransformComponent>(ParticleFrame(registry, entity, emitter))
 		        .matrix);
 		frame[3] -= glm::dvec4{camera, 0.0};
