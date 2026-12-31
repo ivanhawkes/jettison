@@ -87,7 +87,9 @@ Each history was broken on purpose, to be read where it was on the screen whatev
 ## Worst first
 
 1. **The exposure**, half a second of white or of dark. Whether a cut should jump to its own light is a look, so the user's to say: a film first.
-2. **Fades after a cut:** 18 times as far off at the eighth frame as with none, among the rocks.
+2. **Fades after a cut** (mended in part): what was fading as the cut came, or changes level by it, is whole at once. What is still read after the cut comes some three frames late and then fades over 0.3 s, as was agreed, and that is what the rocks and
+   the rooms show: they measure the same as before, to the last digit. On lavapipe at 480 x 270, the eighth frame of the rocks is 4.69 levels off, and 0.20 with no fades; of the corridor to its door 1.05, and 0.55. To have it whole too is a look, a step in
+   detail at the third frame in place of a third of a second of dither: to be decided.
 3. **The environment's cube** by a planet, up to 16 frames old: to be measured.
 4. **Clothes' cut** does not know a leap, and **far echoes** do not know a cut of under 30 m: small.
 

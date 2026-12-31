@@ -2023,7 +2023,9 @@ by the view stays drawn, so turning back to it does not fade it again. One once 
 whatever `fade_in` is set to later, and one still fading keeps how far it has come and takes the new
 length for the rest. What is first drawn on its scene's first frame, under a whole
 screen fade (`SetFade` at 1, as the shell holds a scene's first loads), or on the frame after one,
-which shows what loaded while the fade held, is whole from its first frame. A scene's contents are
+which shows what loaded while the fade held, is whole from its first frame. At [a cut](rendering-effects.md#what-goes-over-a-cut)
+everything loaded is a new shot's: each fade under way, a draw's, a level's, a meshlet cut's or a texture's, is done, and a
+level the new distance picks is drawn at once (`Renderer::NoteCut`); what loads after the cut fades in as ever. A scene's contents are
 known by `Scene::Generation`, unique to every scene of the process, so a renderer given another
 scene forgets the last one's fades and levels.
 

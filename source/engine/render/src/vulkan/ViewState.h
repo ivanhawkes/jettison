@@ -492,6 +492,9 @@ struct ViewState
 	std::optional<CameraStep> lastStep;
 	bool lastImages{false};
 
+	// Whether this frame is the first of a shot (Renderer::NoteCut).
+	bool frameCut{false};
+
 	// The share of the frame its shutter is open for, 0 where nothing is blurred by its motion, and how
 	// strongly lights flare in its lens.
 	float shutter{0.0f};

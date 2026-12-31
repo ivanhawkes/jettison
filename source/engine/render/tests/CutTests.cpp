@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include <entt/entt.hpp>
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/glm.hpp>
 
@@ -187,4 +188,41 @@ TEST_CASE("Cuts: a shot's first frames are near what it settles to")
 			CHECK(after[shot].wrong <= kMost[shot].wrong);
 		}
 	}
+}
+
+
+TEST_CASE("Cuts: what fades in over a shot is whole in the next, and no sooner without a cut")
+{
+	Stage stage{StageOptions(), Stage::kLoaded};
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	const auto bright = [&]
+	{
+		const TextureData frame = stage.Shot();
+		int count = 0;
+		for (std::uint32_t y = 0; y < frame.height; ++y)
+			for (std::uint32_t x = 0; x < frame.width; ++x)
+				count += Channel(frame, x, y, 0) > 128 ? 1 : 0;
+		return count;
+	};
+	const int one = bright();
+
+	// So slow that what it has come to is no part of what a case measures.
+	stage.pRenderer->SetFadeInSeconds(100.0f);
+	const entt::entity other = registry.create();
+	registry.emplace<Scene::MeshComponent>(other) = registry.get<Scene::MeshComponent>(stage.box);
+	registry.emplace<Scene::WorldTransformComponent>(other).matrix =
+	    glm::translate(glm::dmat4{1.0}, {2.5, 0.0, 0.0});
+	stage.Frames(Stage::kLoaded);
+	auto &position = registry.get<Scene::CameraComponent>(stage.camera).position;
+	constexpr double kStep = 0.001;
+	position.y += kStep;
+	CHECK(bright() < one * 1.1);
+	constexpr double kLeapt = 1.5;
+	position.y += kLeapt;
+	const int first = bright();
+	CHECK(first > one * 1.8);
+	stage.Frames(Stage::kSettled);
+	CHECK(first == doctest::Approx(bright()).epsilon(0.01));
 }

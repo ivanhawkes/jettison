@@ -3633,11 +3633,8 @@ void Renderer::PlanHistory(FrameUBO &constants, const CameraView &camera, double
 	const bool held = seconds <= 0.0 && !m_sample;
 	const bool wasHeld = std::exchange(m_pView->lastHeld, held);
 	m_pView->clockRuns = !held && !wasHeld;
-	const bool sameCamera = m_pView->lastView && m_pView->lastView->entity == m_pView->frameView.entity;
-	if (!sameCamera)
-		m_pView->lastStep.reset();
 	m_pView->lastImages = m_pView->lastView && m_pView->clockRuns;
-	m_pView->frameHistory = sameCamera && !CutTo(camera, seconds) && m_pView->clockRuns;
+	m_pView->frameHistory = m_pView->lastView && !m_pView->frameCut && m_pView->clockRuns;
 	m_pView->jitterIndex = m_sample                ? m_sample->turn
 	                       : m_pView->frameHistory ? m_pView->jitterIndex + 1
 	                                               : 0;
@@ -3657,18 +3654,23 @@ void Renderer::PlanHistory(FrameUBO &constants, const CameraView &camera, double
 }
 
 
-bool Renderer::CutTo(const CameraView &camera, double seconds)
+void Renderer::NoteCut(ViewState &view)
 {
-	const CameraView &last = m_pView->lastView->camera;
-	bool cut = PictureCut(last, camera, seconds);
-	if (seconds <= 0.0)
-		return cut;
-	const CameraStep step = StepBetween(last, camera, seconds);
-	cut = cut || (m_pView->lastStep && CameraLeapt(*m_pView->lastStep, step));
+	if (!view.lastView || view.lastView->entity != view.camera)
+	{
+		view.lastStep.reset();
+		view.frameCut = view.lastView.has_value();
+		return;
+	}
+	const CameraView &last = view.lastView->camera;
+	view.frameCut = PictureCut(last, view.cameraView, view.seconds);
+	if (view.seconds <= 0.0)
+		return;
+	const CameraStep step = StepBetween(last, view.cameraView, view.seconds);
+	view.frameCut = view.frameCut || (view.lastStep && CameraLeapt(*view.lastStep, step));
 
 	// What a cut moved it by is no speed to hold the next frame to.
-	m_pView->lastStep = cut ? std::nullopt : std::optional{step};
-	return cut;
+	view.lastStep = view.frameCut ? std::nullopt : std::optional{step};
 }
 
 
@@ -6078,6 +6080,13 @@ void Renderer::SetFadeInSeconds(float seconds)
 	if (!(seconds >= 0.0f) || !std::isfinite(seconds))
 		throw std::invalid_argument{"A fade-in is a number of seconds, 0 or more"};
 
+	RetimeFades(seconds);
+	m_fadeInSeconds = seconds;
+}
+
+
+void Renderer::RetimeFades(float seconds)
+{
 	// Each draw fading in, each change of level and each meshlet cut cross-fading, is placed back in
 	// time so it is as far in at the new length; at 0 it is whole. One already whole is latched
 	// (SelectLods), and one not yet drawn has no time.
@@ -6090,7 +6099,6 @@ void Renderer::SetFadeInSeconds(float seconds)
 	m_pView->pStills->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
 	m_pModels->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
 	m_pMaterials->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
-	m_fadeInSeconds = seconds;
 }
 
 
@@ -6293,7 +6301,8 @@ void Renderer::PlanViews(
 	{
 		pView->cameraView = CameraViewOf(registry, pView->camera);
 		pView->seconds = pView->drawnAt ? std::max(m_presentationTime - *pView->drawnAt, 0.0) : 0.0;
-		pView->frameShowsWhole = !pView->drawnAt || m_view.frameShowsWhole;
+		NoteCut(*pView);
+		pView->frameShowsWhole = !pView->drawnAt || pView->frameCut || m_view.frameShowsWhole;
 
 		// The vertices its last frame drew are the other slot's only where that was the last frame.
 		if (pView->drawnFrame + 1 != m_frameNumber)
@@ -6428,17 +6437,6 @@ bool Renderer::Render(
 	}
 	m_imagesInFlight[imageIndex] = frame.inFlight;
 
-	// The frame is recorded from here, so the pages it places are copied in by it, and the levels it
-	// loads are what its draws are given; the deformed vertices, and what rays are traced against, are
-	// as the last frame had them.
-	{
-		ZoneScopedN("render.stream");
-		m_pModels->Stream(presentationTime, m_fadeInSeconds);
-		m_pModels->LoadLevels(
-		    m_frameStats.deformedBytes + m_frameStats.rayModelBytes + m_frameStats.rayDeformedBytes +
-		    m_frameStats.rayTopBytes);
-	}
-
 	// Models and named materials are keyed on what the scene names, not on addresses, so a scene
 	// whose contents were replaced leaves none of them stale: the ones the new contents still draw
 	// are kept, loads in flight and all, and the rest are released once this frame has resolved
@@ -6477,6 +6475,25 @@ bool Renderer::Render(
 	m_pView->camera = Scene::ActiveCamera(scene.Registry());
 	m_pView->cameraView = camera;
 	m_pView->seconds = seconds;
+	NoteCut(*m_pView);
+
+	// The frame is recorded from here, so the pages it places are copied in by it, and the levels it
+	// loads are what its draws are given; the deformed vertices, and what rays are traced against, are
+	// as the last frame had them.
+	{
+		ZoneScopedN("render.stream");
+
+		// What is loaded is a new shot's from its first frame: a level, a page or a texture that was
+		// coming in over the last shot is in. What loads after fades in as ever.
+		if (m_pView->frameCut)
+			m_pView->frameShowsWhole = true;
+		m_pModels->Stream(presentationTime, m_pView->frameCut ? 0.0f : m_fadeInSeconds);
+		if (m_pView->frameCut)
+			RetimeFades(0.0f);
+		m_pModels->LoadLevels(
+		    m_frameStats.deformedBytes + m_frameStats.rayModelBytes + m_frameStats.rayDeformedBytes +
+		    m_frameStats.rayTopBytes);
+	}
 	m_stillModels.clear();
 	CollectView(scene.Registry());
 	const std::vector<SceneDrawCommand> &draws = m_pView->drawCollection.draws;

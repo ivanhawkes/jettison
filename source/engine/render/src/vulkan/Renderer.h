@@ -1339,9 +1339,13 @@ class Renderer : private GradeTables
 	// What of motion blur and of lens flares the view's frame has (ViewState::shutter, flares).
 	void PlanLens(const CameraView &camera);
 
-	// Whether the view was cut to where it is from where it was last frame, by the same camera: by
-	// PictureCut, or by a leap from how it was going (CameraLeapt).
-	bool CutTo(const CameraView &camera, double seconds);
+	// Has a view say whether it was cut to where it is from where it was last frame: to another camera,
+	// by PictureCut, or by a leap from how it was going (CameraLeapt).
+	static void NoteCut(ViewState &view);
+
+	// Has each fade under way as far in as it is, over so many seconds (SetFadeInSeconds): over none,
+	// done.
+	void RetimeFades(float seconds);
 
 	// One of motion blur's four passes: the last mixes it over the frame's copy, as depth of field's
 	// does.

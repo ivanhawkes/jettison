@@ -611,9 +611,9 @@ A feature with a history adds what shows it to those rooms, or measures its own 
 | Motion blur | Left out for the frame | Yes | Read, and a test |
 | Bloom, lens flares, depth of field, the sorted lights | Nothing is kept | Yes | Read |
 | **The exposure** | **Kept, and closes on the new view as an eye does** | **No, for a cut to other light: from a tunnel to the day the whole picture is 114 of 255 levels off, and 24 after half a second. Meant so, for a walk; a shot may hold its own** | Measured |
-| **A level of detail that changes** | **The old level is dithered into the new over 0.3 s** | **No: it is the shot before's distance that chose the old one** | Measured |
-| **Finer meshlets, levels and textures not in yet** | **Come as they are read, and then fade in over 0.3 s each** | **Coming late cannot be helped where the cut was not foreseen; fading after, over a shot just begun, can** | Measured |
-| A draw first drawn after its scene is shown | Fades in, whether or not it was cut to | Yes for what is new; one that a cut comes upon as it fades goes on | Read |
+| A level of detail that changes, a draw, meshlets or a texture coming in | Whole at once: every fade under way is done at the cut (`Renderer::NoteCut`) | Yes: it is the shot before's distance that chose the old level | A test |
+| **Finer meshlets, levels and textures not in yet** | **Come as they are read, and then fade in over 0.3 s each** | **Coming late cannot be helped where the cut was not foreseen; that each then fades is meant, so that nothing pops** | Measured |
+| A draw first drawn after its scene is shown | Fades in; whole where a cut's own frame is its first, or comes upon it as it fades | Yes | A test |
 | **The environment's cube, with the bodies in it** | **Kept up to 16 frames, for a bake waits for the queue** | **No, for a cut to another place by a planet** | Read |
 | The canopy's shade, terrain's clusters, structures for rays | Made again about the new place, the clusters as they are read; ground [foreseen](terrain.md) is in | Yes, but for a cut nobody foresaw | Read |
 | Plants, the wind | A function of the time and the place | Yes | Read |
