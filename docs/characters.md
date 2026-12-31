@@ -1048,8 +1048,10 @@ Wool at a `bendStiffness` of 0.4 folds more as Blender's does standing, but a sh
 the corner between vertices 4 cm apart: at 2 a shin showed 9 mm through it in a turn, and at 5, 5 mm and a quarter of the area.
 
 A garment is first put on from the shape it was cut in, the body moved from there to its pose over 16 steps. Started where
-the skin has it, a leg already through the cloth stays through it: 7 cm deep for as long as he ran. A wearer moved faster than 15 m/s
-was put somewhere else, and takes the garment along as it hangs.
+the skin has it, a leg already through the cloth stays through it: 7 cm deep for as long as he ran. A wearer who goes from one frame to the
+next at over 15 m/s, turns at over 20 radians a second or comes to another speed by over 5 m/s, as a [proxy](glossary.md#proxy)'s jumps are told, was put there: for that frame the garment goes along as it hangs and goes on as fast as it went. So it does
+through a frame of over 0.1 s, the time past which is not stepped through, and a pause leaves it to the bit. Before that a snap turn put a leg 10 cm through a coat and pulled an edge to 25 times its length, a hop of 20 cm blew it out like a
+gale, and a stall of 0.4 s at a run threw its hem half a metre. A clip that starts elsewhere needs nothing: no leg comes through, from any of the figure's to any other.
 
 **Drawn** it is skinned like any mesh. Each simulated vertex is one more joint after the skin's own, and the mesh's free vertices
 are bound to theirs alone, so the depth, the shadows, the rays and the motion vectors have it with no pass of its own. A draw of one
@@ -1063,6 +1065,7 @@ What it does not do yet:
 - Where the thighs of someone seated meet the lap, a few edges are pulled to twice their length.
 - A cabin that starts, stops or turns does not swing the clothes of those in it.
 - Cloth as light as silk is blown over an arm by a wind of 8 m/s: up to 5.5 cm of forearm is in it, for wool 1.3 cm of a hand.
+- A coat first put on in someone seated, or whose wearer sits from one frame to the next, is seen to fall into the chair, for 1 to 2 s. To settle it unseen would take 30 ms at steps that do not burst it.
 - There is no second level and no setting ([J204c](kanban/01-to-do/characters/p0-ft-j204c-cloth-layers-wind-and-two-levels.md)).
 
 The bench is `scene/coat.yaml` of the test content, and `sequence coat` walks, runs, turns, stops and seats its wearer.

@@ -1,5 +1,8 @@
 #include <jettison/animation/Garments.h>
 
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -22,9 +25,14 @@ constexpr float kStepSeconds = 1.0f / 240.0f;
 // The most steps a frame takes, a long one's being longer.
 constexpr int kMostSteps = 16;
 
-// The fastest a wearer goes and its clothes feel it, in metres a second: past a sprint, and short of
-// being put somewhere else.
+// What no wearer does, who is then taken to have been put there: going faster than this, in metres a
+// second, turning faster, in radians, or coming to another speed by so much from one frame to the next.
 constexpr double kFastest = 15.0;
+constexpr double kFastestTurn = 20.0;
+constexpr double kJumpSpeed = 5.0;
+
+// The longest a frame is taken for, in seconds: what is over it is not stepped through.
+constexpr float kLongest = 0.1f;
 
 // How long the body takes from the shape the garment was cut on to its pose as it is first put on: as
 // many steps as a frame may take, in which no leg passes the cloth.
@@ -613,14 +621,30 @@ GarmentState Dress(
 }
 
 
-// How a point of the model's space on the frame before is seen from this one's: as the wearer moved, or
-// as it is where that was no motion of its own.
-glm::mat4 Carried(const glm::dmat4 &before, const glm::dmat4 &now, float seconds)
+// How a point of the model's space on the frame before is seen from this one's, as the wearer moved.
+// One put somewhere else, or turned about, in a frame, or whose frame is longer than is stepped
+// through, goes on as fast as before and takes the garments along as they hang: for that frame alone,
+// or one who starts so fast would never feel it.
+glm::mat4 Carried(GarmentsComponent &worn, const glm::dmat4 &now, float seconds, float step)
 {
-	const double moved = glm::distance(glm::dvec3{before[3]}, glm::dvec3{now[3]});
-	if (before == now || moved > kFastest * double{seconds})
+	const glm::dmat4 before = std::exchange(worn.world, now);
+	if (!(seconds > 0.0f))
 		return glm::mat4{1.0f};
-	return glm::mat4{glm::inverse(now) * before};
+	const glm::dmat4 back = glm::inverse(now) * before;
+	const glm::dvec3 speed = glm::dvec3{back[3]} / -double{seconds};
+	const double scale = glm::length(glm::dvec3{now[1]});
+	const glm::dquat turn = glm::normalize(glm::quat_cast(glm::dmat3{back}));
+	const double turned = 2.0 * std::acos(std::min(std::abs(turn.w), 1.0));
+	const bool jumped = scale * glm::length(speed) > kFastest || turned > kFastestTurn * seconds ||
+	                    (!worn.jumped && scale * glm::distance(speed, worn.speed) > kJumpSpeed);
+	worn.jumped = jumped;
+	if (!jumped)
+		worn.speed = speed;
+	if (before == now && !jumped)
+		return glm::mat4{1.0f};
+	return jumped || step < seconds
+	           ? glm::mat4{glm::translate(glm::dmat4{1.0}, -double{step} * worn.speed)}
+	           : glm::mat4{back};
 }
 } // namespace
 
@@ -634,10 +658,11 @@ void StepGarments(
 		worn.garments.assign(rig.garments.size(), {});
 		worn.source = rig.source;
 		worn.world = world;
+		worn.speed = {};
 	}
-	const glm::mat4 carried = Carried(worn.world, world, seconds);
+	const float step = std::min(seconds, kLongest);
+	const glm::mat4 carried = Carried(worn, world, seconds, step);
 	const glm::dmat3 toModel = glm::inverse(glm::dmat3{world});
-	worn.world = world;
 	std::vector<glm::mat4> matrices;
 	std::vector<glm::vec3> blowing;
 	for (std::size_t index = 0; index < rig.garments.size(); ++index)
@@ -673,7 +698,7 @@ void StepGarments(
 				for (Rod &rod : state.body)
 					rod = Posed(rod, carried);
 			}
-			if (seconds > 0.0f)
+			if (step > 0.0f)
 			{
 				blowing.clear();
 				if (air)
@@ -684,7 +709,7 @@ void StepGarments(
 						blowing.emplace_back(
 						    toModel * glm::dvec3{air(glm::dvec3{world * glm::dvec4{place, 1.0}})});
 					}
-				Step{shape, *pCloth, state}.Run(skinned, body, down, blowing, seconds);
+				Step{shape, *pCloth, state}.Run(skinned, body, down, blowing, step);
 				state.skinned = skinned;
 				state.body = std::move(body);
 			}

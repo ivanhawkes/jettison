@@ -451,6 +451,49 @@ TEST_CASE("Garments: a wearer put somewhere else takes the coat along as it hang
 }
 
 
+TEST_CASE("Garments: a hop, a snap turn, a stall and a pause each leave a coat hanging as it hung")
+{
+	Wearer hung{.rig = RoundedRig()};
+	hung.Go("Idle", 240, 0.0);
+	const auto put = [](double aside, double turn)
+	{ return glm::rotate(glm::translate(glm::dmat4{1.0}, {aside, 0, 0}), turn, glm::dvec3{0, 1, 0}); };
+	for (const glm::dmat4 &moved :
+	     {put(0.2, 0.0), put(3.0, 0.0), put(0.0, std::numbers::pi), put(0.1, 1.5)})
+	{
+		Wearer wearer = hung;
+		Wearer stayed = hung;
+		wearer.world = wearer.world * moved;
+		for (int frame = 0; frame < 30; ++frame)
+		{
+			wearer.Frame();
+			stayed.Frame();
+			CHECK(Moved(stayed.Drawn(), wearer.Drawn()) < 0.001f);
+		}
+	}
+
+	// One who runs is not blown about by a frame that took longer than is stepped through, whose time
+	// he went on through.
+	constexpr float kStall = 0.4f;
+	constexpr double kSpeed = 3.5;
+	Wearer runner{.rig = RoundedRig()};
+	runner.Go("Run", 120, kSpeed);
+	Wearer paused = runner;
+	Wearer stalled = runner;
+	stalled.world = glm::translate(stalled.world, glm::dvec3{0, 0, kSpeed * double{kStall}});
+	stalled.Frame(kStall);
+	CHECK(Moved(runner.Drawn(), stalled.Drawn()) < 0.35f);
+	stalled.Go("Run", 60, kSpeed);
+	CHECK(stalled.deepest < 0.001f);
+	CHECK(stalled.longest < 2.0f);
+
+	for (int frame = 0; frame < 5; ++frame)
+		paused.Frame(0.0f);
+	runner.Go("Run", 10, kSpeed);
+	paused.Go("Run", 10, kSpeed);
+	CHECK(paused.Drawn() == runner.Drawn());
+}
+
+
 TEST_CASE(
     "Garments: a coat hangs the same to the bit for the same motion, and as the skin has it with no "
     "cloth")

@@ -971,7 +971,7 @@ void SceneUpdateSystem::Update(
 		if (walk[static_cast<std::size_t>(entt::to_entity(entity))] != Walk::Composed)
 			ComputeWorldTransform(entity, registry, walk, m_locals);
 	if (dressed.load(std::memory_order_relaxed))
-		StepWorn(registry, frameTime, seconds);
+		StepWorn(registry, std::max(deltaTime, 0.0f), seconds);
 	else
 		m_roomsWere.clear();
 	ApplyLayerVisibility(registry);

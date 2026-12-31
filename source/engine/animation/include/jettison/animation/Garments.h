@@ -31,6 +31,10 @@ struct GarmentsComponent
 	std::vector<GarmentState> garments;
 	glm::dmat4 world{1.0};
 
+	// How fast it went then, by its own axes and scale, and whether it was put somewhere else.
+	glm::dvec3 speed{0.0};
+	bool jumped{false};
+
 	// The version of the model file they were made for (Rig::source); another starts them again.
 	std::uint64_t source{0};
 };
@@ -41,8 +45,9 @@ using SceneAir = std::function<glm::vec3(const glm::dvec3 &)>;
 // The wearer's garments stepped through seconds of its motion, from where its last step left them to
 // the pose its skeleton has and world, its transform in the scene, whose +Y is up; and each one's
 // vertices written as its mesh's joints, after its skin's own (Geometry::Garment). cloths is each
-// garment's, null for one whose file is not in, which stays as the skin has it. A wearer who is moved
-// faster than anyone runs takes the garments along as they hang. air blows on them; empty, it is still.
+// garment's, null for one whose file is not in, which stays as the skin has it. A wearer who is put
+// somewhere else, or turned about, from one frame to the next takes the garments along as they hang.
+// air blows on them; empty, it is still.
 //
 // Position based, in small steps of one pass each, after Macklin and others' "Small Steps in Physics
 // Simulation" (2019): what is held and the body's rods go from where they were to where they are
