@@ -37,6 +37,10 @@ down on them when he sits. What is left of it:
 - In a sharp turn a shin shows up to 3 mm through silk for a few frames.
 - Wool 0.55 on the box figure lets its thigh's corner 1.9 mm into the lap, going from standing to sitting in one frame.
 
+**The lining beside a path tracer** (2026-12-31): one frozen frame in the sun, the same light in Blender's Cycles. What is lit agrees within 7 %. The lining has 0.34 to 0.57 of the light it should, and so have the trousers
+and the shin in shade, so it is nothing of the lining's. It is mostly light the sun throws back off the floor and the cloth, which outdoors nothing gives. A probe volume of 40 cm about him brings the open parts to 0.7 to 0.95,
+and the inside of the coat only to 0.5 to 0.7, and puts half too much on the trousers in its gap: its probes stand too far apart for a coat. The sun's bounce outdoors is the renderer's to have, and not cloth's.
+
 ## What remains
 
 - **Two layers of one outfit** do not pass through one another where it shows.
