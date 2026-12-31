@@ -18,10 +18,15 @@ A biome is a file that lists what grows in it and how thick. An artist paints wh
 
 ## What remains
 
-- **The file,** `defs/biomes/<name>.yaml`: its plants, each with how much of its own density it has there. A kind may be in several. A terrain names its biomes in
+- **The file,** `defs/biomes/<name>.yaml`: its ground cover, plants and pebbles alike, each with how much of its own density it has there. A kind may be in several. What is no plant
+  says so, and no dead ground or shade thins it. A terrain names its biomes in
   the order they are laid, as it does its materials.
 - **Where it is:** by rules laid first (height, slope, and how near water is, and of which kind), then by paint, which wins, as [the ground's paint](../../../terrain.md#the-paint) does. The
   Blender add-on paints it. What no biome claims is the first of the list.
+- **The paint is a grey image a biome a cluster,** as a material's is, at one texel a square metre (the user's, 2027-01-01): half as fine as a material's, which is enough for a country. Large even
+  areas pack to next to nothing. It is a source: the cook works it into the [images of what grows](../../../terrain.md#plants) that are there already, so a frame and the card's memory do not know it.
+- **One small map is kept for the game,** the strongest biome of each few metres, a byte each, in the cluster's definition: for a sound of the place, its weather, or what lives there. A
+  server has it too.
 - **What a kind says for itself still holds:** its material, slope, height and water limit it inside its biome. A kind in no biome grows as it does now.
 - **Where two meet,** plants of both stand among each other over a width the terrain gives, thinning one into the other. No line, and no gap.
 - **Eight kinds a tile, not a terrain.** A tile over the limit is refused, naming it and its kinds, as a tile's materials are.

@@ -25,6 +25,7 @@ Trees are listed in a biome beside its plants, and the cook places them.
   [their cluster](../../../terrain.md#clusters). Spacing holds across the edges of tiles and clusters.
 - **Named by layer, square and number,** so that repainting one place renames nothing elsewhere. It is one way of placing with
   [boulders and logs](p6-ft-j136b-plants-by-the-thousand.md), built once: whichever comes first builds it.
+- **Boulders and logs** may stand in a biome's list beside its trees, as solid and placed the same way.
 - **The sample's wood** becomes a biome of beeches, and `Wood.cpp`'s placing goes. `wood on` and `wood off` stay, as the wood costs more than all the rest.
 
 ## Why
