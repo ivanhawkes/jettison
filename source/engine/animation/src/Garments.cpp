@@ -30,8 +30,13 @@ constexpr double kFastest = 15.0;
 // many steps as a frame may take, in which no leg passes the cloth.
 constexpr float kDressSeconds = static_cast<float>(kMostSteps) * kStepSeconds;
 
-// How fast cloth of a kilogram a square metre takes on the air's speed, a second, at an air of 1.
-constexpr float kAirHold = 0.5f;
+// How fast cloth of a kilogram a square metre that faces the air takes on its speed, a second, at an
+// air of 1.
+constexpr float kAirHold = 12.0f;
+
+// How much of the wearer's own speed the air about them goes at, as it does within a coat and behind
+// it.
+constexpr float kCarriedAir = 0.7f;
 
 // How far off the body the cloth is kept beyond its own thickness, in metres: a finished mesh lies
 // within the coarse one it follows by as much, where that bends.
@@ -149,19 +154,23 @@ class Step
 		FindNear(body, skinned, seconds);
 		m_before.resize(m_free);
 		m_held.resize(m_all.size() - m_free);
-		const float hold = m_cloth.air * kAirHold / m_cloth.weight;
+		for (std::size_t vertex = m_free; vertex < m_all.size(); ++vertex)
+			m_held[vertex - m_free] = (skinned[vertex] - m_state.skinned[vertex]) / seconds;
+		glm::vec3 wearer{0.0f};
+		for (const glm::vec3 &speed : m_held)
+			wearer += speed / static_cast<float>(m_held.size());
+		const glm::vec3 about = glm::mix(air, wearer, kCarriedAir);
 		for (int index = 0; index < steps; ++index)
 		{
 			const float now = static_cast<float>(index + 1) / static_cast<float>(steps);
 			for (std::size_t vertex = m_free; vertex < m_all.size(); ++vertex)
 				m_all[vertex] = glm::mix(m_state.skinned[vertex], skinned[vertex], now);
+			for (glm::vec3 &velocity : m_state.velocities)
+				velocity += step * down;
+			HoldAir(about, step);
 			for (std::size_t vertex = 0; vertex < m_free; ++vertex)
 			{
-				glm::vec3 &velocity = m_state.velocities[vertex];
-
-				// The air's hold solved for, not stepped, so a cloth that is nearly all air stays still
-				// in it.
-				velocity = (velocity + step * (down + hold * air)) / (1.0f + step * hold);
+				const glm::vec3 &velocity = m_state.velocities[vertex];
 				m_before[vertex] = m_all[vertex];
 				m_all[vertex] += step * velocity;
 			}
@@ -174,8 +183,6 @@ class Step
 			KeepOut(step);
 			for (std::size_t vertex = 0; vertex < m_free; ++vertex)
 				m_state.velocities[vertex] = (m_all[vertex] - m_before[vertex]) / step;
-			for (std::size_t vertex = m_free; vertex < m_all.size(); ++vertex)
-				m_held[vertex - m_free] = (skinned[vertex] - m_state.skinned[vertex]) / seconds;
 			Settle(step);
 		}
 		std::copy_n(m_all.begin(), m_free, m_state.positions.begin());
@@ -471,6 +478,35 @@ class Step
 		for (glm::length_t corner = 0; corner < 3; ++corner)
 			if (const std::uint32_t vertex = corners[static_cast<std::size_t>(corner)]; vertex < m_free)
 				m_all[vertex] += (depth * shares[corner] / moving) * normal;
+	}
+
+	// The air's hold: each triangle goes on more nearly at the air's speed the way it faces, and slips
+	// through it edge on.
+	void HoldAir(const glm::vec3 &air, float step)
+	{
+		// A corner has a third of the triangle's hold, and the weight FindGives has a vertex be.
+		const float each = m_cloth.air * kAirHold * step * static_cast<float>(m_free) /
+		                   (6.0f * m_cloth.weight * m_garment.area);
+		if (!(each > 0.0f))
+			return;
+		const auto speed = [&](std::uint32_t vertex) -> const glm::vec3 &
+		{ return vertex < m_free ? m_state.velocities[vertex] : m_held[vertex - m_free]; };
+		for (const auto &[a, b, c] : m_garment.triangles)
+		{
+			const glm::vec3 cross = glm::cross(m_all[b] - m_all[a], m_all[c] - m_all[a]);
+			const float twice = glm::length(cross);
+			if (twice < kSamePlace * kSamePlace)
+				continue;
+			const glm::vec3 normal = cross / twice;
+
+			// Solved for, not stepped, so that no hold is too much.
+			const float held = each * twice;
+			const float past = glm::dot((speed(a) + speed(b) + speed(c)) / 3.0f - air, normal);
+			const glm::vec3 slowed = (held / (1.0f + held) * past) * normal;
+			for (const std::uint32_t corner : {a, b, c})
+				if (corner < m_free)
+					m_state.velocities[corner] -= slowed;
+		}
 	}
 
 	// What the cloth loses of a swing: each two vertices that are linked go on more nearly alike, by

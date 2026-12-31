@@ -28,14 +28,13 @@ bent. How, and how much of the body was outside it at each step, is in [Clothes]
 **A sharp turn no longer leaves dark smudges on the skirt** (2026-12-31): it crumpled at every vertex, and [folds are held by their edges](../../../characters.md#clothes) now. The feet have rods, as a hem comes
 down on them when he sits. Seated, the round body's front edge hangs within 1.2 mm of a smooth curve below the hip, from 7.4. What is left of it:
 
-- After a dead stop the fine coat's skirt swings back once more, 3 cm out a second after it, and is still in 1.5 s where Blender's denim is in 0.6. More damping does not mend it; the air's hold may.
+- After a dead stop the hem is still in 1.0 s, where Blender's denim is in 0.6: [the air's hold](../../../characters.md#clothes) took it from 1.5.
 - There is a small frill at the crease of the hip of someone seated. The figure of boxes is rougher there, and is left so: the measure is a body of a human shape (the user, 2026-12-31).
 
 ## What remains
 
 - **Two layers of one outfit** do not pass through one another where it shows.
-- **Wind** from the scene's [fields](../../../rendering-effects.md#fields), as plants and particles have it. With it, the air's hold on a light cloth: on a run ours of silk trails 27 cm
-  from the skin's place, where Blender's own silk, on the same coat and motion, does 9.
+- **Wind** from the scene's [fields](../../../rendering-effects.md#fields), as plants and particles have it. The air already holds each triangle by the way it faces, so the wind has only to move it.
 - **Two levels:** full for whoever is close, and skinned as before for the rest, with no step on going from one to the other. Off by a setting.
 - **What breaks cloth:** a teleport, a camera's cut, a long frame, a pause and a clip that starts elsewhere each leave it hanging right, and none makes it burst. A cut to someone sitting settles for less than 8 ms.
 - **Two cloths in one garment,** as a stiff collar on a soft cloak, cannot be said yet: a mesh's mark names one cloth. Two meshes can, the collar held by the bones where it meets the cloak. A cloak

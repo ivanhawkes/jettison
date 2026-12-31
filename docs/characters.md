@@ -1011,16 +1011,20 @@ by the same coat, body and motion in Blender's own cloth (2026-12-31), at the he
 | Blender's denim, the nearest it has to wool | 0.46, 6 cm | 1.03, 9 cm | 0.73 s |
 | Its leather | 0.36, 6 cm | 0.81, 8 cm | 0.62 s |
 
-Wool's numbers there are from before its folds were held by their edges. Now its hem is 10% faster walking and 3% running, nearer to the denim's, but after a dead stop from a run the skirt swings back once more, which
-the crumpling used to stop. How long until the hem's mean is under 1 cm from where it comes to rest, the middle of eight stops at different points of the stride (four for the denim on the fine coat):
+Those are from before folds were held by their edges, and before the air's hold below.
 
-| | The test content's coat | The fine coat, on the round body | and there, how far out it is after 1 s |
-| --- | --- | --- | --- |
-| Folds by the lengths across them | 1.0 s | 1.1 s | 1.3 cm |
-| Folds by their edges | 1.1 s | 1.5 s | 3.0 cm |
-| Blender's denim | 1.1 s | 0.6 s | 0.4 cm |
+**The air holds each triangle by the way it faces,** and lets it slip edge on (`Step::HoldAir`, by the cloth's `air`). It is what stops the whole skirt's swing, which damping between neighbours does not. The air about
+someone goes along with them, within a coat and behind it, so it is taken to move at 0.7 of the wearer's speed: held by air that stood still, a coat that stops as soon trailed 10 cm on a run, as in a wind.
+Its strength is set by Blender's cloth on the fine coat and the round body (2026-12-31). The stops are eight, from a run at 3.5 m/s, at different points of the stride (four for Blender), and the middle one is given:
 
-Wool's damping does not mend it: at its most the fine coat still takes 1.5 s, as the whole skirt swings together and damping is between neighbours. It is left for the air's hold, with the wind (J204c).
+| | Hem under 1 cm from rest after a dead stop | Out 1 s after it | Hem's speed walking, running | Trails, running |
+| --- | --- | --- | --- | --- |
+| Wool, folds by the lengths across them | 1.1 s | 1.3 cm | | |
+| Wool, folds by their edges | 1.5 s | 3.0 cm | 0.39, 0.92 m/s | 3.5 cm |
+| Wool, and this hold of the air | 1.0 s | 1.0 cm | 0.33, 0.76 m/s | 5.6 cm |
+| Blender's denim | 0.6 s | 0.4 cm | 0.32, 0.63 m/s | 4.7 cm |
+
+Silk's `air` is set to trail as Blender's silk does. Canvas and leather keep the numbers they had, and have not been compared. It costs 0.1 to 0.2 ms a frame for the fine coat, measured beside other work.
 
 A garment is first put on from the shape it was cut in, the body moved from there to its pose over 16 steps. Started where
 the skin has it, a leg already through the cloth stays through it: 7 cm deep for as long as he ran. A wearer moved faster than 15 m/s

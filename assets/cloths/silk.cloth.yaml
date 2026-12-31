@@ -5,6 +5,6 @@ stretchStiffness: 1
 shearStiffness: 0.15
 bendStiffness: 0
 damping: 0.1
-air: 0.6
+air: 0.15
 friction: 0.1
 thickness: 2

@@ -333,12 +333,24 @@ TEST_CASE("Garments: a wool coat's swing dies, and what carries it costs it noth
 			}
 		return sum / (static_cast<float>(count * kFrames) * kFrame);
 	};
-	// Blender's denim still swings at 0.15 m/s then, and this coat at 0.33 with no damping.
 	Wearer runner;
 	runner.Go("Idle", 30, 0.0);
 	runner.Go("Run", 120, 3.5);
-	runner.Go("Idle", 90, 0.0);
+	runner.Go("Idle", 60, 0.0);
 	CHECK(hem(runner) < 0.12f);
+
+	// The air it goes through holds it back, and by less than would blow it out behind.
+	Wearer blown;
+	blown.Go("Idle", 240, 0.0);
+	const std::vector<glm::vec3> hung = blown.Drawn();
+	blown.Go("Idle", 240, 3.5);
+	const std::vector<glm::vec3> trailing = blown.Drawn();
+	const Geometry::Garment &coat = blown.rig.garments.at(0).shape;
+	float behind = 0.0f;
+	for (std::size_t vertex = 0; vertex < coat.freeVertices; ++vertex)
+		behind += (hung[vertex].z - trailing[vertex].z) / static_cast<float>(coat.freeVertices);
+	CHECK(behind > 0.01f);
+	CHECK(behind < 0.1f);
 
 	// Carried at one speed with no air to hold it, and nothing to stick to, it hangs as it does on
 	// someone who stands.

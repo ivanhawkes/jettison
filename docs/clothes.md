@@ -120,7 +120,7 @@ stretchStiffness: 1    # 0 gives, 1 does not
 shearStiffness: 0.4    # how it keeps its squares square: low drapes, high is stiff
 bendStiffness: 0.3     # 0 folds anywhere, 1 stands like card
 damping: 0.6           # how soon a swing dies: 0 swings on, 1 is dead at once
-air: 0.5               # how hard the air holds it
+air: 0.5               # how hard the air holds it where it faces its way: a light cloth needs less, silk 0.15
 friction: 0.3          # how it drags on the body
 thickness: 4           # millimetres it is kept off the body
 ```
@@ -137,6 +137,7 @@ Edit the build's copy, `build/clang-debug/assets/cloths/wool.cloth.yaml`, while 
 | It should | Change |
 | --- | --- |
 | Stop flapping | `damping` up, then `air` up |
+| Swing less after a stop | `air` up |
 | Hang heavier | `weight` up |
 | Fold smaller | `bendStiffness` and `shearStiffness` down |
 | Trail behind less | `air` down |

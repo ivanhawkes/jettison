@@ -2237,6 +2237,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   its vertices alone. Rejected: a finer cloth in their place, which costs more for less; the skin's own triangles; and several round rods to a chest. [Clothes](characters.md#clothes)
 - **Arms go over a coat, and the clips hold them off it** (2026-12-31, J204c). Cloth found on an arm's far side is drawn back through it, by which way the skin has it facing and by nothing
   remembered. Rejected: letting a hand off until it had once come out, which left the skirt hung on it after a turn. [Clothes](characters.md#clothes)
+- **The air holds cloth by the way each triangle faces, and goes along with its wearer at 0.7 of their speed** (2026-12-31, J204c). Rejected: air that stands still, which had to blow a coat out behind on
+  a run to stop its swing as soon; and more damping, which does not reach a skirt that swings as one. [Clothes](characters.md#clothes)
 - **A fold is held by how far its edge is out of line, not by the length across it** (2026-12-31, J204c), which hardly changes while the fold is shallow and left a coat crumpled after a turn. Rejected
   untried: stiffer cloth, which would feel a shallow fold as little, and smoother normals, which would hide dents that are there. [Clothes](characters.md#clothes)
 - **A garment's levels of detail are judged bent** (2026-12-31, J204c), not as it lies at rest. Rejected: its finest alone, which twenty of a crowd would pay for. [Clothes](characters.md#clothes)
