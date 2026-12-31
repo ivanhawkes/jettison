@@ -10,6 +10,10 @@ race:JPH::Mutex::try_lock
 race:libvulkan_lvp.so
 race:libLLVM.so
 
+# dav1d, the AV1 decoder, hands a frame's probabilities from one of its workers to another by an atomic
+# flag, which is set after the write and read before the copy, and which cannot be seen.
+race:dav1d_
+
 # The validation layer locks the objects it tracks parent first as one is made and child first as one
 # is destroyed. Both locks are its own.
 deadlock:libVkLayer_khronos_validation.so

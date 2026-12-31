@@ -367,6 +367,8 @@ TEST_CASE(kLosing *doctest::skip())
 	REQUIRE(at != nullptr);
 	Stage stage{SmallWindow(), Stage::kLoaded, true};
 	REQUIRE(stage.pRenderer);
+	// The abort's own action, not doctest's handler, which allocates inside the signal.
+	std::signal(SIGABRT, SIG_DFL);
 	if (std::string_view{at} == "acquire")
 		AcquiresSay(VK_ERROR_DEVICE_LOST, 1);
 	else
