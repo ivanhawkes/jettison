@@ -961,16 +961,21 @@ void DeviceContext::EndSingleTimeCommands(Owned<VkCommandBuffer> commandBuffer)
 	if (const VkResult result = vkEndCommandBuffer(commandBuffer); result != VK_SUCCESS)
 		refuse("end", result);
 
-	const AheadCommands ahead = TakeAhead();
-	const std::array<VkCommandBuffer, 2> commandBuffers{ahead.commandBuffer, commandBuffer};
-	const bool alone = ahead.commandBuffer == VK_NULL_HANDLE;
+	AheadCommands ahead = TakeAhead();
+	std::vector<VkCommandBuffer> commandBuffers{
+	    ahead.commandBuffers.begin(), ahead.commandBuffers.end()};
+	commandBuffers.push_back(commandBuffer);
 	VkSubmitInfo submitInfo{};
 	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-	submitInfo.commandBufferCount = alone ? 1 : 2;
-	submitInfo.pCommandBuffers = &commandBuffers[alone ? 1 : 0];
+	submitInfo.commandBufferCount = static_cast<std::uint32_t>(commandBuffers.size());
+	submitInfo.pCommandBuffers = commandBuffers.data();
 	if (const VkResult result = vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
 	    result != VK_SUCCESS)
+	{
+		// The caller answers for its own alone: what was made before it is drawn from these copies.
+		m_ahead = std::move(ahead);
 		refuse("submit", result);
+	}
 
 	// The wait is a slow frame's by its cause: every caller's own event is round it
 	// (Profile::ScopedEvent). Submitted, the work may still be running where the wait fails, so nothing
@@ -988,25 +993,30 @@ void DeviceContext::Finish()
 
 VkCommandBuffer DeviceContext::Ahead()
 {
-	if (m_ahead.commandBuffer == VK_NULL_HANDLE)
-		m_ahead.commandBuffer = BeginSingleTimeCommands();
-	return m_ahead.commandBuffer;
+	if (!m_aheadRecording)
+		m_ahead.commandBuffers.push_back(BeginSingleTimeCommands());
+	m_aheadRecording = true;
+	return m_ahead.commandBuffers.back();
 }
 
 
-void DeviceContext::KeepAhead(Buffer buffer)
+VkCommandBuffer DeviceContext::Ahead(Buffer kept)
 {
-	m_ahead.bytes += buffer.size;
-	m_ahead.kept.push_back(std::move(buffer));
-	if (m_ahead.bytes > kMostAhead)
+	if (!m_ahead.kept.empty() && m_ahead.bytes + kept.size > kMostAhead)
 		Finish();
+	const VkCommandBuffer commandBuffer = Ahead();
+	m_ahead.bytes += kept.size;
+	m_ahead.kept.push_back(std::move(kept));
+	return commandBuffer;
 }
 
 
 DeviceContext::AheadCommands DeviceContext::TakeAhead()
 {
-	if (m_ahead.commandBuffer != VK_NULL_HANDLE)
-		RequireSuccess(vkEndCommandBuffer(m_ahead.commandBuffer), "ending the commands ahead");
+	// Copies that cannot be ended are lost, and what is drawn from them is made: the run stops, which a
+	// throw would not see to, as a loader takes one for its own failure.
+	if (std::exchange(m_aheadRecording, false))
+		check_vk_result(vkEndCommandBuffer(m_ahead.commandBuffers.back()), "ending the commands ahead");
 	return std::exchange(m_ahead, {});
 }
 
@@ -1025,7 +1035,8 @@ void DeviceContext::CopyBuffer(
 void DeviceContext::CopyBuffers(
     Buffer staging, std::span<const std::pair<VkBuffer, VkBufferCopy>> copies)
 {
-	const VkCommandBuffer commandBuffer = Ahead();
+	const VkBuffer from = staging.handle;
+	const VkCommandBuffer commandBuffer = Ahead(std::move(staging));
 
 	// After whatever was queued before it has read the destination, or written it: a meshlet page
 	// placed in a slot another was evicted from, which a frame in flight may still draw, or a group
@@ -1041,7 +1052,7 @@ void DeviceContext::CopyBuffers(
 	before.pMemoryBarriers = &earlier;
 	vkCmdPipelineBarrier2(commandBuffer, &before);
 	for (const auto &[dstBuffer, region] : copies)
-		vkCmdCopyBuffer(commandBuffer, staging.handle, dstBuffer, 1, &region);
+		vkCmdCopyBuffer(commandBuffer, from, dstBuffer, 1, &region);
 
 	// Visible to what reads the buffer later: a vertex fetch, an index read, a shader through its
 	// address.
@@ -1056,7 +1067,6 @@ void DeviceContext::CopyBuffers(
 	dependency.memoryBarrierCount = 1;
 	dependency.pMemoryBarriers = &written;
 	vkCmdPipelineBarrier2(commandBuffer, &dependency);
-	KeepAhead(std::move(staging));
 }
 
 

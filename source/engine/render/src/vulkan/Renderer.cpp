@@ -6559,10 +6559,11 @@ bool Renderer::Render(
 	submitInfo.pWaitSemaphores = frame.imageAvailable.Address();
 	submitInfo.pWaitDstStageMask = &waitStage;
 	frame.ahead = m_pDeviceContext->TakeAhead();
-	const std::array<VkCommandBuffer, 2> commandBuffers{frame.ahead.commandBuffer, frame.commandBuffer};
-	const bool alone = frame.ahead.commandBuffer == VK_NULL_HANDLE;
-	submitInfo.commandBufferCount = alone ? 1 : 2;
-	submitInfo.pCommandBuffers = &commandBuffers[alone ? 1 : 0];
+	std::vector<VkCommandBuffer> commandBuffers{
+	    frame.ahead.commandBuffers.begin(), frame.ahead.commandBuffers.end()};
+	commandBuffers.push_back(frame.commandBuffer);
+	submitInfo.commandBufferCount = static_cast<std::uint32_t>(commandBuffers.size());
+	submitInfo.pCommandBuffers = commandBuffers.data();
 	submitInfo.signalSemaphoreCount = offscreen ? 0 : 1;
 	submitInfo.pSignalSemaphores = m_renderFinished[imageIndex].Address();
 

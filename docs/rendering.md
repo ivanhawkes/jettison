@@ -2131,9 +2131,10 @@ the table, that a reload replaced waits in a queue for `kFramesInFlight` frames.
 
 What is copied or built once, a model's buffers, its pinned pages and its [ray structures](#ray-tracing), is recorded as it is made into one command buffer (`DeviceContext::Ahead`), and
 submitted in front of the next frame's own by the frame's one submission. Nothing waits for it, and what it read is freed with the frame. A wait for the queue is a wait for the frame the
-device is drawing, 1 to 4 ms then, and a submission for each model some 0.7 ms (J199). Only what is over 64 MiB together is submitted at once and waited for (`DeviceContext::kMostAhead`), which
+device is drawing, 1 to 4 ms then, and a submission for each model some 0.7 ms (J199). Only where what one more reads would make it over 64 MiB together are those before it submitted and waited for (`DeviceContext::kMostAhead`), which
 a scene that loads whole comes to and a camera that travels does not. Work that has to be done before the next line, a texture past the staging area or the sky's bake, has a
-submission of its own, which takes along what is ahead of it.
+submission of its own, which takes along what is ahead of it. Where the device refuses that submission, the work fails by itself, and what was ahead of it stays ahead of the next: a
+texture that is not placed leaves the models made before it their copies.
 
 #### Placing textures
 

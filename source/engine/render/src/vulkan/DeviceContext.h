@@ -204,7 +204,7 @@ class DeviceContext
 	// lavapipe and the RTX 5060 Ti reach a million.
 	static constexpr uint32_t kTextureTableSize = 4096;
 
-	// The bytes that may wait for the next submission (KeepAhead), a best guess: many times what a
+	// The bytes that may wait for the next submission (Ahead), a best guess: many times what a
 	// frame that travels brings in.
 	static constexpr VkDeviceSize kMostAhead = 64 * Core::kMebibyte;
 
@@ -450,15 +450,17 @@ class DeviceContext
 	// done, or Finish has returned.
 	VkCommandBuffer Ahead();
 
-	// A buffer only they read, freed once they are done. Past kMostAhead of them all are submitted and
-	// waited for at once: a scene that loads whole would hold all of it a second time.
-	void KeepAhead(Buffer buffer);
+	// The same, with a buffer only they read, freed once they are done. Where it would be past
+	// kMostAhead of them, those before it are submitted and waited for first: a scene that loads whole
+	// would hold all of it a second time. Throws before it gives any to record into, so that what they
+	// are to name can be freed.
+	VkCommandBuffer Ahead(Buffer kept);
 
-	// Those recorded, ended, for a frame to submit before its own and keep until it is done; none where
-	// nothing was.
+	// Those recorded, ended and in order, for a frame to submit before its own and keep until it is
+	// done; none where nothing was. More than one where a submission was refused.
 	struct AheadCommands
 	{
-		Owned<VkCommandBuffer> commandBuffer;
+		std::vector<Owned<VkCommandBuffer>> commandBuffers;
 		std::vector<Buffer> kept;
 		VkDeviceSize bytes{0};
 	};
@@ -468,6 +470,7 @@ class DeviceContext
 	// EndSingleTimeCommands, which submits it and waits for the queue.
 	Owned<VkCommandBuffer> BeginSingleTimeCommands();
 
+	// Throws where the device refuses it, and what was ahead of it is then ahead of the next.
 	void EndSingleTimeCommands(Owned<VkCommandBuffer> commandBuffer);
 
 	// Submits what is ahead with no frame to go with, if anything is, and waits for the queue.
@@ -577,6 +580,9 @@ class DeviceContext
 	Owned<VmaAllocator_T *> m_allocator;
 	Owned<VkCommandPool> m_commandPool;
 	AheadCommands m_ahead;
+
+	// Whether the last of them is still recorded into.
+	bool m_aheadRecording{false};
 
 	VkQueue m_graphicsQueue{VK_NULL_HANDLE};
 

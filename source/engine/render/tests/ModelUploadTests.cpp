@@ -76,7 +76,7 @@ std::unique_ptr<Model> Triangle(const std::string &name)
 } // namespace
 
 
-TEST_CASE("ModelCache: a set whose upload throws partway frees every buffer its models made")
+TEST_CASE("ModelCache: a set whose upload throws partway lets go of every buffer its models made")
 {
 	const TestDevice device;
 	if (!device.context)
@@ -113,7 +113,11 @@ TEST_CASE("ModelCache: a set whose upload throws partway frees every buffer its 
 	broken.meshes.push_back(Triangle("second"));
 	broken.meshes.push_back(std::make_unique<Model>());
 	CHECK_THROWS(cache.Upload(broken));
+
+	// Their copies may be ahead of the next frame, so they go once it is done.
 	device.context->Finish();
+	for (std::uint32_t frame = 1; frame <= kFramesInFlight + 1; ++frame)
+		cache.BeginFrame(frame, frame % kFramesInFlight);
 	CHECK(device.context->LiveAllocations() == before);
 	for (const std::unique_ptr<Model> &pModel : broken.meshes)
 		CHECK(pModel->m_vertexBuffer.handle == VK_NULL_HANDLE);

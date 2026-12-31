@@ -449,7 +449,7 @@ void AccelerationStructures::BuildShared(std::span<const Unbuilt> sources)
 	    vkCreateQueryPool(device, &queryInfo, nullptr, &madePool),
 	    "making the compacted structures' query pool");
 	Owned<VkQueryPool> pool{device, madePool};
-	const VkCommandBuffer build = m_pDeviceContext->Ahead();
+	const VkCommandBuffer build = m_pDeviceContext->Ahead(std::move(scratch));
 	vkCmdResetQueryPool(build, pool, 0, count);
 	WaitForUploads(build);
 	commands.build(build, count, infos.data(), ranges.data());
@@ -457,7 +457,6 @@ void AccelerationStructures::BuildShared(std::span<const Unbuilt> sources)
 	commands.writeProperties(
 	    build, count, handles.data(), VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, pool, 0);
 	WaitForTracing(build);
-	m_pDeviceContext->KeepAhead(std::move(scratch));
 
 	Compacting &waiting = m_compacting.emplace_back();
 	waiting.frame = m_frame;

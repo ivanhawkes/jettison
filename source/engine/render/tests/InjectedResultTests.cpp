@@ -226,12 +226,128 @@ TEST_CASE(
 	CHECK(submissions == 1);
 	CHECK(context.LiveAllocations() == before + 2);
 
-	// More than may be kept goes at once.
+	// More than may be kept is kept by itself: what comes after it has it go first.
 	const std::vector<std::byte> much(DeviceContext::kMostAhead + 4);
 	const Buffer large = context.CreateDeviceBuffer(
 	    much.data(), much.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "large");
+	CHECK(submissions == 1);
+	CHECK(context.LiveAllocations() == before + 4);
+	const Buffer after =
+	    context.CreateDeviceBuffer(data.data(), bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "after");
 	CHECK(submissions == 2);
-	CHECK(context.LiveAllocations() == before + 3);
+	CHECK(context.LiveAllocations() == before + 5);
+}
+
+
+namespace
+{
+// A device-local buffer of one word, its copy ahead of the next submission.
+Buffer Word(DeviceContext &context, std::uint32_t word)
+{
+	return context.CreateDeviceBuffer(
+	    &word, sizeof word, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+	    "word");
+}
+
+
+// What the device holds in it, once all that is ahead is done.
+std::uint32_t WordIn(DeviceContext &context, const Buffer &buffer)
+{
+	const Buffer readback = context.CreateBuffer(
+	    sizeof(std::uint32_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback, "word-readback");
+	Owned<VkCommandBuffer> commands = context.BeginSingleTimeCommands();
+	const VkBufferCopy whole{0, 0, sizeof(std::uint32_t)};
+	vkCmdCopyBuffer(commands, buffer.handle, readback.handle, 1, &whole);
+	VkMemoryBarrier2 read{};
+	read.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	read.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+	read.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+	read.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+	read.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &read;
+	vkCmdPipelineBarrier2(commands, &dependency);
+	context.EndSingleTimeCommands(std::move(commands));
+	std::uint32_t word = 0;
+	context.ReadBuffer(readback, &word, sizeof word);
+	return word;
+}
+} // namespace
+
+
+TEST_CASE("One-off submissions: one refused loses none of the copies that were to go with it")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	DeviceContext &context = *device.context;
+	const std::uint32_t before = context.LiveAllocations();
+	const Buffer first = Word(context, 51);
+
+	// A texture by itself, as a model's own image is beside the buffers made before it.
+	TextureData texture;
+	texture.width = 4;
+	texture.height = 4;
+	texture.format = TextureFormat::Rgba8Unorm;
+	texture.bytes.assign(std::size_t{4} * 4 * 4, std::byte{255});
+	texture.levels.push_back({4, 4, 0, texture.bytes.size()});
+	for (int time = 0; time < 2; ++time)
+	{
+		refuseSubmit = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+		Image image;
+		Owned<VkImageView> view;
+		CHECK_THROWS_AS(UploadTexture(context, texture, "refused", image, view), std::runtime_error);
+	}
+	CHECK(context.LiveAllocations() == before + 2);
+
+	// And what comes after it goes on after it, all in one submission.
+	const Buffer second = Word(context, 52);
+	submissions = 0;
+	context.Finish();
+	CHECK(submissions == 1);
+	CHECK(context.LiveAllocations() == before + 2);
+	CHECK(WordIn(context, first) == 51);
+	CHECK(WordIn(context, second) == 52);
+}
+
+
+TEST_CASE("Copies ahead: a buffer whose room cannot be made is not left copied to")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	DeviceContext &context = *device.context;
+	const std::uint32_t before = context.LiveAllocations();
+	const Buffer first = Word(context, 51);
+	const std::vector<std::byte> much(DeviceContext::kMostAhead);
+	const auto large = [&]
+	{
+		return context.CreateDeviceBuffer(
+		    much.data(), much.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "large");
+	};
+
+	// By the commands that would make it, and by their submission.
+	refuseAllocate = VK_ERROR_OUT_OF_HOST_MEMORY;
+	CHECK_THROWS_AS(large(), std::runtime_error);
+	CHECK(refuseAllocate == VK_SUCCESS);
+	CHECK(context.LiveAllocations() == before + 2);
+	refuseSubmit = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+	CHECK_THROWS_AS(large(), std::runtime_error);
+	CHECK(refuseSubmit == VK_SUCCESS);
+	CHECK(context.LiveAllocations() == before + 2);
+
+	const Buffer made = large();
+	context.Finish();
+	CHECK(context.LiveAllocations() == before + 2);
+	CHECK(WordIn(context, first) == 51);
 }
 
 
