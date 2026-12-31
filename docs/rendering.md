@@ -3382,9 +3382,10 @@ copy of the opaque surfaces and their depth. It is made to be seen from above.
 - **What it mirrors** is the room's or the sky's cube, or the scene by [rays](#reflections-by-rays) where they are traced. Without rays the far bank is not in it. A ray goes by the waves left when they are read over 1.5 times as many pixels as those drawn, and by
   one of the slopes that the rest have together, which blurs what it meets: by a wave a few pixels broad the side of a tower was printed in dots. It leans towards the waves that turn from the eye, since those reflect the most.
 - **Those slopes** are shared out evenly over each small square of pixels, and what the rays of a square meet is averaged over just as many (`WaterScatter`), so the pattern they are shared by is not in the picture. Taken from the pattern
-  that soft shadows use they showed as a grid, as the four frames of water's history are too few to average it away.
-- **Two levels**, where shadows are by rays. Everyday the rays, for what it mirrors, the sun's shadow and the lamps, are traced for one pixel in four (`laid-rays`, in the images that bloom and depth of field use later in the frame) and averaged over four by
-  four of those, while the waves, the bed and the light are worked out at every pixel. At its best (`--fine-water`, `render.fineWater`, `--best`) every pixel has its own, averaged over two by two, and the waves are read a little clearer far off (at 16 to 1 for 4, seen edge on), which is all there is between the two without rays.
+  that soft shadows use they showed as a grid, as the four frames of water's history are too few to average it away. Everyday every square has the same ones, and the mean is by a tent two squares broad, in which each slope has the same share wherever it stands: with
+  others in each square the far water was mottled where a dark bank stands before a bright sky, and by a mean over one square alone it was a mosaic of eight pixels when the camera moved. At its best the mean is over each square alone, and there it has a grain yet.
+- **Two levels**, where shadows are by rays. Everyday the rays, for what it mirrors, the sun's shadow and the lamps, are traced for one pixel in four (`laid-rays`, in the images that bloom and depth of field use later in the frame) and averaged by a tent over
+  eight by eight of those, while the waves, the bed and the light are worked out at every pixel. At its best (`--fine-water`, `render.fineWater`, `--best`) every pixel has its own, averaged over two by two, and the waves are read a little clearer far off (at 16 to 1 for 4, seen edge on), which is all there is between the two without rays.
 - **Against the truth,** 32 rays a pixel with every wave whole, a tower takes 0.73 to 0.94 as much of the light from the water that mirrors it, and is as broad (2026-12-31, by the 14 waves it had then).
 - **What lies in it** is read where the view, bent into the water, meets the bed. That place is looked for in four reads of the depth at most, the first by how deep it is straight behind and the rest by how
   far the last two missed, until one is within a centimetre, so that a post is as short under water as it should be and its shadow starts at its foot. Where the place is hidden by something before the water, the bed is read beside it, 0.25 or
@@ -3398,9 +3399,9 @@ copy of the opaque surfaces and their depth. It is made to be seen from above.
 
 | View | Everyday | At its best |
 | --- | --- | --- |
-| From its shore, water over 55% of the frame | 0.40 | 0.78 |
+| From its shore, water over 55% of the frame | 0.44 | 0.78 |
 | The same, no rays traced | 0.23 | 0.25 |
-| Looking down, water over all of it | 0.54 | 0.92 |
+| Looking down, water over all of it | 0.61 | 0.92 |
 | The same, no rays traced | 0.34 | 0.34 |
 | Inland, the lake behind the camera, by its passes | 0.06 | 0.06 |
 | Inland, out of the ball round the lake (2026-12-30) | 0 | 0 |

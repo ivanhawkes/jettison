@@ -37,8 +37,7 @@ and 0.85 and 1.61 from the shore (2026-12-31). Since then the opaque copy, 0.15 
 ## What remains
 
 - **The levels' timings on the RTX 5060 Ti** since the copy was cut down.
-- **Everyday, a soft mottling** under the far bank, some 8 pixels across and a few grey levels, from the rays at half size. Averaging far rays over twice as many up and down took it down by a quarter and cost 0.03 ms: left as it is.
-- **How much it reflects:** far off the tower's mirror is 6 to 27% paler than by 32 rays a pixel, which the engine's term for rough surfaces may be the cause of; not shown by a test.
+- **At its best, a grain** under the far bank, plainest at a low sun: one ray a pixel for the waves too fine to draw, averaged over two by two. Everyday's is gone. Where many waves are lost it could read everyday's mean in place of its own ray.- **How much it reflects:** far off the tower's mirror is 6 to 27% paler than by 32 rays a pixel, which the engine's term for rough surfaces may be the cause of; not shown by a test.
 - **Waves that rise,** to a sea's swell: vertices moved, each one's place last frame given with it for the motion. A river's flow.
 - **The view into the water by a ray,** at its best. Now what is seen there is found by the depth on the screen, which has no bed behind a thing wider
   than 0.75 m, none past the frame's edge, and leaves a ragged edge by a post's sides.

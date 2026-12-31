@@ -198,9 +198,13 @@ void main()
 	// By one of the slopes that the finer waves have there, another at each pixel and in each frame, so they blur it.
 	vec3 broad = WavesBy(kWaterMirrorsBy, waves);
 	float facing = dot(toViewer, normalize(up - vec3(broad.x, 0.0, broad.y)));
-	vec2 finer =
-	    WaterLean(facing, broad.z) * toViewer.xz +
-	    WaterScatter(int(gl_FragCoord.x), int(gl_FragCoord.y), kScatterSide, int(frame.glossy.x), broad.z);
+	ivec2 at = ivec2(gl_FragCoord.xy);
+#ifdef TRACED_ALONE
+	// Every square has the same slopes, so that the mean over them has as much of each wherever it stands.
+	at %= kScatterSide;
+#endif
+	vec2 finer = WaterLean(facing, broad.z) * toViewer.xz +
+	             WaterScatter(at.x, at.y, kScatterSide, int(frame.glossy.x), broad.z);
 	mirrorsBy = Mirrors(up, toViewer, broad.xy + finer);
 	Mirror(MaterialParameter(kReflectionRoughness).x, 1.0, mirrorsBy, mirrorsBy);
 #endif
@@ -267,19 +271,21 @@ void main()
 	vec4 volume = MaterialParameter(kVolume);
 	vec3 crossed = VolumeAttenuation(volume.rgb, volume.a, deep / down);
 #ifdef TRACED_LAID
-	// The mean of as many as a square of the scatter has, wherever that begins: of five each way the outer two in part, by
-	// three reads.
+	// The mean by a tent over two squares of the scatter each way, by four reads of two: wherever it stands each of a
+	// square's slopes has the same share of it, and goes over smoothly to its next. By a square alone each made steps of
+	// its size, which showed as the camera moved.
 	vec2 texel = 1.0 / vec2(textureSize(laidMirrors, 0));
-	vec2 corner = 0.5 * gl_FragCoord.xy - 2.0;
-	vec2 first = floor(corner);
-	vec2 past = corner - first;
-	vec2 places[3] = vec2[](first + 0.5 + 1.0 / (2.0 - past), first + 3.0, first + 4.5);
-	vec2 shares[3] = vec2[](0.25 * (2.0 - past), vec2(0.5), 0.25 * past);
+	vec2 centre = 0.5 * gl_FragCoord.xy - 0.5;
+	vec2 first = floor(centre) - 3.0;
+	vec2 past = centre - floor(centre);
 	vec4 shade = vec4(0.0);
-	for (int index = 0; index < 9; ++index)
+	for (int index = 0; index < 16; ++index)
 	{
-		vec2 at = vec2(places[index % 3].x, places[index / 3].y) * texel;
-		float share = shares[index % 3].x * shares[index / 3].y;
+		vec2 pair = vec2(index % 4, index / 4) * 2.0;
+		vec2 one = (4.0 - abs(pair - 3.0 - past)) / 16.0;
+		vec2 other = (4.0 - abs(pair - 2.0 - past)) / 16.0;
+		vec2 at = (first + pair + 0.5 + other / (one + other)) * texel;
+		float share = (one.x + other.x) * (one.y + other.y);
 		laidMirror += share * textureLod(laidMirrors, at, 0.0);
 		shade += share * textureLod(laidShade, at, 0.0);
 	}
