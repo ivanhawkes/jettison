@@ -3,8 +3,8 @@ version: 1
 weight: 80
 stretchStiffness: 1
 shearStiffness: 0.15
-bendStiffness: 0
+bendStiffness: 0.25
 damping: 0.1
-air: 0.15
+air: 0.06
 friction: 0.1
-thickness: 2
+thickness: 5

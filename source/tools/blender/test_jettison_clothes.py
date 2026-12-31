@@ -253,6 +253,27 @@ def blender_hand(path):
     export(bpy, path)
 
 
+def blender_hip(path):
+    # A limb's rod that stops short of its square end goes on over it, and one that has all of it is left as it is.
+    bpy, clothes = start()
+    import numpy as np
+    bpy.ops.object.armature_add()
+    rig = bpy.context.object
+    turns = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    limb = np.array([(0.055 * np.cos(turn), 0.055 * np.sin(turn), height)
+                     for turn in turns for height in np.linspace(0.05, 0.9, 80)])
+    rod = clothes.add_capsule(rig, 'Bone', (0, 0, 0.12), (0, 0, 0.88), 0.06)
+    before = clothes.past_rods(rig, limb)
+    clothes.lengthen(rig, rod, limb)
+    after = clothes.past_rods(rig, limb)
+    assert before > 0.01 and after <= clothes.SLIGHT, (before, after)
+    only, = clothes.rods_of(rig)
+    assert abs(only.end[2] - 0.88) < 1e-4 and only.start[2] < 0.1 and abs(only.radii - 0.06).max() < 1e-4
+    was = rod.matrix_basis.copy()
+    clothes.lengthen(rig, rod, limb)
+    assert rod.matrix_basis == was
+
+
 def blender_nothing(path):
     # The guide's coat from nothing: some of the body's own faces, copied, grown off it and drawn down.
     bpy, clothes = start()
@@ -546,6 +567,10 @@ def test_a_garment_is_made_of_any_mesh_and_made_again_loses_nothing(tmp_path):
 
 def test_a_hand_beside_the_cloth_is_no_part_of_what_it_is_worn_on(tmp_path):
     run('hand', tmp_path)
+
+
+def test_a_limbs_rod_goes_on_over_its_square_end(tmp_path):
+    run('hip', tmp_path)
 
 
 def test_the_guides_coat_from_nothing_is_a_garment(tmp_path):

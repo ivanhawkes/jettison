@@ -50,8 +50,9 @@ PAST_RODS, BENEATH = 0.03, 0.15
 # How much of the body a fitted rod holds, in hundredths: what little stands out further would have it too wide elsewhere.
 WITHIN = 99
 # How far apart the places on the body are that it is fitted to, how long the slices, how large a part has a rod of its own,
-# the thinnest of one, and how near two bones meet, all in metres; and how many places are enough.
-DENSE, SLICE, SMALL, THIN, MEETS = 0.005, 0.03, 0.06, 0.005, 0.01
+# the thinnest of one, how near two bones meet, and how far past its rods the body may stand unseen, all in metres; and how
+# many places are enough.
+DENSE, SLICE, SMALL, THIN, MEETS, SLIGHT = 0.005, 0.03, 0.06, 0.005, 0.01, 0.002
 PLACES = 1500
 # What is tried of it: how far it is turned, how much wider it is at its far end, and how round its corners are.
 TURN, TAPERS, ROUNDS = math.radians(5), np.linspace(-0.6, 0.6, 25), (1.0, 0.8, 0.6, 0.4, 0.25, 0.1)
@@ -683,17 +684,38 @@ def add_rods(thing, body):
             continue
         starts = max(((rig.matrix_world @ rig.data.bones[each].head_local).z for each in chain), default=-math.inf)
         made.append(fit_rod(rig, bone, part, bool(starts > heights.max())))
+    for rod in made:
+        lengthen(rig, rod, parts[rod.parent_bone])
     return say_rods(rig, made, parts)
+
+
+def past_rods(rig, part):
+    # How far a bone's part of the body stands out past all the rods there are.
+    turn = np.array(rig.matrix_world)
+    return np.percentile(outside(rods_of(rig), part @ turn[:3, :3].T + turn[:3, 3])[0], WITHIN)
+
+
+def lengthen(rig, rod, part):
+    # A hip is squarer than its rod's round end, and stands out between it and the rod above: the near end goes on while
+    # that covers more.
+    past = past_rods(rig, part)
+    while past > SLIGHT:
+        was = rod.matrix_basis.copy()
+        along = was.col[2].xyz
+        rod.matrix_basis = (Matrix.Translation(-DENSE / 2 * along.normalized()) @ was @
+                            Matrix.Diagonal((1, 1, 1 + DENSE / 2 / along.length, 1)))
+        now = past_rods(rig, part)
+        if now > past - SLIGHT / 10:
+            rod.matrix_basis = was
+            return
+        past = now
 
 
 def say_rods(rig, made, parts):
     # And how far what they are fitted to stands out past all there are.
     if not made:
         return ['no rods added']
-    rods = rods_of(rig)
-    turn = np.array(rig.matrix_world)
-    past = {empty.parent_bone: np.percentile(
-        outside(rods, parts[empty.parent_bone] @ turn[:3, :3].T + turn[:3, 3])[0], WITHIN) for empty in made}
+    past = {empty.parent_bone: past_rods(rig, parts[empty.parent_bone]) for empty in made}
     bone = max(past, key=past.get)
     return [f"{len(made)} rods added; the body stands out past them by {max(1000 * past[bone], 0):.0f} mm at most, on '{bone}'"]
 

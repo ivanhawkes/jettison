@@ -18,7 +18,7 @@ constexpr float kMillimetresAMetre = 1000.0f;
 // coat of 4 cm squares that walks and runs, so that wool's numbers are near the middle.
 constexpr float kLimpStretch = 1e-2f;
 constexpr float kLimpShear = 1e-1f;
-constexpr float kLimpBend = 1.0f;
+constexpr float kLimpBend = 100.0f;
 constexpr float kStiffest = 1e-4f;
 
 struct ClothRecord

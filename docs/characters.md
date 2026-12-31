@@ -1014,17 +1014,21 @@ by the same coat, body and motion in Blender's own cloth (2026-12-31), at the he
 Those are from before folds were held by their edges, and before the air's hold below.
 
 **The air holds each triangle by the way it faces,** and lets it slip edge on (`Step::HoldAir`, by the cloth's `air`). It is what stops the whole skirt's swing, which damping between neighbours does not. The air about
-someone goes along with them, within a coat and behind it, so it is taken to move at 0.7 of the wearer's speed: held by air that stood still, a coat that stops as soon trailed 10 cm on a run, as in a wind.
-Its strength is set by Blender's cloth on the fine coat and the round body (2026-12-31). The stops are eight, from a run at 3.5 m/s, at different points of the stride (four for Blender), and the middle one is given:
+someone goes along with them, within a coat and behind it, so it is taken to move at 0.8 of the wearer's speed: held by air that stood still, a coat that stops as soon trailed 10 cm on a run, as in a wind.
+It costs 0.1 to 0.2 ms a frame for the fine coat, measured beside other work.
 
-| | Hem under 1 cm from rest after a dead stop | Out 1 s after it | Hem's speed walking, running | Trails, running |
-| --- | --- | --- | --- | --- |
-| Wool, folds by the lengths across them | 1.1 s | 1.3 cm | | |
-| Wool, folds by their edges | 1.5 s | 3.0 cm | 0.39, 0.92 m/s | 3.5 cm |
-| Wool, and this hold of the air | 1.0 s | 1.0 cm | 0.33, 0.76 m/s | 5.6 cm |
-| Blender's denim | 0.6 s | 0.4 cm | 0.32, 0.63 m/s | 4.7 cm |
+**The four cloths are set by Blender's** on the fine coat and the round body (2026-12-31). Its silk and leather are its presets as they come. It has no wool or canvas: its denim stood for both, with a bending stiffness of 4 for
+wool and 30 for canvas, where denim has 10. Each cell is ours, then Blender's. The edge's turn is the middle one of the skirt's, and the stop the middle one of eight, from a run at 3.5 m/s, at different points of the stride:
 
-Silk's `air` is set to trail as Blender's silk does. Canvas and leather keep the numbers they had, and have not been compared. It costs 0.1 to 0.2 ms a frame for the fine coat, measured beside other work.
+| | Edges turn: standing | Running | After a sharp turn | Seated | Folds round the skirt, standing | Hem under 1 cm from rest after a dead stop | Hem's speed, running | Trails, running |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Wool | 1.8°, 3.4° | 3.7°, 5.8° | 6.0°, 5.8° | 4.5°, 6.3° | 2.3, 3.5 | 0.9 s | 0.62, 0.67 m/s | 5.4, 4.6 cm |
+| Canvas | 1.7°, 1.8° | 3.5°, 4.3° | 5.1°, 4.9° | 4.3°, 5.6° | 1.2, 2.0 | 0.9 s | 0.67, 0.63 m/s | 5.0, 5.0 cm |
+| Leather | 1.4°, 2.9° | 3.2°, 3.5° | 4.3°, 3.6° | 4.1°, 6.9° | 1.3, 1.7 | 1.2 s | 0.71, 0.54 m/s | 4.4, 3.9 cm |
+| Silk | 2.4°, 4.2° | 4.5°, 6.7° | 7.5°, 7.2° | 5.3°, 8.8° | 4.7, 4.5 | 1.0 s | 0.64, 0.65 m/s | 5.6, 6.8 cm |
+
+Wool at a `bendStiffness` of 0.4 folds more as Blender's does standing, but a sharp turn dents it: 0.55 is the softest that stays smooth. Silk is kept 5 mm off the body and not 2, as its sharp folds cut
+the corner between vertices 4 cm apart: at 2 a shin showed 9 mm through it in a turn, and at 5, 3 mm.
 
 A garment is first put on from the shape it was cut in, the body moved from there to its pose over 16 steps. Started where
 the skin has it, a leg already through the cloth stays through it: 7 cm deep for as long as he ran. A wearer moved faster than 15 m/s

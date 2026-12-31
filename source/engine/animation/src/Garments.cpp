@@ -36,7 +36,7 @@ constexpr float kAirHold = 12.0f;
 
 // How much of the wearer's own speed the air about them goes at, as it does within a coat and behind
 // it.
-constexpr float kCarriedAir = 0.7f;
+constexpr float kCarriedAir = 0.8f;
 
 // How far off the body the cloth is kept beyond its own thickness, in metres: a finished mesh lies
 // within the coarse one it follows by as much, where that bends.

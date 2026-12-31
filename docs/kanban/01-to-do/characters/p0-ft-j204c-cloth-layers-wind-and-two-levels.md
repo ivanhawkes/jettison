@@ -26,10 +26,16 @@ bent. How, and how much of the body was outside it at each step, is in [Clothes]
 - A sleeve that is not sewn on, as the test content's are not, gapes at the shoulder of someone seated.
 
 **A sharp turn no longer leaves dark smudges on the skirt** (2026-12-31): it crumpled at every vertex, and [folds are held by their edges](../../../characters.md#clothes) now. The feet have rods, as a hem comes
-down on them when he sits. Seated, the round body's front edge hangs within 1.2 mm of a smooth curve below the hip, from 7.4. What is left of it:
+down on them when he sits. What is left of it:
 
-- After a dead stop the hem is still in 1.0 s, where Blender's denim is in 0.6: [the air's hold](../../../characters.md#clothes) took it from 1.5.
 - There is a small frill at the crease of the hip of someone seated. The figure of boxes is rougher there, and is left so: the measure is a body of a human shape (the user, 2026-12-31).
+
+**Wool, canvas, leather and silk fold as their kinds do** (2026-12-31): the user found wool as stiff as leather, which it was, since the number for a fold did far more once folds were held by their edges. Each is
+[set beside Blender's](../../../characters.md#clothes), and a rod fitted to a thigh goes on over the square of the hip, through which 9 mm of the round one stood. What is left of it:
+
+- Wool is stiffer than Blender's standing, as softer is dented by a sharp turn. Seated, its front edge hangs within 3.3 mm of a smooth curve below the hip, where the stiffer wool's was within 1.2 and the crumpled one's 7.4.
+- In a sharp turn a shin shows up to 3 mm through silk for a few frames.
+- Wool 0.55 on the box figure lets its thigh's corner 1.9 mm into the lap, going from standing to sitting in one frame.
 
 ## What remains
 

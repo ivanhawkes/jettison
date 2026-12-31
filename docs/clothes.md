@@ -118,9 +118,9 @@ version: 1
 weight: 400            # grams a square metre: silk 80, wool 400, leather 900
 stretchStiffness: 1    # 0 gives, 1 does not
 shearStiffness: 0.4    # how it keeps its squares square: low drapes, high is stiff
-bendStiffness: 0.3     # 0 folds anywhere, 1 stands like card
+bendStiffness: 0.55    # 0 folds anywhere, 1 stands like card
 damping: 0.6           # how soon a swing dies: 0 swings on, 1 is dead at once
-air: 0.5               # how hard the air holds it where it faces its way: a light cloth needs less, silk 0.15
+air: 0.4               # how hard the air holds it where it faces its way: a light cloth needs less, silk 0.06
 friction: 0.3          # how it drags on the body
 thickness: 4           # millimetres it is kept off the body
 ```

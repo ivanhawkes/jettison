@@ -18,9 +18,9 @@ namespace Jettison::Animation
 //   weight: 400              # grams a square metre
 //   stretchStiffness: 1      # how it holds against a pull, a lean of its weave and a fold: from 0,
 //   shearStiffness: 0.4      # which gives, to 1, which does not
-//   bendStiffness: 0.3
+//   bendStiffness: 0.55
 //   damping: 0.6             # how soon a swing of it dies: from 0, which swings on, to 1
-//   air: 0.5                 # how the air takes hold of it, from 0, a net, to 1, a sail
+//   air: 0.4                 # how the air takes hold of it, from 0, a net, to 1, a sail
 //   friction: 0.3            # against the body: 0 slides, 1 holds
 //   thickness: 4             # millimetres it keeps from the body
 //
