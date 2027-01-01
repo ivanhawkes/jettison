@@ -1431,7 +1431,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/make-ground-maps.py` | Rebuilds the colour and the normal map laid over the ground sample's hills, 4096 texels a side: about a minute ([the hills](sample-game.md#the-hills)) |
 | `scripts/measure-ground.py` | Times the ground's blend at 1440p, with one, three and four materials, flat and steep ([terrain](terrain.md#measured)) |
 | `scripts/make-wide-ground.py` | Makes a ground 8 km square in the build tree, with roads and places, to fly and drive over by clusters: some 4 minutes and 2 GB ([terrain](terrain.md#clusters)) |
-| `scripts/make-biome-ground.py` | Makes a ground of four [biomes](terrain.md#biomes) that meet, in the build tree, to look at their borders and to time them, with its biomes on or off: a minute or two |
+| `source/samples/ground/make_biome_ground.py` | Makes a ground of four [biomes](terrain.md#biomes) that meet, in the build tree, to look at their borders and to time them, with its biomes on or off: a minute or two |
 | `scripts/make-sample-sounds.py` | Synthesises the test content's sounds, so none is anyone else's work |
 | `scripts/make-test-models.py` | Rebuilds the test models in Blender, headless (`blender -b --factory-startup --python ...`) |
 | `scripts/red-wall-reference.py` | Draws the red-wall scene by Cycles in Blender, headless: some eight minutes on eight threads; given a frame of the engine's, compares the two by parts ([rooms lit by probes](rendering.md#rooms-lit-by-probes)) |

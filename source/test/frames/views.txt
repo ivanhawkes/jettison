@@ -183,6 +183,13 @@ ground-wood --ground --run wood|on --run sequence|wood-corner
 # The hills' dip as a lake (docs/sample-game.md, "The lake"), by rays: ground that slopes into it, wet at the edge, reeds in its
 # shallows and weed on its bed, a boulder and the bridge mirrored.
 ground-lake --ground --ray-shadows --ray-reflections --run sequence|lake
+# Where three biomes meet (docs/terrain.md, "Biomes"), on a ground of its own that the build makes with its biomes on
+# (source/samples/ground/make_biome_ground.py): the heath's ferns among the meadow's grass from eye height, with no line.
+ground-biomes --ground --content $CONTENT/../../samples/ground/biome-ground/content --plants on --run wood|off --run sequence|biome-along
+# From 16 m up: the steppe's pebbles and dry grass in front, the meadow on the left and the heath behind.
+ground-biomes-high --ground --content $CONTENT/../../samples/ground/biome-ground/content --plants on --run wood|off --run sequence|biome-high
+# Straight down on it from 28 m: the ground under the plants darkens from one to the next, and in no squares.
+ground-biomes-down --ground --content $CONTENT/../../samples/ground/biome-ground/content --plants on --run wood|off --run sequence|biome-down
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
 # tables (assets/strings/de): its title, the empty list's line and the footer, which name
 # two keys (docs/build-and-gates.md, "Tests use the defaults").

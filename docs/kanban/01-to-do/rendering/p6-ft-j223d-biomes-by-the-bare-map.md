@@ -17,7 +17,7 @@ The [biomes](../../../terrain.md#biomes)' map alone on the graphics card, and wh
 
 ## What it is
 
-It was the user's first thought (2027-01-01), and **it was not tried.** [What is built](../../02-in-progress/rendering/p2-ft-j223a-biomes-on-the-ground.md) has the biome's number beside the cover of its own kinds, which the cook works out. Here the card has a byte a square metre of which
+It was the user's first thought (2027-01-01), and **it was not tried.** [What is built](../../03-done/rendering/p2-ft-j223a-biomes-on-the-ground.md) has the biome's number beside the cover of its own kinds, which the cook works out. Here the card has a byte a square metre of which
 biome it is, and `plant_place.comp` works out the rest as it places each plant.
 
 By reckoning, and not by measure, a tile of 256 m takes some 0.5 MB in place of 2.8 for biomes of up to six kinds, and 4.2 for up to ten.

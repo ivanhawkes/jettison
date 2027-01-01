@@ -2,14 +2,14 @@
 # Makes a small ground of several biomes to look at and to time (docs/terrain.md, "Biomes"), in the build tree and never
 # committed: the ground sample's content with its hills replaced by 512 m of low swells, on one tile of which a meadow,
 # a ferny heath and a dry steppe meet, with a marsh round the lake by the water's rule: some twenty kinds of plant and a
-# pebble. The same bytes every run. Cooks it, in under a minute. Run from the repository's root, with the preset's ground
-# sample built:
+# pebble. The same bytes every run. The build makes it with its biomes on, for the reference views of a border
+# (source/test/frames/views.txt). By hand, from the repository's root and with the tree's ground sample built:
 #
-#   python3 scripts/make-biome-ground.py [--preset clang-release] [--biomes on|off] [--few] [--out build/biome-ground]
+#   python3 source/samples/ground/make_biome_ground.py [--build-dir build/clang-release] [--biomes on|off] [--few]
 #
 # With --biomes off it is the same ground with the terrain's own plants alone, as every terrain was before biomes: for
 # a picture of before. --few has four kinds a biome and twelve in all. Then
-# build/<preset>/source/samples/ground/ground --content build/biome-ground/content, and the console's sequences
+# <build dir>/source/samples/ground/ground --content build/biome-ground/content, and the console's sequences
 # biome-eye, biome-along and biome-high stand still at the border, biome-down looks straight down on where the three
 # meet, and biome-pan goes slowly across.
 import argparse
@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--preset", default="clang-release")
+parser.add_argument("--build-dir", type=Path, default=Path("build/clang-release"))
 parser.add_argument("--biomes", choices=("on", "off"), default="on")
 parser.add_argument("--few", action="store_true")
 parser.add_argument("--border", type=float, default=24, help="metres two biomes are mixed over")
@@ -31,7 +31,7 @@ parser.add_argument("--cook", type=Path, help="another cook than the preset's")
 parser.add_argument("--out", type=Path, default=Path("build/biome-ground"))
 options = parser.parse_args()
 
-BUILD = Path("build") / options.preset / "source"
+BUILD = options.build_dir / "source"
 SOURCE, CONTENT = options.out / "source", options.out / "content"
 HALF = 256  # the ground's, two clusters by two of a tile each
 LOWEST, HIGHEST = -16.0, 49.535
@@ -254,6 +254,8 @@ sequence("biome-pan", 12, [over(X + 44, Z - 34, 4), over(X, Z - 38, 5), over(X -
          [over(X + 30, Z + 8, 0), over(X - 28, Z + 10, 0)])
 
 cook = options.cook or BUILD / "tools/cook/jettison_cook"
+# What is the sample's own is cooked already, and the cook's record says so.
 shutil.rmtree(CONTENT, ignore_errors=True)
+shutil.copytree(BUILD / "samples/ground/assets", CONTENT)
 subprocess.run([cook, SOURCE, CONTENT], check=True)
 print(f"{CONTENT}: biomes {options.biomes}, {'three of four kinds' if options.few else 'four of five kinds'}")

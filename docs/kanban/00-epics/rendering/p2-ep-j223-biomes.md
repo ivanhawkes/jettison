@@ -31,7 +31,7 @@ grows low knows nothing of them.
 
 ## Cards
 
-- [ ] [Biomes on the ground](../../02-in-progress/rendering/p2-ft-j223a-biomes-on-the-ground.md)
+- [x] [Biomes on the ground](../../03-done/rendering/p2-ft-j223a-biomes-on-the-ground.md)
 - [ ] [Trees placed by biome](../../01-to-do/rendering/p2-ft-j223b-trees-placed-by-biome.md)
 - [ ] [Plants that smother others](../../01-to-do/rendering/p2-ft-j223c-plants-that-smother-others.md)
 - [ ] [Biomes by the bare map](../../01-to-do/rendering/p6-ft-j223d-biomes-by-the-bare-map.md)

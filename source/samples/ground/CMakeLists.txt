@@ -67,6 +67,24 @@ set_property(TARGET ground PROPERTY FOLDER "Samples")
 target_link_libraries(ground PRIVATE jettison_sample_ground jettison_warnings)
 
 if(JETTISON_BUILD_TESTS)
+	# The small ground where four biomes meet, which the reference views of a border are of
+	# (source/test/frames/views.txt): made again when the sample's content, the cook or the script changes.
+	set(biome_ground "${CMAKE_CURRENT_BINARY_DIR}/biome-ground")
+	file(GLOB_RECURSE ground_assets CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/*")
+	add_custom_command(
+		OUTPUT "${biome_ground}/made"
+		COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/make_biome_ground.py"
+			--build-dir "${PROJECT_BINARY_DIR}" --biomes on --out "${biome_ground}"
+		COMMAND ${CMAKE_COMMAND} -E touch "${biome_ground}/made"
+		DEPENDS make_biome_ground.py jettison_cook ${ground_assets} ${ground_materials}
+		COMMENT "Making the ground of several biomes"
+		VERBATIM
+	)
+	add_custom_target(jettison_biome_ground DEPENDS "${biome_ground}/made")
+	add_dependencies(jettison_biome_ground jettison_sample_ground_assets)
+	set_property(TARGET jettison_biome_ground PROPERTY FOLDER "Samples")
+	add_dependencies(ground jettison_biome_ground)
+
 	add_executable(jettison_sample_ground_tests
 		tests/AuthoredTests.cpp tests/CourseTests.cpp tests/GroundTests.cpp tests/HillsTests.cpp
 		tests/JointedTests.cpp tests/RamblersTests.cpp tests/VehicleTests.cpp)

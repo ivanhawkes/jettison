@@ -4,7 +4,7 @@ description: 'Each a file of what grows there, painted or ruled'
 date: '2027-01-01'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2027-01-01'
     due: null
     dependencies: null
     references: 
@@ -35,13 +35,15 @@ The foundations (the user's, 2027-01-01). How it works is in [terrain](../../../
 
 **The card's memory for each biome,** counted from the small test ground's files: 4 to 11 models of 4,300 to 7,100 vertices with all their levels, 0.5 to 0.8 MB; no textures, as plants are coloured by their materials; and 2.8 or 4.2 MB a tile for the cover, for up to six kinds or ten. So the cover is the dearest, and loading models by nearness is [not worth it yet](../../01-to-do/rendering/p6-ft-j223f-a-biomes-models-loaded-when-it-is-near.md).
 
-## What is left
+## What was settled by looking
 
-1. **The user's look** at `build/show/2027-01-01-two-biomes-meeting`.
-2. **Shown on the ground sample:** two or three countries that meet where the camera can see them, in pictures for the user before any view is recorded. Then a view of a border by `scripts/capture.sh`, from eye height and from above, since none has one.
+- **The user's look** (2027-01-01): "the biome border looks right". The pictures and a film across the border, with biomes and without, are in `build/show/2027-01-01-two-biomes-meeting`.
+- **Dark squares on the lighter side of a border,** seen from above, were the shade of plants, laid by the same chance as the plants a half metre at a time. They went with every kind's `shade` at 0 and with `border` at 0, stayed with every kind drawn to 300 m, and were never there without biomes. The shade is now the
+  mean of the biomes mixed there, and no plant moved.
+- **Three reference views** hold it, `ground-biomes` from eye height, `ground-biomes-high` and `ground-biomes-down`, of a ground the build makes (`make_biome_ground.py`, beside the sample). The sample's own hills have no biomes yet.
 
 [Painting biomes in Blender](../../01-to-do/rendering/p2-ft-j223e-biomes-painted-in-blender.md) and [the bare map](../../01-to-do/rendering/p6-ft-j223d-biomes-by-the-bare-map.md), the user's first thought, which was not tried, have cards of their own.
 
-**Done when** one terrain has more than eight kinds over all of it, a border between two biomes shows no line, and a terrain without biomes cooks to the same bytes, all of which hold; and the sample shows it.
+**Done when** one terrain has more than eight kinds over all of it, a border between two biomes shows no line, and a terrain without biomes cooks to the same bytes. All of it holds.
 
 **Feature doc:** [terrain](../../../terrain.md#plants).

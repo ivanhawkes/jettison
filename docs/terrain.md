@@ -242,7 +242,7 @@ growByBiome: true      # false: cooked as if it named no biomes
 - **Refused,** by name: a biome with no file or twice in the list, a rule for the first, a seventeenth biome, and an eleventh kind in one, counting those that grow in all. A terrain's biomes have 120 kinds together at most.
 - **To compare** with and without, give `growByBiome` as `true` and as `false`: with `false` the terrain's own `plants` grow as they always did, to the byte, and the biomes' paint is passed over.
 
-`scripts/make-biome-ground.py` makes a small ground to look at and to time, where four biomes of five kinds meet, in the build tree and never committed. The Blender add-on does not paint biomes [yet](kanban/01-to-do/rendering/p2-ft-j223e-biomes-painted-in-blender.md).
+`source/samples/ground/make_biome_ground.py` makes a small ground to look at and to time, where four biomes of five kinds meet, in the build tree and never committed. The build makes it too, for the reference views `ground-biomes`, `ground-biomes-high` and `ground-biomes-down`. The Blender add-on does not paint biomes [yet](kanban/01-to-do/rendering/p2-ft-j223e-biomes-painted-in-blender.md).
 
 ### Water
 
