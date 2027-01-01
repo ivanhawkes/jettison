@@ -104,6 +104,9 @@ if(JETTISON_BUILD_TESTS)
 	add_test(NAME sample-ground COMMAND jettison_sample_ground_tests)
 	set_tests_properties(sample-ground PROPERTIES LABELS smoke)
 
+	# The add-ons' suites open its hills in Blender, so a change to them is one to those (scripts/affected.py).
+	add_dependencies(jettison_blender_addons jettison_sample_ground_assets_source)
+
 	# Its content, by the check an agent or an editor makes of its own.
 	add_test(NAME sample-ground-content
 		COMMAND ground --check --user-dir "${CMAKE_CURRENT_BINARY_DIR}/check-user")

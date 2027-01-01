@@ -901,26 +901,32 @@ def follow_game():
 
 
 def material_files(roots):
-    # Each material's file and the content root it is in, by name; of two alike the first root's.
+    # Each material's file and the content roots its textures are sought in, by name; of two alike the first root's.
     found = {}
     for root in roots:
         for folder, _, names in os.walk(os.path.join(root, 'materials')):
             for name in sorted(names):
                 if name.endswith(MATERIAL):
-                    found.setdefault(name[:-len(MATERIAL)], (os.path.join(folder, name), root))
+                    found.setdefault(name[:-len(MATERIAL)], (os.path.join(folder, name), tuple(roots)))
     return found
+
+
+def file_in(roots, path):
+    # A content's path in the first root that has it, or where the first would.
+    files = [os.path.join(root, path) for root in roots]
+    return next(filter(os.path.exists, files), files[0])
 
 
 class Layer:
     # How a material is laid, as the cook reads it (ReadGroundLayer), and its images for Blender.
-    def __init__(self, path, root):
+    def __init__(self, path, roots):
         source = read_yaml(path)
         values = {each['name']: each['value'] for each in source.get('parameters', []) if 'value' in each}
         self.repeat, self.relief = values.get('ground', [0.0, 0.0])[:2]
         self.roughness = values.get('metallicRoughness', [0.0, 1.0])[1]
         self.normal_scale = values.get('normalScale', [1.0])[0]
         self.tint = values.get('baseColor', [1.0, 1.0, 1.0])[:3]
-        self.maps = {each['slot']: os.path.join(root, each['path'])
+        self.maps = {each['slot']: file_in(roots, each['path'])
                      for each in source.get('textures', []) if 'path' in each}
         self.cut = values.get('alphaTest', [0.0])[0]
         self.can_be_laid = source.get('program') == 'mesh' and self.repeat > 0.0
@@ -2918,8 +2924,8 @@ class GROUND_OT_add_material(GroundOperator, bpy.types.Operator):
         choices.clear()
         try:
             terrain, _ = terrain_of(ground_object().jettison_ground)
-            for name, (path, root) in sorted(material_files(roots_of(terrain)).items()):
-                if name not in terrain.names and can_be_laid(path, root, terrain):
+            for name, (path, roots) in sorted(material_files(roots_of(terrain)).items()):
+                if name not in terrain.names and can_be_laid(path, roots, terrain):
                     choices.append((name, name, path))
         except (GroundError, OSError):
             pass
@@ -2943,14 +2949,14 @@ class GROUND_OT_add_material(GroundOperator, bpy.types.Operator):
 
 
 @functools.lru_cache(maxsize=None)
-def layer_of(path, root, _):
+def layer_of(path, roots, _):
     # Kept until the file changes: Blender asks for the list of them at every key typed in its search.
-    return Layer(path, root)
+    return Layer(path, roots)
 
 
-def can_be_laid(path, root, terrain):
+def can_be_laid(path, roots, terrain):
     try:
-        layer = layer_of(path, root, os.path.getmtime(path))
+        layer = layer_of(path, roots, os.path.getmtime(path))
     except (GroundError, OSError):
         return False
     repeats = terrain.tile * terrain.spacing / layer.repeat if layer.can_be_laid else 0.0

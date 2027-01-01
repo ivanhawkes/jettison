@@ -565,23 +565,24 @@ def blender_panel(content):
     assert draw(ground, 'GROUND_PT_ground')[:14] == [
         ('Open Ground', False), ('Import Tiles', False), ('Save Ground', False), ('Show in Game', False), 'hills, r0-c-1',
         '', ('r-1-c-1', False), ('r-1-c0', False), '', ('r0-c-1', True), ('r0-c0', False), '', '', '']
-    assert drawn[14:22] == [
+    assert drawn[14:24] == [
         ('Sculpt', False), 'Paint, the last over the others', ('grass', False), ('dirt (slope 17 to 24)', False),
-        ('rock (slope 24 to 31)', False), ('ground-proving', False), ('gravel', True), ('tarmac', False)]
+        ('rock (slope 24 to 31)', False), ('ground-proving', False), ('gravel', True), ('tarmac', False),
+        ('sand', False), ('dead-earth', False)]
     plants = sorted(name[:-len('.yaml')] for name in os.listdir(os.path.join(content, 'defs', 'plants')))
-    assert drawn[22:24] == [('Add Material', False), 'Plants']
-    after = 24 + len(plants)
-    assert drawn[24:after + 1] == [*((name, False) for name in plants), ('Holes', False)]
+    assert drawn[24:26] == [('Add Material', False), 'Plants']
+    after = 26 + len(plants)
+    assert drawn[26:after + 1] == [*((name, False) for name in plants), ('Holes', False)]
     # What could not be read is said.
     assert drawn[after + 1] == ('Colour', False)
-    assert len(drawn) == after + 9 and 'no-ktx' in drawn[after + 2]
+    assert len(drawn) == after + 11 and 'no-ktx' in drawn[after + 2]
     bpy.ops.ground.paint_holes()
     assert draw(ground, 'GROUND_PT_ground')[after] == ('Holes', True)
     bpy.ops.ground.paint_over()
     assert draw(ground, 'GROUND_PT_ground')[after + 1:after + 4] == [
         ('Colour', True), 'Color', ('Take Away', False)]
     bpy.ops.ground.paint_plants(plant='grass')
-    grass = 24 + plants.index('grass')
+    grass = 26 + plants.index('grass')
     assert draw(ground, 'GROUND_PT_ground')[grass:grass + 2] == [('grass', True), ('As It Grows', False)]
     bpy.ops.ground.paint(material='gravel')
     assert draw(ground, 'GROUND_PT_roads') == [('New Road', False), ('ring', False), 'Show Roads']
@@ -997,8 +998,8 @@ def blender_textures(content):
     assert obj.jettison_ground.unread == ''
     blend = next(node.node_tree for node in obj.data.materials[0].node_tree.nodes if node.type == 'GROUP')
     textures = {node.image for node in blend.nodes if node.type == 'TEX_IMAGE'}
-    # Six materials and the road's lines, of a colour and a surface each.
-    assert len(textures) == 14 and all(len(image.pixels) > 0 for image in textures)
+    # Seven materials and the road's lines, of a colour and a surface each, and one that has another's.
+    assert len(textures) == 16 and all(len(image.pixels) > 0 for image in textures)
     grass = next(node.image for node in blend.nodes
                  if node.type == 'TEX_IMAGE' and node.image.colorspace_settings.name == 'sRGB')
     assert tuple(grass.size) == (1024, 1024) and grass.alpha_mode == 'CHANNEL_PACKED'
@@ -1057,7 +1058,7 @@ def test_ground_opened_and_saved_unchanged_is_the_same_to_the_byte(content):
     before = files_of(content)
     times = {path: path.stat().st_mtime_ns for path in (content / 'terrain').rglob('*')}
     run('untouched', content)
-    assert files_of(content) == before and len(before) == 23
+    assert files_of(content) == before and len(before) == 25
     # Not written at all, so a watch cooks nothing.
     assert {path: path.stat().st_mtime_ns for path in (content / 'terrain').rglob('*')} == times
 
