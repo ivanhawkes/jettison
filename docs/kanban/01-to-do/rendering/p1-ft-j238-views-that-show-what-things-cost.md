@@ -33,17 +33,13 @@ The user's (2027-01-01): a view of texel density, to spot an object with more te
    - **Ever:** the finest level that the run has wanted of each texture, which streaming's feedback knows already. One whose finest was never wanted, after an artist has walked all over the place, is too large. It is the surest of the three, and is a list as well as a colour, with the memory that would be saved.
 2. **Triangles** (`view triangles`): pixels a triangle, of the level that is drawn. Under about four pixels they cost more than they show. And a metre's triangles of the finest level, as for texels.
 
-## Suggested with them
-
-Not chosen by the user yet, and in the order of their use to an artist:
-
 3. **The worst first:** a list in the dev tools of what is in the scene by texture memory, triangles, draws and the size of its acceleration structure, with the scene's totals against its marks; a line chosen lights the thing up. A picture says where; this says what to mend first.
-4. **Overdraw** (`view overdraw`): how many times each pixel is shaded. Leaves, smoke, glass and fire are dear by this and by little else.
-5. **Levels of detail** (`view levels`): each thing in its level's colour, and white where it has none to change to.
-6. **What a material says** (`view albedo`, `roughness`, `metal`), unlit, with what no real surface has marked: a colour blacker than coal or whiter than snow, or half a metal.
-7. **A checker** over every surface (`view checker`), to see a texture stretched, turned or at another size than its neighbour's.
-8. **The culling held still:** the camera flies on while what is drawn stays as chosen from where it was, so that what is drawn for nothing is seen.
-9. **Shadows' cost:** which things are drawn again into the sun's maps this frame, and how many lamps' rays each place takes, which `shadow-rays` has in part.
+
+The third was suggested with the two, and the user took it (2027-01-01). **It comes after [J234](p0-ft-j234-recordings-kept-as-masters.md)** (their word).
+
+## The rest, on cards of their own
+
+To be done after, and of high priority (the user's): [overdraw and shadows](p1-ft-j239-views-of-overdraw-and-of-shadows-cost.md), [levels of detail and culling](p1-ft-j240-views-of-detail-levels-and-of-culling.md), [a surface's own values](p1-ft-j241-views-of-a-surfaces-own-values.md). What is [for all of them](#for-all-of-them) holds there too.
 
 The octree's view is [J237](../network-and-scripts/p4-ft-j237-a-town-of-hundreds.md)'s, and walkers' ground and physics' shapes have theirs.
 
