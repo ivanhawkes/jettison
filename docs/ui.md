@@ -712,6 +712,8 @@ void MyGame::Publish(Ui::Published &values)
 
 Choose them early, as players build on what they are given. A value published is published with every field it has.
 
+How an author makes one, step by step, is in [making a HUD mod](hud-mods.md).
+
 #### The forms of what is published
 
 Three forms let a display of a mod's move, and say when it matters, with no code. A game's own documents and data models have them too.
@@ -727,6 +729,18 @@ Three forms let a display of a mod's move, and say when it matters, with no code
 - **A row that is not there** is nothing, 0 and false, and so is each field of it. A field that its type has not is a mistake, and the log says which there are.
 - **An `id`** is said in a document as it is, so it is made of letters, digits and underscores, begins with a letter, and is not `size`. It is not shown: a name the player reads is another field.
 - **Lists apart.** What changes is told by the name bound, so a list with a wait that runs is read whole each frame. Keep waits out of a long list that seldom changes.
+
+#### Rules in a document
+
+An element's `data-rule-<class>` gives it the class while an expression is so, by one mark or two, for a least time, with a sound as it turns on: [how they are written](hud-mods.md#rules-in-a-document). Any document has them, a game's own
+too. They are data views of RmlUi's (`ui/src/Rules.h`), and the expressions are RmlUi's own.
+
+- **Looked at when told.** A rule is worked out again as a value it names is told of (`Changed`), while a wait it reads runs, and while its least time holds it; at no other time. A hundred rules at rest cost nothing that could be measured, and one
+  that is told 0.4 µs, so a hundred told in one frame 40 µs (2027-01-02, a Debug build on a busy machine; `jettison_ui_tests -tc='Rules benchmark*' --no-skip`).
+- **How one stands is kept by its document, its text and the `id` of the row it is about,** not by its element. It so outlives a row's move and the document read again, for a language or as it is saved.
+- **Checked as the document loads,** each name and field by its type, whether or not the row is there. One refused is told of by `UiSystem::RefusedRules`, and the screen of the mods has it.
+- **`UiSystem::SetSounds`** says what plays their sounds. The shell plays them on the `ui` bus, each once a frame however many rows turned.
+- **500 a document** (`kMaxRules`) bounds what a list of rules repeated by another can cost a frame.
 
 The model `mods` is the same for [what mods publish for each other](scripts.md#what-a-library-tells-and-publishes), and may be read before there is anything in it.
 
@@ -1308,10 +1322,10 @@ to be is in [history](history.md).
 - Rumble, in `app`: `app/Rumble.h` (`Shake`, `Rumble`), `src/PadMotors.h`. Tests: `RumbleTests.cpp`, `PadMotorsTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
   `ui/DataModel.h`, `ui/Published.h` (what a game publishes for mods), `ui/Amount.h` (a value with its bounds, and a wait), `ui/PanelPlace.h` (where a panel stands), `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),
-  `ui/SubtitleText.h` (cutting a line, reading a film's); `src/KeyElement.cpp` (the `<key>` element),
+  `ui/SubtitleText.h` (cutting a line, reading a film's); `src/KeyElement.cpp` (the `<key>` element), `src/Rules.h` (the rules in a document),
   `src/RmlInterfaces.cpp` (RmlUi's file, system and
   render interfaces over the VFS, the log and the overlay). Tests: `UiTests.cpp`,
-  `ScreenTests.cpp`, `ModUiTests.cpp`, `PanelTests.cpp`, `PublishedTests.cpp`, `InputNamesTests.cpp`, `StringTableTests.cpp`, `SubtitlesTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
+  `ScreenTests.cpp`, `ModUiTests.cpp`, `PanelTests.cpp`, `PublishedTests.cpp`, `RuleTests.cpp`, `InputNamesTests.cpp`, `StringTableTests.cpp`, `SubtitlesTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
   the disk and read again, and the debugger, among them); `UiTests.cpp` writes a font of its own
   for a game's fallback face, generated, so it carries no one's licence.
 - Module `console` (`source/engine/console`), in the CPU engine: `console/Console.h`. Tests:

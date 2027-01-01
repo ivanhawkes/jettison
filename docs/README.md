@@ -35,6 +35,7 @@ its limits and the backlog items that would lift them.
 | [Rendering](rendering.md) | The frame, clustered lights, sun shadows, the environment, atmospheres, materials, models, cameras and the Vulkan backend (`render`) |
 | [Transparency, particles and post-processing](rendering-effects.md) | Glass, particles, ambient occlusion, bloom, masks, outlines and colour grading (`render`) |
 | [Fires of other colours](fire-colours.md) | For artists: the test content's flames, their ramps, and how to make one |
+| [Making a HUD mod](hud-mods.md) | For a mod's author: a display over the game with rules and no code |
 | [UI, input and localisation](ui.md) | Input actions and bindings, the game UI (RmlUi), the console and dev tools (ImGui), string tables and languages (`ui`, `console`, `devtools`, `input`) |
 | [Tags and cues](cues.md) | What is so and what has just happened, by name, which sounds, animation and a game's code answer (`cues`) |
 | [Audio](audio.md) | Buses, sources, positioned sounds, and sounds that answer cues (`audio`) |

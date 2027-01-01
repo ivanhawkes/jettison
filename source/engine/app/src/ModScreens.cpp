@@ -559,6 +559,13 @@ std::vector<ModScreens::RefusedPanel> ModScreens::Refused(std::string_view mount
 }
 
 
+std::vector<Ui::RefusedRule> ModScreens::RefusedRules(std::string_view mount) const
+{
+	const auto mod = m_mods.find(mount);
+	return mod != m_mods.end() ? m_ui.RefusedRules(mod->second.handle) : std::vector<Ui::RefusedRule>{};
+}
+
+
 std::vector<std::string> ModScreens::Describe() const
 {
 	std::vector<std::string> lines;

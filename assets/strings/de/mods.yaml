@@ -27,6 +27,7 @@ mods:
     script_stopped: 'Ihr Skript {0} wurde angehalten: {1}'
     goes_without: 'Ihr Skript {0} kommt ohne {1} aus, das aus ist, angehalten wurde oder nicht da ist.'
     panel_refused: 'Ihre Anzeige {0} fehlt: {1}'
+    rule_refused: 'Eine ihrer Regeln fehlt. {0}: {1}'
   asks:
     ui: 'zeigt eigene Fenster'
     panel: 'zeigt Anzeigen auf dem Bildschirm'

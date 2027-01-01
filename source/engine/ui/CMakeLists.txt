@@ -37,6 +37,8 @@ jettison_add_module(ui
 		src/Reach.h
 		src/RmlInterfaces.cpp
 		src/RmlInterfaces.h
+		src/Rules.cpp
+		src/Rules.h
 		src/StringTable.cpp
 		src/Subtitles.cpp
 		src/SubtitleText.cpp
@@ -53,6 +55,7 @@ jettison_add_module(ui
 		tests/ModUiTests.cpp
 		tests/PanelTests.cpp
 		tests/PublishedTests.cpp
+		tests/RuleTests.cpp
 		tests/ScreenTests.cpp
 		tests/StringTableTests.cpp
 		tests/SubtitlesTests.cpp
@@ -66,6 +69,12 @@ jettison_add_module(ui
 		RmlUi::Debugger
 		yaml-cpp::yaml-cpp
 )
+
+# RmlUi lets a program add data views (Rml::Factory::RegisterDataViewInstancer), a document's rules here, and
+# keeps the headers they are made by with its sources.
+get_target_property(rmlui_target RmlUi::Core ALIASED_TARGET)
+get_target_property(rmlui_core_directory ${rmlui_target} SOURCE_DIR)
+target_include_directories(jettison_ui SYSTEM PRIVATE "${rmlui_core_directory}/..")
 
 # The tests read the fonts the engine's assets ship.
 if(TARGET jettison_ui_tests)

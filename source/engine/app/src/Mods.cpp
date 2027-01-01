@@ -1068,8 +1068,12 @@ std::vector<ModStatus> DescribeMods(
 		if (line.loaded && pScripts != nullptr)
 			std::ranges::move(ScriptLacks(*pScripts, mount), std::back_inserter(line.lacks));
 		if (line.loaded && pScreens != nullptr)
+		{
 			for (const ModScreens::RefusedPanel &panel : pScreens->Refused(mount))
 				line.lacks.push_back(Reason(ModWhy::PanelRefused, {panel.path, panel.why}, panel.why));
+			for (const Ui::RefusedRule &rule : pScreens->RefusedRules(mount))
+				line.lacks.push_back(Reason(ModWhy::RuleRefused, {rule.place, rule.why}, rule.why));
+		}
 		if (!line.loaded && !line.why)
 			line.why = Reason(ModWhy::LoadsNextStart, {}, "it loads at the next start");
 		else if (line.loaded && line.why)

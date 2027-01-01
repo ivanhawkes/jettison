@@ -118,6 +118,9 @@ class ModScreens final : public Script::Screens
 
 	std::vector<RefusedPanel> Refused(std::string_view mount) const;
 
+	// The rules of the mount's documents that are left out.
+	std::vector<Ui::RefusedRule> RefusedRules(std::string_view mount) const;
+
 	bool Open(
 	    const Script::ScreenOwner &owner, std::string_view document, std::string_view place) override;
 

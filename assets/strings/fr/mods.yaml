@@ -27,6 +27,7 @@ mods:
     script_stopped: 'Son script {0} a été arrêté : {1}'
     goes_without: 'Son script {0} se passe de {1}, qui est désactivé, arrêté ou absent.'
     panel_refused: 'Son panneau {0} est laissé de côté : {1}'
+    rule_refused: 'Une de ses règles est laissée de côté. {0} : {1}'
   asks:
     ui: 'affiche ses propres fenêtres'
     panel: 'affiche des panneaux à l’écran'

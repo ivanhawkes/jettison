@@ -28,6 +28,7 @@ mods:
     script_stopped: 'Its script {0} was stopped: {1}'
     goes_without: 'Its script {0} goes without {1}, which is off, was stopped or is not here.'
     panel_refused: 'Its panel {0} is left out: {1}'
+    rule_refused: 'A rule of its is left out. {0}: {1}'
   # By the kind of what it asks for: {0} lists the game's own names.
   asks:
     ui: 'shows windows of its own'

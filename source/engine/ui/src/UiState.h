@@ -7,6 +7,7 @@
 
 #include <entt/entt.hpp>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -25,6 +26,7 @@
 #include "KeyElement.h"
 #include "Reach.h"
 #include "RmlInterfaces.h"
+#include "Rules.h"
 #include "ValueModelState.h"
 
 namespace Rml
@@ -291,6 +293,8 @@ class UiState
 	AttributeTranslator attributes{system};
 	KeyNames keys{std::as_const(system).Strings()};
 	KeyInstancer keyInstancer{keys};
+	Rules rules{files, system};
+	std::function<void(const std::string &)> playSound;
 	Surface frame;
 
 	// UiSystem::kBehindMods's.

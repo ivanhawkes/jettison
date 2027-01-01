@@ -107,10 +107,6 @@ double GameSeconds()
 }
 
 
-// The field a list's row is known by, whatever its place: {{abilities.dash.wait.left}}.
-constexpr std::string_view kRowName = "id";
-
-
 // What a document reads of a type that is worked out (Ui::WorkedOut).
 class WorkedOutDefinition final : public Rml::VariableDefinition
 {

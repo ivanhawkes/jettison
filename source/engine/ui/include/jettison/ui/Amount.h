@@ -30,6 +30,9 @@ struct Wait
 	bool operator==(const Wait &) const = default;
 };
 
+// The text field that a list's row is known by, whatever its place: {{abilities.dash.wait.left}}.
+inline constexpr std::string_view kRowName = "id";
+
 // What a document reads of a type beside its fields: none but for the two above.
 struct WorkedOut
 {

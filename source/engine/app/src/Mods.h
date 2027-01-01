@@ -76,7 +76,8 @@ enum class ModWhy : std::uint8_t
 	LoadsNextStart,
 	GoesNextStart,
 
-	// A part of it, the rest of which is loaded: a script or a panel, named first.
+	// A part of it, the rest of which is loaded: a script, a panel or a rule of a document's, named
+	// first.
 	NeedsCommand,
 	NeedsComponent,
 	NeedsEvent,
@@ -85,9 +86,10 @@ enum class ModWhy : std::uint8_t
 	ScriptStopped,
 	GoesWithout,
 	PanelRefused,
+	RuleRefused,
 };
 
-inline constexpr std::array<std::string_view, 25> kModWhyKeys{
+inline constexpr std::array<std::string_view, 26> kModWhyKeys{
     "off",
     "missing",
     "unreadable",
@@ -112,8 +114,9 @@ inline constexpr std::array<std::string_view, 25> kModWhyKeys{
     "script_refused",
     "script_stopped",
     "goes_without",
-    "panel_refused"};
-static_assert(static_cast<std::size_t>(ModWhy::PanelRefused) + 1 == kModWhyKeys.size());
+    "panel_refused",
+    "rule_refused"};
+static_assert(static_cast<std::size_t>(ModWhy::RuleRefused) + 1 == kModWhyKeys.size());
 
 struct ModReason
 {

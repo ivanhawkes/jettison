@@ -73,6 +73,16 @@ struct PanelInfo
 	bool shown{false};
 };
 
+// A rule of a document's that is wrong and does nothing (docs/ui.md, "Rules in a document").
+struct RefusedRule
+{
+	// "ui/wings/wings.rml, line 14, data-rule-low"
+	std::string place;
+	std::string why;
+
+	bool operator==(const RefusedRule &) const = default;
+};
+
 namespace Detail
 {
 class UiState;
@@ -252,6 +262,13 @@ class UiSystem
 	// The same in the frame's pixels.
 	FrameBox PanelRoom() const;
 
+	// The rules of the mod's documents that are left out, as they were last read.
+	std::vector<RefusedRule> RefusedRules(ModHandle mod) const;
+
+	// What plays the sound of a rule as it turns on, by virtual path, once a frame for each sound: none
+	// is heard until it is set.
+	void SetSounds(std::function<void(const std::string &virtualPath)> play);
+
 	// As the last Update left it; nothing for a document that is no panel, or is closed.
 	std::optional<PanelInfo> Panel(DocumentHandle document) const;
 
@@ -385,8 +402,8 @@ class UiSystem
 	// read. Empty for an element the document does not have.
 	std::string ElementText(DocumentHandle document, std::string_view id) const;
 
-	// An element's attribute as the document holds it now, a [[key]] in it translated: empty for an
-	// element or an attribute the document does not have.
+	// An element's attribute as the document holds it now, a [[key]] in it translated, and its classes
+	// as they are now: empty for an element or an attribute the document does not have.
 	std::string ElementAttribute(
 	    DocumentHandle document, std::string_view id, std::string_view name) const;
 

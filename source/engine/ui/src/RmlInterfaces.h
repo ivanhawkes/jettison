@@ -113,6 +113,18 @@ class SystemInterface final : public Rml::SystemInterface
 
 	bool LogMessage(Rml::Log::Type type, const Rml::String &message) override;
 
+	// What RmlUi logs is put there from now on, and is neither logged nor a problem, until it is given
+	// what this returns: where it went before, null for the log.
+	std::vector<std::string> *KeepLog(std::vector<std::string> *pKept)
+	{
+		return std::exchange(m_pKept, pKept);
+	}
+
+	void CountProblem()
+	{
+		++m_problems;
+	}
+
 	// A text field's Ctrl+C and Ctrl+V: the clipboard the UI was given, or RmlUi's own with none.
 	void SetClipboardText(const Rml::String &text) override;
 
@@ -185,6 +197,7 @@ class SystemInterface final : public Rml::SystemInterface
 	double m_time{0.0};
 	std::optional<double> m_gameTime;
 	std::size_t m_problems{0};
+	std::vector<std::string> *m_pKept{nullptr};
 	StringTable m_strings;
 	Clipboard m_clipboard;
 	Reach *m_pReach{nullptr};

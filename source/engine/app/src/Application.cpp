@@ -2180,6 +2180,12 @@ void Application::InitUi()
 	    static_cast<int>(m_pRenderer->FrameHeight()), m_pResources.get());
 	LoadShellFonts(*m_pUi);
 	m_pUi->SetInput(m_input);
+	m_pUi->SetSounds(
+	    [this](const std::string &path)
+	    {
+		    if (m_pAudio)
+			    m_pAudio->PlayFlat(path, Audio::Bus::Ui);
+	    });
 
 	// The desktop's clipboard, as the dev tools' ImGui backend uses it; an offscreen run has no window
 	// and keeps the UI's own.

@@ -215,6 +215,25 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Panel mods: a rule that is wrong is told of its mod, whose panel is there without it")
+{
+	Core::Config settings;
+	Fixture fixture{settings};
+	fixture.scratch.Put(
+	    "other/ui/other.rml", "<rml><head/>\n<body data-model=\"game\">\n"
+	                          "<p data-rule-fast=\"sped.share > 0.9\">x</p></body></rml>");
+	fixture.scratch.Put("other/ui/panels/a.yaml", "version: 1\ndocument: ui/other.rml\n");
+	fixture.screens->ReadPanels();
+	CHECK(fixture.ui->ShownDocuments() == Names{kGauge, "@other/ui/other.rml"});
+	CHECK(
+	    fixture.screens->RefusedRules("mod:other") ==
+	    std::vector<Ui::RefusedRule>{
+	        {"ui/other.rml, line 3, data-rule-fast", "there is no 'sped' here; there is speed"}});
+	CHECK(fixture.screens->RefusedRules("mod:gauge").empty());
+	CHECK(fixture.screens->RefusedRules("mod:none").empty());
+}
+
+
 TEST_CASE("Panel mods: one for a place the game gives waits for it, and is one mod's at a time")
 {
 	Core::Config settings;

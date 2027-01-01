@@ -458,6 +458,11 @@ size_t FileInterface::Length(Rml::FileHandle file)
 
 bool SystemInterface::LogMessage(Rml::Log::Type type, const Rml::String &message)
 {
+	if (m_pKept != nullptr)
+	{
+		m_pKept->push_back(message);
+		return true;
+	}
 	Core::Severity severity = Core::Severity::Info;
 	switch (type)
 	{

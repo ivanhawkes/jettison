@@ -86,6 +86,7 @@ Loaded LoadHidden(Detail::UiState &state, Rml::Context &context, const std::stri
 	const Profile::ScopedEvent event{"documents", path};
 	const Detail::Acting acting{state, state.SurfaceOf(&context)};
 	state.fileInterface.TakeMissing();
+	state.rules.Forget(path);
 	Loaded loaded;
 	loaded.pDocument = context.LoadDocument(path);
 	loaded.missing = state.fileInterface.TakeMissing();
@@ -361,6 +362,7 @@ UiSystem::UiSystem(
 	// Rml::Shutdown unregisters it, before the state that holds it goes.
 	Rml::RegisterPlugin(&m_pState->attributes);
 	Rml::Factory::RegisterElementInstancer("key", &m_pState->keyInstancer);
+	Rml::Factory::RegisterDataViewInstancer(&m_pState->rules, "rule");
 	m_pState->frame.pContext = Rml::CreateContext("main", {width, height});
 	m_pState->behind.pContext = Rml::CreateContext("behind", {width, height}, &m_pState->behind.render);
 	if (!m_pState->frame.pContext || !m_pState->behind.pContext)
@@ -1045,6 +1047,7 @@ void UiSystem::Update(double presentationSeconds)
 {
 	m_pState->system.SetTime(presentationSeconds);
 	m_pState->MoveWaits();
+	m_pState->rules.Revisit([this](Rml::ElementDocument &document) { m_pState->MarkDirty(document); });
 
 	// From the back to the front, into the one overlay.
 	m_pState->frame.overlay.Clear();
@@ -1085,6 +1088,21 @@ void UiSystem::Update(double presentationSeconds)
 		CloseOverfull(*m_pState, *pMod);
 	m_pState->CheckKeyboard();
 	m_pState->ReturnScreens();
+	for (const std::string &sound : m_pState->rules.Finish())
+		if (m_pState->playSound)
+			m_pState->playSound(sound);
+}
+
+
+std::vector<RefusedRule> UiSystem::RefusedRules(ModHandle mod) const
+{
+	return m_pState->rules.Refused(&m_pState->Get(mod).reach);
+}
+
+
+void UiSystem::SetSounds(std::function<void(const std::string &virtualPath)> play)
+{
+	m_pState->playSound = std::move(play);
 }
 
 
@@ -1107,6 +1125,8 @@ std::string UiSystem::ElementAttribute(
 {
 	Rml::ElementDocument *pDocument = m_pState->Find(document);
 	Rml::Element *pElement = pDocument ? pDocument->GetElementById(std::string{id}) : nullptr;
+	if (pElement && name == "class")
+		return pElement->GetClassNames();
 	return pElement ? pElement->GetAttribute<Rml::String>(std::string{name}, {}) : std::string{};
 }
 
