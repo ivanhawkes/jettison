@@ -65,6 +65,7 @@ mods:
       failed: 'Not loaded'
     on: 'On'
     off: 'Off'
+    order: 'Order'
     earlier: 'Earlier'
     later: 'Later'
     put_right: 'Turn on what it needs'

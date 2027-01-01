@@ -72,7 +72,7 @@ Not tried: a real gamepad, whose bindings a suite holds. `Application`'s own par
 
 ## Left to others
 
-- **The player allowing a mod the keyboard for windows that open by themselves** is [J230](../../02-in-progress/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md)'s: `ModScreens::TakesKeyboard` is the one place that asks, and answers no.
+- **The player allowing a mod the keyboard for windows that open by themselves** is [J230](../content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md)'s: `ModScreens::TakesKeyboard` is the one place that asks, and answers no.
 - **Manifest, at its next pin:** its checked-in `source/game/host/tests/scripts/jettison_script.rs` wants writing again, as four events join every game's bindings. The shell has new actions on F7 and F8, and on a gamepad's Back and Start, with the contexts
   `windows` and `arranging`; its cockpit has Back already, and its `PadKeys` does for its own panels what `windows` does for mods'. It publishes nothing and gives no place until it says so (`Game::Publish`, `Shell::GiveModsPlace`).
 

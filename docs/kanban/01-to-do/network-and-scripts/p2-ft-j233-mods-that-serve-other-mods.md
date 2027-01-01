@@ -12,7 +12,7 @@ params:
         - p2-ft-j230-the-players-mods-on-a-screen
 ---
 
-One mod offers functions, values and events of its own, and others use them. The user's (2027-01-01): "one mod might provide library functionality that it can export and make available for other mods to consume". It comes after [the mods' screen](../../02-in-progress/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md).
+One mod offers functions, values and events of its own, and others use them. The user's (2027-01-01): "one mod might provide library functionality that it can export and make available for other mods to consume". It comes after [the mods' screen](../../03-done/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md).
 
 <!--more-->
 
@@ -30,7 +30,7 @@ A mod may [require](../../../files-and-mods.md) another, which then is mounted b
 - **Versions:** what is offered has a whole number, and a user names the one that it was written for. A library may offer two at once while others catch up. `requires` learns the oldest release that will do.
 - **One that answers may take another's place:** a user may name the offer and not the mod, so that two libraries can serve the same thing and the player picks.
 
-**Whose power it is.** A library acts by its own grants and never by its caller's, and is told which mod calls. So it could lend its own: a library that may send `Bid` and offers a function for it lets every mod that calls it bid. The [mods' screen](../../02-in-progress/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md) therefore says what a mod can do by what it
+**Whose power it is.** A library acts by its own grants and never by its caller's, and is told which mod calls. So it could lend its own: a library that may send `Bid` and offers a function for it lets every mod that calls it bid. The [mods' screen](../../03-done/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md) therefore says what a mod can do by what it
 leans on, and what the player has allowed a mod holds for what it has others do.
 
 **Whose time it is.** The caller's: its budget is spent, so a library is not stopped for what others ask of it. Calls go so many deep, and one that comes round to a script already at work is refused. A library that traps gives its caller an error, and is stopped by its own count as now.

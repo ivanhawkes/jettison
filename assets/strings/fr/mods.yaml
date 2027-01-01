@@ -63,6 +63,7 @@ mods:
       failed: 'Non chargé'
     on: 'Oui'
     off: 'Non'
+    order: 'Ordre'
     earlier: 'Avant'
     later: 'Après'
     put_right: 'Activer ce qu’il lui faut'

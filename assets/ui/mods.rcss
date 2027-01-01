@@ -40,4 +40,5 @@
 .may .of { flex: 1; }
 .when { margin-top: 14dp; }
 #detail .line, #question .line { margin: 12dp 0 0 -4dp; }
+#detail #order { margin: 0 6dp 0 4dp; }
 #help { margin-top: 12dp; font-size: 13dp; line-height: 22dp; flex-shrink: 0; }

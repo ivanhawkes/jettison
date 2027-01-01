@@ -63,6 +63,7 @@ mods:
       failed: 'Nicht geladen'
     on: 'An'
     off: 'Aus'
+    order: 'Reihenfolge'
     earlier: 'Früher'
     later: 'Später'
     put_right: 'Einschalten, was sie braucht'

@@ -77,6 +77,7 @@
 				<p class="muted when"><span data-if="screen.detail.live">[[mods.screen.at_once]]</span><span
 					data-if="!screen.detail.live">[[mods.screen.at_start]]</span></p>
 				<div class="line">
+					<h3 id="order" class="muted">[[mods.screen.order]]</h3>
 					<button id="earlier" data-event-click="move(-1)">[[mods.screen.earlier]]</button>
 					<button id="later" data-event-click="move(1)">[[mods.screen.later]]</button>
 				</div>

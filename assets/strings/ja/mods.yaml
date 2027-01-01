@@ -63,6 +63,7 @@ mods:
       failed: '読み込めません'
     on: 'オン'
     off: 'オフ'
+    order: '順序'
     earlier: '前へ'
     later: '後へ'
     put_right: '必要なMODをオンにする'
