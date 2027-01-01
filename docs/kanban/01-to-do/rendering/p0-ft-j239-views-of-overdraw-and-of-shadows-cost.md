@@ -8,14 +8,14 @@ params:
     due: null
     dependencies: null
     references:
-        - p1-ft-j238-views-that-show-what-things-cost
+        - p0-ft-j238-views-that-show-what-things-cost
 ---
 
 Two views of work that is done more than once for a picture.
 
 <!--more-->
 
-The user's, from what was suggested with [J238](p1-ft-j238-views-that-show-what-things-cost.md) (2027-01-01), whose [rules for all such views](p1-ft-j238-views-that-show-what-things-cost.md#for-all-of-them) hold here.
+The user's, from what was suggested with [J238](p0-ft-j238-views-that-show-what-things-cost.md) (2027-01-01), whose [rules for all such views](p0-ft-j238-views-that-show-what-things-cost.md#for-all-of-them) hold here.
 
 - **Overdraw** (`view overdraw`): how many times each pixel is shaded. Leaves, smoke, glass and fire are dear by this and by little else, so cut-outs, blended surfaces and particles are told apart.
 - **Shadows' cost** (`view shadow-cost`): which things are drawn again into the sun's maps this frame, and why (they moved, or the light did); and how many lamps' rays each place takes, which `shadow-rays` has in part.

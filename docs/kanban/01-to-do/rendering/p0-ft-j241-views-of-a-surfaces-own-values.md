@@ -8,14 +8,14 @@ params:
     due: null
     dependencies: null
     references:
-        - p1-ft-j238-views-that-show-what-things-cost
+        - p0-ft-j238-views-that-show-what-things-cost
 ---
 
 A surface as its material has it, with no light on it, and what in it cannot be real.
 
 <!--more-->
 
-The user's, from what was suggested with [J238](p1-ft-j238-views-that-show-what-things-cost.md) (2027-01-01), whose [rules for all such views](p1-ft-j238-views-that-show-what-things-cost.md#for-all-of-them) hold here.
+The user's, from what was suggested with [J238](p0-ft-j238-views-that-show-what-things-cost.md) (2027-01-01), whose [rules for all such views](p0-ft-j238-views-that-show-what-things-cost.md#for-all-of-them) hold here.
 
 - **What a material says** (`view albedo`, `view roughness`, `view metal`), unlit, as the lit programs have it after layers, decals and wetness.
 - **What no real surface has** is marked there: a colour blacker than coal or whiter than snow, or half a metal where no edge or dirt explains it. It is shown and not refused: what an artist means is theirs.
