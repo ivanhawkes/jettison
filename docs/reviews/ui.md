@@ -1,97 +1,118 @@
 # Review: ui
 
-Reviewed at `f6642c96`, 2026-12-20, by Sol 6.2 at high effort.
+Reviewed at `68f6fee3`, 2027-01-01, by Astra 6.3 at medium effort.
 
-The overlay and the independent screen contexts hold up in the headless suite. The first fix is to
-keep each mouse press with the UI or the scene that received it, so dismissing a panel cannot also
-pick an object behind it.
+The headless suite passes and all four earlier fixes are in place. The first change I would make is
+to pair mouse presses and releases per button. A missed release can turn a later drag from the scene
+into a click on a mod's button.
 
 ## Findings
 
-### 6. [bug] [medium] A click that closes a panel can also pick the scene
+### 10. [bug] [medium] Releasing a second mouse button can leave a mod button armed
 
-**Fixed 2026-12-20.**
+**Fixed 2027-01-01**, in J230: each release goes where its own press did.
 
-- **Where:** `source/engine/ui/src/UiSystem.cpp:502` (`WantsMouse`),
-  `source/engine/app/src/Application.cpp:1570` and `:1955` (`FeedGameUi`, `PollInput`), and
-  `source/engine/app/src/GlfwInput.cpp:442` (`Feed`).
-- **Now:** RmlUi gets each press at its recorded position. The shell later uses the pointer's final
-  hover to decide whether the same press can pick the scene. The saves screen's Load handler hides
-  its panel on success (`Application.cpp:1452`), so the press can reach the scene even if the mouse
-  stays still. A wheel event over a panel followed by a move off it can also zoom the camera.
-  This breaks the input priority in `docs/ui.md:68`.
-- **Better:** Decide who owns each press or wheel event at its recorded position. Keep a button
-  with that owner through release, feed only scene-owned presses and wheel deltas to the game's
-  actions, and use the scene press's position for the pick. Use final hover for highlighting.
-- **Checked:** The `mouse` case in `build/reviews/modules/ui/sol-probe.cpp` dispatched a stationary
-  click through RmlUi. The handler ran once, hid the panel and left `WantsMouse()` false in the same
-  poll. Traced the separate press latch and the scene's pick at `Application.cpp:764` and `:1992`.
-- **Effort:** Medium. The shell's input feed and a windowless test of both directions across a panel.
+- **Where:** `source/engine/ui/src/UiInput.cpp:151-165` and `:179-201` (`MouseMove`, `MouseButton`).
+- **Now:** All buttons share one pressed surface. Hold left on a mod button, tap right there and
+  release left over the scene. The right release clears capture, so the frame gets the left release.
+  RmlUi still has the mod button active. Press left in the scene and release over that button and
+  its action fires, even though the player started this press outside the window.
+- **Better:** Record the receiving surface for each down, including the frame for a press over the
+  scene. Send each up to its own receiver. Keep primary drag capture until the primary release.
+  Test the sequence above and a normal click afterwards.
+- **Checked:** The headless probe counted zero clicks after the first release and one after the
+  scene drag. It sent a move before each edge as in `source/engine/app/src/GlfwInput.cpp:237-282`.
+  RmlUi's `Source/Core/Context.cpp:636-650` and `:725-751` pair activation with the primary button.
+- **Effort:** Small, in UI input state and the mod input tests.
 
-### 7. [resilience] [medium] Hot reload replaces good documents when a linked stylesheet fails
+### 11. [bug] [medium] A language change can send typing to a window still waiting for the player
 
-**Fixed 2026-12-20.**
+**Fixed 2027-01-01**, in J230: the window the player gave the keyboard to keeps it, and a closing one gives it back to the game.
 
-- **Where:** `source/engine/ui/src/UiSystem.cpp:62`, `:84` and `:425` (`LoadHidden`, `ReadAgain`,
-  `ReloadChanged`). The shared stylesheet is used by the saves screen at `assets/ui/saves.rml:4`
-  and by Manifest's market at `../manifest/mods/manifest/ui/manifest/market.rml:4`.
-- **Now:** RmlUi logs a missing linked stylesheet and still returns a document. The reload treats
-  the pointer as success, closes the working document and publishes the unstyled replacement.
-  The same acceptance check is used for a language change. The previous screen is meant to stay
-  when a replacement fails to load (`docs/ui.md:421`).
-- **Better:** Track linked stylesheet and template load failures while staging a replacement.
-  Discard that staged document and keep the live one when a required dependency fails. Share
-  the check with language switching and retry once the dependency changes again. Keep ordinary
-  rendering warnings separate from load failures.
-- **Checked:** The `reload` probe renamed a linked stylesheet out of the way. `ReloadChanged()`
-  returned 1 and the panel's draw count fell from one to zero. Restoring the file brought the
-  draw back. RmlUi logs the failed stylesheet in its pinned `Source/Core/ElementDocument.cpp:211`.
-- **Effort:** Medium. Staged loading, failure reporting and a test that removes a shared stylesheet.
+- **Where:** `source/engine/ui/src/UiSystem.cpp:110-122` (`Replace`), `:526-532` (`SetLanguage`),
+  `:741` (`OpenOn`) and `:816-821` (`ReloadChanged`), and `source/engine/ui/src/UiInput.cpp:116-146`
+  (`GiveKeyboard`, `CheckKeyboard`).
+- **Now:** Opening a waiting window suppresses focus as J224 requires (`docs/decisions.md:624-627`).
+  Replacement shows every visible document with automatic focus. Two windows of one mod share a
+  context, so the last replacement can take typing from the player's window. Closing the player's
+  window also leaves the mod holding the keyboard if a waiting sibling remains visible.
+- **Better:** Remember which document the player gave the keyboard to. Preserve stacking order across
+  replacement, show waiting documents without focus and restore focus to the chosen document.
+  Return the keyboard to the game when only waiting windows remain. Cover both reload paths and close.
+- **Checked:** Opened A with the keyboard and B without it, each with an autofocus field. A took
+  two characters. After `SetLanguage("en")`, B was frontmost and took the next character. In a
+  separate run closing A left `ModHasKeyboard()` true and `WantsKeyboard()` false.
+- **Effort:** Medium, across document lifetime, focus routing and mod window tests.
 
-### 8. [bug] [medium] Image layout and pixels can come from different revisions
+### 12. [bug] [medium] Arranging a panel can erase its layout or freeze its automatic height
 
-**Fixed 2026-12-20.**
+**Fixed 2027-01-01**, in J230: the author's own properties are put back, and an automatic size is capped, not fixed.
 
-- **Where:** `source/engine/ui/src/RmlInterfaces.cpp:507` and `:549` (`LoadTexture`, `TakeArrived`)
-  and `source/engine/resource/src/ResourceManager.cpp:204` (`ReadFile`).
-- **Now:** The main thread reads the whole file to find the size, then the worker opens the path
-  again to decode it. An art edit between the reads can give a sprite the old atlas dimensions
-  and the new texels. RmlUi keeps those UVs for the life of the cached texture. The first read
-  also puts the full file's I/O on the frame thread, although layout only needs the dimensions.
-- **Better:** Tie the size and decode to one asset revision. Where a prefix suffices, use the
-  VFS range read tied to that file's identity and have the worker honour the same identity.
-  Where a whole read is needed, share its bytes with the decoder. Cover a replacement during
-  decode and update the constructor's image-layout description in `UiSystem.h:68`.
-- **Checked:** The `image` probe held the worker while the main thread read about 3 MiB for a
-  1024-pixel-wide atlas, then replaced it with a 2048-pixel-wide one. The overlay drew the new
-  texture and sampled the tile up to U = 0.5, where the new width calls for U = 0.25.
-- **Effort:** Medium. Image loading, resource ownership and the atlas test.
+- **Where:** `source/engine/ui/src/Panels.cpp:35-55` (`SetSides`, `SetFree`), `:120-161` (`HoldPanels`)
+  and `:195-196` (`PlacePanel`), and `source/engine/app/src/HudPanels.cpp:186-194` (`Add`).
+- **Now:** The first measurement removes inline layout properties, including ones the author set.
+  The shell calls `PlacePanel` even for a default placement. Later, if either axis overflows,
+  the clamp writes both dimensions as fixed sizes. When rows disappear the panel can still cover
+  the whole height of the room because the room and scale have stayed the same.
+- **Better:** Keep the document's original inline properties and restore just the ones placement
+  overrode when measuring again. For automatic axes cap the size with a maximum, respecting any
+  tighter authored limit. Keep explicit player sizing separate.
+- **Checked:** A headless panel at (120, 50) measuring 90 by 60 became zero-sized at the origin
+  after `PlacePanel(h, {})`. With automatic height, two, nine and then two 100 px rows gave heights
+  of 200, 480 and 480 px. `source/engine/ui/tests/PanelTests.cpp:143` covers growth only.
+- **Effort:** Medium, in panel state, layout and panel tests.
 
-### 9. [bug] [medium] A bound vector of booleans reads a temporary proxy as a bool
+### 13. [bug] [medium] Clearing a script's model leaves old list names charged to the next instance
 
-**Fixed 2026-12-20.**
+**Fixed 2027-01-01**, in J230: after `Clear` every name is free for anything.
 
-- **Where:** `source/engine/ui/src/DataModel.cpp:114`, `:135` and `:208` (`Resolve`, `Get`,
-  `Child`), and the supported types in `source/engine/ui/include/jettison/ui/DataModel.h:21`.
-- **Now:** Binding `std::vector<bool>` succeeds. Its indexing operation gives EnTT a proxy,
-  which the local `meta_any` owns. `Child` hands RmlUi that temporary's address under the bool
-  definition. The subsequent read has neither a live object nor a bool at that address.
-- **Better:** Refuse packed bool sequences when binding, with the field path in the error.
-  If a screen needs them, read via the owning vector and index, which can produce a bool value
-  on demand. The archive already accounts for this proxy in
-  `source/engine/serialise/src/BinaryArchive.cpp:551`.
-- **Checked:** The `binding` probe rendered `false, true, false, true` as `1 1 1 1`. EnTT
-  reported a non-bool type for the indexed element. A search for `vector<bool>` in both source
-  trees found no vector of this type bound to a data model.
-- **Effort:** Small. Binding validation, the supported-type contract and a regression test.
+- **Where:** `source/engine/ui/src/ValueModel.cpp:269-280`, `:391-409` and `:420-437` (value lookup,
+  `SetRows` and `Clear`), and `source/engine/app/src/ModScreens.cpp:387-399` (`Forget`).
+- **Now:** The shell closes the old instance's documents and clears its model. Clearing empties the
+  rows but keeps the list map. Its size still counts against the limit and its keys still exclude
+  scalar values. Which names the new instance can use depends on the previous instance, contrary
+  to `source/engine/ui/include/jettison/ui/ValueModel.h:95-96`.
+- **Better:** Separate active names and their types from the storage RmlUi references. Count only
+  active lists. Use a stable binding per name that can represent an unset value, a scalar or a list
+  so clearing a live model also leaves existing RmlUi references valid.
+- **Checked:** With a one-name limit, set one row in `rows` and cleared. Setting a row in `other`
+  then failed at the limit and setting text in `rows` failed because it was still a list.
+- **Effort:** Medium, in value definitions, accounting and tests for reuse with and without live views.
+
+### 14. [resilience] [medium] Rejected RmlUi bindings appear to succeed
+
+- **Where:** `source/engine/ui/src/ValueModel.cpp:192-209` (`CheckWord`), `:229-235`, `:278` and
+  `:406` (initial and later bindings), `source/engine/ui/src/Published.cpp:26` and `:75` (published
+  values), and `source/engine/ui/src/DataModel.cpp:341-345` (`BindEvent`).
+- **Now:** The reserved word check is case-sensitive. RmlUi folds case, so a label called `Size`
+  passes validation but cannot bind. The model accepts updates to a missing variable. Event binding
+  also ignores refusal and records the name as taken, leaving a handler that can never run.
+- **Better:** Fold ASCII case for the reserved word check. Check each binding result as `BindValue`
+  does at `DataModel.cpp:328`. Report the model and key before recording success and unwind partial
+  attachments. Test refusals for script values, published values and event handlers.
+- **Checked:** `SetText("Size", 0, "large")` and `BindEvent("size", ...)` both returned normally
+  while RmlUi logged refusals. Read the pinned RmlUi `Source/Core/DataModel.cpp:51-72` and `:158-180`.
+- **Effort:** Medium, across the three binding paths and their tests.
+
+### 15. [dry] [medium] Mod stylesheets repeat the VFS rules for finding patch layers
+
+- **Where:** `source/engine/ui/src/Reach.cpp:84-101` (`ReadStylesheet`) and
+  `source/engine/vfs/src/FileSystem.cpp:565-600` (`ReadPatched`). Game stylesheets already use
+  the latter in `source/engine/ui/src/RmlInterfaces.cpp:86-95`.
+- **Now:** Both walk mounts in priority order, take a patch before the whole file, stop at the
+  first whole file and reverse the layers. They already differ when only patches exist. VFS names
+  the orphan patch in an error and the mod reader reports an absent file.
+- **Better:** Give VFS one layer collector taking an ordered range of mount indices. Pass the mod's
+  permitted mounts from `Reach` and the full order from `ReadPatched`. Keep joining CSS in UI and
+  preserve the mod loader's failure handling. Test a base file outside the permitted mounts.
+- **Checked:** Traced both loops and searched both trees for `PatchPath` and `ReadPatched`.
+  `Reach.cpp:30-40` puts the mod first, so an unrestricted VFS lookup would change what it can see.
+- **Effort:** Medium, in VFS, the mod reader and both suites.
 
 ## Looked at and sound
 
-- The `clang-debug` build and `ui` suite passed through `scripts/heavy.sh` with CTest at `-j 24`
-  (0.33 seconds). The probes used the debug libraries without a window.
-- Clipboard callbacks, shared-atlas UVs, language rollback, per-language plural fallback and
-  top-level-only image decode are in place. The suite covers the clipboard and shared atlas,
-  and retries a language change after restoring a document with no head.
-- The screen tests cover slot reuse, independent models, idle and animated screens, and the same
-  decorator and shadow on two screens and the frame. Manifest's cabin binds a screen model to
-  presentation-owned readings. The ground sample and Manifest bind their UI actions as model events.
+The Clang debug build and the UI suite passed through `scripts/heavy.sh` (98 cases, 3,533 assertions).
+The shell keeps a dismissing click out of scene picking. Failed stylesheet reloads retain the old
+document, image dimensions and pixels share a revision, and binding a boolean vector is refused.
+Traced independent screen reuse through Manifest's cabin screens and read-only publication through
+the ground sample. The extra probes ran headlessly under `build/reviews/modules/ui/`.

@@ -1,110 +1,89 @@
 # Review: dock
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `68f6fee3`, 2027-01-01, by Astra 6.3 at medium effort.
 
-The five earlier fixes are present, and the suite covers replay and moving platforms well.
-The priority is to check physical clearance before serving the next vehicle. A shuttle can give
-up its berth on the first step of an ordinary powered departure.
+The five previous fixes hold, and the suite covers allocation, approaches and replay well.
+The priority is to give the lift control of the thrusters until the pilot takes over.
+Repeated neutral input can leave a ship sitting on a berth the docks have just freed.
 
 ## Findings
 
-### 6. [bug] [high] A powered departure can free the berth while the hull is still on it
+### 11. [bug] [medium] Neutral pilot input can cancel the lift on every step
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/dock/src/Docks.cpp:185-192,726-736,1151-1156,1185-1186` (`Attach`,
+  `Step`, `Unclamp` and `Lift`) and `source/engine/physics/src/PhysicsWorld.cpp:1562-1576,1594-1617`
+  (`SetFlightControls`, flight and physics).
+- **Now:** A pilot release writes the first lift demand immediately and subsequent ones after physics.
+  The next step applies commands before flight. A client sending neutral controls each step therefore
+  cancels every demand. After 30 s the docks report a stall and can give the occupied berth to another
+  ship. Even intermittent input changes how long the automatic lift takes.
+- **Better:** Set the lift demand after steering and before flight, once per step for a pilot lift
+  with no replacement destination. Keep the clearance check, stall and release after physics.
+  Test with neutral commands every step and require the same lift as with no input. Keep the existing
+  destination takeover cases at `source/engine/dock/tests/PadTests.cpp:742-798`.
+- **Checked:** In `build/reviews/modules/dock/check.cpp`, case -1 stalled after 1,801 steps with the
+  centre still 1 m above the deck. Case 0 cleared it in 160 steps. Traced command order in
+  `source/engine/sim/src/SimWorld.cpp:283-294`. Manifest passes controls through at
+  `../manifest/source/game/travel/src/Travel.cpp:2447`. Its client rate limits changes to 20 Hz
+  (`../manifest/source/apps/client/include/manifest/client/ClientModel.h:973-974`). The full stall
+  was reproduced in the engine at 60 Hz.
+- **Effort:** medium, in dock system ordering, quiet steps and lift tests.
 
-- **Where:** `source/engine/dock/src/Docks.cpp:713,1011,1039,1280-1291` (`Step`, `FlyUp`, `AboveHeight`)
-  and `source/engine/ai/src/Steering.cpp:763-768` (arrival).
-- **Now:** The docks give up the berth on arrival within 20 m of the exit. On a small deck with
-  close steering clearance, that sphere includes the parked position. Steering reports arrival
-  before the first movement and the docks stop steering and free the berth after a few millimetres.
-  This breaks the clearance rule in `docs/docks.md:306-311`.
-- **Better:** Bound the arrival radius by the distance from the exit to the platform's bounding
-  sphere, allowing for the hull. Check the actual position after physics before giving up the berth.
-  Apply this to covered exits too. Keep the separate stall rule. Queue a second shuttle and check
-  that it gets the berth only after the first clears the sphere.
-- **Checked:** `build/reviews/modules/dock/check20.cpp`, mode `tiny`, used the fixture shuttle on an
-  8 × 2 × 10 m deck with a skiff berth and zero steering clearance. After one step the centre was
-  0.904167 m above the deck, up from 0.9 m. One `BerthReleased` fired and the destination was gone.
-- **Effort:** small, in departure steering, the leaving stage and approach tests.
+### 12. [bug] [medium] A pilot lift drifts sideways as the berth normal turns
 
-### 7. [bug] [medium] Parking accepts vehicles that cannot stay docked or lift off
+- **Where:** `source/engine/dock/src/Docks.cpp:1178-1186,1191-1201` (`Lift` and `BerthVelocity`)
+  and `source/engine/physics/src/Flight.cpp:59-91` (`ChangeOf`).
+- **Now:** Lift expresses the moving point's velocity and the climb in berth axes. Flight reads
+  both in vehicle axes. The two agree at release, then assist damps the ship's spin while the
+  berth keeps turning. On a side berth this sends the ship away from the line above the pad.
+- **Better:** Add the climb along the current berth normal to the rail velocity in frame axes.
+  Subtract the flight reference velocity and rotate the result into the ship's current axes before
+  scaling by maximum speed. Test a radial berth as well as one facing along the spin axis.
+- **Checked:** Case -2 of `check.cpp` put the 20 m ship on the +X face of a deck on the fixture's
+  wheel, 200 m from its axis. At handover it was 1.63 m along the berth from the centre line.
+  `source/engine/dock/tests/ApproachTests.cpp:962-980` allows under 1 m across but uses a +Y
+  normal on a wheel turning about +Y.
+- **Effort:** small, in the lift calculation and turning platform test.
 
-**Fixed 2026-12-20.**
+### 13. [tests] [medium] Three departure tests count a stall as success
 
-- **Where:** `source/engine/dock/src/Docks.cpp:341-362,392-400,601-606,1130-1150` (`Park`, `Request`,
-  `Step`, `Lift`) and `source/engine/dock/include/jettison/dock/Docks.h:471-474` (parking contract).
-- **Now:** Parking checks the frame but skips the local frame and flight components. The next step
-  undoes a successful park in a different local frame. A ship without handling stays parked until
-  a pilot releases it, when the lift reads a missing component and aborts the debug build.
-- **Better:** Share the dynamic body, transform, handling, controls and frame checks with requests
-  before changing either entity. Keep allowing the clamp to supply velocity. Throw the documented
-  exception on failure and test that the berth stays free and any previous `LetGo` survives.
-- **Checked:** In `local` I removed only the skiff's local frame before parking. It lost its berth
-  on step one. In `handling` I removed only handling. Parking and stepping succeeded, then
-  `ReleaseBerth` with `fly=false` hit EnTT's missing-component assertion at `sparse_set.hpp:721`.
-  Manifest supplies both in `../manifest/source/game/travel/src/Travel.cpp:2279-2289` (`Fleet::Embody`).
-- **Effort:** small, in parking, request validation and pad tests.
+- **Where:** `source/engine/dock/tests/ApproachTests.cpp:323-327,539-551,730-741` (loaded ship,
+  low roof and light poles) and `source/engine/dock/src/Docks.cpp:718-724,893-922` (stall and `GiveUp`).
+- **Now:** Each test waits longer than the 30 s stall limit, then checks that the ship has lost
+  `Docking` and has made no unexpected contact. A ship that never starts moving can pass both checks.
+  The game treats that outcome as a failed departure.
+- **Better:** Check for one `BerthReleased` for this ship and no `DepartureStalled` or `LetGo`. For
+  powered exits check hull clearance too. For the pilot lift check height under the roof. Count
+  events from the release command onwards so previous ships in the pole test cannot satisfy it.
+- **Checked:** Traced both paths through `GiveUp`. The small deck case at
+  `source/engine/dock/tests/ApproachTests.cpp:466-475` distinguishes them. Manifest checks `LetGo` in
+  `../manifest/source/game/travel/src/Travel.cpp:1676-1686` and in its pole test at
+  `../manifest/source/game/travel/tests/TravelTests.cpp:1363-1366`.
+- **Effort:** small, confined to the approach suite.
 
-### 8. [bug] [medium] A pilot's destination can be mistaken for a dock order or erased during lift
+### 14. [dry] [medium] The helm and the docks measure clamp speed a step apart
 
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/dock/src/Docks.cpp:108-114,705-714,886-889,1131` (`DocksDestination`,
-  `Step`, `GiveUp`, `Lift`) and `source/engine/ai/src/Steering.cpp:416-428` (`SetDestination`).
-- **Now:** On powered departure any point relative to the berth counts as the docks' own exit.
-  A pilot asking to hover just over the berth loses the destination and frees the berth. Using
-  the platform as reference works, as the earlier fix intended. During a thruster lift even that
-  platform-relative destination is unconditionally removed, contrary to `docs/docks.md:157-160`.
-- **Better:** Mark destinations installed by the docks, preserving ownership through saves and
-  clearing it on `SetDestination`. Handle a replacement before either departure mode writes controls.
-  Leave it in place and use `Cleared` for the handover. Test both references and both release modes.
-- **Checked:** In `same` and `other` I asked for the same point 3 m above Highport berth 1, relative
-  to the berth and platform respectively. Only the first freed the berth at 0.904167 m. In `lift`
-  the platform-relative destination disappeared in one step. All three used public commands.
-- **Effort:** medium, across dock, AI, saved steering state and handover tests.
-
-### 9. [speed] [medium] The step ranks the whole queue even when nobody can take a berth
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/dock/src/Docks.cpp:720-727,806-840` (`Step`, `Serve`, `Ranked`) and
-  `../manifest/source/game/travel/src/Travel.cpp:137-155` (`Rank`).
-- **Now:** Every active step copies and ranks every waiting vehicle before looking for a free berth.
-  For each honoured booking Manifest scans the queue again. A long wait can therefore cost quadratic
-  work every step while unrelated traffic keeps physics active.
-- **Better:** Before serving from the step, check whether any waiter can use a free berth, as
-  `QuietFrom` does at `Docks.cpp:757-761`. Share that check and skip ranking when none can.
-  Keep ranking for a new request's reported place and recompute it when a grant is possible.
-- **Checked:** In `rank`, 20 skiffs asked for Highport's two dry docks. After the grants I reset a
-  counting rank callback. The 18 waiters caused 1,080 calls in 60 steps with neither berth free.
-  This counts calls. I did not time Manifest.
-- **Effort:** small, in queue service and the ranked queue test.
-
-### 10. [dry] [medium] Two collision fixtures duplicate the shared scratch directory and file writer
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/dock/tests/DefinitionTests.cpp:288-315,353` (collision files),
-  `source/engine/dock/tests/ClampTests.cpp:53-66,81-84` (`Pods`) and
-  `source/test/support/src/Scratch.cpp:16-61` (`Test::Scratch`).
-- **Now:** Both fixtures build process-specific paths, manage directories and write unchecked streams.
-  A write failure surfaces later as a loading error. The definition test can miss cleanup on an
-  early exit, and the clamp fixture calls throwing filesystem cleanup in its destructor.
-- **Better:** Use a local `Test::Scratch` in each setup, write YAML and collision bytes with `Put`
-  and mount `Directory()`. The clamp fixture finishes reading in its constructor, so its directory
-  member and destructor can go.
-- **Checked:** Read both fixtures and the shared text and byte overloads. They create parents,
-  check the flush and name the file on failure. Dock already links test support at
-  `source/engine/dock/CMakeLists.txt:23`.
-- **Effort:** small, confined to the two suites.
+- **Where:** `source/engine/dock/src/Docks.cpp:576,679,1079-1098,1191-1201` (`Step`, `InClampReach`
+  and `BerthVelocity`) and `../manifest/source/apps/client/src/HelmReadout.cpp:259-283` (`ReadHelm`).
+- **Now:** Both calculate the resting offset, attitude and relative velocity. Dock asks for rail
+  motion from the end of the step. The helm reads the completed world and adds another step.
+  On a turning deck the HUD can show a failed speed check for a velocity the clamp accepts.
+- **Better:** Give dock one query for the clamp measurements at an explicit simulation time.
+  Pass the step end from dock and the current clock time from the completed world in Manifest.
+  Keep the cheap distance rejection before sampling rail motion in the step. Test agreement on
+  either side of the speed limit with the wheel turning.
+- **Checked:** `source/engine/sim/src/SimWorld.cpp:292-301` advances the clock after the systems.
+  `source/engine/physics/src/PhysicsWorld.cpp:2044-2055` differences two successive rail positions.
+  At Highport berth 1 on the wheel, `check.cpp` measured 0.499 and 0.501292 m/s for the same
+  velocity against those two intervals. The limit is 0.5 m/s. This used engine rail calls only.
+- **Effort:** medium, across dock, Manifest's helm readout and both suites.
 
 ## Looked at and sound
 
-- The clang-debug build and dock CTest suite passed through `scripts/heavy.sh` with CTest at
-  `-j 24`. All 49 active cases and 629 assertions passed. The opt-in benchmark stayed skipped.
-- Platform removal destroys orphan berths. Commands skip departed waiters and queue withdrawal
-  preserves steering. Rank ties retain request order and display berths stay out of allocation.
-- Turning-deck clamping and lift carry rail motion. Layout checks supply cached headroom. The low
-  roof departure probe produced a release without a stall. J61 already covers low roof arrivals.
-- The saved stall marker survives refusal and clears on admission. Manifest reads it in `Advance`.
-  The descent replay matches its pinned hash and a loaded clamped vehicle can leave again.
+- The clang-debug build at `-j 5` and dock CTest at `-j 4` passed through `scripts/heavy.sh`.
+  All 54 active cases and 700 assertions passed. The benchmark stayed skipped.
+- Small decks now bound the exit radius. Parking checks flight components and both frames.
+  Pilot destinations survive either release mode. A blocked queue skips ranking and both collision
+  fixtures use the shared scratch directory.
+- Powered departures under eight roof heights from 8 to 40 m all released without a stall or a
+  new contact after the first step. The saved descent still reaches the pinned replay hash.
