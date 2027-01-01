@@ -75,6 +75,34 @@ struct CostMark
 	float span{2.0f};
 };
 
+// What something costs: a thing of the scene, the scene, or what a scene may come to.
+struct CostTotals
+{
+	// Of the whole of its textures' files, on the device.
+	std::uint64_t textureBytes{0};
+	std::uint64_t triangles{0};
+	std::uint64_t draws{0};
+
+	// What rays are traced against for it.
+	std::uint64_t structureBytes{0};
+};
+
+// One of those, as the console and the panel have it.
+struct CostKind
+{
+	std::string_view name;
+	std::string_view title;
+	std::uint64_t CostTotals::*pAmount{nullptr};
+
+	// Bytes, said and marked in MiB, and not a count.
+	bool bytes{false};
+};
+inline constexpr std::array<CostKind, 4> kCostKinds{
+    {{"textures", "Textures", &CostTotals::textureBytes, true},
+     {"triangles", "Triangles", &CostTotals::triangles},
+     {"draws", "Draws", &CostTotals::draws},
+     {"rays", "For rays", &CostTotals::structureBytes, true}}};
+
 // A game's own marks (App::Shell::SetCostMarks), or these, which are best guesses.
 struct CostMarks
 {
@@ -90,6 +118,13 @@ struct CostMarks
 
 	// On a square metre of a surface, of the finest level there is.
 	CostMark trianglesAMetre{500.0f, 4.0f};
+
+	// What the whole of a scene may come to.
+	CostTotals scene{
+	    .textureBytes = std::uint64_t{2} << 30,
+	    .triangles = 1'000'000'000,
+	    .draws = 2'000,
+	    .structureBytes = std::uint64_t{512} << 20};
 };
 
 struct DebugViewInfo

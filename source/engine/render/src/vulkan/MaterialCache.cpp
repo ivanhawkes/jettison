@@ -123,6 +123,17 @@ std::uint64_t StreamBytes(const TextureStream &stream, std::uint32_t first)
 }
 
 
+// What a texture takes on the device with its levels from first on, or its last alone.
+std::uint64_t BytesFrom(const TextureRun &run, std::uint32_t first)
+{
+	std::uint64_t bytes = 0;
+	for (std::uint32_t level = std::min(first, run.levels - 1); level < run.levels; ++level)
+		bytes += TextureLevelBytes(
+		    run.format, std::max(run.width >> level, 1u), std::max(run.height >> level, 1u));
+	return bytes;
+}
+
+
 // A texture read on the I/O worker from the mount it is found in: a cooked KTX 2 file that streams
 // (ReadKtx2Levels) by range, its header, then its coarsest levels, which it is uploaded with; any other
 // whole, as is one compressed in its pack, which each range would decompress whole. Null for a file in
@@ -1636,6 +1647,39 @@ std::string MaterialCache::TexturePath(std::uint32_t element) const
 }
 
 
+void MaterialCache::AddTextures(const std::string &material, NamedBytes &textures) const
+{
+	const auto found = m_named.find(material);
+	if (found == m_named.end())
+		return;
+	for (const std::string &path : found->second.resolved.textures)
+		if (const auto run = m_runs.find(path); run != m_runs.end())
+			textures[path] = BytesFrom(run->second, 0);
+}
+
+
+void MaterialCache::AddTextures(const Model &model, NamedBytes &textures) const
+{
+	const auto found = m_models.find(&model);
+	if (found == m_models.end())
+		return;
+	for (std::size_t primitive = 0; primitive < found->second.primitives.size(); ++primitive)
+		if (const ModelMaterial &own = found->second.primitives[primitive];
+		    own.image.handle != VK_NULL_HANDLE && own.texture != kNoTexture)
+			textures[std::format("{} image {}", model.Name(), primitive)] = m_elementBytes[own.texture];
+}
+
+
+std::string_view MaterialCache::MaterialOf(const Binding *pBinding) const
+{
+	for (const auto &[path, material] : m_named)
+		for (const auto &[roles, bound] : material.bound)
+			if (&bound.binding == pBinding)
+				return path;
+	return {};
+}
+
+
 std::vector<TextureUse> MaterialCache::TextureUses() const
 {
 	std::vector<TextureUse> uses;
@@ -1643,15 +1687,10 @@ std::vector<TextureUse> MaterialCache::TextureUses() const
 	{
 		if (run.everWanted == ~std::uint32_t{0})
 			continue;
-		TextureUse use{path, run.width, run.height, 0, run.everWanted, 0};
-		for (std::uint32_t level = 0; level < run.levels; ++level)
-		{
-			const std::uint64_t bytes = TextureLevelBytes(
-			    run.format, std::max(run.width >> level, 1u), std::max(run.height >> level, 1u));
-			use.bytes += bytes;
-			use.saved += level < run.everWanted ? bytes : 0;
-		}
-		uses.push_back(std::move(use));
+		const std::uint64_t bytes = BytesFrom(run, 0);
+		uses.push_back(
+		    {path, run.width, run.height, bytes, run.everWanted,
+		     bytes - BytesFrom(run, run.everWanted)});
 	}
 	std::ranges::sort(
 	    uses, [](const TextureUse &a, const TextureUse &b)

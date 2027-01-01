@@ -56,6 +56,7 @@
 #include <jettison/video/Films.h>
 
 #include "ConsoleSocket.h"
+#include "CostList.h"
 #include "DisplayControl.h"
 #include "FramePacer.h"
 #include "GlfwInput.h"
@@ -537,6 +538,14 @@ class Application final : private Shell
 	// What is at the pointer as the view of cost that is on has it, in words; empty for nothing.
 	std::string DescribeCost() const;
 
+	// What the game calls what a drawn entity is of, or else its id in its scene file.
+	std::optional<std::string> NameDrawn(entt::entity entity) const;
+
+	// The panel's list of what costs most, measured now; and the console's "costs".
+	void MeasureCosts();
+
+	void ListCosts(Console::Console &console, std::span<const std::string> arguments);
+
 	// An overlay on or off, as a command that is for it alone asks, or the other way for no argument.
 	void SwitchOverlay(std::string_view name, std::span<const std::string> arguments);
 
@@ -920,6 +929,12 @@ class Application final : private Shell
 	// The outline on what was picked, placed on its proxy each frame (MarkScene), and the proxy the
 	// shell placed it on, to take it off again.
 	entt::entity m_outlined{entt::null};
+
+	// What costs most, the console's last list of it, and the outlines on the line that is lit,
+	// likewise.
+	CostsPanelState m_costs;
+	Render::SceneCosts m_listedCosts;
+	std::vector<entt::entity> m_lit;
 
 	void MarkScene(entt::registry &registry);
 

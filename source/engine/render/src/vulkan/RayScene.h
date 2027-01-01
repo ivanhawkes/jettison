@@ -276,6 +276,12 @@ class RayScene
 	// The last Write's structures, into the frame's stats.
 	void Report(FrameStats &stats) const;
 
+	// AccelerationStructures::BytesOf.
+	std::uint64_t BytesOf(const Model &model) const
+	{
+		return m_structures.BytesOf(model);
+	}
+
 	const RayCheckTotals &Checks() const
 	{
 		return m_checks;

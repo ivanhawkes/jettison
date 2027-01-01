@@ -14,6 +14,7 @@
 #include <jettison/math/Colour.h>
 #include <jettison/render/DebugViews.h>
 
+#include "CostList.h"
 #include "ViewList.h"
 
 namespace Jettison::App
@@ -278,15 +279,7 @@ std::string DescribeCostAt(
 		amount = std::format("{:.0f} times as wide as was wanted", std::exp2(at.amount));
 	else if (at.amount == 0.0f)
 		amount = "all of it has been wanted";
-
-	// A shape's name has how it was made after what it is.
-	constexpr std::string_view kShape = "procedural:";
-	std::string model = at.model;
-	if (model.starts_with(kShape))
-	{
-		model.erase(0, kShape.size());
-		model = "a " + model.substr(0, model.find(':'));
-	}
+	const std::string model = SayModel(at.model);
 	std::string text = std::format("{}: {}", name ? *name : model, amount);
 	if (name)
 		text += "\n" + model;

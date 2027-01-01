@@ -37,6 +37,15 @@ std::string ShapeName(const Scene::MeshComponent &mesh)
 }
 
 
+// What one is known by, as the cache keeps them.
+std::tuple<std::string_view, float, float, float, float> ShapeKey(const Scene::MeshComponent &mesh)
+{
+	return {
+	    Scene::ShapeName(*mesh.shape), mesh.color.r, mesh.color.g, mesh.color.b,
+	    *mesh.shape == Scene::Shape::Ring ? mesh.innerRadius : 0.0f};
+}
+
+
 // Each primitive's embedded base colour decoded as the model loads, on the I/O worker, so a frame
 // only reads the texture slot its upload placed (MaterialCache::PlaceBaseColors). An image refused
 // (one past the decoder's limits, or not an image) is logged, naming the model's path and the
@@ -262,13 +271,25 @@ void ModelCache::ReleaseStoodInFor()
 }
 
 
+const ModelSet *ModelCache::Loaded(const Scene::MeshComponent &mesh) const
+{
+	if (mesh.shape)
+	{
+		const auto found = m_shapes.find(ShapeKey(mesh));
+		return found != m_shapes.end() ? found->second.models.get() : nullptr;
+	}
+	const auto found = m_files.find(mesh.model);
+	return found != m_files.end() && found->second.materialsSettled
+	           ? m_resources.TryGet(found->second.handle.Handle())
+	           : nullptr;
+}
+
+
 const ModelSet *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 {
 	if (mesh.shape)
 	{
-		const std::tuple key{
-		    std::string_view{Scene::ShapeName(*mesh.shape)}, mesh.color.r, mesh.color.g, mesh.color.b,
-		    *mesh.shape == Scene::Shape::Ring ? mesh.innerRadius : 0.0f};
+		const auto key = ShapeKey(mesh);
 		auto found = m_shapes.find(key);
 		if (found == m_shapes.end())
 		{

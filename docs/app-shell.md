@@ -474,7 +474,10 @@ dot, as `ui.press` has. The shell's own:
 | `view next`, `view off`, `view key <on or off>` | The next one, as F3; none of them; whether what the colours mean is written on the picture |
 | `view set <overlay> <setting> <number>` | Sets a number of an overlay's own, as `view set bodies distance 50` |
 | `view mark <view> <right> <times>` | Sets what is right in a [view of cost](rendering.md#the-views-of-cost), and how many times as much is all red, as `view mark texels-metre 256 2` |
-| `costs textures [how many]` | Lists the textures larger than anything in the run has wanted, and what smaller ones would save |
+| `costs [worst, textures, triangles, draws or rays] [how many]` | Lists [what of the scene costs most](rendering.md#the-worst-first), its totals against their marks first |
+| `costs light <line or off>` | Lights up a line of the last list |
+| `costs mark <textures, triangles, draws or rays> <amount>` | Sets what a scene may come to, in MiB for textures and rays |
+| `costs unwanted [how many]` | Lists the textures larger than anything in the run has wanted, and what smaller ones would save |
 | `views [keep, use or forget <set>]`, `views again <on or off>` | Keeps what is on as a set by a name, shows a set or forgets it, or has the last ones there at the next start; alone, lists the sets |
 | `lod_threshold [pixels]` | Sets the pixels a level of detail's error may cover where it is drawn, or says it ([rendering](rendering.md#collecting-and-culling)) |
 | `occlusion_culling [on or off]` | Leaves out the meshlets hidden behind what the view draws, as by default, or draws them, or says which; the frame is the same ([occlusion culling](rendering.md#occlusion-culling)) |

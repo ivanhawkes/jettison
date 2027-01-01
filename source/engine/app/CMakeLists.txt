@@ -98,6 +98,8 @@ jettison_add_module(app
 		src/TellCommands.h
 		src/ViewList.cpp
 		src/ViewList.h
+		src/CostList.cpp
+		src/CostList.h
 		src/ViewsPanel.cpp
 		src/ViewsPanel.h
 	TEST_LIBRARIES jettison_test_support
@@ -128,6 +130,7 @@ jettison_add_module(app
 		tests/SmokeSequenceTests.cpp
 		tests/SubtitlesScreenTests.cpp
 		tests/TellCommandsTests.cpp
+		tests/CostListTests.cpp
 		tests/ViewListTests.cpp
 	PRIVATE_LIBRARIES
 		glfw

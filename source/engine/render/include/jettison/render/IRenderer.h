@@ -349,9 +349,12 @@ class IRenderer
 	// on, or where nothing was drawn.
 	virtual std::optional<CostAtPointer> CostUnderPointer() const = 0;
 
-	// The textures that are loaded in parts and have been drawn in this run, those with the most to
+	// The textures of files that have been drawn in this run, those with the most to
 	// save first (docs/rendering.md, "The views of cost").
 	virtual std::vector<TextureUse> TextureUses() const = 0;
+
+	// What each thing of the scene costs, worked out as it is asked for: between frames, for a tool.
+	virtual SceneCosts MeasureScene(const Scene::Scene &scene) const = 0;
 
 	// Ambient occlusion over the opaque surfaces' image-based light, from the depth prepass's depth and
 	// normals (docs/rendering-effects.md, "Ambient occlusion").

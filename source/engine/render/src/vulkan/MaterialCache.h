@@ -564,6 +564,15 @@ class MaterialCache
 	// IRenderer::TextureUses.
 	std::vector<TextureUse> TextureUses() const;
 
+	// The textures of a library material, or the images a model's own file holds, each by a name that
+	// is its own, with what the whole of it takes on the device.
+	using NamedBytes = std::map<std::string, std::uint64_t>;
+	void AddTextures(const std::string &material, NamedBytes &textures) const;
+	void AddTextures(const Model &model, NamedBytes &textures) const;
+
+	// The library material a binding Resolve gave is of; empty for none of them.
+	std::string_view MaterialOf(const Binding *pBinding) const;
+
 	// Reads again each program whose descriptor changed on the disk, and returns how many were. A
 	// program is replaced where it is, which the default program's pointer and every holder's
 	// reference stay valid through, and the named materials resolve again on their next use, as do

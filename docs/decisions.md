@@ -2600,6 +2600,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   [The views of cost](rendering.md#the-views-of-cost)
 - **How much of a texture was ever wanted is kept for each path, whatever its file** (2027-01-02, J238), not only for those that are
   loaded by levels: a colour map packed the smallest way is always loaded whole, so it is the one that most needs saying.
+- **What costs most is listed by a thing's largest share of any of the scene's totals** (2027-01-02, J238), not of the marks: a small
+  scene's one draw was a larger share of its mark than ten times its neighbours' triangles were of theirs. The marks are for the
+  totals. Best guesses, open to change: 2048 MiB of textures, 1,000 million triangles at the finest (a wood of a thousand trees has 650),
+  2000 draws and 512 MiB for rays. [The worst first](rendering.md#the-worst-first)
 
 ## Build and platform
 

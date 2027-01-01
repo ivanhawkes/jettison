@@ -154,6 +154,9 @@ class ModelCache
 	// which the resource manager reports.
 	const ModelSet *Resolve(const Scene::MeshComponent &mesh);
 
+	// What Resolve gave of late, asking for nothing: null for what no frame has drawn.
+	const ModelSet *Loaded(const Scene::MeshComponent &mesh) const;
+
 	// Resolve for many meshes, into sets in their order: the files' models already asked for are
 	// found on the workers, and the rest resolved on the calling thread, which may load them. A mesh
 	// marked in stoodInFor, which may be empty for none, is drawn whole or not at all: null too for one

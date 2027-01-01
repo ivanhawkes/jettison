@@ -199,6 +199,51 @@ TEST_CASE("Views of cost: triangles are counted on the screen and on a square me
 }
 
 
+TEST_CASE("Views of cost: the scene is measured thing by thing, a texture counted once in the whole")
+{
+	Crates stage;
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	const entt::entity third = registry.create();
+	registry.emplace<Scene::MeshComponent>(third, registry.get<Scene::MeshComponent>(stage.beside));
+	registry.emplace<Scene::WorldTransformComponent>(third).matrix =
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{-3.0, 0.0, 0.0});
+	stage.Frames(Stage::kLoaded);
+	const SceneCosts costs = stage.pRenderer->MeasureScene(stage.scene);
+	REQUIRE(costs.things.size() == 2);
+	const auto of = [&](entt::entity entity)
+	{
+		return *std::ranges::find_if(
+		    costs.things, [&](const ThingCost &thing)
+		    { return std::ranges::find(thing.entities, entity) != thing.entities.end(); });
+	};
+	const ThingCost fine = of(stage.box);
+	const ThingCost plain = of(stage.beside);
+	CHECK(fine.count == 1);
+	CHECK(fine.material == "materials/debug/cost-crate-fine.material.yaml");
+	CHECK(plain.count == 2);
+	CHECK(plain.entities.size() == 2);
+	CHECK(fine.costs.triangles == 12);
+	CHECK(plain.costs.triangles == 24);
+
+	// Each is a draw of its own, the two alike one between them.
+	CHECK(fine.costs.draws == 1);
+	CHECK(plain.costs.draws == 1);
+	CHECK(
+	    static_cast<double>(fine.costs.textureBytes) ==
+	    doctest::Approx(4.0 * static_cast<double>(plain.costs.textureBytes)).epsilon(0.001));
+	CHECK(costs.all.textureBytes == fine.costs.textureBytes + plain.costs.textureBytes);
+	CHECK(costs.all.triangles == 36);
+	CHECK(costs.all.draws == 2);
+
+	// One taken out of sight is no cost.
+	registry.emplace<Scene::HiddenComponent>(stage.box);
+	stage.Frames(1);
+	CHECK(stage.pRenderer->MeasureScene(stage.scene).things.size() == 1);
+}
+
+
 TEST_CASE("Views of cost: the picture is the same once one has been on and off as with none")
 {
 	Crates stage;

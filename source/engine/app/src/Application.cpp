@@ -841,20 +841,13 @@ Application::Application(
 	    });
 	m_console.RegisterCommand(
 	    "costs",
-	    "Lists the textures larger than anything in this run has wanted, those with the most to save "
-	    "first: costs textures [how many, 20]",
+	    "Lists what of the scene costs most, its totals against their marks first: costs [worst | "
+	    "textures | triangles | draws | rays] [how many, 20]; unwanted [how many] lists the textures "
+	    "larger than anything in this run has wanted; light <line | off> lights up a line of the last "
+	    "list; mark <textures | triangles | draws | rays> <number, or MiB> sets what a scene may come "
+	    "to",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
-	    {
-		    constexpr std::size_t kListed = 20;
-		    if (arguments.empty() || arguments[0] != "textures" || arguments.size() > 2)
-			    throw std::invalid_argument{"takes textures, and how many"};
-		    const std::optional<std::size_t> most =
-		        arguments.size() == 2 ? Core::ParseNumber<std::size_t>(arguments[1]) : kListed;
-		    if (!most)
-			    throw std::invalid_argument{std::format("'{}' is not a number", arguments[1])};
-		    for (const std::string &line : DescribeWaste(m_pRenderer->TextureUses(), *most))
-			    console.Print(line);
-	    });
+	    { ListCosts(console, arguments); });
 	m_console.RegisterCommand(
 	    "views",
 	    "Keeps the views and overlays that are on as a set by a name, shows a set or forgets it, or "
@@ -2996,6 +2989,8 @@ void Application::DrawUI()
 	if (m_pUi)
 		m_pUi->SetTheme(DevTools::PaletteName(m_theme.palette));
 	m_pRenderer->BeginUi();
+	if ((m_showUI || m_costs.lit) && --m_costs.framesLeft < 0)
+		MeasureCosts();
 	if (m_showUI)
 	{
 		DevTools::DrawDevTools(m_console, m_devTools, m_theme, &m_showUI);
@@ -3008,6 +3003,8 @@ void Application::DrawUI()
 		        m_views.Painted() == Render::DebugView::TexelsEver ? m_pRenderer->TextureUses()
 		                                                           : std::vector<Render::TextureUse>{}))
 			KeepViews();
+		DrawCostsPanel(
+		    m_costs, m_views.marks.scene, [this](entt::entity entity) { return NameDrawn(entity); });
 	}
 	else if (m_devTools.showConsole)
 		DevTools::DrawConsole(m_console, m_devTools.console, m_theme, &m_devTools.showConsole);
@@ -4642,6 +4639,23 @@ void Application::MarkScene(entt::registry &registry)
 			registry.remove<Scene::OutlineComponent>(*pOutlined);
 		*pOutlined = entt::null;
 	}
+	for (const entt::entity entity : std::exchange(m_lit, {}))
+		if (registry.valid(entity))
+			registry.remove<Scene::OutlineComponent>(entity);
+
+	// What the list of costs has lit, as many as there are outlines for, with some left for the rest.
+	constexpr std::size_t kMostLit = 200;
+	constexpr glm::vec4 kLitColour{1.0f, 0.15f, 0.9f, 1.0f};
+	for (const entt::entity entity : LitEntities(m_costs))
+		if (m_lit.size() < kMostLit && registry.valid(entity) &&
+		    !registry.all_of<Scene::OutlineComponent>(entity))
+		{
+			registry.emplace<Scene::OutlineComponent>(
+			    entity, Scene::OutlineComponent{
+			                Scene::OutlineStyle::Targeted, kLitColour, Scene::kMaxOutlineWidth});
+			m_lit.push_back(entity);
+		}
+
 	// What the cursor is over, a fainter, narrower line than a selection's, unless it is what is
 	// picked, which has its own.
 	if (const entt::entity hovered = ProxyOf(registry, m_hovered);
@@ -4784,23 +4798,100 @@ void Application::SetCostMarks(const Render::CostMarks &marks)
 	for (const Render::DebugViewInfo &view : Render::kDebugViews)
 		if (view.pMark != nullptr)
 			m_views.SetMark(view.name, marks.*view.pMark);
+	m_views.marks.scene = marks.scene;
 }
 
 
 std::string Application::DescribeCost() const
 {
 	const std::optional<Render::CostAtPointer> at = m_pRenderer->CostUnderPointer();
-	if (!at)
-		return {};
+	return at ? DescribeCostAt(Render::InfoOf(m_views.Painted()), *at, NameDrawn(at->entity))
+	          : std::string{};
+}
+
+
+std::optional<std::string> Application::NameDrawn(entt::entity entity) const
+{
 	const entt::registry &registry = m_pScene->Registry();
-	const auto *pProxy =
-	    registry.valid(at->entity) ? registry.try_get<Scene::SimProxyComponent>(at->entity) : nullptr;
-	std::optional<std::string> name =
-	    pProxy != nullptr ? m_pGame->Describe(pProxy->simEntity) : std::nullopt;
-	if (!name && registry.valid(at->entity))
-		if (const auto *pId = registry.try_get<Scene::SceneEntityId>(at->entity))
-			name = pId->value;
-	return DescribeCostAt(Render::InfoOf(m_views.Painted()), *at, name);
+	if (!registry.valid(entity))
+		return std::nullopt;
+	if (const auto *pProxy = registry.try_get<Scene::SimProxyComponent>(entity))
+		if (std::optional<std::string> name = m_pGame->Describe(pProxy->simEntity))
+			return name;
+	const auto *pId = registry.try_get<Scene::SceneEntityId>(entity);
+	return pId != nullptr ? std::optional{pId->value} : std::nullopt;
+}
+
+
+void Application::MeasureCosts()
+{
+	m_costs.costs = m_pRenderer->MeasureScene(*m_pScene);
+	SortWorst(m_costs.costs, m_costs.pBy);
+	m_costs.framesLeft = CostsPanelState::kFramesBetween;
+}
+
+
+void Application::ListCosts(Console::Console &console, std::span<const std::string> arguments)
+{
+	constexpr std::size_t kListed = 20;
+	const std::string word = arguments.empty() ? std::string{} : arguments[0];
+	const auto numberAt = [&](std::size_t index, std::uint64_t otherwise)
+	{
+		if (arguments.size() <= index)
+			return otherwise;
+		const std::optional<std::uint64_t> number = Core::ParseNumber<std::uint64_t>(arguments[index]);
+		if (!number)
+			throw std::invalid_argument{std::format("'{}' is not a number", arguments[index])};
+		return *number;
+	};
+	const auto kindOf = [](const std::string &name)
+	{
+		const auto found = std::ranges::find(Render::kCostKinds, name, &Render::CostKind::name);
+		return found != Render::kCostKinds.end() ? &*found : nullptr;
+	};
+	const NameOf nameOf = [this](entt::entity entity) { return NameDrawn(entity); };
+	if (word == "unwanted" && arguments.size() <= 2)
+	{
+		for (const std::string &line : DescribeWaste(m_pRenderer->TextureUses(), numberAt(1, kListed)))
+			console.Print(line);
+		return;
+	}
+	if (word == "mark" && arguments.size() == 3)
+	{
+		const Render::CostKind *pKind = kindOf(arguments[1]);
+		const std::uint64_t mark = numberAt(2, 0);
+		if (pKind == nullptr || mark == 0)
+			throw std::invalid_argument{
+			    "takes textures, triangles, draws or rays, and a number over 0"};
+		m_views.marks.scene.*pKind->pAmount = pKind->bytes ? mark * Core::kMebibyte : mark;
+		console.Print(
+		    std::format("{}: {}", pKind->name, SayAmount(*pKind, m_views.marks.scene.*pKind->pAmount)));
+		return;
+	}
+	if (word == "light" && arguments.size() == 2)
+	{
+		m_costs.lit.reset();
+		if (arguments[1] == "off")
+			return;
+		const std::uint64_t line = numberAt(1, 0);
+		if (line == 0 || line > m_listedCosts.things.size())
+			throw std::invalid_argument{"takes a line's number in the last list, or off"};
+		const Render::ThingCost &thing = m_listedCosts.things[line - 1];
+		m_costs.lit = {thing.model, thing.material};
+		m_costs.framesLeft = 0;
+		console.Print("lit: " + SayThing(thing, nameOf));
+		return;
+	}
+	const Render::CostKind *pBy = kindOf(word);
+	const bool counted = word.empty() || word == "worst" || pBy != nullptr;
+	if (!counted || arguments.size() > 2)
+		throw std::invalid_argument{
+		    "takes worst, textures, triangles, draws or rays and how many, or unwanted, mark or light"};
+	m_listedCosts = m_pRenderer->MeasureScene(*m_pScene);
+	SortWorst(m_listedCosts, pBy);
+	for (const std::string &line :
+	     DescribeCosts(m_listedCosts, m_views.marks.scene, nameOf, numberAt(1, kListed)))
+		console.Print(line);
 }
 
 

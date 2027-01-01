@@ -155,6 +155,12 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	Render::SceneCosts MeasureScene(const Scene::Scene &) const override
+	{
+		return {};
+	}
+
+
 	void SetAmbientOcclusion(bool /*enabled*/) override
 	{
 	}

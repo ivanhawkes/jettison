@@ -3737,7 +3737,7 @@ texels a metre with a span of 2; 16 pixels a triangle and 500 triangles a square
 - **Texels, in the world** is the one to compare things by.
 - **Texels, ever** goes by the finest level the draws of the run have [wanted](#streaming-textures) of each texture, kept by its path
   though it is let go and loaded again. Green was wanted whole, and each step to red is a halving of its width that nothing drawn
-  would show. The list of them with the memory that would be saved is in the Views panel, and `costs textures [how many]` at the
+  would show. The list of them with the memory that would be saved is in the Views panel, and `costs unwanted [how many]` at the
   console. A want keeps a level more than is sampled, so what is named is waste; a texture whose program reads it in a way of its own
   (`streams` in [its descriptor](#streaming-textures)) counts as wanted whole.
 
@@ -3763,6 +3763,31 @@ another view than the first (a split screen's second half, a camera shown on a s
 inside a model's own file, which is not streamed and has no path to be named by. At the pointer, a thing the GPU chose is named by
 its model. A device must have geometry stages and let a fragment write to a buffer (`geometryShader`, `fragmentStoresAndAtomics`); on one that
 does not they are greyed.
+
+#### The worst first
+
+A picture says where; the panel **What costs most**, which F1 opens with the rest, and `costs` at the console say what to mend first.
+Both list what is in the scene, a line for all there is of one model and one material: one by its name, several by how many.
+`IRenderer::MeasureScene` works it out from the registry when it is asked, which the panel does twice a second while it is open or a
+line is lit, so nothing is counted otherwise.
+
+| Column | Of the line |
+| --- | --- |
+| Textures | The whole of its textures' files on the device, each once, loaded or not and whoever else has them too |
+| Triangles | The finest level's, times how many there are, whatever level is drawn |
+| Draws | The last frame's in the first view. What the GPU chooses, as a wood's trees, is the scene's and no draw of the list's |
+| For rays | Its [acceleration structures](#ray-tracing), without the micromaps they share; none where nothing is traced |
+
+- **The order** begins with the largest share a thing has of any one of the scene's totals, so the worst for textures and the worst for
+  triangles are both at the top; a heading, or the kind named at the console, orders by that alone.
+- **The totals** stand over it against what the game says a scene may come to, a bar each, red when it is over. The marks are
+  `CostMarks::scene`, set as the views' are, or for the run by `costs mark <kind> <amount>`. The engine's own are 2048 MiB of textures, 1,000 million
+  triangles, 2000 draws and 512 MiB for rays. A texture several things have is in the total once.
+- **A line clicked lights the thing up,** all there are of it that are in sight, with an [outline](rendering-effects.md#outlines), until it is clicked again or
+  something else is; `costs light <line>` is the same. At most 200 are lit. While [still things](#still-things) are lit, the CPU chooses them in the
+  GPU's place, and all of one holder's are lit, whatever their model. Among leaves, temporal anti-aliasing lets the line fade for a moment after it is off.
+
+Not in the list: what is hidden or not yet loaded, plants, water, smoke and fire, the sky and decals.
 
 `source/test/content/scene/costs.yaml` has two planted faults to see them by, a crate of four times its neighbours' texels and a ball of
 ten times its neighbours' triangles, made by `scripts/make-cost-fixtures.py`.

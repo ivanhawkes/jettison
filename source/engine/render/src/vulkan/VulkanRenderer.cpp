@@ -255,6 +255,12 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	SceneCosts MeasureScene(const Scene::Scene &scene) const override
+	{
+		return m_pRenderer->MeasureScene(scene);
+	}
+
+
 	void SetAmbientOcclusion(bool enabled) override
 	{
 		m_pRenderer->SetAmbientOcclusion(enabled);

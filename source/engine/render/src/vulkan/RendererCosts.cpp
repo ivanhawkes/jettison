@@ -2,6 +2,8 @@
 
 #include "vulkan/MaterialCache.h"
 #include "vulkan/Model.h"
+#include "vulkan/ModelCache.h"
+#include "vulkan/RayScene.h"
 
 #include <glm/common.hpp>
 #include <glm/packing.hpp>
@@ -10,7 +12,16 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
+
+#include <jettison/animation/Components.h>
+#include <jettison/scene/Components.h>
+#include <jettison/scene/Scene.h>
 
 // The renderer's views of cost (docs/rendering.md, "The views of cost").
 namespace Jettison::Render
@@ -103,6 +114,22 @@ void OrderMemory(
 }
 
 
+// Of a tree, its parts' where they stand in it; and none of a level of detail an artist made but the
+// finest.
+std::uint64_t FinestTriangles(const Model *pModel)
+{
+	if (pModel == nullptr || pModel->m_groupLevel != 0)
+		return 0;
+	std::uint64_t triangles = 0;
+	for (const Model *pPart : pModel->m_parts)
+		triangles += FinestTriangles(pPart) * std::max<std::size_t>(pPart->m_places.size(), 1);
+	if (pModel->m_parts.empty() && !pModel->m_lods.empty())
+		for (std::uint32_t index = 0; index < pModel->m_lods.front().primitiveCount; ++index)
+			triangles += pModel->m_primitives[index].indexCount / 3;
+	return triangles;
+}
+
+
 // Of the views whose pass paints the whole frame after the debug lines were drawn into it.
 bool HidesLines(DebugView view)
 {
@@ -114,6 +141,114 @@ bool HidesLines(DebugView view)
 std::vector<TextureUse> Renderer::TextureUses() const
 {
 	return m_pMaterials->TextureUses();
+}
+
+
+SceneCosts Renderer::MeasureScene(const Scene::Scene &scene) const
+{
+	SceneCosts measured;
+	MaterialCache::NamedBytes everyTexture;
+	std::map<std::pair<const ModelSet *, std::string>, std::size_t> places;
+	std::unordered_map<const Model *, const ModelSet *> owners;
+	const auto add = [&](entt::entity entity, const Scene::MeshComponent &mesh,
+	                     const Animation::SkeletonComponent *pPose, std::uint64_t count)
+	{
+		const ModelSet *pSet = m_pModels->Loaded(mesh);
+		if (pSet == nullptr || count == 0 || (!mesh.shape && pPose == nullptr))
+			return;
+		const auto [place, isNew] = places.try_emplace({pSet, mesh.material}, measured.things.size());
+		if (isNew)
+		{
+			ThingCost &thing = measured.things.emplace_back();
+			thing.model = mesh.shape ? pSet->Mesh(0)->Name() : mesh.model;
+			thing.material = mesh.material;
+			MaterialCache::NamedBytes textures;
+			if (!mesh.material.empty())
+				m_pMaterials->AddTextures(mesh.material, textures);
+			for (const std::unique_ptr<Model> &pModel : pSet->meshes)
+			{
+				if (!pModel)
+					continue;
+				owners.emplace(pModel.get(), pSet);
+				if (m_pRays)
+					thing.costs.structureBytes += m_pRays->BytesOf(*pModel);
+				if (!mesh.material.empty())
+					continue;
+				m_pMaterials->AddTextures(*pModel, textures);
+				m_pMaterials->AddTextures(pModel->m_pictures, textures);
+				for (const ModelPrimitive &primitive : pModel->m_primitives)
+					m_pMaterials->AddTextures(primitive.material, textures);
+			}
+			for (const auto &[name, bytes] : textures)
+				thing.costs.textureBytes += bytes;
+			everyTexture.merge(textures);
+		}
+		ThingCost &thing = measured.things[place->second];
+		thing.count += count;
+		if (thing.entities.empty() || thing.entities.back() != entity)
+			thing.entities.push_back(entity);
+		std::uint64_t triangles = 0;
+		if (mesh.shape)
+			triangles = FinestTriangles(pSet->Mesh(0));
+		else
+			for (const Animation::MeshPose &node : pPose->meshes)
+				triangles += FinestTriangles(pSet->Mesh(node.mesh));
+		thing.costs.triangles += triangles * count;
+	};
+	const entt::registry &registry = scene.Registry();
+	for (const auto [entity, mesh] :
+	     registry.view<const Scene::MeshComponent>(entt::exclude<Scene::HiddenComponent>).each())
+		add(entity, mesh, registry.try_get<Animation::SkeletonComponent>(entity), 1);
+	for (const auto [entity, still] :
+	     registry.view<const Scene::StillThingsComponent>(entt::exclude<Scene::HiddenComponent>).each())
+		for (const Scene::StillModel &model : still.models)
+		{
+			Scene::MeshComponent mesh;
+			mesh.model = model.model;
+			add(entity, mesh, &model.pose,
+			    static_cast<std::uint64_t>(std::ranges::count_if(
+			        *model.places,
+			        [](const Scene::StillPlace &place) { return place != Scene::kTakenOut; })));
+		}
+
+	// Whose the last frame's draws were. A model or a material let go since is known by its address
+	// alone, and by none of these.
+	const auto count = [&](const DrawBatch &batch)
+	{
+		const auto owner = owners.find(batch.key.model);
+		const auto *pNamed = static_cast<const MaterialBinding *>(batch.key.material);
+		const std::string material{
+		    pNamed != nullptr ? m_pMaterials->MaterialOf(pNamed) : std::string_view{}};
+		if (owner == owners.end() || material.empty() != (pNamed == nullptr))
+		{
+			++measured.all.draws;
+			return;
+		}
+		std::uint64_t draws = 0;
+		const ModelLod &lod = batch.key.model->m_lods[batch.key.lod];
+		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
+			if (batch.key.primitives == BatchPrimitives::All ||
+			    CostMaterial(batch, lod.firstPrimitive + index).transparent ==
+			        (batch.key.primitives == BatchPrimitives::Transparent))
+				++draws;
+		measured.all.draws += draws;
+		if (const auto place = places.find({owner->second, material}); place != places.end())
+			measured.things[place->second].costs.draws += draws;
+	};
+	for (const DrawBatch &batch : m_view.viewBatches)
+		count(batch);
+	for (const SortedBatch &sorted : m_view.transparentBatches)
+		if (sorted.particles)
+			++measured.all.draws;
+		else
+			count(sorted.batch);
+	for (const auto &[name, bytes] : everyTexture)
+		measured.all.textureBytes += bytes;
+	for (const ThingCost &thing : measured.things)
+		measured.all.triangles += thing.costs.triangles;
+	measured.all.structureBytes =
+	    m_frameStats.rayModelBytes + m_frameStats.rayDeformedBytes + m_frameStats.rayTopBytes;
+	return measured;
 }
 
 

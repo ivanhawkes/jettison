@@ -759,6 +759,19 @@ void AccelerationStructures::Record(VkCommandBuffer commandBuffer) const
 }
 
 
+std::uint64_t AccelerationStructures::BytesOf(const Model &model) const
+{
+	std::uint64_t bytes = 0;
+	for (const auto &[key, shared] : m_shared)
+		if (key.serial == model.m_serial)
+			bytes += shared.structure.buffer.size;
+	for (const auto &[key, deformed] : m_deformed)
+		if (deformed.source.serial == model.m_serial)
+			bytes += deformed.structure.buffer.size;
+	return bytes;
+}
+
+
 void AccelerationStructures::Release()
 {
 	for (auto &[key, held] : m_shared)

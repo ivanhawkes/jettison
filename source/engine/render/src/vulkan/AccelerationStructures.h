@@ -187,6 +187,9 @@ class AccelerationStructures
 		return m_stats;
 	}
 
+	// What those of the model take, its deformed draws' too, without the micromaps they share.
+	std::uint64_t BytesOf(const Model &model) const;
+
   private:
 	// By place in a source, its micromap, or null.
 	using Micromaps = std::vector<std::shared_ptr<const Micromap>>;

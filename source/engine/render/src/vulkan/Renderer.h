@@ -384,6 +384,8 @@ class Renderer : private GradeTables
 
 	std::vector<TextureUse> TextureUses() const;
 
+	SceneCosts MeasureScene(const Scene::Scene &scene) const;
+
 	DebugView GetDebugView() const
 	{
 		return m_debugView;
