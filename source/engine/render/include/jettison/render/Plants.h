@@ -45,6 +45,7 @@ inline constexpr float kPlantBroadest = 2.5f;
 
 // Which of the ground's material's parameters says what grows on a tile (ground.glsl's kGroundPlants).
 inline constexpr std::size_t kGroundPlantsParameter = 19;
+inline constexpr std::size_t kGroundKindsParameter = 28;
 
 // The most models a kind has, and levels a model, and parts of a material of its own each.
 inline constexpr std::size_t kMostPlantModels = 4;
@@ -89,6 +90,12 @@ struct SeenPatch
 void SeePatches(
     const PlantGrid &grid, const PlantStand &stand, const Frustum &frustum,
     std::vector<SeenPatch> &seen);
+
+// Whether a patch of a grid has any ground of some biomes, a bit each, by which there are in each of
+// its tile's blocks (Geometry::BiomeBlocksOf).
+bool PatchHas(
+    const PlantGrid &grid, const SeenPatch &patch, std::span<const std::uint16_t> blocks,
+    std::uint32_t squares, std::uint32_t biomes);
 
 // Where a cell's plant would stand, as shares of its tile's side; its rank among its kind, by which it
 // goes as they thin; and how thick a clump it is in: by its kind's seed, its tile and its cell alone.

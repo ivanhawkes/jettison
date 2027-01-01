@@ -22,6 +22,10 @@ struct TerrainTile
 	std::int32_t row{0};
 	std::int32_t column{0};
 	std::string model;
+
+	// Which biomes there is any ground of in each kBiomeBlock squares a side, a bit each, row after
+	// row, four hexadecimal digits each (BiomeBlocksOf); none for a terrain that has none.
+	std::optional<std::string> biomes{};
 };
 
 // A square of tiles whose heights are one file, and whose collision is. What draws it near comes and
@@ -50,6 +54,10 @@ struct TerrainCluster
 	// Its mean height in each of kReliefSide squares a side (ReliefText), for the shadows of far hills;
 	// empty for one cooked before there were any.
 	std::string relief;
+
+	// The strongest biome of each kBiomeSquares squares a side, by its place in the index's list, row
+	// after row, a hexadecimal digit each (BiomeAt); none for a terrain that has none.
+	std::optional<std::string> biomes;
 
 	// The box of all that is solid there, from that corner: a bridge or a cave may reach past the
 	// cluster's own edge.
@@ -144,6 +152,18 @@ struct TerrainPlant
 
 	// How dark the ground is under it where it is whole, from nought to one.
 	float shade{0.3f};
+
+	// False for what is no plant, a pebble or a shell, which dead ground does not thin; true for none.
+	std::optional<bool> living;
+};
+
+// A country of a terrain (docs/terrain.md, "Biomes"), by its file's name, and the kinds of plant that
+// grow there, by their places in the index's list: in the order of its tiles' cover, from the channel
+// kBiomeChannels on, after its own number and how dark the ground is under them all.
+struct TerrainBiome
+{
+	std::string name;
+	std::vector<std::uint32_t> plants;
 };
 
 // A lake or a pool on a terrain: all the ground within its bounds that is lower than its surface. The
@@ -186,16 +206,34 @@ struct TerrainIndex
 	// By row, then column, as each cluster's tiles are.
 	std::vector<TerrainCluster> clusters;
 
-	// By the channels of its tiles' cover.
+	// By the channels of its tiles' cover, where it has no biomes.
 	std::vector<TerrainPlant> plants;
 
 	std::vector<TerrainWater> water;
+
+	// In the order they are laid. None for a terrain whose plants go by no biome.
+	std::optional<std::vector<TerrainBiome>> biomes;
 };
 
 // The most kinds a terrain has: the channels of three images. The ground is darkened beneath the first
 // eight alone, so that a pixel of it reads two.
 inline constexpr std::size_t kMostTerrainPlants = 12;
 inline constexpr std::size_t kMostShadingPlants = 8;
+
+// The most biomes a terrain has, a hexadecimal digit's; the channels of a tile's cover that are no
+// kind's, and so the most kinds a biome has; and the most of all of them together, a bit each in the
+// floats its ground's program has for them.
+inline constexpr std::size_t kMostTerrainBiomes = 16;
+inline constexpr std::size_t kBiomeChannels = 2;
+inline constexpr std::size_t kMostBiomePlants = kMostTerrainPlants - kBiomeChannels;
+inline constexpr std::size_t kPlantsAFloat = 24;
+inline constexpr std::size_t kMostPlantsByBiome = 5 * kPlantsAFloat;
+
+// How many squares of the ground are one of the map of its biomes, along a side.
+inline constexpr std::uint32_t kBiomeSquares = 4;
+
+// How many are one of the blocks a tile's plants are sought by.
+inline constexpr std::uint32_t kBiomeBlock = 16;
 
 inline constexpr std::string_view kTerrainDirectory = "defs/terrain";
 inline constexpr std::uint32_t kTerrainIndexVersion = 1;
@@ -206,6 +244,18 @@ void RegisterTerrainTypes();
 // Where a tile's or a cluster's corner is from the terrain's origin.
 glm::dvec3 PlaceOf(const TerrainIndex &index, const TerrainTile &tile);
 glm::dvec3 PlaceOf(const TerrainIndex &index, const TerrainCluster &cluster);
+
+// The squares of a cluster's map of biomes along its side.
+std::uint32_t BiomeSideOf(const TerrainIndex &index);
+
+// The biome a place is in, by x and z from the terrain's origin: the strongest of the kBiomeSquares
+// round it. Null where there is no cluster, or no biomes.
+const TerrainBiome *BiomeAt(const TerrainIndex &index, const glm::dvec2 &place);
+
+// The blocks along a tile's side, and the biomes of each as the tile has them: empty for a tile
+// without, or whose text is not one.
+std::uint32_t BiomeBlocksAlong(std::uint32_t squares);
+std::vector<std::uint16_t> BiomeBlocksOf(const TerrainTile &tile, std::uint32_t squares);
 
 // The squares of a cluster's relief along its side: 16 m each of a cluster of 1,024.
 inline constexpr std::uint32_t kReliefSide = 64;

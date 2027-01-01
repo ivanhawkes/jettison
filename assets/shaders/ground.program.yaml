@@ -60,7 +60,8 @@ parameters:
   # and z: what nought and one of its heights stand for, in metres; w: how far off the furthest of them is drawn.
   - name: plants
     default: [0, 0, 0, 0]
-  # How dark the ground is under each of the first eight kinds where it is whole.
+  # How dark the ground is under each of the first eight kinds where it is whole, or, of a terrain with biomes, under
+  # each of the first eight channels of the cover, one of which is how dark it is under all.
   - name: shade0
     default: [0, 0, 0, 0]
   - name: shade1
@@ -82,6 +83,9 @@ parameters:
   # The maps laid over it (docs/terrain.md, "Maps laid over it"), one where it has them: x their colour, y
   # their normal.
   - name: over
+    default: [0, 0, 0, 0]
+  # Which of the terrain's kinds of plant grow on it past the first twenty-four, a bit each, as many to a part.
+  - name: kinds
     default: [0, 0, 0, 0]
 textures:
   # Its height is in the alpha, white the surface.
@@ -184,7 +188,8 @@ textures:
   - name: far
     fallback: White
     repeats: ground
-  # How much of each kind of plant grows, one a channel, and the tile's heights and normals, a texel a sample
+  # How much of each kind of plant grows, one a channel, or of a terrain with biomes the texel's own, how dark the
+  # ground is there and how much of each of that one's kinds; and the tile's heights and normals, a texel a sample
   # (HeightImage, source/tools/cook/Plants.h), which plant_place.comp stands them by.
   - name: cover0
     fallback: Black

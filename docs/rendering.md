@@ -3193,6 +3193,8 @@ A [terrain's plants](terrain.md#plants) are placed, culled and drawn by the GPU,
 - **The CPU** chooses the patches of each kind's grid, 8 cells square, that are near enough and in the view, and which of the model's levels of
   detail each is drawn at (`SeePatches`). It has some hundreds of them, and never a plant. A level is [a mesh of its own](#the-cooked-model) in the model's file, so the patches at
   each are drawn together (`PlantModelLevels`).
+  Where a terrain has [biomes](terrain.md#biomes), a patch is passed over if none of the blocks of 16 m it lies on has a biome its kind grows in (`PatchHas`), which [takes 0.1 to 0.2 ms less](decisions.md#rendering). Past 16,384 patches the furthest of the last kinds
+  are left out, and the log says so, once.
 - **`plant-placement`** (`plant_place.comp`, a workgroup a patch) works out each cell's plant: whether it is there, by the tile's cover, the
   clumps and how far off it is; its height, lean, colour and size; and whether it is in the view and not
   [hidden](#occlusion-culling) by the frame's depth so far. It packs those that are, in the cells' order, into the patch's own 64 places, and

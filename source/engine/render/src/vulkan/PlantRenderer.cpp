@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <format>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -60,6 +62,66 @@ constexpr std::size_t kMostPatches = 16'384;
 
 // What the frame's lists start at, in patches, so that a walk does not make them again each few steps.
 constexpr std::size_t kLeastPatches = 1'024;
+
+// As plant_data.glsl's.
+constexpr std::uint32_t kPlantByBiome = 0xFFFFFFFF;
+constexpr std::uint32_t kBiomesAWord = 8;
+constexpr std::uint32_t kChannelBits = 4;
+
+// A kind's channel in each biome, four bits each, every bit for none.
+using BiomeChannels = std::array<std::uint32_t, Geometry::kMostTerrainBiomes / kBiomesAWord>;
+constexpr BiomeChannels kNowhere{0xFFFFFFFF, 0xFFFFFFFF};
+
+using PlantKinds = std::bitset<Geometry::kMostPlantsByBiome>;
+
+
+// The kinds that grow on a tile, by its ground's material.
+PlantKinds KindsOf(std::span<const glm::vec4> parameters, std::size_t material)
+{
+	const std::size_t first = material + MaterialCache::kBlockParameters;
+	if (first + kGroundKindsParameter >= parameters.size())
+		return {};
+	PlantKinds kinds{static_cast<std::uint32_t>(parameters[first + kGroundPlantsParameter].x)};
+	const glm::vec4 &more = parameters[first + kGroundKindsParameter];
+	for (int part = 0; part < glm::vec4::length(); ++part)
+		kinds |= PlantKinds{static_cast<std::uint32_t>(more[part])}
+		         << (Geometry::kPlantsAFloat * (static_cast<std::size_t>(part) + 1));
+	return kinds;
+}
+
+
+// By the index's kinds. A list that names none of them, or is longer than there are channels for, is
+// a file's fault and is passed over.
+std::vector<BiomeChannels> ChannelsOf(const Geometry::TerrainIndex &index)
+{
+	std::vector<BiomeChannels> channels(index.plants.size(), kNowhere);
+	const std::size_t biomes =
+	    std::min(index.biomes ? index.biomes->size() : 0, Geometry::kMostTerrainBiomes);
+	for (std::size_t biome = 0; biome < biomes; ++biome)
+	{
+		const std::vector<std::uint32_t> &plants = (*index.biomes)[biome].plants;
+		for (std::size_t at = 0; at < std::min(plants.size(), Geometry::kMostBiomePlants); ++at)
+			if (plants[at] < channels.size())
+			{
+				const auto shift = static_cast<std::uint32_t>(biome % kBiomesAWord * kChannelBits);
+				std::uint32_t &word = channels[plants[at]][biome / kBiomesAWord];
+				word &= ~(0xFu << shift);
+				word |= static_cast<std::uint32_t>(at + Geometry::kBiomeChannels) << shift;
+			}
+	}
+	return channels;
+}
+
+
+// The biomes a kind has a channel in, a bit each.
+std::uint32_t BiomesOf(const BiomeChannels &channels)
+{
+	std::uint32_t biomes = 0;
+	for (std::uint32_t biome = 0; biome < Geometry::kMostTerrainBiomes; ++biome)
+		if (((channels[biome / kBiomesAWord] >> (biome % kBiomesAWord * kChannelBits)) & 0xFu) != 0xFu)
+			biomes |= 1u << biome;
+	return biomes;
+}
 
 constexpr VkBufferUsageFlags kAddressed =
     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
@@ -174,9 +236,10 @@ void PlantRenderer::Collect(
 		struct Near
 		{
 			std::uint32_t tile;
-			std::uint32_t kinds;
+			PlantKinds kinds;
 			glm::dvec3 corner;
 			const Geometry::TerrainCluster *pCluster;
+			std::vector<std::uint16_t> blocks;
 		};
 		std::vector<Near> near;
 		for (const Geometry::TerrainCluster &cluster : index.clusters)
@@ -200,13 +263,12 @@ void PlantRenderer::Collect(
 				if (pBinding == nullptr)
 					continue;
 				const std::uint32_t material = pBinding->parameterOffset;
-				const std::size_t plants =
-				    material + MaterialCache::kBlockParameters + kGroundPlantsParameter;
-				const auto kinds = static_cast<std::uint32_t>(
-				    plants < parameters.size() ? parameters[plants].x : 0.0f);
-				if (kinds == 0)
+				const PlantKinds kinds = KindsOf(parameters, material);
+				if (kinds.none())
 					continue;
-				near.push_back({static_cast<std::uint32_t>(m_tiles.size()), kinds, corner, &cluster});
+				near.push_back(
+				    {static_cast<std::uint32_t>(m_tiles.size()), kinds, corner, &cluster,
+				     Geometry::BiomeBlocksOf(tile, index.squares)});
 				m_tiles.push_back(
 				    {glm::vec4{glm::vec3{corner}, static_cast<float>(side)},
 				     {tile.row, tile.column, static_cast<std::int32_t>(material),
@@ -224,7 +286,9 @@ void PlantRenderer::Collect(
 			float across;
 		};
 		std::vector<Drawn> all;
-		for (std::size_t kind = 0; kind < index.plants.size(); ++kind)
+		const std::vector<BiomeChannels> channels = ChannelsOf(index);
+		for (std::size_t kind = 0; kind < std::min(index.plants.size(), Geometry::kMostPlantsByBiome);
+		     ++kind)
 		{
 			const Geometry::TerrainPlant &plant = index.plants[kind];
 			const PlantGrid grid =
@@ -276,9 +340,10 @@ void PlantRenderer::Collect(
 				    std::vector<Seen> &seen = m_seen[at];
 				    seen.clear();
 				    PlantStand stand = all[at].stand;
+				    const std::uint32_t biomes = BiomesOf(channels[all[at].kind]);
 				    for (const Near &tile : near)
 				    {
-					    if ((tile.kinds & (1u << all[at].kind)) == 0)
+					    if (!tile.kinds.test(all[at].kind))
 						    continue;
 					    stand.corner = tile.corner;
 					    stand.lowest = double{tile.pCluster->lowest};
@@ -286,7 +351,9 @@ void PlantRenderer::Collect(
 					    patches.clear();
 					    SeePatches(all[at].grid, stand, frustum, patches);
 					    for (const SeenPatch &patch : patches)
-						    seen.push_back({patch, tile.tile});
+						    if (tile.blocks.empty() ||
+						        PatchHas(all[at].grid, patch, tile.blocks, index.squares, biomes))
+							    seen.push_back({patch, tile.tile});
 				    }
 				    std::ranges::sort(
 				        seen,
@@ -325,13 +392,13 @@ void PlantRenderer::Collect(
 			model.reach = {plant.distance * reach.distance, reach.density, across, 0.0f};
 			model.grid = {
 			    PlantSeed(plant.name, which), grid.cells, grid.clumps,
-			    static_cast<std::uint32_t>(kind)};
+			    index.biomes ? kPlantByBiome : static_cast<std::uint32_t>(kind)};
 			model.dry = plant.dry;
 			model.vary = {plant.vary.y, plant.grouped ? 1.0f : 0.0f, plant.young, 0.0f};
 			model.field = {
 			    PlantSeed(plant.name, kMostPlantModels),
-			    static_cast<std::uint32_t>(std::max(std::lround(side / double{plant.vary.x}), 1L)), 0,
-			    0};
+			    static_cast<std::uint32_t>(std::max(std::lround(side / double{plant.vary.x}), 1L)),
+			    channels[kind][0], channels[kind][1]};
 
 			// The nearest first, and so by level: a run of the patches at each, its buffers its own.
 			for (std::uint32_t level = 0; level < kPlantLevels; ++level)

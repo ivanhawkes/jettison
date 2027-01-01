@@ -97,6 +97,36 @@ TEST_CASE("A plant stands where its kind, its tile and its cell put it, and nowh
 }
 
 
+TEST_CASE("A patch is passed over where none of its blocks has a biome its kind grows in")
+{
+	// Four blocks a side of 16 m, the second of the first row the heath's, and the last of all.
+	const Render::PlantGrid grid = Grid();
+	std::vector<std::uint16_t> blocks(16, 1);
+	blocks[1] = 2;
+	blocks[15] = 3;
+	const auto has = [&](std::uint32_t patchX, std::uint32_t patchZ, std::uint32_t biomes)
+	{
+		const std::uint32_t cells =
+		    (patchX * Render::kPlantPatchCells) | ((patchZ * Render::kPlantPatchCells) << 16u);
+		return Render::PatchHas(grid, {0.0, cells, 0}, blocks, 64, biomes);
+	};
+	const std::uint32_t last = (grid.cells / Render::kPlantPatchCells) - 1;
+	CHECK(has(0, 0, 1));
+	CHECK_FALSE(has(0, 0, 2));
+	CHECK_FALSE(has(0, last, 2));
+	CHECK(has(last, last, 2));
+	CHECK(has(last, last, 1));
+
+	// Every patch that any of the heath is in, by its cells' places.
+	for (std::uint32_t patch = 0; patch <= last; ++patch)
+	{
+		const double metres = kSide / (last + 1);
+		const bool within = (patch + 1) * metres > 16.0 && patch * metres < 32.0;
+		CHECK(has(patch, 0, 2) == within);
+	}
+}
+
+
 TEST_CASE("A kind in groups stands on as much of the ground as it grows on, and on none of the rest")
 {
 	const Render::PlantGrid grid = Grid();

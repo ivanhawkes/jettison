@@ -39,6 +39,9 @@ constexpr std::size_t kMostMaterials = 256;
 // The program ground's materials are of, whose parameters and slots ReadGroundLayer knows.
 constexpr std::string_view kLaidProgram = "mesh";
 
+// The widest border between two biomes, in metres.
+constexpr float kWidestBorder = 200.0f;
+
 constexpr std::uint8_t kWhole = std::numeric_limits<std::uint8_t>::max();
 
 // The grey over which a hole's mark opens its square.
@@ -73,6 +76,12 @@ void RegisterTypes()
 		    .Field<&MapSettings::normal>("normal", Attribute::Saved)
 		    .Field<&MapSettings::green>("green", Attribute::Saved)
 		    .Field<&MapSettings::edges>("edges", Attribute::Saved);
+		RegisterType<LaidBiome>("Cook.LaidBiome")
+		    .Field<&LaidBiome::biome>("biome", Attribute::Saved)
+		    .Field<&LaidBiome::slope>("slope", Attribute::Saved)
+		    .Field<&LaidBiome::height>("height", Attribute::Saved)
+		    .Field<&LaidBiome::shore>("shore", Attribute::Saved)
+		    .Field<&LaidBiome::water>("water", Attribute::Saved);
 		RegisterType<TerrainSource>("Cook.TerrainSource")
 		    .Field<&TerrainSource::lowest>("lowest", Attribute::Saved)
 		    .Field<&TerrainSource::highest>("highest", Attribute::Saved)
@@ -83,6 +92,9 @@ void RegisterTypes()
 		    .Field<&TerrainSource::materials>("materials", Attribute::Saved)
 		    .Field<&TerrainSource::plants>("plants", Attribute::Saved)
 		    .Field<&TerrainSource::water>("water", Attribute::Saved)
+		    .Field<&TerrainSource::biomes>("biomes", Attribute::Saved)
+		    .Field<&TerrainSource::border>("border", Attribute::Saved)
+		    .Field<&TerrainSource::growByBiome>("growByBiome", Attribute::Saved)
 		    .Field<&TerrainSource::over>("over", Attribute::Saved);
 		return true;
 	}();
@@ -144,6 +156,42 @@ std::string MaterialsProblem(const std::vector<TerrainMaterial> &materials)
 }
 
 
+// What is wrong with a terrain's biomes, or empty.
+std::string BiomesProblem(const TerrainSource &source)
+{
+	const std::vector<LaidBiome> &biomes = source.biomes;
+	if (biomes.size() > Geometry::kMostTerrainBiomes)
+		return std::format(
+		    "a terrain has {} biomes at most, and '{}' is one more", Geometry::kMostTerrainBiomes,
+		    biomes[Geometry::kMostTerrainBiomes].biome);
+	if (!(source.border >= 0.0f && source.border <= kWidestBorder))
+		return std::format("its border between biomes is 0 to {} across", kWidestBorder);
+	for (auto biome = biomes.begin(); biome != biomes.end(); ++biome)
+	{
+		if (biome->biome.empty())
+			return "a biome has no name";
+		if (std::ranges::find(biomes.begin(), biome, biome->biome, &LaidBiome::biome) != biome)
+			return std::format("'{}' is among the biomes twice", biome->biome);
+		if (biome == biomes.begin() && (biome->slope || biome->height || biome->shore))
+			return std::format(
+			    "'{}', the first of the biomes, is all that no other claims, and so by no rule",
+			    biome->biome);
+		if (!IsRule(biome->slope) || !IsRule(biome->height) || !IsRule(biome->shore))
+			return std::format(
+			    "'{}' lies by a slope, a height or a shore that is not two different numbers",
+			    biome->biome);
+		if (biome->shore && (std::min(biome->shore->x, biome->shore->y) < 0.0f ||
+		                     std::max(biome->shore->x, biome->shore->y) > kFurthestShore))
+			return std::format(
+			    "'{}' lies by a shore that is not 0 to {} off", biome->biome, kFurthestShore);
+		if (!biome->shore && !biome->water.empty())
+			return std::format(
+			    "'{}' lies by a kind of water, and has no shore to say how near", biome->biome);
+	}
+	return {};
+}
+
+
 // The cluster a sample or a tile is in, along one axis, and which of its own it is.
 std::pair<std::int32_t, std::int64_t> Within(std::int64_t at, std::int64_t across)
 {
@@ -151,6 +199,19 @@ std::pair<std::int32_t, std::int64_t> Within(std::int64_t at, std::int64_t acros
 	return {static_cast<std::int32_t>(cluster), at - (cluster * across)};
 }
 } // namespace
+
+
+double Ruled(const std::optional<glm::vec2> &rule, double value)
+{
+	return rule ? std::clamp((value - double{rule->x}) / (double{rule->y} - double{rule->x}), 0.0, 1.0)
+	            : 1.0;
+}
+
+
+bool IsRule(const std::optional<glm::vec2> &rule)
+{
+	return !rule || (std::isfinite(rule->x) && std::isfinite(rule->y) && rule->x != rule->y);
+}
 
 
 TerrainSource ReadTerrainSource(std::string_view text, const std::string &path)
@@ -185,9 +246,15 @@ TerrainSource ReadTerrainSource(std::string_view text, const std::string &path)
 		if (!(shows >= 0.0f && shows <= 1.0f))
 			throw std::runtime_error(
 			    std::format("{}: how much of the maps over it shows is from 0 to 1", path));
+	if (const std::string problem = BiomesProblem(source); !problem.empty())
+		throw std::runtime_error(std::format("{}: {}", path, problem));
+	if (!source.growByBiome)
+		source.biomes.clear();
+
+	// With biomes it is a biome's that are counted (PlantCover).
 	std::vector<std::string> plants = source.plants;
 	std::ranges::sort(plants);
-	if (plants.size() > Geometry::kMostTerrainPlants ||
+	if ((source.biomes.empty() && plants.size() > Geometry::kMostTerrainPlants) ||
 	    std::ranges::adjacent_find(plants) != plants.end())
 		throw std::runtime_error(
 		    std::format(
@@ -808,7 +875,7 @@ std::vector<std::uint8_t> StrongestOf(const TileWeights &weights)
 
 
 std::vector<std::vector<TextureLevel>> WeightImages(
-    const TileWeights &weights, std::span<const std::uint8_t> materials)
+    const TileWeights &weights, std::span<const std::uint8_t> materials, bool byBiome)
 {
 	const std::size_t count = materials.size();
 	constexpr std::size_t kChannels = kWeightChannels;
@@ -850,6 +917,10 @@ std::vector<std::vector<TextureLevel>> WeightImages(
 					{ return int{level[(((std::size_t{down} * side) + along) * count) + material]}; };
 					means[material] =
 					    (at(top, left) + at(top, right) + at(bottom, left) + at(bottom, right)) / 4.0;
+					if (byBiome)
+						means[material] = material == kShadeChannel
+						                      ? std::floor(means[material])
+						                      : static_cast<double>(at(top, left));
 				}
 				Round(
 				    means,
@@ -996,11 +1067,18 @@ Geometry::MaterialDefinition TileMaterial(
 	if (plants)
 	{
 		const std::array<float, Geometry::kMostShadingPlants> &shades = plants->shades;
+		const auto some = [&](std::size_t word)
+		{
+			const PlantKinds first{(1ull << Geometry::kPlantsAFloat) - 1};
+			return static_cast<float>(
+			    ((plants->kinds >> (word * Geometry::kPlantsAFloat)) & first).to_ulong());
+		};
 		material.parameters.push_back(
-		    {"plants",
-		     {static_cast<float>(plants->kinds), plants->range.x, plants->range.y, plants->distance}});
+		    {"plants", {some(0), plants->range.x, plants->range.y, plants->distance}});
 		material.parameters.push_back({"shade0", {shades[0], shades[1], shades[2], shades[3]}});
 		material.parameters.push_back({"shade1", {shades[4], shades[5], shades[6], shades[7]}});
+		if ((plants->kinds >> Geometry::kPlantsAFloat).any())
+			material.parameters.push_back({"kinds", {some(1), some(2), some(3), some(4)}});
 		for (std::size_t index = 0; index < plants->cover.size(); ++index)
 			texture(std::format("cover{}", index), plants->cover[index]);
 		texture("heights", plants->heights);

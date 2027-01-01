@@ -73,6 +73,7 @@ over: {color: 1, normal: 1, green: up, edges: apart}   # the maps laid over it, 
 | `textures/terrain/hills/r<row>-c<column>-road-mask.ktx2` | Where the road lies on a tile that has one |
 | `terrain/hills/plants/<kind>/r<row>-c<column>.png`, `defs/plants/<kind>.yaml` | The source: where a kind of [plant](#plants) is painted, as a material is, and the kind |
 | `textures/terrain/hills/r<row>-c<column>-plants.ktx2`, `-plants-b.ktx2`, `-plants-c.ktx2`, `-heights.ktx2` | How much of each kind grows on a tile, a kind a channel, and the ground it stands on |
+| `terrain/hills/biomes/<biome>/r<row>-c<column>.png`, `defs/biomes/<biome>.yaml` | The source: where a [biome](#biomes) is painted, a grey PNG of a texel a square, and what grows in it |
 | `textures/terrain/hills/r<row>-c<column>-far.ktx2` | A tile's [colour from far off](#far-off) |
 | `textures/terrain/hills/r<row>-c<column>-over-color.ktx2`, `-over-normal.ktx2` | What of the maps lies over a tile |
 | `textures/terrain/hills/far-r<row>-c<column>-over-normal.ktx2` | The normal maps over a cluster, 512 texels a side, for its far model |
@@ -166,7 +167,7 @@ Its alpha says how much it covers, and without one it covers all.
 Grass and what grows low among it stands on the ground wherever a kind of it grows (J172). It is drawn only: nothing collides with it and
 a server knows nothing of it. How it is drawn is [rendering's](rendering.md#plants); how it is painted, the [artists' guide's](painting-ground.md).
 
-A terrain names its kinds, twelve at most, by `plants: [grass, clover]`. Each is a file:
+A terrain names its kinds, twelve at most, by `plants: [grass, clover]`, or by its [biomes](#biomes), which have more. Each is a file:
 
 ```yaml
 # defs/plants/grass.yaml
@@ -189,6 +190,7 @@ sway: 0.05             # metres a plant's top gives for each metre of its height
 tint: 0.7              # how much of the ground's colour its top takes; its root takes all of it
 through: 0.45          # how much of the sun comes through it from behind
 shade: 0.35            # how much darker the ground is beneath it, for the first eight of a terrain's kinds alone
+living: true           # false for a pebble or a shell, which dead ground does not thin
 ```
 
 - **Where a kind grows** is its paint, `terrain/<name>/plants/<kind>/r0-c0.png`, a grey image as a [material's](#the-paint) is. One with a
@@ -201,6 +203,46 @@ shade: 0.35            # how much darker the ground is beneath it, for the first
   the same in every run and on every machine. They stand a little taller on the edge of where they grow, or lower if `young` says so. Nothing is kept for a plant, on the CPU or on disk.
 
 `scripts/make-plant-models.py` makes the sample's models, in Blender.
+
+### Biomes
+
+A biome is a kind of country, a meadow or a desert, by a file of what grows there (J223a). It lists plants, pebbles and the like, and nothing else: the ground's
+materials keep their own rules and paint, and a biome follows them.
+
+```yaml
+# defs/biomes/heath.yaml
+version: 1
+grows:
+  - {plant: fern, share: 1}        # a kind of defs/plants, and how much of its own density it has here
+  - {plant: pebble, share: 0.3}
+```
+
+```yaml
+# terrain/hills.terrain.yaml
+plants: [moss]         # grows in every biome, as it would without any; empty for none
+biomes:                # each laid over those before it; the first is all that no other claims
+  - {biome: meadow}
+  - {biome: marsh, shore: [20, 8], water: [fresh]}   # metres from water: none at the first, whole from the second
+  - {biome: heath, height: [30, 40], slope: [10, 15]}
+  - {biome: steppe}                                  # only where painted
+border: 16             # metres over which two whose paint meets are mixed
+growByBiome: true      # false: cooked as if it named no biomes
+```
+
+- **Where a biome is** is settled as [where a material lies](#the-paint) is: the rules first, in the list's order, and then all the paint in the same order, so paint wins. `shore` is 50 m at most, under the
+  water counts as at it, and `water` is the kinds it goes by, any but barren for none. The paint has one texel a square, half as fine as a material's.
+- **What a kind's own file says still holds** inside its biome: its slope, height, water and `material`. One with no `material` grows all over its biome by itself, and its own paint is over that, the middle grey
+  leaving it as it is. Paint of a kind outside its biomes does nothing.
+- **A kind in no biome** grows in all of them, by its own rules, as it did before there were any.
+- **Where two meet** each half metre is of one or the other, by chance, as often as there is of it. So plants of both stand among each other, and there is neither a line nor a gap. A rule's own two numbers are its width, and `border` is the paint's. Chance goes by the
+  place alone, in whole numbers, so it is the same at every cook and on every machine, and two tiles have the same along their join.
+- **The cover** of a tile (`-plants.ktx2` and the rest) then has, at each texel, its biome's number, how dark the ground is under all that grows there, and a channel for each of that biome's kinds. `plant_place.comp` reads the number,
+  and by it the channel its kind has there. So the images go by the longest list in the tile, and not by how many biomes meet in it. All the kinds darken the ground, and not only the first eight.
+- **For a game and a server,** `Geometry::BiomeAt(index, place)` gives the biome a place is in, by name and by what grows there: the strongest of each four squares, a digit each in the index, with no chance in it. For a sound of the place, its weather, or what lives there.
+- **Refused,** by name: a biome with no file or twice in the list, a rule for the first, a seventeenth biome, and an eleventh kind in one, counting those that grow in all. A terrain's biomes have 120 kinds together at most.
+- **To compare** with and without, give `growByBiome` as `true` and as `false`: with `false` the terrain's own `plants` grow as they always did, to the byte, and the biomes' paint is passed over.
+
+`scripts/make-biome-ground.py` makes a small ground to look at and to time, where four biomes of five kinds meet, in the build tree and never committed. The Blender add-on does not paint biomes [yet](kanban/01-to-do/rendering/p2-ft-j223e-biomes-painted-in-blender.md).
 
 ### Water
 

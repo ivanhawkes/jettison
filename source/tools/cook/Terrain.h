@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <bitset>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -71,6 +72,23 @@ struct TerrainMaterial
 	std::optional<glm::vec2> height;
 };
 
+// A biome of a terrain (Biomes.h), by its file's name. The first lies under all of it, and each after
+// it over those before, as a material does.
+struct LaidBiome
+{
+	std::string biome;
+
+	// Where it lies unpainted, none at the first of the two and whole from the second on: by the
+	// ground's lean and height, and by how far off the nearest water is, in metres, its own ground
+	// being at none. By all that it gives.
+	std::optional<glm::vec2> slope;
+	std::optional<glm::vec2> height;
+	std::optional<glm::vec2> shore;
+
+	// The kinds of water that is, any but barren for none.
+	std::vector<Geometry::TerrainWaterKind> water;
+};
+
 // Where the samples of the maps of a cluster or a tile are: beside each other, half a texel in from its
 // edges, or with the first and the last on the edges, which the next one has too.
 enum class MapEdges : std::uint8_t
@@ -121,8 +139,29 @@ struct TerrainSource
 
 	std::vector<Geometry::TerrainWater> water;
 
+	// None named twice, and how many metres two whose paint meets are mixed over.
+	std::vector<LaidBiome> biomes;
+	float border{16.0f};
+
+	// False, and it is cooked as if it named no biomes: what it names itself grows, by its own rules.
+	bool growByBiome{true};
+
 	MapSettings over;
 };
+
+// The share of what goes by a rule at a value: none at the first of its two, whole from the second on,
+// whichever is the greater, and whole for no rule.
+double Ruled(const std::optional<glm::vec2> &rule, double value);
+
+// Whether it is none, or two different numbers.
+bool IsRule(const std::optional<glm::vec2> &rule);
+
+// Which of a terrain's kinds of plant there are any of, by their places in its index.
+using PlantKinds = std::bitset<Geometry::kMostPlantsByBiome>;
+
+// Which of the kBiomeChannels has how dark the ground is under a biome's plants. The first has its
+// number.
+inline constexpr std::size_t kShadeChannel = 1;
 
 // Throws std::runtime_error naming the path for text that is not one, or a value out of range.
 TerrainSource ReadTerrainSource(std::string_view text, const std::string &path);
@@ -288,9 +327,10 @@ std::vector<std::uint8_t> StrongestOf(const TileWeights &weights);
 // A tile's weights of those materials as images of four channels, a material each and nought in one
 // left over, level by level (HalvedFrom), none smaller than four texels a side. Not to be encoded in
 // blocks: UASTC, of blocks where three materials met, put two tiles' weights 67 of 255 apart on their
-// join.
+// join. Where a texel is of one biome (Plants.h) a level's is one of the four it stands for, as no mean
+// of two biomes' channels says anything, but for how dark the ground is, which is their mean.
 std::vector<std::vector<TextureLevel>> WeightImages(
-    const TileWeights &weights, std::span<const std::uint8_t> materials);
+    const TileWeights &weights, std::span<const std::uint8_t> materials, bool byBiome = false);
 
 // A library material as the ground's program lays it.
 struct GroundLayer
@@ -338,7 +378,7 @@ struct TileStrip
 // the furthest of them is drawn.
 struct TilePlants
 {
-	std::uint32_t kinds{0};
+	PlantKinds kinds;
 	std::vector<std::string> cover;
 	std::string heights;
 	glm::vec2 range{0.0f};

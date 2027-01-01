@@ -5,6 +5,7 @@
 #include <numbers>
 
 #include <jettison/core/Hash.h>
+#include <jettison/geometry/Terrain.h>
 
 namespace Jettison::Render
 {
@@ -21,6 +22,7 @@ using namespace glm;
 
 static_assert(Glsl::kPlantPatchPlants == kPlantPatchPlants);
 static_assert(Glsl::kGroundPlants == kGroundPlantsParameter);
+static_assert(Glsl::kGroundKinds == kGroundKindsParameter);
 
 namespace
 {
@@ -132,6 +134,30 @@ void SeePatches(
 			seen.push_back(
 			    {away, (column * kPlantPatchCells) | ((row * kPlantPatchCells) << 16u), level});
 		}
+}
+
+
+bool PatchHas(
+    const PlantGrid &grid, const SeenPatch &patch, std::span<const std::uint16_t> blocks,
+    std::uint32_t squares, std::uint32_t biomes)
+{
+	const std::uint32_t across = Geometry::BiomeBlocksAlong(squares);
+
+	// The blocks of its first cell and of its last, along one axis.
+	const auto within = [&](std::uint32_t cell)
+	{
+		const std::uint32_t last = ((cell + kPlantPatchCells) * squares) - 1;
+		return std::pair{
+		    cell * squares / grid.cells / Geometry::kBiomeBlock,
+		    last / grid.cells / Geometry::kBiomeBlock};
+	};
+	const auto [left, right] = within(patch.cells & 0xFFFFu);
+	const auto [top, bottom] = within(patch.cells >> 16u);
+	for (std::uint32_t row = top; row <= bottom; ++row)
+		for (std::uint32_t column = left; column <= right; ++column)
+			if ((blocks[(std::size_t{row} * across) + column] & biomes) != 0)
+				return true;
+	return false;
 }
 
 

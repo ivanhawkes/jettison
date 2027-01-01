@@ -122,6 +122,27 @@ water:
 - **A way in, to bathe:** paint sand from the bank down to where one would stop wading, 5 to 10 m wide. Grass and weed grow on grass, so they stop at the sand. Take the reeds' paint away over a few metres beside it, so that they thin out. A gentle slope of 5 to 8 degrees looks right, and steeper than 24 is laid as rock here.
 - **The water you see is the game's to draw.** Move a lake there, and here.
 
+### Countries of their own plants
+
+A meadow, a heath and a desert on one map each have plants of their own: that is a biome, a text file in the game's `defs/biomes` that lists what grows there and how thick.
+
+```yaml
+version: 1
+grows:
+  - {plant: fern, share: 1}
+  - {plant: pebble, share: 0.3}
+```
+
+The terrain's text file names its biomes, and may give each a rule: by height, slope, or how near water is ([all it can say](terrain.md#biomes)).
+
+- **The first in the list is everywhere** that no other is. Put the commonest country there.
+- **Plants it lists need no paint and no `material`.** Give a plant a `material` all the same if it should keep to that ground within its country. A plant in no biome's list, but in the terrain's, grows in all of them.
+- **Ten kinds a biome** at most. A few that differ look richer than many alike.
+- **Where two countries meet** their plants are mixed over 16 m, or what `border` says. Wider looks more natural from a height. Paint the edge as roughly as you like, but do not soften it for this.
+- **The ground itself is yours to paint:** a desert's biome puts down no sand. Blend the sand over about as wide a strip as the plants.
+- **Stones and shells** are listed like plants. Put `living: false`, `sway: 0` and `through: 0` in their files.
+- **Painting a biome in Blender** is not there yet. Until then it is a grey image, white where the biome is, one dot a metre, in `terrain/<name>/biomes/<biome>`.
+
 ## Sculpting
 
 - Any brush that moves points will do: Draw, Smooth, Flatten, Grab. Points only go up and down.

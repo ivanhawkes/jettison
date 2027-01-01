@@ -4997,6 +4997,317 @@ TEST_CASE("The ground round barren water is dead, and thins back to what grows")
 }
 
 
+namespace
+{
+// A biome's file, of kinds of plant that grow wherever it is.
+void WriteBiome(
+    const Hills &hills, const std::string &name, const std::string &prefix, int kinds,
+    std::string_view share = "1")
+{
+	std::string grows;
+	for (int kind = 0; kind < kinds; ++kind)
+	{
+		WritePlant(hills, std::format("{}{}", prefix, kind), "shade: 0.1\n");
+		grows += std::format("  - {{plant: {}{}, share: {}}}\n", prefix, kind, share);
+	}
+	WriteText(
+	    hills.fixture.source / "defs" / "biomes" / (name + ".yaml"),
+	    std::format("version: 1\ngrows:{}\n{}", kinds == 0 ? " []" : "", grows));
+}
+
+
+void CookBiomes(const Hills &hills, std::string_view source)
+{
+	hills.WriteSource("[{material: grass}]");
+	WriteText(hills.Source(), ReadText(hills.Source()) + std::string{source});
+	CHECK(hills.fixture.Run().refusals == std::vector<std::string>{});
+}
+
+
+// The name of the biome a place is in, by the index, as a game asks for it.
+std::string BiomeNameAt(const Geometry::TerrainIndex &index, double x, double z)
+{
+	const Geometry::TerrainBiome *pBiome = Geometry::BiomeAt(index, {x, z});
+	return pBiome == nullptr ? "none" : pBiome->name;
+}
+} // namespace
+
+
+TEST_CASE(
+    "Each of a terrain's biomes has its own plants, more of them in one tile than it has channels")
+{
+	const Hills hills{"hills-biomes"};
+	WriteBiome(hills, "meadow", "meadow", 9);
+	WriteBiome(hills, "heath", "heath", 9, "0.5");
+	WriteBiome(hills, "bog", "bog", 9);
+	WritePlant(hills, "moss", "material: grass\nshade: 0\n");
+
+	// In squares: heath from x 3 and bog below z 5 of it, in the first tile as in the rest.
+	hills.Paint("biomes/heath", 0, {3, 0}, {16, 16}, 1);
+	hills.Paint("biomes/bog", 0, {3, 5}, {16, 16}, 1);
+	CookBiomes(
+	    hills, "plants: [moss]\nbiomes: [{biome: meadow}, {biome: heath}, {biome: bog}]\nborder: 0\n");
+
+	const Geometry::TerrainIndex index = hills.Index();
+	CHECK(index.plants.size() == 28);
+	REQUIRE(index.biomes);
+	REQUIRE(index.biomes->size() == 3);
+	CHECK((*index.biomes)[1].name == "heath");
+	CHECK(
+	    (*index.biomes)[1].plants == std::vector<std::uint32_t>{10, 11, 12, 13, 14, 15, 16, 17, 18, 0});
+
+	// Its number, how dark the ground is beneath, its own nine and then the moss of every one.
+	const auto at = [&](double x, double z)
+	{
+		std::vector<int> channels;
+		for (const unsigned channel : {0u, 1u, 2u, 10u, 11u})
+			channels.push_back(GrownAt(hills, channel, x, z));
+		return channels;
+	};
+	CHECK(at(4.5, 4.5) == std::vector{0, 230, 255, 255, 255});
+	CHECK(at(8.5, 4.5) == std::vector{1, 115, 128, 128, 255});
+	CHECK(at(8.5, 12.5) == std::vector{2, 230, 255, 255, 255});
+
+	// All of the kinds are on the first tile, the last four past the float that has the first.
+	const Laid tile{hills, "r0-c0"};
+	CHECK(ParameterOf(tile, "plants").x == static_cast<float>((1 << 24) - 1));
+	CHECK(ParameterOf(tile, "kinds") == glm::vec4{15.0f, 0.0f, 0.0f, 0.0f});
+	CHECK(ParameterOf(tile, "shade0") == glm::vec4{0.0f, 1.0f, 0.0f, 0.0f});
+	CHECK(ParameterOf(tile, "shade1") == glm::vec4{0.0f});
+
+	// A level's texel is one biome's, and not a mean of two.
+	for (const Cook::TextureLevel &level :
+	     Texels(hills.fixture.output / "textures/terrain/hills/r0-c0-plants.ktx2"))
+		for (std::size_t texel = 0; texel < level.pixels.size(); texel += 4)
+			CHECK(level.pixels[texel + 2] == (level.pixels[texel] == 1 ? 128 : 255));
+
+	// What is sought where: a tile is one block, and the first has all three.
+	CHECK(index.clusters[1].tiles[0].biomes == "0007");
+	CHECK(index.clusters[1].tiles[1].biomes == "0006");
+
+	// What a game is told, of four squares of two metres each.
+	CHECK(index.clusters[1].biomes->size() == 16);
+	CHECK(BiomeNameAt(index, 1.0, 1.0) == "meadow");
+	CHECK(BiomeNameAt(index, 20.0, 4.0) == "heath");
+	CHECK(BiomeNameAt(index, 20.0, 20.0) == "bog");
+	CHECK(BiomeNameAt(index, 20.0, -4.0) == "meadow");
+	CHECK(BiomeNameAt(index, 40.0, 4.0) == "none");
+	CHECK(hills.fixture.Run().cooked.empty());
+}
+
+
+TEST_CASE("Where two biomes meet their plants are mixed over the border, alike on both sides of a join")
+{
+	const Hills hills{"hills-biome-border"};
+	WriteBiome(hills, "meadow", "meadow", 1);
+	WriteBiome(hills, "heath", "heath", 1);
+
+	// From x 16 on, which is the join of two tiles, in metres.
+	for (const int row : {-1, 0})
+		hills.Paint("biomes/heath", row, {8, -16}, {16, 16}, 1);
+	CookBiomes(hills, "biomes: [{biome: meadow}, {biome: heath}]\nborder: 16\n");
+
+	// The share that is heath, by how far along x.
+	std::array<int, 32> heath{};
+	for (int x = 0; x < 32; ++x)
+		for (int z = -32; z < 32; ++z)
+			heath.at(static_cast<std::size_t>(x)) += GrownAt(hills, 0, x + 0.5, z + 0.5);
+	const auto share = [&](std::size_t from, std::size_t to)
+	{
+		return std::accumulate(
+		           heath.begin() + static_cast<std::ptrdiff_t>(from),
+		           heath.begin() + static_cast<std::ptrdiff_t>(to), 0) /
+		       (64.0 * static_cast<double>(to - from));
+	};
+	CHECK(share(0, 8) == 0.0);
+	CHECK(share(8, 12) == doctest::Approx(0.125).epsilon(0.5));
+	CHECK(share(14, 18) == doctest::Approx(0.5).epsilon(0.2));
+	CHECK(share(20, 24) == doctest::Approx(0.875).epsilon(0.1));
+	CHECK(share(24, 32) == 1.0);
+
+	// The line two tiles meet on, and two clusters.
+	const auto levels = [&](const char *pTile)
+	{
+		return Texels(
+		    hills.fixture.output / "textures/terrain/hills" / std::format("{}-plants.ktx2", pTile));
+	};
+	const std::vector<Cook::TextureLevel> first = levels("r0-c0");
+	const std::vector<Cook::TextureLevel> right = levels("r0-c1");
+	const std::vector<Cook::TextureLevel> above = levels("r-1-c0");
+	for (std::size_t level = 0; level < first.size(); ++level)
+	{
+		const std::size_t side = first[level].width;
+		for (std::size_t along = 0; along < side; ++along)
+		{
+			CHECK(
+			    first[level].pixels[((along * side) + side - 1) * 4] ==
+			    right[level].pixels[along * side * 4]);
+			CHECK(
+			    above[level].pixels[(((side - 1) * side) + along) * 4] ==
+			    first[level].pixels[along * 4]);
+		}
+	}
+
+	// The map for the game has no chance in it.
+	const Geometry::TerrainIndex index = hills.Index();
+	for (double z = -31.0; z < 32.0; z += 8.0)
+	{
+		CHECK(BiomeNameAt(index, 15.0, z) == "meadow");
+		CHECK(BiomeNameAt(index, 17.0, z) == "heath");
+	}
+
+	// Chance goes by the place alone, by whole numbers: the same here as on any machine, at any cook,
+	// and whatever is painted further off than the border.
+	const auto picks = [&]
+	{
+		std::string row;
+		for (int x = 0; x < 32; ++x)
+			row += GrownAt(hills, 0, x + 0.5, 9.5) == 0 ? '.' : '#';
+		return row;
+	};
+	const std::string picked = picks();
+	CHECK(picked == ".................#.#############");
+	hills.Paint("biomes/heath", 0, {8, 0}, {16, 9}, 1);
+	fs::remove_all(hills.fixture.output);
+	CookBiomes(hills, "biomes: [{biome: meadow}, {biome: heath}]\nborder: 16\n");
+	CHECK(picks() == picked);
+}
+
+
+TEST_CASE("A terrain with its biomes off is cooked as one that has none, to the byte")
+{
+	const Hills hills{"hills-biomes-off"};
+	WriteBiome(hills, "meadow", "meadow", 2);
+	WritePlant(hills, "moss", "material: grass\n");
+	CookBiomes(hills, "plants: [moss]\n");
+	const std::string material = "materials/terrain/hills/r0-c0.material.yaml";
+	const std::string cover = "textures/terrain/hills/r0-c0-plants.ktx2";
+	const auto read = [&]
+	{
+		return std::tuple{
+		    ReadText(hills.fixture.output / material), Core::ReadFile(hills.fixture.output / cover),
+		    ReadText(hills.fixture.output / "defs/terrain/hills.yaml")};
+	};
+	const auto without = read();
+	CHECK(std::get<2>(without).find("biome") == std::string::npos);
+
+	hills.Paint("biomes/meadow", 0, {0, 0}, {8, 8}, 1);
+	CookBiomes(hills, "plants: [moss]\nbiomes: [{biome: meadow}]\ngrowByBiome: true\n");
+	CHECK(read() != without);
+	CookBiomes(hills, "plants: [moss]\nbiomes: [{biome: meadow}]\ngrowByBiome: false\n");
+	CHECK(read() == without);
+}
+
+
+TEST_CASE("A biome lies by height, slope and the water near it, and paint wins over its rules")
+{
+	const Hills hills{"hills-biome-rules"};
+
+	// Level and low to x 16, a slope of a half to 24, and level and high past it.
+	Mould(hills, [](double x, double /*z*/) { return std::clamp((x - 16.0) * 0.5, 0.0, 4.0); });
+	for (const char *pName : {"plain", "height", "scree", "marsh"})
+		WriteBiome(hills, pName, pName, 1);
+	hills.Paint("biomes/plain", 0, {14, 0}, {16, 16}, 1);
+	CookBiomes(
+	    hills,
+	    "biomes: [{biome: plain}, {biome: height, height: [3, 3.5]}, {biome: scree, slope: [15, 20]}, "
+	    "{biome: marsh, shore: [3, 2], water: [barren]}]\nborder: 0\n"
+	    "water: [{middle: [2, 0], size: [8, 64], height: 0.5, kind: barren, dead: 0}]\n");
+	const Geometry::TerrainIndex index = hills.Index();
+	CHECK(GrownAt(hills, 0, 1.5, 8.5) == 3);
+	CHECK(GrownAt(hills, 0, 12.5, 8.5) == 0);
+	CHECK(GrownAt(hills, 0, 20.5, 8.5) == 2);
+	CHECK(GrownAt(hills, 0, 26.5, 8.5) == 1);
+	CHECK(GrownAt(hills, 0, 30.5, 8.5) == 0);
+	CHECK(GrownAt(hills, 0, 30.5, -8.5) == 1);
+}
+
+
+TEST_CASE(
+    "A pebble lies on dead ground, where no plant grows, and a biome's kinds keep to their own rules")
+{
+	const Hills hills{"hills-biome-pebbles"};
+	Mould(hills, PoolGround);
+	WriteText(
+	    hills.fixture.source / "defs/biomes/waste.yaml",
+	    "version: 1\ngrows: [{plant: pebble}, {plant: grass}, {plant: high}]\n");
+	WritePlant(hills, "pebble", "living: false\n");
+	WritePlant(hills, "grass", "");
+	WritePlant(hills, "high", "height: [5, 6]\n");
+	hills.Paint("plants/grass", 0, {24, 0}, {32, 32});
+	CookBiomes(
+	    hills, "biomes: [{biome: waste}]\nwater: [{middle: [8, 8], size: [14, 14], height: 0, "
+	           "kind: barren, dead: 4}]\n");
+	const auto at = [&](double x)
+	{
+		return std::array{
+		    GrownAt(hills, 2, x, 8.5), GrownAt(hills, 3, x, 8.5), GrownAt(hills, 4, x, 8.5)};
+	};
+	CHECK(at(8.5) == std::array{0, 0, 0});
+	CHECK(at(14.5) == std::array{255, 0, 0});
+
+	// Its paint, where a cluster has any: black is none and white all.
+	CHECK(at(20.5) == std::array{255, 0, 0});
+	CHECK(at(28.5) == std::array{255, 255, 0});
+}
+
+
+TEST_CASE("The cook refuses biomes it cannot lay, naming them")
+{
+	const Hills hills{"hills-biomes-refused"};
+	const std::string source = ReadText(hills.Source());
+	const auto says = [&](std::string_view biomes, std::string_view what)
+	{
+		WriteText(hills.Source(), std::format("{}biomes: {}\n", source, biomes));
+		const Cook::CookReport report = hills.fixture.Run();
+		REQUIRE(report.refusals.size() == 1);
+		CHECK_MESSAGE(report.refusals.front().find(what) != std::string::npos, report.refusals.front());
+	};
+	says("[{biome: fen}]", "it has a biome 'fen', and there is no defs/biomes/fen.yaml");
+	WriteBiome(hills, "fen", "sedge", 1);
+	WriteBiome(hills, "moor", "ling", 1);
+	says("[{biome: fen}, {biome: fen}]", "'fen' is among the biomes twice");
+	says("[{biome: fen, slope: [1, 2]}]", "'fen', the first of the biomes");
+	says(
+	    "[{biome: fen}, {biome: moor, height: [2, 2]}]", "'moor' lies by a slope, a height or a shore");
+	says("[{biome: fen}, {biome: moor, shore: [60, 2]}]", "'moor' lies by a shore that is not 0 to 50");
+	says("[{biome: fen}, {biome: moor, water: [salt]}]", "'moor' lies by a kind of water");
+	says("[{biome: fen}]\nborder: -1", "its border between biomes is 0 to 200");
+	says("[{biome: fen}]\nplants: [lichen]", "defs/plants/lichen.yaml");
+
+	// One over what a biome may have, which counts what grows in every one.
+	WriteBiome(hills, "fen", "sedge", 10);
+	WriteText(hills.Source(), source + "biomes: [{biome: fen}]\n");
+	CHECK(hills.fixture.Run().refusals.empty());
+	WritePlant(hills, "lichen", "");
+	says("[{biome: fen}]\nplants: [lichen]", "defs/biomes/fen.yaml: a biome has 10 kinds at most");
+	says(
+	    "[{biome: fen}]\nplants: [lichen]",
+	    "sedge9) and 1 that the terrain has grow in every one (lichen)");
+	std::string many = "[{biome: fen}";
+	for (int biome = 1; biome <= 16; ++biome)
+		many += std::format(", {{biome: moor{}}}", biome);
+	says(many + "]", "a terrain has 16 biomes at most, and 'moor16' is one more");
+
+	hills.Paint("biomes/mire", 0, {0, 0}, {1, 1}, 1);
+	says("[{biome: fen}]", "biomes/mire/r0-c0.png: it is paint of 'mire'");
+	fs::remove_all(hills.fixture.source / "terrain/hills/biomes");
+	for (const auto &[grows, what] : std::vector<std::pair<std::string_view, std::string_view>>{
+	         {"[{plant: ling0}, {plant: ling0}]", "'ling0' grows there twice"},
+	         {"[{plant: ling0, share: 0}]", "the share of 'ling0'"},
+	         {"[{plant: ling0, share: 1.5}]", "the share of 'ling0'"},
+	         {"[{tree: oak}]", "it is not a biome"}})
+	{
+		CAPTURE(grows);
+		WriteText(
+		    hills.fixture.source / "defs/biomes/fen.yaml",
+		    std::format("version: 1\ngrows: {}\n", grows));
+		says("[{biome: fen}]", "defs/biomes/fen.yaml: ");
+		says("[{biome: fen}]", what);
+	}
+}
+
+
 TEST_CASE("The cook refuses plants it cannot grow, naming the file")
 {
 	const Hills hills{"hills-plants-refused"};

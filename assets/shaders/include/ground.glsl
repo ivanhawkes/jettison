@@ -36,6 +36,9 @@ const uint kGroundMostRules = 4u;
 // Of the maps laid over the ground: x one where it has their colour, y one where it has their normal.
 const uint kGroundOver = kGroundRules + kGroundMostRules;
 
+// The kinds of plant on it past the first twenty-four, a bit each, as many to a part.
+const uint kGroundKinds = kGroundOver + 1u;
+
 // Eight of each in turn, then the weights, four materials an image.
 const uint kGroundColor = 0u;
 const uint kGroundNormal = kGroundMaterials;

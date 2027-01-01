@@ -26,6 +26,37 @@
 
 using namespace Jettison;
 
+TEST_CASE("A terrain's index says which biome a place is in, and nothing for a map that is not whole")
+{
+	Geometry::TerrainIndex index;
+	index.spacing = 2.0f;
+	index.squares = 8;
+	index.tiles = 1;
+	CHECK(Geometry::BiomeAt(index, {1.0, 1.0}) == nullptr);
+	index.biomes = {{"plain", {}}, {"fen", {}}};
+	index.clusters.resize(2);
+	index.clusters[0].row = -1;
+	index.clusters[0].biomes = "0110";
+	index.clusters[1].biomes = "10f";
+	const auto at = [&](double x, double z)
+	{
+		const Geometry::TerrainBiome *pBiome = Geometry::BiomeAt(index, {x, z});
+		return pBiome == nullptr ? std::string{} : pBiome->name;
+	};
+	CHECK(at(1.0, -15.0) == "plain");
+	CHECK(at(9.0, -15.0) == "fen");
+	CHECK(at(7.9, -0.1) == "fen");
+	CHECK(at(15.9, -7.9) == "plain");
+
+	// Short of a square, past the last, and off the ground.
+	CHECK(at(1.0, 1.0).empty());
+	index.clusters[1].biomes = "10f1";
+	CHECK(at(1.0, 1.0) == "fen");
+	CHECK(at(1.0, 9.0).empty());
+	CHECK(at(17.0, 1.0).empty());
+}
+
+
 namespace
 {
 constexpr std::uint32_t kSquares = 64;

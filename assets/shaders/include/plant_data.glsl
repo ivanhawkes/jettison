@@ -10,6 +10,11 @@
 const uint kPlantLevels = 4u;
 const uint kPlantParts = 4u;
 
+// The channel of a kind whose place in the cover goes by the biome there (Geometry::TerrainBiome), and that in its list
+// of a biome it does not grow in.
+const uint kPlantByBiome = 0xFFFFFFFFu;
+const uint kPlantNowhere = 0xFu;
+
 // A model of a kind.
 struct PlantModel
 {
@@ -21,14 +26,15 @@ struct PlantModel
 	vec4 look;
 	// x: how far off the last is drawn, y: the share of its kind that stands near, z: how far from its root it reaches.
 	vec4 reach;
-	// x: its kind's seed, y: its cells along a tile's side, z: its clumps along one, w: its kind's channel of the cover.
+	// x: its kind's seed, y: its cells along a tile's side, z: its clumps along one, w: its kind's channel of the cover, or
+	// kPlantByBiome.
 	uvec4 grid;
 	// A dry one's colour, and the share of them.
 	vec4 dry;
 	// x: how much patches of it differ, y: 1 where it stands in groups with none between, z: the share of it
 	// that is young.
 	vec4 vary;
-	// x: the patches' seed, y: how many are along a tile's side.
+	// x: the patches' seed, y: how many are along a tile's side; z, w: its kind's channel in each biome, four bits each.
 	uvec4 field;
 	// By level, then part, x: indices, none for a part it does not have, y: the first.
 	uvec4 parts[kPlantLevels * kPlantParts];

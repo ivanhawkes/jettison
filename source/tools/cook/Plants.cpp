@@ -54,19 +54,6 @@ bool Between(float value, float least, float most)
 }
 
 
-bool IsRule(const std::optional<glm::vec2> &rule)
-{
-	return !rule || (std::isfinite(rule->x) && std::isfinite(rule->y) && rule->x != rule->y);
-}
-
-
-double Ruled(const std::optional<glm::vec2> &rule, double value)
-{
-	return rule ? std::clamp((value - double{rule->x}) / (double{rule->y} - double{rule->x}), 0.0, 1.0)
-	            : 1.0;
-}
-
-
 // How a range thins out at an end, by how far within it a value is and over how much it does.
 double Within(double inside, double over)
 {
@@ -83,13 +70,14 @@ bool Takes(const Geometry::TerrainPlant &plant, Geometry::TerrainWaterKind kind)
 
 double GrownBy(const Geometry::TerrainPlant &plant, const WaterAt &at)
 {
+	const double alive = plant.living.value_or(true) ? at.alive : 1.0;
 	if (!plant.depth)
-		return at.IsUnder() ? 0.0 : at.alive;
+		return at.IsUnder() ? 0.0 : alive;
 	if (at.pWater == nullptr || !Takes(plant, at.pWater->kind))
 		return 0.0;
 	const glm::dvec2 depth{*plant.depth};
 	const double shore = plant.shore ? Within(*plant.shore - at.shore, *plant.shore * kRangeEdge) : 1.0;
-	return at.alive * shore *
+	return alive * shore *
 	       Within(
 	           std::min(at.depth - depth.x, depth.y - at.depth),
 	           std::min((depth.y - depth.x) * kRangeEdge, kDeepestEdge));
@@ -166,11 +154,53 @@ Geometry::TerrainPlant ReadPlant(std::string_view text, const std::string &path)
 
 
 PlantCover::PlantCover(
-    const TerrainSource &source, std::vector<Geometry::TerrainPlant> plants, const TerrainField &field,
-    const Roads &roads, std::map<Place, std::vector<std::uint8_t>> masks)
-    : m_source{source}, m_plants{std::move(plants)}, m_field{field}, m_roads{roads},
-      m_masks{std::move(masks)}
+    const TerrainSource &source, std::vector<Geometry::TerrainPlant> plants,
+    std::span<const Biome> biomes, const TerrainField &field, const Roads &roads,
+    std::map<Place, std::vector<std::uint8_t>> masks,
+    std::map<Place, std::vector<std::uint8_t>> biomePaint)
+    : m_source{source}, m_plants{std::move(plants)}, m_where{source, field, std::move(biomePaint)},
+      m_field{field}, m_roads{roads}, m_masks{std::move(masks)}
 {
+	// Those of no biome, which grow in every one.
+	std::vector<Growing> everywhere;
+	for (std::size_t plant = 0; plant < m_plants.size(); ++plant)
+		if (std::ranges::none_of(
+		        biomes,
+		        [&](const Biome &biome)
+		        {
+			        return std::ranges::find(biome.grows, m_plants[plant].name, &BiomePlant::plant) !=
+			               biome.grows.end();
+		        }))
+			everywhere.push_back({plant, std::nullopt});
+	for (const Biome &biome : biomes)
+	{
+		std::vector<Growing> &growing = m_growing.emplace_back();
+		for (const BiomePlant &grown : biome.grows)
+			growing.push_back(
+			    {static_cast<std::size_t>(
+			         std::ranges::find(m_plants, grown.plant, &Geometry::TerrainPlant::name) -
+			         m_plants.begin()),
+			     grown.share});
+		growing.insert(growing.end(), everywhere.begin(), everywhere.end());
+		Geometry::TerrainBiome &listed = m_biomes.emplace_back(Geometry::TerrainBiome{biome.name, {}});
+		std::vector<std::string> own;
+		std::vector<std::string> shared;
+		for (const auto &[plant, share] : growing)
+		{
+			listed.plants.push_back(static_cast<std::uint32_t>(plant));
+			(share ? own : shared).push_back(m_plants[plant].name);
+		}
+		if (growing.size() > Geometry::kMostBiomePlants)
+			throw std::runtime_error(
+			    std::format(
+			        "{}{}.yaml: a biome has {} kinds at most, and this has {}: {} of its own ({}) "
+			        "and {} that the terrain has grow in every one ({})",
+			        kBiomesDirectory, biome.name, Geometry::kMostBiomePlants, growing.size(),
+			        own.size(), Core::Join(own, ", "), shared.size(), Core::Join(shared, ", ")));
+	}
+	if (m_growing.empty())
+		m_growing.push_back(std::move(everywhere));
+
 	for (const Geometry::TerrainPlant &plant : m_plants)
 		if (!plant.material.empty() &&
 		    std::ranges::find(source.materials, plant.material, &TerrainMaterial::material) ==
@@ -204,7 +234,7 @@ std::vector<std::string> PlantCover::Warnings(const std::string &path) const
 }
 
 
-TileWeights PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) const
+TileCover PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) const
 {
 	const std::int64_t side = ground.side;
 	const std::int64_t tiles = m_source.tiles;
@@ -215,43 +245,92 @@ TileWeights PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) c
 	const std::int64_t firstColumn = (tile.column - (cluster.column * tiles)) * side;
 	const Geometry::TerrainPatch patch = m_field.Patch(tile);
 
+	// The ground nearest a texel: how far it leans, in degrees, and its height.
+	const auto groundAt = [&](std::int64_t row, std::int64_t column)
+	{
+		const std::int64_t nearRow = std::lround(PlaceOfTexel(row, m_source.squares));
+		const std::int64_t nearColumn = std::lround(PlaceOfTexel(column, m_source.squares));
+		const double height = patch.heights[static_cast<std::size_t>(
+		    ((nearRow + patch.ring) * static_cast<std::int64_t>(patch.Side())) + nearColumn +
+		    patch.ring)];
+		return std::pair{
+		    glm::degrees(std::acos(double{Geometry::NormalAt(patch, nearRow, nearColumn).y})), height};
+	};
+
+	// Which biome each texel is of, and by the biomes the tile has any of, how many channels it needs.
+	TileCover cover;
+	std::vector<std::uint8_t> biomes;
+	std::size_t channels = m_growing.front().size();
+	if (!m_biomes.empty())
+	{
+		const TerrainBiomes::OnTile where{m_where, tile};
+		biomes.reserve(static_cast<std::size_t>(side * side));
+		const std::int64_t across = Geometry::BiomeBlocksAlong(m_source.squares);
+		cover.blocks.resize(static_cast<std::size_t>(across * across));
+
+		// A plant's chance takes it to a texel beside its own (plant_place.comp).
+		const auto blockOf = [&](std::int64_t texel)
+		{
+			return std::clamp<std::int64_t>(texel, 0, side - 1) /
+			       (std::int64_t{kPaintTexels} * Geometry::kBiomeBlock);
+		};
+		for (std::int64_t row = 0; row < side; ++row)
+			for (std::int64_t column = 0; column < side; ++column)
+			{
+				const auto [lean, height] = groundAt(row, column);
+				biomes.push_back(where.At(row, column, lean, height));
+				for (const std::int64_t down : {blockOf(row - 1), blockOf(row + 1)})
+					for (const std::int64_t along : {blockOf(column - 1), blockOf(column + 1)})
+						cover.blocks[static_cast<std::size_t>((down * across) + along)] |=
+						    static_cast<std::uint16_t>(1u << biomes.back());
+				if (row % kPaintTexels == 0 && column % kPaintTexels == 0)
+					cover.biomes.push_back(where.StrongestAt(row, column, lean, height));
+			}
+		channels = 0;
+		for (std::size_t biome = 0; biome < m_biomes.size(); ++biome)
+			if (std::ranges::find(biomes, static_cast<std::uint8_t>(biome)) != biomes.end())
+				channels = std::max(channels, Geometry::kBiomeChannels + m_growing[biome].size());
+	}
+
 	struct Kind
 	{
+		std::size_t plant;
+		std::optional<float> share;
 		const Geometry::TerrainPlant *pPlant;
 		const std::vector<std::uint8_t> *pMask;
 		std::optional<std::size_t> material;
 	};
-	std::vector<Kind> kinds;
-	for (std::size_t kind = 0; kind < m_plants.size(); ++kind)
+	std::vector<std::vector<Kind>> growing;
+	for (const std::vector<Growing> &every : m_growing)
 	{
-		const auto mask = m_masks.find({kind, cluster});
-		kinds.push_back(
-		    {&m_plants[kind], mask == m_masks.end() ? nullptr : &mask->second, std::nullopt});
-		if (!m_plants[kind].material.empty())
-			kinds.back().material = static_cast<std::size_t>(
-			    std::ranges::find(
-			        m_source.materials, m_plants[kind].material, &TerrainMaterial::material) -
-			    m_source.materials.begin());
+		std::vector<Kind> &kinds = growing.emplace_back();
+		for (const auto &[plant, share] : every)
+		{
+			const auto mask = m_masks.find({plant, cluster});
+			kinds.push_back(
+			    {plant, share, &m_plants[plant], mask == m_masks.end() ? nullptr : &mask->second,
+			     std::nullopt});
+			if (!m_plants[plant].material.empty())
+				kinds.back().material = static_cast<std::size_t>(
+				    std::ranges::find(
+				        m_source.materials, m_plants[plant].material, &TerrainMaterial::material) -
+				    m_source.materials.begin());
+		}
 	}
 
 	double asked = 0.0;
 	for (const Geometry::TerrainPlant &plant : m_plants)
 		asked = std::max(asked, double{plant.shore.value_or(0.0f)});
 	const std::vector<WaterAt> waters = WatersOf(m_source.water, m_source, m_field, tile, asked);
-	TileWeights cover{ground.side, m_plants.size(), {}};
-	cover.weights.reserve(static_cast<std::size_t>(side * side) * m_plants.size());
+	cover.channels = {ground.side, channels, {}};
+	std::vector<std::uint8_t> &weights = cover.channels.weights;
+	weights.reserve(static_cast<std::size_t>(side * side) * channels);
 	for (std::int64_t row = 0; row < side; ++row)
 		for (std::int64_t column = 0; column < side; ++column)
 		{
 			const double z = PlaceOfTexel(row, m_source.squares);
 			const double x = PlaceOfTexel(column, m_source.squares);
-			const std::int64_t nearRow = std::lround(z);
-			const std::int64_t nearColumn = std::lround(x);
-			const double height = patch.heights[static_cast<std::size_t>(
-			    ((nearRow + patch.ring) * static_cast<std::int64_t>(patch.Side())) + nearColumn +
-			    patch.ring)];
-			const double lean =
-			    glm::degrees(std::acos(double{Geometry::NormalAt(patch, nearRow, nearColumn).y}));
+			const auto [lean, height] = groundAt(row, column);
 			const glm::dvec2 place =
 			    glm::dvec2{
 			        (static_cast<double>(m_source.squares) * tile.column) + x,
@@ -272,9 +351,12 @@ TileWeights PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) c
 					        double{m_source.spacing}))
 						clear = 0.0;
 			const auto texel = static_cast<std::size_t>((row * side) + column);
-			for (const Kind &kind : kinds)
+			if (!biomes.empty())
+				weights.insert(weights.end(), {biomes[texel], 0});
+			double shade = 0.0;
+			for (const Kind &kind : growing[biomes.empty() ? 0 : biomes[texel]])
 			{
-				double grown = 0.0;
+				double grown = kind.share ? 1.0 : 0.0;
 				if (kind.material)
 				{
 					const double share =
@@ -284,31 +366,31 @@ TileWeights PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) c
 					    (share * double{kind.pPlant->grows.x}) + (edge * double{kind.pPlant->grows.y}),
 					    1.0);
 				}
+				grown *= double{kind.share.value_or(1.0f)};
 				if (kind.pMask != nullptr)
 				{
 					const double paint = (*kind.pMask)[static_cast<std::size_t>(
 					    ((firstRow + row) * side * tiles) + firstColumn + column)];
-					grown = kind.material ? Painted(grown, paint) : paint / kWhole;
+					grown = kind.material || kind.share ? Painted(grown, paint) : paint / kWhole;
 				}
 				grown *= clear * Ruled(kind.pPlant->slope, lean) * Ruled(kind.pPlant->height, height);
 				if (!waters.empty())
 					grown *= GrownBy(*kind.pPlant, waters[texel]);
 				else if (kind.pPlant->depth)
 					grown = 0.0;
-				cover.weights.push_back(static_cast<std::uint8_t>(std::lround(grown * kWhole)));
+				weights.push_back(static_cast<std::uint8_t>(std::lround(grown * kWhole)));
+				if (weights.back() != 0)
+					cover.kinds.set(kind.plant);
+				shade += grown * double{kind.pPlant->shade};
+			}
+			if (!biomes.empty())
+			{
+				weights.resize((texel + 1) * channels);
+				weights[(texel * channels) + kShadeChannel] =
+				    static_cast<std::uint8_t>(std::lround(std::min(shade, 1.0) * kWhole));
 			}
 		}
 	return cover;
-}
-
-
-std::uint32_t KindsOf(const TileWeights &cover)
-{
-	std::uint32_t kinds = 0;
-	for (std::size_t index = 0; index < cover.weights.size(); ++index)
-		if (cover.weights[index] != 0)
-			kinds |= 1u << (index % cover.materials);
-	return kinds;
 }
 
 

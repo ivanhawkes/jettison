@@ -1690,7 +1690,24 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Dead ground is uneven by itself** (2027-01-01, J222): between half of what its water says and the whole, by noise of the place, so that every pool has it and none asks. An even ring was the first thing seen of the lake from high up. [Terrain](terrain.md#water)
 - **A sludge pool is a picture and not water** (the user's, 2027-01-01, J222: "a filthy muck pool of toxic sludge"). It is not seen through, so it needs none of what water does, and water made murky would still mirror as a lake. Glow and bubbles may come after. [The sample](sample-game.md#the-sludge-pool)
 - **The ground sample's pool and shoals move no pinned hash** (2027-01-01, J222): a height field's collision is stored in blocks whose steps go by their own range, so ground changed beside a pinned drive moves it by hundredths of a millimetre. The pool stands that far off the swells.
-- **A terrain has twelve kinds of plant, and the ground is darkened beneath the first eight** (2027-01-01, J222): a pixel of ground reads two images as before, and a third is read only where plants are placed. J223a makes it a limit of a tile.
+- **A terrain has twelve kinds of plant, and the ground is darkened beneath the first eight** (2027-01-01, J222): a pixel of ground reads two images as before, and a third is read only where plants are placed. With biomes it is a limit of each of them, below.
+- **The card is told which biome each half metre is, and the cover's channels are that biome's** (2027-01-01, J223a, the user's choice of two). Rejected: a channel for each kind of the whole terrain, as without biomes. On the RTX 5060 Ti at 2560 by 1440, three biomes of four kinds meeting in one tile, the same plants both
+  ways, placing them took 0.183 ms by the map and 0.182 to 0.183 by the images, and the frame 4.17 to 4.18 and 4.17 to 4.19; the textures loaded were 64.0 and 67.0 MB. So the look-up costs nothing that can be measured. A tile's cover is 1.4 MB for every four channels: 2.8 by the map there and 4.2 by the images, and with three biomes of ten
+  kinds 4.2 and 11.2, worked out. Not tried: the bare map, [J223d](kanban/01-to-do/rendering/p6-ft-j223d-biomes-by-the-bare-map.md). [Terrain](terrain.md#biomes)
+- **A tile lists the biomes each 16 m has, so that a kind is not sought where it cannot grow** (2027-01-01, J223a). Four biomes of five kinds, on the RTX 5060 Ti at 2560 by 1440, in milliseconds, the middle of four runs of 300 frames in turn, the processor busy with other work:
+
+  | View of the border | Placing, with the list | Without it | Frame, with the list | Without it | Frame with no biomes, four kinds |
+  |---|---|---|---|---|---|
+  | Eye height, the dry side | 0.186 | 0.226 | 4.22 | 4.31 | 3.88 |
+  | Eye height, the heath's side | 0.153 | 0.231 | 4.76 | 4.92 | 4.12 |
+  | 16 m up | 0.199 | 0.233 | 4.88 | 4.96 | 4.62 |
+
+  [Rendering](rendering.md#plants)
+- **Where two biomes meet the cook picks one for each half metre, by chance** (2027-01-01, J223a), so the frame pays nothing for the mixing and no texel needs both lists. The paint is looked up a little aside, by chance too, which widens a hard edge to the border's width with no blur to work out. A coarser level of the image is one of the four texels and no mean:
+  the mean of two biomes' numbers is a third's. [Terrain](terrain.md#biomes)
+- **Ten kinds a biome, sixteen biomes, 120 kinds a terrain** (2027-01-01, J223a; the user finds them reasonable). Three images have twelve channels, and two are the biome's number and how dark the ground is; a kind's channel in each biome is four bits of its model's record, which has room for sixteen. [Terrain](terrain.md#biomes)
+- **A biome lists plants, pebbles and the like, and lays no ground** (2027-01-01, J223a, open to change). Materials have rules and paint of their own, so a biome that laid them would be a second way to say the same. Trees come with [J223b](kanban/01-to-do/rendering/p2-ft-j223b-trees-placed-by-biome.md). [Terrain](terrain.md#biomes)
+- **Biomes are turned off in the terrain's file, when it is cooked** (2027-01-01, J223a): `growByBiome: false`. What grows is settled by the cook, so a switch in the running game would need both covers on the card. [Terrain](terrain.md#biomes)
 - **Water is a program and a material, and no component** (2026-12-30, J136e): any level mesh is a lake, drawn as a refractive surface is, so nothing new is collected, sorted or synchronised.
   [Rendering](rendering.md#water)
 - **The bed under water is looked for by the screen's depth, four reads by the secant rule** (2026-12-30, J136e). One guess left a post broken in two under water, and eight plain corrections looked no better than these four, which cost 0.02 ms.

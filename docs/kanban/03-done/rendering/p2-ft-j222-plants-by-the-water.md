@@ -49,6 +49,6 @@ Quiet timings of the lake, the pool and the long grass go to [the sample](../../
 **Two faults seen in the pictures are the water's,** and on [its card](../../02-in-progress/rendering/p6-ft-j136e-water.md). With the ripples off, the marbling in the weed from low over the water is upright stripes: the bed there is below the picture's edge, whose last row is drawn out. And the weed's straight edges over the near rock go
 when the camera moves aside: the rock hides the bed from the search on the screen. The faint lines by the rock in the barren pool were not looked into.
 
-[A tree that smothers what grows beneath it](../../01-to-do/rendering/p2-ft-j223c-plants-that-smother-others.md) can use the ring's falling off, and [biomes](../../01-to-do/rendering/p2-ft-j223a-biomes-on-the-ground.md) make the limit of kinds a tile's.
+[A tree that smothers what grows beneath it](../../01-to-do/rendering/p2-ft-j223c-plants-that-smother-others.md) can use the ring's falling off, and [biomes](../../02-in-progress/rendering/p2-ft-j223a-biomes-on-the-ground.md) make the limit of kinds a tile's.
 
 **Done when** it is built, and the user has approved the shore, the pool and a way into the water from pictures.

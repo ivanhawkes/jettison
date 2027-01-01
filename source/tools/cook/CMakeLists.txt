@@ -4,7 +4,7 @@
 # ktx_read beside it (source/external/CMakeLists.txt says why), and compiles stb_image's
 # implementation in Texture.cpp.
 add_library(jettison_cook_tree STATIC
-	CookLog.h CookTree.cpp CookTree.h MaterialValues.cpp MaterialValues.h MetaHuman.cpp MetaHuman.h Settings.cpp Settings.h Terrain.cpp Terrain.h
+	Biomes.cpp Biomes.h CookLog.h CookTree.cpp CookTree.h MaterialValues.cpp MaterialValues.h MetaHuman.cpp MetaHuman.h Settings.cpp Settings.h Terrain.cpp Terrain.h
 	FarGround.cpp FarGround.h Garments.cpp Garments.h GroundMaps.cpp GroundMaps.h Landform.cpp Landform.h Pictures.cpp Pictures.h Plants.cpp Plants.h Profile.cpp Profile.h Roads.cpp Roads.h Roadside.cpp Roadside.h Texture.cpp Texture.h
 	ThreadBudget.cpp ThreadBudget.h Watch.cpp Watch.h Water.cpp Water.h)
 target_include_directories(jettison_cook_tree PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

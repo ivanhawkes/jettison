@@ -89,6 +89,14 @@ vec4 Texel(uint image, ivec2 at)
 	return texelFetch(sampler2D(materialTextures[nonuniformEXT(image)], edgeSampler), at, 0);
 }
 
+// An image of the tile's cover at the texel nearest a place on it, so many texels aside.
+vec4 CoverOf(PlantTile tile, uint image, vec2 at, vec2 aside)
+{
+	uint cover = TextureOf(tile, kGroundCover + image);
+	ivec2 texels = textureSize(sampler2D(materialTextures[nonuniformEXT(cover)], edgeSampler), 0);
+	return Texel(cover, clamp(ivec2(floor(at * vec2(texels) + aside)), ivec2(0), texels - 1));
+}
+
 float HeightOf(vec4 texel, vec2 range)
 {
 	return mix(range.x, range.y, (texel.r * 255.0 * 256.0 + texel.g * 255.0) / 65535.0);
@@ -105,11 +113,16 @@ bool PlantOf(PlantPatch patchOf, PlantModel model, PlantTile tile, uvec2 cell, o
 	// How much of it grows there: a texel of the cover, which a little chance picks between.
 	vec2 at = (vec2(cell) + vec2(PlantChance(hash, kAcrossUse), PlantChance(hash, kDownUse))) /
 	          float(model.grid.y);
-	uint cover = TextureOf(tile, kGroundCover + model.grid.w / 4u);
-	ivec2 texels = textureSize(sampler2D(materialTextures[nonuniformEXT(cover)], edgeSampler), 0);
 	vec2 aside = vec2(PlantChance(hash, kCoverAcrossUse), PlantChance(hash, kCoverDownUse)) - 0.5;
-	float grown =
-	    Texel(cover, clamp(ivec2(floor(at * vec2(texels) + aside)), ivec2(0), texels - 1))[model.grid.w % 4u];
+	uint channel = model.grid.w;
+	if (channel == kPlantByBiome)
+	{
+		uint biome = min(uint(CoverOf(tile, 0u, at, aside).r * 255.0 + 0.5), 15u);
+		channel = (model.field[2u + biome / 8u] >> (biome % 8u * 4u)) & 0xFu;
+		if (channel == kPlantNowhere)
+			return false;
+	}
+	float grown = CoverOf(tile, channel / 4u, at, aside)[channel % 4u];
 	bool grouped = model.vary.y != 0.0;
 	float clump = PlantClump(
 	    grouped ? model.field.x + 2u : model.grid.x, tile.place.x * int(model.grid.z),

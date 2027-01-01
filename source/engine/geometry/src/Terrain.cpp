@@ -382,7 +382,8 @@ void RegisterTerrainTypes()
 		RegisterType<TerrainTile>("Terrain.Tile")
 		    .Field<&TerrainTile::row>("row", Attribute::Saved)
 		    .Field<&TerrainTile::column>("column", Attribute::Saved)
-		    .Field<&TerrainTile::model>("model", Attribute::Saved);
+		    .Field<&TerrainTile::model>("model", Attribute::Saved)
+		    .Field<&TerrainTile::biomes>("biomes", Attribute::Saved);
 		RegisterType<TerrainCluster>("Terrain.Cluster")
 		    .Field<&TerrainCluster::row>("row", Attribute::Saved)
 		    .Field<&TerrainCluster::column>("column", Attribute::Saved)
@@ -392,6 +393,7 @@ void RegisterTerrainTypes()
 		    .Field<&TerrainCluster::groups>("groups", Attribute::Saved)
 		    .Field<&TerrainCluster::collision>("collision", Attribute::Saved)
 		    .Field<&TerrainCluster::relief>("relief", Attribute::Saved)
+		    .Field<&TerrainCluster::biomes>("biomes", Attribute::Saved)
 		    .Field<&TerrainCluster::least>("least", Attribute::Saved)
 		    .Field<&TerrainCluster::greatest>("greatest", Attribute::Saved)
 		    .Field<&TerrainCluster::tiles>("tiles", Attribute::Saved);
@@ -423,7 +425,11 @@ void RegisterTerrainTypes()
 		    .Field<&TerrainPlant::sway>("sway", Attribute::Saved)
 		    .Field<&TerrainPlant::tint>("tint", Attribute::Saved)
 		    .Field<&TerrainPlant::through>("through", Attribute::Saved)
-		    .Field<&TerrainPlant::shade>("shade", Attribute::Saved);
+		    .Field<&TerrainPlant::shade>("shade", Attribute::Saved)
+		    .Field<&TerrainPlant::living>("living", Attribute::Saved);
+		RegisterType<TerrainBiome>("Terrain.Biome")
+		    .Field<&TerrainBiome::name>("name", Attribute::Saved)
+		    .Field<&TerrainBiome::plants>("plants", Attribute::Saved);
 		RegisterType<TerrainWater>("Terrain.Water")
 		    .Field<&TerrainWater::middle>("middle", Attribute::Saved)
 		    .Field<&TerrainWater::size>("size", Attribute::Saved)
@@ -438,7 +444,8 @@ void RegisterTerrainTypes()
 		    .Field<&TerrainIndex::tiles>("tiles", Attribute::Saved)
 		    .Field<&TerrainIndex::clusters>("clusters", Attribute::Saved)
 		    .Field<&TerrainIndex::plants>("plants", Attribute::Saved)
-		    .Field<&TerrainIndex::water>("water", Attribute::Saved);
+		    .Field<&TerrainIndex::water>("water", Attribute::Saved)
+		    .Field<&TerrainIndex::biomes>("biomes", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -454,6 +461,62 @@ glm::dvec3 PlaceOf(const TerrainIndex &index, const TerrainTile &tile)
 glm::dvec3 PlaceOf(const TerrainIndex &index, const TerrainCluster &cluster)
 {
 	return CornerOf(index, cluster.row, cluster.column, index.squares * index.tiles);
+}
+
+
+std::uint32_t BiomeSideOf(const TerrainIndex &index)
+{
+	return ((index.squares * index.tiles) + kBiomeSquares - 1) / kBiomeSquares;
+}
+
+
+const TerrainBiome *BiomeAt(const TerrainIndex &index, const glm::dvec2 &place)
+{
+	if (!index.biomes)
+		return nullptr;
+	const double side = double{index.spacing} * index.squares * index.tiles;
+	const glm::dvec2 cluster = glm::floor(place / side);
+	const auto found = std::ranges::find_if(
+	    index.clusters, [&](const TerrainCluster &one)
+	    { return double{cluster.y} == one.row && double{cluster.x} == one.column; });
+	const std::uint32_t across = BiomeSideOf(index);
+	if (found == index.clusters.end() || !found->biomes ||
+	    found->biomes->size() != std::size_t{across} * across)
+		return nullptr;
+	const glm::dvec2 within = (place - (cluster * side)) / (double{index.spacing} * kBiomeSquares);
+	const auto at = [&](double along)
+	{ return std::min(static_cast<std::size_t>(along), std::size_t{across} - 1); };
+	const std::string_view digit =
+	    std::string_view{*found->biomes}.substr((at(within.y) * across) + at(within.x), 1);
+	std::size_t biome = 0;
+	if (std::from_chars(digit.begin(), digit.end(), biome, 16).ec != std::errc{} ||
+	    biome >= index.biomes->size())
+		return nullptr;
+	return &(*index.biomes)[biome];
+}
+
+
+std::uint32_t BiomeBlocksAlong(std::uint32_t squares)
+{
+	return (squares + kBiomeBlock - 1) / kBiomeBlock;
+}
+
+
+std::vector<std::uint16_t> BiomeBlocksOf(const TerrainTile &tile, std::uint32_t squares)
+{
+	constexpr std::size_t kDigits = 4;
+	const std::size_t across = BiomeBlocksAlong(squares);
+	if (!tile.biomes || tile.biomes->size() != across * across * kDigits)
+		return {};
+	std::vector<std::uint16_t> blocks(across * across);
+	for (std::size_t block = 0; block < blocks.size(); ++block)
+	{
+		const char *pFirst = tile.biomes->data() + (block * kDigits);
+		if (const auto read = std::from_chars(pFirst, pFirst + kDigits, blocks[block], 16);
+		    read.ec != std::errc{} || read.ptr != pFirst + kDigits)
+			return {};
+	}
+	return blocks;
 }
 
 
