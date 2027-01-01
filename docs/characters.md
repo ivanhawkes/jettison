@@ -1423,8 +1423,9 @@ Done on 2026-12-24 ([history](kanban/03-done/characters/p6-ft-j78-correctives-dr
 
 ### J79. Texture streaming
 
-Done 2026-12-03 in three steps, its exit criteria met ([history](kanban/00-epics/characters/p6-ep-j79-texture-streaming.md)); two of J79a's costs
-are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming.md)).
+Done 2026-12-03 in three steps, its exit criteria met ([history](kanban/00-epics/characters/p6-ep-j79-texture-streaming.md)); of J79a's two unmeasured costs,
+the wait on the queue went with [J174](kanban/03-done/rendering/p2-ft-j174-textures-placed-a-few-a-frame.md), and the texture-coordinate density's load time is
+9.4 ms on Betty (the middle of three: 9.0, 9.35, 9.4), of about 100 ms that `Model::Finish` takes for the models of her scene: the task clock sampled by `perf` at 20 kHz over a load by a Release `render_test` with `-g`, counting the samples in `MeanCoordinatesPerUnit` and `FewestCoordinatesPerUnit` (2027-01-01, commit 1c86abdb, Ryzen 9 3900X).
 
 - **Delivers.** A texture's coarse mips loaded with its material and its finer ones read on demand, by the size it is drawn at, within a texture budget, through the VFS's ranged reads ([J43](kanban/03-done/geometry-and-ray-tracing/p2-ft-j43-ranged-reads-in-the-vfs.md)); the finer mips fading in under [J71](kanban/00-epics/rendering/p6-ep-j71-fades-for-what-loads-late.md); the budget in `GetFrameStats`. It serves every scene, not characters alone.
 - **Exit criterion.**

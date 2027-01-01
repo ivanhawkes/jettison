@@ -21,9 +21,7 @@ Done 2026-12-03 in three steps
 [J79b](../../03-done/characters/p2-ft-j79b-the-texture-budget.md),
 [J79c](../../03-done/characters/p2-ft-j79c-a-textures-finer-levels-faded-in.md)): the coarsest
 levels loaded first, the finer read by range as draws near, within a texture budget, and faded in as
-they arrive. **Left:** two of J79a's costs unmeasured, a level placed by waiting on the queue (a
-hitch when many land at once) and the texture-coordinate density's load time on a MetaHuman-sized
-mesh.
+they arrive. **Left:** nothing; J79a's two unmeasured costs are settled, one by J174 and one measured.
 
 **Needs:** [J43](../geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md)
 
@@ -31,7 +29,7 @@ mesh.
 
 ## Cards
 
-- [ ] [Texture streaming's unmeasured costs](../../01-to-do/characters/p6-ft-j79-texture-streamings-unmeasured-costs.md)
+- [x] [Texture streaming's unmeasured costs](../../03-done/characters/p6-ft-j79-texture-streamings-unmeasured-costs.md)
 - [x] [The texture fade's clamp at the sample](../../03-done/characters/p2-ft-j79-the-texture-fades-clamp-at-the-sample.md)
 - [x] [A texture's coarsest levels first](../../03-done/characters/p2-ft-j79a-a-textures-coarsest-levels-first.md)
 - [x] [The texture budget](../../03-done/characters/p2-ft-j79b-the-texture-budget.md)
