@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -6625,7 +6626,10 @@ bool Renderer::Render(
 	}
 	{
 		ZoneScopedN("render.record");
+		const auto began = std::chrono::steady_clock::now();
 		Record(frame, imageIndex);
+		m_frameStats.recordSeconds =
+		    std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
 	}
 
 	VkSubmitInfo submitInfo{};
@@ -6654,6 +6658,7 @@ bool Renderer::Render(
 	RequireSuccess(
 	    vkQueueSubmit(m_pDeviceContext->GetGraphicsQueue(), 1, &submitInfo, frame.inFlight),
 	    std::format("submitting the frame of slot {}", m_currentFrame));
+	m_frameStats.sent = std::chrono::steady_clock::now();
 
 	return Present() || recreated;
 }

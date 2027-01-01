@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
@@ -452,6 +454,10 @@ class Application final : private Shell
 
 	void AdvanceBenchmark();
 
+	// A timed frame of the benchmark's into m_benchmarkCpu, by what each phase took with its waits.
+	void AddToBenchmark(
+	    const Profile::Frame &frame, std::span<const double, Ecs::kTickPhases.size()> phaseSeconds);
+
 	void ReportBenchmark() const;
 
 	// Pushes and pops the input contexts to match the game's (SetGameContext), whether the panels are
@@ -783,6 +789,22 @@ class Application final : private Shell
 	std::uint32_t m_benchmarkFrame{0};
 	Time::RealClock::Clock::time_point m_benchmarkStart{};
 	double m_benchmarkSeconds{0.0};
+
+	// Its timed frames' sums, in seconds: what the CPU did in each phase and its waits for the device
+	// apart, the last with all that is in no phase, and of it the recording; and how old the input was
+	// as each frame was sent.
+	struct BenchmarkCpu
+	{
+		std::array<double, Ecs::kTickPhases.size()> phases{};
+		double waited{0.0};
+		double recorded{0.0};
+		double inputAge{0.0};
+		double oldestInput{0.0};
+	};
+	BenchmarkCpu m_benchmarkCpu;
+
+	// When the window was last asked for the player's input.
+	std::chrono::steady_clock::time_point m_inputRead;
 
 	// Its slowest frames, each frame's seconds and what took them, the slowest first.
 	std::vector<std::pair<double, std::string>> m_slowestFrames;

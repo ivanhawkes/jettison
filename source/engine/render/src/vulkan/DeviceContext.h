@@ -16,6 +16,7 @@
 #include <jettison/core/Bytes.h>
 #include <jettison/profile/FrameEvents.h>
 #include <jettison/render/DisplayState.h>
+#include <jettison/render/FrameStats.h>
 
 #include "vulkan/DeviceCapabilities.h"
 #include "vulkan/Owned.h"
@@ -53,9 +54,6 @@ inline constexpr VkFormat kObjectIdFormat = VK_FORMAT_R32_SFLOAT;
 
 // How far each pixel moved over the last frame (temporal.glsl's MotionOf).
 inline constexpr VkFormat kMotionFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-
-// The kind of the events round a wait for the device (Profile::ScopedEvent).
-inline constexpr std::string_view kDeviceWaits{"device waits"};
 
 // What a device draws the frame into: a float depth with a stencil, rendered into and sampled; a depth
 // for the sun's shadow maps, sampled with a filtered comparison.

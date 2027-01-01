@@ -1100,7 +1100,7 @@ project's own, committed under `regressions/<target>`, which the replay runs.
 
 `render_test --benchmark <frames>` measures the frame. Once nothing is loading, a material's pipelines included, it draws 60 frames to
 warm up (the textures' uploads), then the frames asked for, and prints
-the GPU's mean time in each declared pass and the frame's, the mean wall time per frame, the three slowest frames with [what each waited for](runtime.md#slow-frames), and the last
+the GPU's mean time in each declared pass and the frame's, the mean wall time per frame, the CPU's by phase with its waits for the GPU and the recording of commands apart, how old the input was as each frame was sent, the three slowest frames with [what each waited for](runtime.md#slow-frames), and the last
 frame's counts, then closes. The counts are the meshes and what culling left out, by reason; the
 draws and their triangles; each cascade's casters; the lights and those listed; the transparent
 draws; the emitters and their particle slots; and the outlines. The options that change what is

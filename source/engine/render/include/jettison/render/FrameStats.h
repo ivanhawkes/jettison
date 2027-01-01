@@ -1,13 +1,18 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include <jettison/render/Shadows.h>
 
 namespace Jettison::Render
 {
+// The kind of the events round a wait for the device (Profile::ScopedEvent).
+inline constexpr std::string_view kDeviceWaits{"device waits"};
+
 // How long the GPU spent in one declared pass, in milliseconds: the last frame measured, and the
 // mean since the averages were last reset.
 struct PassTiming
@@ -138,5 +143,9 @@ struct FrameStats
 	// (docs/rendering.md, "Streaming textures"), and the texture budget ("The texture budget").
 	std::uint64_t textureBytes{0};
 	std::uint64_t textureBudget{0};
+
+	// How long the CPU was at recording the frame's commands, in seconds, and when they were sent.
+	double recordSeconds{0.0};
+	std::chrono::steady_clock::time_point sent;
 };
 } // namespace Jettison::Render

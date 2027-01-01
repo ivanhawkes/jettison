@@ -1216,6 +1216,7 @@ void Application::RegisterFrameSystems()
 	     {
 		     m_debugDraw.Clear();
 		     glfwPollEvents();
+		     m_inputRead = std::chrono::steady_clock::now();
 		     PollInput();
 	     }});
 
@@ -2939,8 +2940,14 @@ void Application::Tick()
 	                   m_quietFrames > m_arguments.screenshotAfterFrames;
 	if (shoot)
 		m_pRenderer->RequestScreenshot(m_arguments.screenshotPath);
-	for (const Ecs::TickPhase phase : Ecs::kTickPhases)
-		m_frame.Run(phase, m_pScene->Registry(), deltaTime);
+	std::array<double, Ecs::kTickPhases.size()> phaseSeconds{};
+	for (std::size_t phase = 0; phase < Ecs::kTickPhases.size(); ++phase)
+	{
+		const auto began = std::chrono::steady_clock::now();
+		m_frame.Run(Ecs::kTickPhases[phase], m_pScene->Registry(), deltaTime);
+		phaseSeconds[phase] =
+		    std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+	}
 
 	if (m_recorder && m_recorder->Tick().last)
 		RequestClose();
@@ -2961,7 +2968,10 @@ void Application::Tick()
 		    Core::Severity::Info, kShell, "Screenshot at frame {}, fixed time {:.6f} s{}", m_frameIndex,
 		    m_fixedTime, sequences);
 	}
-	FinishFrame(Profile::EndFrame());
+	const Profile::Frame frame = Profile::EndFrame();
+	if (m_arguments.benchmarkFrames != 0 && m_benchmarkFrame > kBenchmarkWarmUp)
+		AddToBenchmark(frame, phaseSeconds);
+	FinishFrame(frame);
 	FrameMark;
 }
 
@@ -3237,6 +3247,29 @@ void Application::AdvanceBenchmark()
 }
 
 
+void Application::AddToBenchmark(
+    const Profile::Frame &frame, std::span<const double, Ecs::kTickPhases.size()> phaseSeconds)
+{
+	double waited = 0.0;
+	for (const Profile::FrameEvent &event : frame.events)
+		if (!event.beside && event.kind == Render::kDeviceWaits)
+			waited += event.seconds;
+	m_benchmarkCpu.waited += waited;
+	double others = waited;
+	for (std::size_t phase = 0; phase + 1 < phaseSeconds.size(); ++phase)
+	{
+		m_benchmarkCpu.phases[phase] += phaseSeconds[phase];
+		others += phaseSeconds[phase];
+	}
+	m_benchmarkCpu.phases.back() += frame.seconds - others;
+	const Render::FrameStats &stats = m_pRenderer->GetFrameStats();
+	m_benchmarkCpu.recorded += stats.recordSeconds;
+	const double age = std::chrono::duration<double>(stats.sent - m_inputRead).count();
+	m_benchmarkCpu.inputAge += age;
+	m_benchmarkCpu.oldestInput = std::max(m_benchmarkCpu.oldestInput, age);
+}
+
+
 void Application::ReportBenchmark() const
 {
 	// Read after teardown from the copies RunFrameLoop took, as the cluster check's totals are.
@@ -3250,12 +3283,18 @@ void Application::ReportBenchmark() const
 	for (const auto &[seconds, text] : m_slowestFrames)
 		slowest += "  " + text + "\n";
 	const Render::FrameStats &stats = m_frameStats;
+	const auto mean = [this](double seconds)
+	{ return seconds * kMillisecondsASecond / m_arguments.benchmarkFrames; };
+	const std::array<double, Ecs::kTickPhases.size()> &phases = m_benchmarkCpu.phases;
 	Core::Log(
 	    Core::Severity::Info, kShell,
 	    "Benchmark: {} on {} at {}x{}, {} frames after {} to warm up, {} GPU frames measured, "
 	    "ambient occlusion {}, bloom {}, the sun's shadows {}, reflections {}\n"
 	    "GPU time per pass (mean):\n{}"
 	    "Wall time per frame: {:.3f} ms\n"
+	    "CPU time per frame (mean): {:.3f} ms waiting for the GPU, input {:.3f}, commands {:.3f}, "
+	    "simulation {:.3f}, sync {:.3f}, presentation {:.3f}, render {:.3f}, of it recording {:.3f}\n"
+	    "The input's age as the frame was sent: {:.3f} ms (mean), {:.3f} at the most\n"
 	    "The slowest frames:\n{}"
 	    "Meshes {}: {} outside the view, {} behind a horizon, {} too small to see; {} draws of {} "
 	    "triangles, {} meshlets kept, {} hidden\n"
@@ -3282,13 +3321,16 @@ void Application::ReportBenchmark() const
 	    stats.glossyReflections ? "by rays, glossy"
 	    : stats.rayReflections  ? "by rays"
 	                            : "of the environment",
-	    passes, m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, slowest, stats.meshes,
-	    stats.frustumCulled, stats.horizonCulled, stats.detailCulled, stats.viewBatches,
-	    stats.viewTriangles, stats.viewMeshlets, stats.viewHiddenMeshlets, stats.shadowCasters[0],
-	    stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3], stats.shadowBatches[0],
-	    stats.shadowBatches[1], stats.shadowBatches[2], stats.shadowBatches[3], stats.shadowCasters[4],
-	    stats.shadowBatches[4], stats.shadowTriangles, stats.shadowMeshlets, stats.lights,
-	    stats.listedLights, stats.castingLights,
+	    passes, mean(m_benchmarkSeconds), mean(m_benchmarkCpu.waited), mean(phases[0]), mean(phases[1]),
+	    mean(phases[2]), mean(phases[3]), mean(phases[4]), mean(phases[5]),
+	    mean(m_benchmarkCpu.recorded), mean(m_benchmarkCpu.inputAge),
+	    m_benchmarkCpu.oldestInput * kMillisecondsASecond, slowest, stats.meshes, stats.frustumCulled,
+	    stats.horizonCulled, stats.detailCulled, stats.viewBatches, stats.viewTriangles,
+	    stats.viewMeshlets, stats.viewHiddenMeshlets, stats.shadowCasters[0], stats.shadowCasters[1],
+	    stats.shadowCasters[2], stats.shadowCasters[3], stats.shadowBatches[0], stats.shadowBatches[1],
+	    stats.shadowBatches[2], stats.shadowBatches[3], stats.shadowCasters[4], stats.shadowBatches[4],
+	    stats.shadowTriangles, stats.shadowMeshlets, stats.lights, stats.listedLights,
+	    stats.castingLights,
 	    stats.softLights  ? "traced, soft"
 	    : stats.rayLights ? "traced"
 	                      : "none traced",
