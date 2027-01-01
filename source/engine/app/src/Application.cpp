@@ -5138,6 +5138,11 @@ void Application::SetDisplaySetting(std::string_view key, std::string_view value
 {
 	if (!m_display || !m_pRenderer)
 		throw std::invalid_argument{"the renderer has not started"};
+
+	// One this run does not offer is not kept for another either.
+	if (const std::vector<DisplaySetting> offered = DisplaySettings();
+	    std::ranges::find(offered, key, &DisplaySetting::key) == offered.end())
+		throw std::invalid_argument{std::format("'{}' is no display setting", key)};
 	Keep(key, m_display->Set(key, value, *m_pRenderer));
 }
 

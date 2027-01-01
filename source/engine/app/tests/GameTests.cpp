@@ -1998,6 +1998,25 @@ TEST_CASE("Game: subtitles are offered as settings where the content has a docum
 		     {App::kSubtitlesKey, App::kCaptionsKey, App::kSubtitleSizeKey, App::kSubtitleBackingKey})
 			CHECK(std::ranges::count(settings, key, &App::DisplaySetting::key) == (content ? 1 : 0));
 		CHECK(std::ranges::count(settings, App::kVsyncKey, &App::DisplaySetting::key) == 1);
+
+		// One not offered is not set either, for the run or for a later one.
+		const std::filesystem::path file = user / "config/settings.yaml";
+		if (content)
+		{
+			App::ApplicationProbe::RunLine(shell, "setting ui.subtitles false");
+			CHECK(Test::Contains(Core::ReadTextFile(file), "subtitles: false"));
+			const std::vector<App::DisplaySetting> after = game.DisplaySettings();
+			CHECK(
+			    std::ranges::find(after, App::kSubtitlesKey, &App::DisplaySetting::key)->current ==
+			    "false");
+			continue;
+		}
+		const std::string before = Core::ReadTextFile(file);
+		CHECK_THROWS_WITH(
+		    App::ApplicationProbe::RunLine(shell, "setting ui.subtitles false"),
+		    doctest::Contains("'ui.subtitles' is no display setting"));
+		CHECK_THROWS_AS(game.SetDisplaySetting(App::kRumbleKey, "0"), std::invalid_argument);
+		CHECK(Core::ReadTextFile(file) == before);
 	}
 	std::filesystem::remove_all(user, error);
 }

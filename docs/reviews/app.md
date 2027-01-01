@@ -25,21 +25,6 @@ The shell has strong windowless tests for world composition, restoration and fra
   `source/engine/app/tests/GameTests.cpp:1655-1692` changes hair through the game's other entry point.
 - **Effort:** small, across display control, the shell and their tests.
 
-### 14. [bug] [medium] The settings command saves a change before reporting that the key does not exist
-
-- **Where:** `source/engine/app/src/Application.cpp:4957-4964,4974-5028` (`Keep`, `DisplaySettings`,
-  `SetDisplaySetting`, `SayDisplaySetting`).
-- **Now:** The console sets and saves a recognised key, then looks for it in the list offered by the
-  current content. Without a subtitles document or any shakes, the corresponding keys are hidden.
-  A script can fail and still change the player's preferences for the next run with different content.
-- **Better:** Use the same availability check for reading and changing a key. Reject a hidden key
-  before calling the setter, then fetch the new value for the reply after a successful change.
-  Check that a refused command leaves both the live choice and the settings file untouched.
-- **Checked:** Ran the line from `docs/recording.md:89`, `setting ui.subtitles false`, in a windowless
-  shell without the document. The run reported that the key was no display setting. The player's
-  file contained `subtitles: false`. Traced the equivalent filter for rumble.
-- **Effort:** small, in the shell's settings command and game tests.
-
 ### 15. [speed] [medium] Disabled navigation drawing still waits for the simulation every frame
 
 - **Where:** `source/engine/app/src/Application.cpp:1220-1229,1453-1473,4584-4592,4661-4665,4700-4712`

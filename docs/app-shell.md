@@ -465,7 +465,7 @@ dot, as `ui.press` has. The shell's own:
 | `display <entity> <place> <document> <width> <height> [brightness]` | Shows a UI document on the scene entity of that id, at the place its material names a screen by, on a screen of that size in pixels, in place of the last it put there, until the scene is loaded again ([a screen in the world](rendering.md#a-screen-in-the-world)) |
 | `bind [<context> [<action> [bindings...]]]`, `unbind <context> <action>` | Lists the bindings, of a context or of all; says an action's, or rebinds it; puts it back. A change writes the settings |
 | `volume [bus] [0 to 4]` | Sets a bus's volume and saves it, or that of the rooms' [rings](audio.md#rooms) with `rooms` for the bus, or lists them |
-| `setting [key] [value]` | Sets one of the [display settings](#display-settings) and keeps it, as `setting render.vsync off`, or says one, or all, with what this run can have and why not the rest |
+| `setting [key] [value]` | Sets one of the [display settings](#display-settings) and keeps it, as `setting render.vsync off`, or says one, or all, with what this run can have and why not the rest. One the run does not offer is refused, and nothing is kept |
 | `music [on or off]` | Fades the music in or out ([audio](audio.md#in-the-shell)) |
 | `language [tag]` | Reads the screens in another language and keeps it in the settings, or lists the languages |
 | `screenshot <file.png> [width]` | Writes the next frame, UI and all, without ending the run, brought down to that many pixels wide if it is wider |
