@@ -1,74 +1,68 @@
 # Review: script
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `c5ac8795`, 2026-12-31, by Astra 6.3 at medium effort.
 
-The earlier fixes hold for the cases they cover. The first change to make is to check every copy
-of a used type's layout in a linked module. One up-to-date object can hide an older handler that
-reads the wrong field and sends a command with the wrong value.
+All three earlier fixes hold. The most useful change is to return the outcome of an input call
+directly so Manifest can tell a genuine zero score from a failed call without inspecting every script.
 
 ## Findings
 
-### 7. [bug] [high] A C module built with two binding versions can silently misread an event
+### 10. [structure] [medium] Scoring one trade requires two reports on every loaded policy script
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/script/src/ScriptHost.cpp:1459-1509,1598-1611` (`Input`, `WithScripts`,
+  `Scripts`) and `../manifest/source/game/policy/src/TradeScripts.cpp:38-44,69-84` (`FailuresOf`, `Score`).
+- **Now:** A trap, a stopped script and a successful zero all return 0. Manifest needs to tell them
+  apart. For each offer it copies every script's status, including names and last trap messages,
+  finds the scorer, calls it and normally repeats the whole lookup to compare counters. A nested
+  call cut short by its caller's deadline changes neither counter and looks like a successful zero.
+- **Better:** Return an optional double from the operation that runs the input. Keep the zero fallback
+  in `WithScripts` for considerations. Let `Score` consume the optional directly and delete `FailuresOf`.
+  Keep the full report for the console. Test zero, a trap and a cut call separately at the host.
+- **Checked:** Traced the offer loop in `../manifest/source/game/policy/src/Policy.cpp:1394-1411`.
+  `../manifest/source/game/policy/tests/TradeScriptsTests.cpp:276-288` distinguishes zero from failure.
+  Its scorer asks only for facts, so the nested case concerns the host alone. No timings measured.
+- **Effort:** medium, across the host API, its tests and guide, and Manifest's policy module.
 
-- **Where:** `source/engine/script/src/Bindings.cpp:930-941` (`Header`),
-  `source/engine/script/src/ScriptHost.cpp:938-940,1233-1244` (`ReadSections`, `ScriptHost::Load`)
-  and `source/CMakeLists.txt:181-201` (`jettison_add_script`).
-- **Now:** Each C file including the header contributes a layout table. If the handler and a helper
-  include different copies of the bindings, any matching line wins, even alongside a conflicting
-  one. That breaks the load rule in `docs/decisions.md:433-439`. Both files pass their own static
-  assertions and the handler still takes one pointer.
-- **Better:** Compute the expected line once per used type. Require at least one line for that name
-  and reject any differing one. Allow identical repeats and keep the warning for older modules
-  without a table. Test two objects in both link orders and two built against the same header.
-- **Checked:** In `build/reviews/modules/script/` I linked the suite's C handler with the count
-  and value offsets exchanged and a changed identifier, plus a helper with the current header.
-  Both identifiers survived linking. The host loaded it and a ping with count 42 and value 1.0
-  queued a total of 4607182418800017408.
-- **Effort:** small, in the loader and the C fixtures.
+### 11. [bug] [medium] A nested input can return an answer after its caller's deadline
 
-### 8. [bug] [medium] Array sizing can refuse an event that fits in the handler heap
+- **Where:** `source/engine/script/src/ScriptHost.cpp:351-364,377-392` (`Watchdog::Disarm` and `Watch`)
+  and `source/engine/script/tests/ScriptTests.cpp:256-298` (nested deadline).
+- **Now:** Only the polling thread marks the inner call cut. If the inner call finishes between the
+  outer deadline and the next poll, disarming stops the parent but returns the inner answer to the
+  game's callback. The same call returns zero if the watchdog wakes first. At three levels the
+  return check also misses an expired grandparent while the immediate parent still has time.
+- **Better:** Under the lock, use one deadline check for polling and return. Check all ancestors
+  before popping the call. Give its own expiry precedence, otherwise discard its answer if any
+  ancestor expired and propagate the cut as calls unwind. Test both orders with supplied times.
+- **Checked:** In `build/reviews/modules/script/deadline.cpp` I ran the suite's nested case with a
+  3 ms limit and two 2 ms waits. The callback received 2 where line 286 expects 0. The outer call
+  stopped and the inner stayed usable. The original test gives the 5 ms poll 40 ms to intervene.
+- **Effort:** small, in the watchdog and deadline tests.
 
-**Fixed 2026-12-20.**
+### 12. [simplify] [medium] Scripts that only answer inputs keep an unused handler instance
 
-- **Where:** `source/engine/script/src/Bindings.cpp:145-150,215-225,448-467` (`Extra`, `Writer::Value`,
-  `SizeOf` and `Write`) and `source/engine/script/src/ScriptHost.cpp:1380-1392` (`Dispatch`).
-- **Now:** The writer aligns the array once and packs its elements at their declared stride.
-  The size calculation also adds a full alignment per element. This doubles the space charged
-  for scalar arrays. The handler loses the event, and snapshot reads use the same calculation
-  at `source/engine/script/src/ScriptHost.cpp:1554-1562` (`Impl::Read`).
-- **Better:** Keep the single alignment allowance for the block and add only each element's
-  out-of-line bytes. Skip the element walk for scalar arrays. Add a dispatch test that checks
-  the sum of 9,000 ones and retain a round trip with nested strings and arrays.
-- **Checked:** The probe's 80-byte ping with 9,000 32-bit integers requested 72,083 bytes and
-  trapped before the call. The array starts immediately after the aligned struct and ends at
-  byte 36,080. A ping carrying the same 36,000 bytes as text reached the handler and queued a pong.
-- **Effort:** small, in the binding size calculation and tests.
-
-### 9. [bug] [medium] A failed reload can mark the next good build as refused
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/script/src/ScriptHost.cpp:1159-1160,1315-1327,1333-1338`
-  (`ScriptHost::Load` and `ReloadChanged`).
-- **Now:** A poll can read a partly written module. If the build finishes between that read and
-  the catch block, the second lookup records the finished file as the one that failed. Every
-  following poll skips it and the old behaviour stays live until another edit.
-- **Better:** Carry the file information observed before the read with the reload attempt. On
-  failure remember that observation alone. If the file has changed since, the next poll retries.
-- **Checked:** Traced the two lookups and the skip condition. The reload case in
-  `source/engine/script/tests/ScriptTests.cpp:783-850` changes the file between calls. I did
-  not force the race. Test by replacing the file after the failed read but before recording the
-  refusal, then poll again with no further write.
-- **Effort:** small, in reload bookkeeping and its test.
+- **Where:** `source/engine/script/src/ScriptHost.cpp:1260-1280,1471-1475,1520-1526,1622-1632`
+  (`Load`, `Input`, `Call`, `SetStore`) and `../manifest/source/game/content/src/PolicyScripts.cpp:25-28`
+  (`ReadPolicyScripts`).
+- **Now:** Manifest requires each policy script to answer one input and have no handlers. Loading
+  still creates a permanent instance with a 64 KiB host heap. Every score runs on a separate fresh
+  instance without that heap. The unused heap can make an otherwise sufficient page limit fail.
+- **Better:** For definitions with inputs and no handlers, validate exports on a temporary instance
+  with no heap. Make the persistent instance on the first explicit `Call` if needed. Skip absent
+  instances on store restoration. Keep the existing heap check for event handlers and test both
+  paths at one page.
+- **Checked:** Both event fixtures declare one initial page. In the scratch probe at
+  `build/reviews/modules/script/deadline.cpp:1412-1429` I registered only the doubled input.
+  Both returned 42 with two pages and both refused one page for lack of 65,536 bytes for the heap.
+  The existing one-page refusal at `source/engine/script/tests/ScriptTests.cpp:348-352` uses a
+  module for direct calls. Manifest's default allowance of 16 pages fits these fixtures.
+- **Effort:** medium, in instance creation, reset after a trap or load, and the script suite.
 
 ## Looked at and sound
 
-- The clang-debug build and both `script` and `script_read_kept` passed through `scripts/heavy.sh`
-  with CTest at `-j 24`. The scratch builds and runs used the same wrapper.
-- Both languages reject a lone stale layout. Fieldless types have a one-byte stride, and the
-  marshaller is private. Nested deadlines, growth at the page cap and throttled NaN reports pass.
-- Checked sender replacement through nested orders, snapshot reads and key restoration against
-  the shell, host session and Manifest's server and journal callers. Manifest's scoring hook is
-  planned in L39.
+- The clang-debug build at `-j 5` and both `script` and `script_read_kept` at `-j 4` passed through
+  `scripts/heavy.sh`. The two scratch probes used the same wrapper.
+- Mixed layout identifiers fail in either order. Both languages deliver the 9,000-element event.
+  A failed reload remembers the stamp from before the read and retries a build completed during it.
+- Checked sender replacement in nested orders, snapshot reads and key restoration against the
+  session, shell and Manifest's server and journal. Fresh input instances keep no earlier score.

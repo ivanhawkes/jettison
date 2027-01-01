@@ -1,89 +1,124 @@
 # Review: input
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `c5ac8795`, 2026-12-31, by Astra 6.3 at medium effort.
 
-All seven earlier fixes are in place. The most useful change is to test each button binding separately.
-At present two light trigger pulls can fire an action that neither pull would fire alone.
+All four fixes from the last review hold. The main risk is in MIDI output when the game falls behind.
+Bound the work a frame can spend replanning first, then make recovery skip the events whose time has passed.
 
 ## Findings
 
-### 8. [bug] [medium] Button actions add their bindings before testing for a press
+### 12. [bug] [high] A slow MIDI plan can trap the game thread in Update
 
-**Fixed 2026-12-20.**
+**Fixed 2026-12-31.**
 
-- **Where:** `source/engine/input/src/Actions.cpp:433-450,481-484` (`ReadActions`, `Axis`), against
-  `source/engine/input/include/jettison/input/InputCode.h:153-158` and `Actions.h:167-168`.
-- **Now:** The absolute value of the sum decides the press. Two triggers at 0.3 fire together, a
-  stick at −1 fires a positive binding, and a negative reading can cancel a held key. Even two
-  ordinary buttons held together give 2 through `Axis`, which promises 1.
-- **Better:** For a button, test each scaled reading against 0.5 and set x to 1 if any passes.
-  Keep addition for axes and vectors. Derive the button state from that 0 or 1. Test two partial
-  pulls, the wrong direction, a key held against it and both bindings fully pressed.
-- **Checked:** Linked `build/reviews/modules/input/poll.cpp` against the debug libraries. Two 0.3
-  pulls gave pressed and 0.6, two full pulls gave 2. Traced the sign cases in the same expression.
-- **Effort:** small, in `ReadActions` and `InputTests.cpp`.
+- **Where:** `source/engine/input/src/MidiOutput.cpp:356-369,497-519` (`Update`, `Plan`, `beginPart`).
+- **Now:** With a sender, each attempt sets a cut 10 ms ahead and retries if less than 5 ms remain.
+  Starting late in a part scans every earlier message to restore the controllers. If that alone takes
+  over 5 ms, every retry does the same work or more. The frame cannot finish while this persists.
+- **Better:** Index controller changes once in `SetPart` and look up the last of each at a jump.
+  Bound the retries too. On exhaustion leave the existing queue intact, report the overrun once and
+  retry next frame with a lead based on the measured cost. Keep the guard against double sends.
+- **Checked:** `build/reviews/modules/input/plan.cpp` started just beyond a million controller updates
+  in clang-debug. Four single plans took 6.66 to 9.78 ms each. The callback output runs one attempt.
+  Traced the retry condition for the machine's sender. Test it with a clock advancing 6 ms per plan.
+- **Effort:** medium, in part storage, scheduling and the output tests.
 
-### 9. [bug] [medium] A replaced default can still switch every prompt to its device
+### 13. [bug] [high] A tempo edit after a stall sends the missed beats in one burst
 
-**Fixed 2026-12-20.**
+**Fixed 2026-12-31.**
 
-- **Where:** `source/engine/input/src/Actions.cpp:254-267,368-378` (`BoundInputs`, `NoteDevice`) and
-  `source/engine/app/src/GlfwInput.cpp:420-445` (`Feed`).
-- **Now:** The feed includes both defaults and overrides. After replacing Space with Enter, Space
-  still switches gamepad prompts to keyboard even when no action uses it. Listening widens the
-  feed to every input and `NoteDevice` accepts those too. J121 limits switches to bound inputs
-  (`docs/ui.md:167-173`). The wrong choice reaches every cap via
-  `source/engine/ui/src/KeyElement.cpp:66-70` (`KeyNames::Name`).
-- **Better:** Collect `Effective(bound)` once per entry. Keep the effective set available to
-  `NoteDevice` so it ignores extra readings from listening and old entries in the raw map.
-  Test replacing and clearing a default, then resetting it, with prompts on another device.
-- **Checked:** The probe replaced three defaults with Enter. `BoundInputs` returned four codes
-  and pressing the discarded Space switched `LastUsed` back to keyboard. Traced listening in `Poll`.
-- **Effort:** small, in input and its tests. Keep the full listening feed for `Hear`.
+- **Where:** `source/engine/input/src/MidiOutput.cpp:357-366,440-469,548-550,571-604` (`Update`, `Plan`).
+- **Now:** On a change, the future cut replaces the old queue end before the check for running dry.
+  If the edit keeps the current place, the old tick and part indices survive. All missed ticks and
+  notes are then due at the cut. A clock being followed changes regularly, including on recovery.
+- **Better:** Decide whether the queue ran dry from `port.until` before choosing the cut. On a gap,
+  release what sounded and restart at the current place even if the clock agrees there. Keep the
+  short allowance for music that has just begun.
+- **Checked:** In `build/reviews/modules/input/check.cpp` the music started at 100 ms at 120 a minute.
+  After a seven-second frame, setting 121 at the resume time gave 241 ticks in the next 20 ms.
+  Leaving the tempo alone gave two. `source/engine/input/tests/MidiOutputTests.cpp:336` covers only
+  an unchanged clock. Repeat with a part too and check the keys at the cut.
+- **Effort:** small, in the planner and its long-frame test.
 
-### 10. [bug] [medium] Switching devices hides a fresh press on the next frame
+### 14. [bug] [medium] Unplugging one of two matching instruments can leave the other sounding
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/input/src/MidiSender.cpp:122-137,175-181,227-233` (`JoinAll`, `Leave`,
+  `Joined`, `SetSounding`) and `source/engine/input/src/MidiOutput.cpp:337-353,650-662` (`Update`,
+  `TellSounding`).
+- **Now:** A change to any target resets the whole named port. Hold a note on both instruments,
+  unplug one and stop the part. The survivor's held keys and pedals have been forgotten and the
+  next update overwrites its emergency release bits too. Even closing the output can leave it playing.
+- **Better:** Keep the surviving targets' state. Before restarting a group, cancel its outstanding
+  part events and release what can still sound on the survivors. Preserve independent sends to them.
+  Initialise only new targets as silent.
+- **Checked:** Traced the generation change through teardown. The pair case in
+  `source/engine/input/tests/MidiSenderTests.cpp:386-438` counts ticks. Hold a note and pedal across
+  removal and require both releases on the remaining port. No kernel sequencer here.
+- **Effort:** medium, across sender, output and the two-instrument test.
 
-- **Where:** `source/engine/input/src/Actions.cpp:322-345,368-397` (`DevicesChanged`, `ReadRests`,
-  `Moved`, `NoteDevice` and `Poll`).
-- **Now:** Each switch clears every resting level. The next poll takes its own readings as rest
-  before checking movement. Press Space one frame after using the pad and the action responds
-  while the prompts stay on the pad. Holding Space cannot correct it, and releasing it only
-  lowers its rest to zero.
-- **Better:** On a change of device in hand, take the current poll's levels as the new rests
-  immediately. Keep next-poll sampling for hot-plug and the start of listening. Test consecutive
-  switches and check that releasing a control held through a switch still does nothing.
-- **Checked:** The probe moved a trigger fully, then pressed Space on the next poll. Both polls
-  reported gamepad. The helper in `source/engine/input/tests/InputTests.cpp:512-520` always
-  inserts a released poll before the press, which masks the fault.
-- **Effort:** small, in `NoteDevice` and the device tests.
+### 15. [resilience] [medium] A failed MIDI write is recorded as a successful delivery
 
-### 11. [dry] [medium] Manifest repeats the engine's gamepad numbers to define its controls
+- **Where:** `source/engine/input/src/MidiSender.cpp:194-211,250-262` (`Give`, `Write`) and
+  `source/engine/input/src/MidiOutput.cpp:409-435,613-647` (`Settle`, `GiveMusic`, `GiveOwn`).
+- **Now:** The non-blocking write can accept a prefix and then fail. The sender logs the error but
+  the output has already committed the whole batch. At the due time it tells the game that an unsent
+  release went out and clears the key from the list used to silence the instrument on exit.
+- **Better:** Return how many events were accepted, accounting for a message going to several targets.
+  Keep the unsent suffix for retry without repeating the prefix. On permanent failure report the
+  affected target and retain its outstanding releases. Advance delivery records only for accepted work.
+- **Checked:** Traced both queues and the release bits. No live failure observed. Inject a short
+  write followed by `EAGAIN` between a strike and release and check both the wire events and `Tell`.
+- **Effort:** medium, in the sender, both output queues and fault tests.
 
-**Fixed 2026-12-20** here: `Input::Gamepad` names the codes, each checked against GLFW's in the shell.
-Manifest takes them with its next pin.
+### 16. [bug] [medium] Raw MIDI messages can send a clock back to its source
 
-- **Where:** `source/engine/input/src/InputCode.cpp:76-87,161-164` (gamepad tables and `IsTwoWay`)
-  and `../manifest/source/apps/client/src/PilotInput.cpp:20-36,53-62` (codes, `Stick` and `Pad`).
-- **Now:** The engine knows each gamepad code but exposes only the device and an integer. The
-  pilot repeats fifteen numbers and two constructors. Its tests repeat the mapping again, so a
-  mistaken number copied into both can pass while the binding names a different control.
-- **Better:** Give the mapped gamepad named `constexpr InputCode` values alongside `Keys`. Use them
-  in the text tables, trigger classification and pilot defaults. Check the values against GLFW
-  in `source/engine/app/src/GlfwInput.cpp:123-126`. Keep the choice of pilot actions in Manifest.
-- **Checked:** Searched both source trees for `Device::Gamepad(Button|Axis)`. Test copies under
-  `../manifest/source/apps/client/tests/` are `PilotInputTests.cpp:32-45`, `BindingsTests.cpp:36-42,271`
-  and `ScreensTests.cpp:841-842`. Engine examples are `source/engine/input/tests/InputTests.cpp:19,62,441,503`
-  and `source/engine/ui/tests/InputNamesTests.cpp:29-30`. Keep independent numeric checks of the format.
-- **Effort:** medium, across the SDK, shell checks and Manifest's next SDK update.
+- **Where:** `source/engine/input/src/MidiOutput.cpp:65-104,288-325` (`Check`, `SetPart`, `SendClock`,
+  `Send`) and `source/engine/input/src/MidiClaim.cpp:24-44` (`MidiClaim`).
+- **Now:** Only `SendClock` claims the port. A recorded part or a forwarded message can send ticks
+  to a port being followed, breaking the one-way clock decision in `docs/decisions.md:1853`.
+  Equipment that echoes the ticks can then drive its own follower.
+- **Better:** Share the transport status classification with `MidiFollower::Hear`. Claim the sending
+  direction for a part containing clock messages and for queued individual clock messages until
+  they go or are cancelled. Keep notes free to travel both ways.
+- **Checked:** With a named follower alive, `check.cpp` received two 0xF8 messages on the callback
+  output of that name, one from each path. `source/engine/input/tests/MidiOutputTests.cpp:490`
+  checks the conflict only through `SendClock`. Test both orders of acquisition for raw sends too.
+- **Effort:** medium, in clock ownership, message classification and output tests.
+
+### 17. [bug] [medium] A long frame can defeat the request to stop on clock loss
+
+- **Where:** `source/engine/input/src/MidiFollower.cpp:129-143,157-175` (`Update`, `Tick`).
+- **Now:** A tick after half a second of silence counts the missing ticks and replaces the last
+  timestamp. If the game took the whole gap in one frame, the following `Update` sees no loss.
+  With `WhenLost::Stop` playback continues without a start or continue, and neither mode warns.
+- **Better:** Apply the same silence check before consuming a later timestamp and at frame end.
+  Stop at the timeout, warn once and keep estimating tempo from resumed ticks. Honour a fresh
+  start or continue in the batch by checking for the gap before processing that command.
+- **Checked:** In `check.cpp`, after 48 ticks 20 ms apart, the next tick at two seconds followed by
+  `Update` left `Runs()` true in stop mode. `source/engine/input/tests/MidiFollowerTests.cpp:345`
+  calls `Update` repeatedly during the gap. Compare the same messages batched and split.
+- **Effort:** small, in the follower and its tests.
+
+### 18. [bug] [medium] A button prompt can tell the player to move the stick the wrong way
+
+- **Where:** `source/engine/input/src/Actions.cpp:175-192,474-482` (`InputsOf`, `ReadActions`) and
+  `source/engine/ui/src/InputNames.cpp:34-36` (`InputName`).
+- **Now:** A button always reports direction +1. Bind it through the console to
+  `GamepadAxis.LeftY*-1` and the English prompt says “Left stick down”. Only up activates it.
+  A subtracted key is also listed even when pressing it can only cancel the action.
+- **Better:** For buttons use the positive action direction and apply the same sign rule as for
+  axes, including the negative half of a pair. Update the contract in
+  `source/engine/input/include/jettison/input/Actions.h:128-131` and test the displayed direction.
+- **Checked:** `check.cpp` read +1 from the prompt and false then true from the action at +1 and −1.
+  Checked `assets/strings/en/input.yaml:80-81` and `source/engine/app/src/Settings.cpp:99-123`.
+  Manifest's screen filters two-way button inputs in `../manifest/source/apps/client/src/Bindings.cpp:246`.
+- **Effort:** small, in input and the prompt tests.
 
 ## Looked at and sound
 
-- The clang-debug build and input suite passed through `scripts/heavy.sh`, with CTest at `-j 24`.
-- Traced key and mouse taps from the callbacks to the latch, and the search for the first mapped
-  gamepad. No window was opened and no physical controller was tested.
-- The suite covers naming the second of two identical sticks, continuous dead zones, held keys
-  across context changes, both sides of a claimed pair and an override without defaults.
-- Defaults and overrides now share one entry. Settings parse the joystick names and bindings
-  before applying either. Checked the ground sample and Manifest's pilot and controls screen.
+- The clang-debug build at `-j 5` and input CTest at `-j 4` passed through `scripts/heavy.sh`.
+  All 402,254 assertions passed. Thirteen cases returned early without `/dev/snd/seq`. The benchmark
+  was skipped. No window or physical device was used.
+- Verified separate button thresholds, effective bindings, consecutive device switches and named
+  gamepad codes against GLFW and Manifest. Checked per-player reads in ground and release edges in input.
+- The time review already records the interval rounding and queue timestamp retry issues as 8 and 9.

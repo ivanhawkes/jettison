@@ -1,125 +1,86 @@
 # Review: scene
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `c5ac8795`, 2026-12-31, by Astra 6.3 at medium effort.
 
-All six earlier fixes hold. The most useful change is to keep the camera orientation valid when a
-blend takes the eye through its point of aim. An existing test reaches exactly that frame.
+All six fixes from the last review hold. The first priority is to keep a failed group reload from
+changing the live scene. Restoring the original file left a lamp without its light.
 
 ## Findings
 
-### 7. [bug] [high] A straight blend through the subject gives the renderer an invalid camera
+### 13. [bug] [high] A refused group reload strips components from live entities
 
-**Fixed 2026-12-20.**
+**Fixed 2026-12-31.**
 
-- **Where:** `source/engine/scene/src/Sequence.cpp:278-280,299,359-366` (`Aimed`, `PoseAt`, `Blend`),
-  `source/engine/scene/src/CameraRigs.cpp:37-42` (`LookRotation`) and
-  `source/engine/render/src/SceneView.cpp:22-26` (`ActiveCameraView`).
-- **Now:** Blend from ten metres in front of a subject to ten metres behind it, looking at it
-  throughout. Halfway through, the eye and target coincide. Normalising their zero difference
-  produces NaNs before the fallback for a parallel up vector runs. A rail through its target has
-  the same problem. The renderer takes the player's orientation directly.
-- **Better:** Keep the point-of-aim blend decided in `docs/decisions.md:1040-1047`. Where the aim
-  has no direction, supply a defined forward before applying up and roll. Use the outgoing view's
-  forward for a blend and the shot frame's forward for a lone shot. Keep sampling independent of
-  previous frames so seeking gives the same result.
-- **Checked:** `build/reviews/modules/scene/check20.cpp` gave Z = 0 and quaternion length NaN at
-  0.5 s. `source/engine/scene/tests/SequenceTests.cpp:489-496` checks only position there. Check
-  for a finite unit quaternion there and during the stationary shot at line 751.
-- **Effort:** small, in sequence sampling and its tests.
+- **Where:** `source/engine/scene/src/Scene.cpp:2659-2679` (`ReloadChangedGroups`),
+  `:2214-2221,2268,2391,2402-2408` (`Make`, `Unmake`) and `:1322-1332` (`FlameColorOf`).
+- **Now:** Change a lamp to use a flame material before that file is in the mount. The first pass
+  strips every changed entity. The second reads the material and throws. Cleanup destroys only new
+  entities, yet the log says every placement is unchanged. The old file is still the comparison
+  baseline, so reverting the edit skips the damaged part. This breaks the guarantee in
+  `source/engine/scene/include/jettison/scene/Scene.h:158-164`.
+- **Better:** Prepare the replacement components and acquire their resources before taking out still
+  models or stripping any entity. Keep the resolved flame colours for installation. Release staged
+  handles on failure and old handles on success. Test two changed parts with the second read failing,
+  then restore the file and check both original entities, their components and rig references.
+- **Checked:** `build/reviews/modules/scene/check31.cpp` changed a range-6 lamp to range 9 with an
+  absent flame. Reload returned zero. The entity survived without its light on refusal and on revert.
+- **Effort:** medium, in group preparation, installation and the reload tests.
 
-### 8. [bug] [medium] Elastic easing can turn a valid zoom into a negative field of view
+### 14. [speed] [medium] The scene retains the files of every terrain cluster visited
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/scene/src/Scene.cpp:1531-1536,1763-1782` (`GroupFile`, `FileOf`),
+  `:2440,2470,2543-2545,2577-2585` (`AddGroup`, `Read`, `ContinueGroup`, `ReloadChangedGroups`)
+  and `source/engine/scene/src/Terrain.cpp:94-108` (`LetGo`).
+- **Now:** Leaving a cluster destroys its entities but keeps the full group text and patches.
+  With unchanged files the cache grows for the whole journey. Each background request copies the
+  entire map and stamp vectors on the frame thread, sharing the bytes. Each hot reload poll checks
+  even the paths of clusters long gone.
+- **Better:** Track the files each placement uses, including nested groups. Release a cache entry
+  with its last placement, keeping any reader's shared snapshot alive. Keep watches needed to retry
+  a refused edit separate. Test a journey through distinct groups with one shared nested file.
+- **Checked:** Traced both installation paths and `DestroyUnder` at `Scene.cpp:2856-2871`. The map
+  shrinks on a successful refresh or clear (`:2681,2911`). The crossing test at
+  `source/engine/scene/tests/TerrainTests.cpp:206` counts clusters, with no check on retained files.
+  I did not measure frame cost.
+- **Effort:** medium, in group ownership, reload and streaming tests.
 
-- **Where:** `source/engine/scene/src/Sequence.cpp:286-308,485` (`PoseAt`, `RailPoint`) and
-  `source/engine/math/src/Easing.cpp:25-40` (`Ease`).
-- **Now:** The rail clamps the eased fraction to its ends. The lens and roll use the unbounded
-  result. Both `outElastic` and `outBack` overshoot, so a zoom can cross zero even though both
-  ends passed validation. The projection uses the reciprocal tangent of half that angle
-  (`source/engine/render/src/Camera.cpp:7-10`).
-- **Better:** Clamp the result of `Ease` once in `PoseAt` and use that fraction for the rail, field
-  of view, roll and focus. Leave the general easing functions free to overshoot. Check both curves
-  during the overshoot and when the camera moves back along the rail.
-- **Checked:** In `build/reviews/modules/scene/check20.cpp`, a one-second `outElastic` shot zooming
-  from 70 to 15 degrees and focusing from 10 to 1 metre gave −4.44543 degrees and −2.18198 metres
-  at 0.15 s.
-- **Effort:** small, in the shot sampler and sequence tests.
+### 15. [bug] [medium] Playing a sequence backwards reports cuts at smooth transitions
 
-### 9. [bug] [medium] Starting a sequence drops the rig's field of view even at zero weight
+- **Where:** `source/engine/scene/src/SceneSystems.cpp:1060-1096,1329-1332`
+  (`Advance`, `SequenceSystem::Update`),
+  `source/engine/scene/src/Sequence.cpp:1180-1199` (`SampleSequence`) and
+  `source/engine/render/src/Temporal.cpp:100-104` (`PictureCut`).
+- **Now:** The later shot owns the blend in either direction. On the return journey the cut test
+  reads the earlier shot's blend. It can reset picture history during a continuous move or miss a
+  real cut. Turning at zero also looks like wrapping round because the direction has already changed.
+- **Better:** Have advancement distinguish a round wrap from a reversal. For a boundary crossed
+  backwards, test the blend of the shot just left. Exercise both orders of a cut and a blend, and
+  both turns, alongside the forward case in `source/engine/scene/tests/SequenceTests.cpp:1005-1015`.
+- **Checked:** `build/reviews/modules/scene/check32.cpp` played two one-second shots with a half-second
+  blend into the second. It reported no cut going out, a cut crossing back and another at the start
+  without even changing shot.
+- **Effort:** small, in sequence advancement and tests.
 
-**Fixed 2026-12-20.**
+### 16. [bug] [medium] Terrain reports a failed cluster as ready for a camera move
 
-- **Where:** `source/engine/scene/src/SceneSystems.cpp:778-785,801-804` (`SequenceSystem::Update`),
-  `source/engine/render/src/SceneView.cpp:17-42` (`ActiveCameraView`) and
-  `../manifest/source/apps/client/ClientGame.cpp:1138-1144` (`PlaceMarks`).
-- **Now:** Playback reads the rig's position and orientation but always samples against the authored
-  lens. A rig with its own zoom jumps to the authored angle on entry and back on removal. Shots
-  without a field of view use the wrong lens throughout. Render and Manifest both honour a positive
-  rig override outside playback.
-- **Better:** Resolve the underlying pose and field of view together in scene. Share that calculation
-  with render before it applies a started player's override. Exercise a moving rig with a changing
-  zoom at entry, during a shot with no lens override and over the blend back.
-- **Checked:** `build/reviews/modules/scene/check20.cpp` set 75 degrees on the rig and 50 on the
-  camera. The first frame had weight zero and 50 degrees. The moving rig at
-  `source/engine/scene/tests/SequenceTests.cpp:832-841` leaves its override at zero.
-- **Effort:** small, in scene, the renderer's view resolver and camera tests.
-
-### 10. [resilience] [medium] A failed disk read leaves the old scene live after unloading
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/scene/src/Scene.cpp:899-925,932-953` (`Scene::Load`, `LoadText`),
-  `source/engine/scene/include/jettison/scene/Scene.h:60-71` and
-  `source/engine/app/src/Application.cpp:2024-2031,2052-2056` (`LoadScene`, `ReloadScene`).
-- **Now:** The shell calls the game's unloading hook before reloading. If the explicit scene file
-  has disappeared, reading throws before `LoadText` clears anything. The old entities and rigs
-  survive despite the empty-on-failure contract. A parse error in the same file clears them.
-- **Better:** Clear on a failed physical read before rethrowing with the path. Keep the existing
-  cleanup for parse and construction errors so each failure clears once. Preserve the distinct
-  return of false for an absent optional mounted scene.
-- **Checked:** Loaded a camera and tried a missing physical path in
-  `build/reviews/modules/scene/check20.cpp`. The camera was still active after the exception.
-  The disk case at `source/engine/scene/tests/SceneTests.cpp:415-419` checks only the error text.
-- **Effort:** small, in the physical file overload and its test.
-
-### 11. [dry] [medium] Nineteen scene tests maintain their own scratch file handling
-
-**Fixed 2026-12-20.**
-
-- **Where:** Under `source/engine/scene/tests/`, `SceneTests.cpp:267,304,367,415,1090,1182,1254,1335,`
-  `1469,1544,1600,1655,1740,1818,1903` and `SequenceTests.cpp:213,618,743,783` (temporary paths).
-- **Now:** Both suites construct process-specific paths by hand, use unchecked streams and rely on
-  reaching cleanup. A failed assertion can leave a sidecar for a later run with the same process
-  ID. Several tests depend on that file being absent at the start.
-- **Better:** Use `Test::Scratch` from `source/test/support/include/jettison/test/Scratch.h:10-37`
-  for the directory, text and binary writes and removals. Declare it before the worker. Keep the
-  actual export through `Scene::Save`. Share the repeated face model and sidecar setup in a fixture.
-- **Checked:** `rg -n 'temp_directory_path' source/engine/scene/tests` found the sites above.
-  The late and poll cases at `SceneTests.cpp:1544-1648` both start by expecting no sidecar.
-- **Effort:** medium, confined to the tests. Scene already links test support.
-
-### 12. [docs] [medium] The sequence loader promises YAML parsing on the wrong thread
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/scene/include/jettison/scene/Sequence.h:212-215` (`RegisterSequenceLoader`)
-  and `source/engine/scene/src/Sequence.cpp:552-557`.
-- **Now:** The public contract puts parsing on the main thread. A maintainer relying on it could
-  put main-thread state in the reader or defer reflection registration until worker decode.
-- **Better:** State that registration prepares the reflection tables on the main thread before the
-  worker reads and parses the file. Refer to the shared text loader contract for the thread rules.
-- **Checked:** `source/engine/resource/include/jettison/resource/ResourceManager.h:34-42,162-169`
-  installs the reader as worker decode with no finish callback. The same wording affects the three
-  animation loaders listed in `docs/reviews/animation.md` finding 10.
-- **Effort:** small, one public header.
+- **Where:** `source/engine/scene/src/Terrain.cpp:94-119,259-275,319` (`LetGo`, `LeaveAsFar`,
+  `ReadyTerrain`, `StreamTerrain`) and `source/engine/scene/include/jettison/scene/Terrain.h:63-70`.
+- **Now:** A failed group leaves the cluster marked as requested and removes it from the queue.
+  Those are the two conditions for readiness. A game waiting to move the camera gets the all-clear
+  even though only the far model remains. The shell ignores the result at
+  `source/engine/app/src/Application.cpp:2226`, so its own preview does not expose this.
+- **Better:** Test `cluster.whole` for nearby clusters in ordinary streaming. Distinguish failure
+  from pending work so a waiting game can choose the far model or cancel. Keep the settled-load
+  shortcut. Extend the failure and recovery test at `source/engine/scene/tests/TerrainTests.cpp:547`.
+- **Checked:** With one nearby cluster and a missing group, `build/reviews/modules/scene/check32.cpp`
+  logged the fallback and printed `ready 1 whole 0`.
+- **Effort:** small for the predicate and tests, medium if the public result gains a failure state.
 
 ## Looked at and sound
 
-- The clang-debug build and scene suite passed through `scripts/heavy.sh` with CTest at `-j 24`.
-  The scratch checks used the same lock and debug libraries. No graphical client was run.
-- Decimal shots end and deliver their end cues once. Removing a player restores the fixed camera.
-  Short writes preserve the previous export and merged parent cycles fail before installation.
-- Tilted turns keep their axis fixed. Clip bindings are checked again after file or entity changes.
-  The sidecar tests cover replacement, failure and a reordered model waiting for a new binding.
-- Traced proxy placement, built children, rig release and screen handles through the shell, ground
-  sample and Manifest client. The planned cabin map in Manifest L106 gives the map rig a likely use.
+- The clang-debug build at `-j 5` and the scene suite at `-j 4` passed through `scripts/heavy.sh`.
+  The two scratch checks ran under the same lock. No window was opened.
+- Coincident aims have a fallback and eased key fractions stay bounded. Playback, the renderer
+  and Manifest's client use the rig's resolved field of view.
+- Failed physical reads clear the scene. The tests use shared scratch directories and the sequence
+  loader documents worker parsing. Group save tests preserve placement patches across an update.

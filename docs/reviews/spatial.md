@@ -1,52 +1,53 @@
 # Review: spatial
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `c5ac8795`, 2026-12-31, by Astra 6.3 at medium effort.
 
-The four earlier fixes hold. The most useful next step is a test that catches a vehicle leaving
-its indexed position behind while it stays in the same frame.
+Both previous fixes hold. The most useful addition is an independent check of sphere membership
+on all three axes. The current suite passes even when the query misses neighbours along Z.
 
 ## Findings
 
-### 5. [tests] [medium] The suite passes when the index ignores all movement within a frame
+### 7. [tests] [medium] An ellipsoid passes every sphere query test
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/spatial/include/jettison/spatial/Queries.h:27-30,49-52`
+  (`DistanceSquared`, `InSphere`), `source/engine/spatial/tests/SpatialTests.cpp:48-53,95-117`
+  (`BruteForce::QuerySphere`, boundary case) and
+  `source/engine/spatial/tests/FrameIndicesTests.cpp:54-62` (`Fixture::Expected`).
+- **Now:** Both reference walks use the production membership test. The explicit radius-100
+  examples put boundary points on X and Y. The point on Z is already 250 metres away, so
+  overestimating its distance still gives the expected answer.
+- **Better:** Keep the shared predicate for checking traversal. Add points offset from a non-zero
+  centre by (2, -3, 6) and (2, -3, 7). At radius 7 expect only the first identifier, since the
+  squared distances are 49 and 62. At radius 6 expect neither. Use literal expected results.
+- **Checked:** Rebuilt the module and tests with a scratch header in
+  `build/reviews/modules/spatial/dec31` that doubled the Z term in point distance alone.
+  All 2,349 assertions passed. The first proposed point would score 85 and be missed.
+- **Effort:** small, one case in the octree suite.
 
-- **Where:** `source/engine/spatial/src/FrameIndices.cpp:60-61` (`FrameIndices::Update`) and
-  `source/engine/spatial/tests/FrameIndicesTests.cpp:104-130` (the second step).
-- **Now:** The ships move, but none of the moves that rely on this branch changes membership of
-  the three spheres checked. Steering could keep looking for neighbours at their original positions
-  and the suite would still pass. The brute-force octree test calls the tree directly.
-- **Better:** Add one ship at the origin, step, move its transform four metres along X and step
-  again in the same frame. Query with radius zero at both positions. Expect nothing at the origin
-  and just that ship at the new position.
-- **Checked:** In `build/reviews/modules/spatial/Frozen.cpp` I omitted the call to `Octree::Update`.
-  All 2,347 existing assertions passed. Both checks in the proposed case in `Motion.cpp` failed
-  against that build and passed against the unmodified library.
-- **Effort:** small, one case in the frame suite.
+### 8. [structure] [medium] The public API exposes frame updates and slot sharing
 
-### 6. [simplify] [medium] Merging a branch walks its descendants twice and copies every item twice
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/spatial/src/Octree.cpp:277-313` (`Collapse` and `FreeChildren`).
-- **Now:** When traffic thins, a stack walk gathers item indices in a temporary vector. A recursive
-  walk then frees the same descendants. Finally the gathered indices go into the branch's own vector.
-  A non-empty merge pays for temporary storage even though the final count is already known.
-- **Better:** Reserve the branch's item vector to its subtree count. Pass the destination node down
-  the existing recursive walk. For each leaf, call `AddToNode` for its items before clearing it.
-  Return each block to the free list on the way back up. Drop the temporary vector and stack walk.
-- **Checked:** Traced `AddToNode` at `source/engine/spatial/src/Octree.cpp:180-186`. It repairs both
-  item links and appends only to the destination, so the source leaf remains valid throughout.
-  The destination is an empty branch until gathering starts. No timing claim was tested.
-- **Effort:** small, confined to the octree's private helpers and a merge test with surviving points.
+- **Where:** `source/engine/spatial/include/jettison/spatial/FrameIndices.h:38-46`
+  (`Attach`, `Update`), `source/engine/spatial/include/jettison/spatial/Octree.h:54-58`
+  (shared constructor) and `source/engine/spatial/src/FrameIndices.cpp:17-25,41-46,64-70`.
+- **Now:** The world owns the index, yet any reader can refresh it from any registry, erasing
+  trees borrowed through `Find` and changing what later readers see that step. Separately, the
+  public octree constructor makes callers responsible for keeping entity slots exclusive across
+  trees and emptying each tree before discarding it. Only the frame system needs that arrangement.
+- **Better:** Make `Update` private and return a const reference from `Attach`. Make the shared
+  constructor private to `Octree` and friend `FrameIndices`, which already constructs the tree
+  before inserting it into the map. Keep the standalone constructors and the single slot table.
+- **Checked:** `rg 'EntitySlots|indices->Update|indices\.Update' source ../manifest/source`
+  found only spatial's own uses. Neither open queue calls for external maintenance. Steering and
+  walking take const references at `source/engine/ai/src/Steering.cpp:447` and
+  `source/engine/ai/src/Walking.cpp:271`. No misuse observed.
+- **Effort:** small, in spatial and the reference declarations in spatial, AI, dock and navigation tests.
 
 ## Looked at and sound
 
-- The clang-debug build and spatial CTest suite passed through `scripts/heavy.sh` with CTest at
-  `-j 24`. All ten active cases passed. The opt-in traffic benchmark stayed skipped.
-- Overflow has its own node. A split-plane test checks inclusive pruning. The radix sort reuses
-  the output vector across odd and even pass counts. Frame trees share one slot table and check
-  the full identifier through frame changes and generation reuse.
-- Steering orders itself after the index and borrows each tree within the step
-  (`source/engine/ai/src/Steering.cpp:446,653-665`). Manifest attaches it with steering in
-  `../manifest/source/game/travel/src/Travel.cpp:2315`. Trade and policy use its name for ordering.
+- The clang-debug build at `-j 5` and spatial CTest at `-j 4` passed through `scripts/heavy.sh`.
+  All 11 active cases passed. The opt-in benchmark stayed skipped.
+- The movement case checks both positions at radius zero. Merging now gathers surviving items
+  directly into the branch, repairs their links and frees child blocks in the same walk.
+- Checked inclusive pruning at a split plane, overflow moves, slot reuse across generations and
+  radix sorting with odd and even pass counts. Ground attaches walking and Manifest attaches
+  steering after the index. Manifest's trade and policy systems order work before it.

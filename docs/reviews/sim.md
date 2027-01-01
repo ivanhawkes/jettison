@@ -1,89 +1,70 @@
 # Review: sim
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `c5ac8795`, 2026-12-31, by Astra 6.3 at medium effort.
 
-The service commit fix holds, and the save and fast-forward tests compare complete states.
-The first change to make is to keep input queued for the next step across a prediction rewind.
-Otherwise a player can send a control to the server and lose it locally before it takes effect.
+The previous prediction and ordering fixes hold. The most important remaining change is to
+protect a good save when a system fails while skipping quiet steps. A refused rewind can also
+leave the predictor applying a later correction to the wrong step.
 
 ## Findings
 
-### 2. [bug] [high] Rewinding prediction loses commands waiting for the next step
+### 6. [resilience] [medium] A failed fast-forward leaves a partial world eligible for saving
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/sim/src/SimWorld.cpp:296-301,332-337` (`Step` and `FastForward`) and
+  `source/engine/sim/src/SaveGame.cpp:84-94` (`SaveGame::Of`).
+- **Now:** The clock reaches the target before the first skip runs. If a skip throws, earlier
+  writes stand and later systems never catch up. Only an ordinary step sets `PartWay` on failure,
+  so a caller that catches the error can write this mixed state over a good save.
+- **Better:** Put the clock advance and skip loop under the same failure rule as the mutating
+  part of `Step`. Set `m_partWay` and rethrow. Leave validation and the read-only search for
+  the next step outside it. Test that a failed skip blocks saving until a successful load.
+- **Checked:** In `build/reviews/modules/sim/dec31.cpp` a skip created an entity and threw.
+  `PartWay()` returned false and `SaveGame::Of` accepted step 10. The existing failure test at
+  `source/engine/sim/tests/SaveGameTests.cpp:172-182` calls `Step` only. Manifest uses skips for
+  production progress in `../manifest/source/game/trade/src/Trade.cpp:4755-4773`. I injected
+  the failure in the probe and saw no lost player save.
+- **Effort:** small, in the world and the fast-forward suite.
 
-- **Where:** `source/engine/sim/src/Predictor.cpp:26-52` (`Predictor::Correct`),
-  `source/engine/sim/src/SimWorld.cpp:474-482` (`Load`) and
-  `../manifest/source/apps/client/src/Prediction.cpp:111,117-124,142-150` (`Take`, `Seconds`, `Steer`).
-- **Now:** A frame can queue flight controls and run zero steps. If a correction arrives before
-  the next step, loading the old save replaces the live queue. The replay ends with the last
-  completed step, so no history entry holds the waiting controls. The client keeps flying on
-  the previous input until another command or correction changes it.
-- **Better:** Keep the present queue aside across the load and restore it after replay, in order,
-  before accepting further input. Preserve it on load refusal too. In the predictor fixture,
-  queue two marks after the last step, correct twice, then step once and check the trail and hash
-  against a world that received the same input without rewinding.
-- **Checked:** Built `build/reviews/modules/sim/probe.cpp` against the debug libraries. After one
-  step I queued `Mark{3}` and corrected step 0. The queue was empty and the next step left trail 0.
-  The ground test queues controls after correction and steps immediately
-  (`source/samples/ground/tests/GroundTests.cpp:624-648`). I did not run the graphical client.
-- **Effort:** small, in the predictor and its suite.
+### 7. [bug] [medium] A refused rewind can make the next correction load the wrong step
 
-### 3. [bug] [medium] Retrying a refused prediction can advance the clock twice on replay
+- **Where:** `source/engine/sim/src/Predictor.cpp:35-52` (`Predictor::Correct`) and
+  `source/engine/sim/src/SimWorld.cpp:493-506` (`SimWorld::Load`).
+- **Now:** The predictor removes the suffix of its history before the world accepts the save.
+  A load check can refuse it and leave the live clock unchanged. Retrying immediately with
+  earlier history still present trips the end-step check. Stepping once first hides the gap
+  from that check, so indexing by distance from the oldest step selects the wrong save.
+- **Better:** Copy the waiting commands and allocate space for the replay entries first.
+  Load `from->save` while the history is intact. Only on success move the suffix into that
+  space and erase it. Test refusal, retry and a further correction after another step.
+- **Checked:** The same probe ran four steps, refused step 2 through `AddLoadCheck` and saw
+  the clock stay at 4. After one more predicted step, correcting step 2 called the truth
+  function at step 4. Manifest writes the received flight state in that callback at
+  `../manifest/source/apps/client/src/Prediction.cpp:122`. I reproduced this in sim alone.
+- **Effort:** small, in the predictor and its tests.
 
-**Fixed 2026-12-20.**
+### 8. [bug] [medium] Refusing an unsaved component leaves an empty entity in the world
 
-- **Where:** `source/engine/sim/src/Predictor.cpp:17-22,37-52` (`Step`, `Correct`) and
-  `source/engine/sim/src/SimWorld.cpp:254-262` (`SimWorld::Step`).
-- **Now:** The predictor appends history and may evict the oldest save before the world checks
-  command handlers. A missing handler leaves the world unchanged. Register it and retry, and two
-  entries now name the same step. The check on the last entry passes, but replay runs both.
-- **Better:** Keep the append before stepping so it can allocate safely. Pop the new entry and
-  rethrow if stepping fails. Evict the oldest only after success. Test a refusal with a full
-  window, then a retry and a correction, checking both the replay count and the clock.
-- **Checked:** In the same probe, step 1 refused a reflected command with no handler. After
-  registration and retry the clock read 2. Correcting step 1 ran two steps and left it at 3.
-- **Effort:** small, in the predictor and its suite.
-
-### 4. [bug] [medium] A prediction snap leaves events from the superseded state in the queue
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/sim/src/Predictor.cpp:29-33` (`Correct`),
-  `source/engine/sim/include/jettison/sim/Predictor.h:37-42` and `docs/simulation.md:277-280`.
-- **Now:** A rewind drops pending events through the load. A snap calls the correction directly,
-  so presentation can still play a sound or show a notification for the state just replaced.
-  Both public descriptions promise to drop pending events on correction.
-- **Better:** Take and discard the old events before calling `truth` on the snap path. Test a
-  current-step snap and one older than the window. Emit a distinct event inside the callback
-  and check that only that event survives.
-- **Checked:** The probe queued one event and corrected at the current step. One event remained.
-  The snap cases in `source/engine/sim/tests/PredictorTests.cpp:153-177` check movement and time.
-- **Effort:** small, in the snap branch and predictor tests.
-
-### 5. [tests] [medium] The entity order test passes if InEntityOrder skips sorting
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/sim/tests/SimTests.cpp:989-1010` (the order test) and
-  `source/engine/sim/include/jettison/sim/Order.h:21-26` (`InEntityOrder`).
-- **Now:** The fixture inserts components backwards. EnTT walks those storages backwards again,
-  so both views already yield the expected order. The separate reversed vector tests the sorter
-  alone. Losing the call from the view helper would let storage history decide simulation order.
-- **Better:** Insert in a mixed order such as 2, 0, 4, 1, 3, still omitting velocity on 2.
-  Check both results against the same expected lists. Repeat after removing and reinserting
-  a component to cover a different packed order for the same entities.
-- **Checked:** Repeated the fixture with the predictor's component types in the probe. The raw
-  views gave 0, 1, 2, 3, 4 and 0, 1, 3, 4 before any sort.
-- **Effort:** small, confined to the simulation suite.
+- **Where:** `source/engine/sim/src/Authored.cpp:84-94` (`AuthoredThings::Reconcile`) and
+  `source/engine/sim/src/SimWorld.cpp:151-162` (`TakeComponents`).
+- **Now:** A new thing gets a live entity before the world checks that it saves every component.
+  On refusal the entity has no name or components, yet it changes the save and takes the
+  identifier the next successful creation would have used. Retrying creates another entity.
+- **Better:** Let `TakeComponents` take a null destination for a new thing and return the entity.
+  Check the temporary registry first, then allocate if needed. Destroying the entity on failure
+  would still change its generation. Keep earlier successful things as the contract allows.
+- **Checked:** The probe gave the first thing an unregistered component. After refusal the
+  registry held one live entity and the save differed. The same case in
+  `source/engine/sim/tests/AuthoredTests.cpp:271-277` checks only the exception. Compare the
+  save before and after it. `rg TakeComponents source ../manifest/source` found no other caller.
+- **Effort:** small, in the world, authored things and their tests.
 
 ## Looked at and sound
 
-- The clang-debug build and `ctest -j 24 -R '^sim$' --output-on-failure` passed through
-  `scripts/heavy.sh`. The scratch probe used the same wrapper.
-- Service preparation is const and commit is noexcept. The long string moves into place and
-  refusal by a second service leaves both live values alone.
-- Replayed saves keep the generator, entity generations and queued commands. Quiet skips match
-  ordinary stepping byte for byte at each alarm boundary.
-- Snapshot refresh checks the full entity identifier. Recycled slots, changes of frame and
-  reuse across worlds are covered. Definition replacement keeps the old set on refusal.
+- The clang-debug build at `-j 5` and the sim suite at `-j 4` passed through `scripts/heavy.sh`.
+  The scratch probe also built and ran through that wrapper.
+- Waiting input survives repeated corrections. A refused step keeps the oldest prediction, and
+  a snap drops superseded events. The order test now mixes insertion order and repacks both stores.
+- Checked snapshot publication against the shell's wait and resync paths. Reused transform slots
+  check the full entity identifier, and interpolation stops at a change of frame.
+- Successful quiet skips match stepped saves at every alarm boundary. Loading prepares services
+  and checks the registry before committing either. Destroyed authored names survive a reload.

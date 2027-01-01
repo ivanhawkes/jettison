@@ -1,71 +1,54 @@
 # Review: time
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `c5ac8795`, 2026-12-31, by Astra 6.3 at medium effort.
 
-The simulation clock keeps one step count through ordinary play, skips and loads. The most useful
-change is to test the rounding rules that decide when a journey ends and which economy periods load.
+The simulation clock and step budget are sound. The most useful change is to let MIDI use the
+music clock's own arithmetic so both agree on which notes a jump skips.
 
 ## Findings
 
-### 5. [tests] [medium] The whole-step example passes with both rounding tolerances removed
+### 8. [dry] [medium] MIDI recalculates the end of a tempo interval and can play a skipped note
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/time/src/MusicClock.cpp:52-70,83-86` (`TimeOf`, `Change::PlaceAt`) and
+  `source/engine/input/src/MidiOutput.cpp:558-583` (`Plan`).
+- **Now:** The clock measures from the tempo change. MIDI repeats both conversions from the point
+  where planning resumes. At 120 crotchets a minute from zero, jump to 8 at two seconds. The old
+  interval ends at 4, so the clock correctly gives no time for 4. Planning from 45 ms gives an
+  end of 4.000000000000001. The strict comparison admits the note at 4 and schedules it at the jump.
+- **Better:** Let the clock return the active interval by value, with its original start, place,
+  tempo and next change. Share its forward and inverse conversions with `TimeOf` and the planner.
+  Test the old interval's exclusive end before rounding to a timestamp. Keep port delay in MIDI.
+  A global `TimeOf` lookup alone would select the wrong visit after a backward jump.
+- **Checked:** Evaluated both paths in binary64. The split gives 0.09 plus 1.955 × 120 / 60.
+  Traced replanning at `source/engine/input/src/MidiOutput.cpp:360-366,443-452`. No device run.
+  Add a running part to `source/engine/input/tests/MidiOutputTests.cpp:201`, replan at a cut of
+  45 ms with zero port delay and check that only the note at 8 goes out at the jump.
+- **Effort:** medium, in time, MIDI output and both suites.
 
-- **Where:** `source/engine/time/tests/FixedStepTests.cpp:74-84` (the rounding test),
-  `source/engine/time/src/FixedStep.cpp:27-46` (`StepsFor`) and
-  `source/engine/time/include/jettison/time/FixedStep.h:17-20` (the example).
-- **Now:** The test expects 40 seconds at 60 Hz to divide slightly above 2,400. It divides exactly
-  to 2,400. Plain ceiling for `Up` and strict equality for `Exact` would pass the suite. A change
-  like that could add a step to a passage or refuse a period authored as a whole number of steps.
-- **Better:** Use `23.0 / 60.0` seconds at 60 Hz and check both give 23. Test either side of each
-  tolerance too. With a one-second step, try 10 plus 0.5 and 1.5 millionths for `Up`, and 10 plus
-  5 and 15 billionths for `Exact`. Correct the example in the header.
-- **Checked:** Evaluated both divisions in binary64. The second gives `23.000000000000004`.
-  Traced `Up` in `source/engine/transit/src/Passage.cpp:170` and `Exact` in
-  `../manifest/source/game/world/src/Periods.cpp:21-27`.
-- **Effort:** small, in the time tests and header.
+### 9. [bug] [medium] MIDI checks the last clock read even when the helper chose an earlier one
 
-### 6. [docs] [medium] The guide puts pacing in the world and shows prediction one step ahead
-
-**Fixed 2026-12-20.**
-
-- **Where:** `docs/simulation.md:177-181,290-295` (stepper and prediction) and
-  `source/engine/sim/include/jettison/sim/Stepper.h:12-16` (`Stepper`).
-- **Now:** Both guides say the world's clock scales elapsed time. The prediction guide then calls
-  `step + Alpha` the time shown. That is the progress used to budget steps. With published snapshots
-  9 and 10 and alpha 0.25, the shell draws 9.25, even though the budget has reached 10.25.
-  Using the displayed time to calculate the next budget would request an extra step.
-- **Better:** Say the caller supplies simulation seconds, equal to elapsed seconds at normal speed.
-  Keep the target formula and distinguish the budget from interpolation between published snapshots.
-- **Checked:** `source/engine/app/src/Application.cpp:792-803,821-824` chooses the pace and interpolates.
-  `source/engine/sim/src/Stepper.cpp:16-29` passes seconds straight through.
-  `../manifest/source/apps/client/src/Prediction.cpp:117-124` subtracts the fractional progress once.
-- **Effort:** small, in the guide and stepper header.
-
-### 7. [yagni] [medium] The stepper exposes its accumulator just to test the cap
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/time/include/jettison/time/FixedStep.h:68-76` (`FixedStep`, `MaxStepsPerFrame`),
-  `source/engine/sim/include/jettison/sim/Stepper.h:65-68` (`Accumulator`) and
-  `source/engine/sim/tests/SnapshotTests.cpp:414-416` (long frame).
-- **Now:** The test asks the stepper for its internal cap to decide how many steps it should have run.
-  It would pass if the stepper accidentally selected a different cap below 100. The time tests
-  always use eight, so they also miss a constructor that ignores a custom cap.
-- **Better:** Check the stepper's result against `Time::kMaxStepsPerFrame`. Test a cap of three in
-  `source/engine/time/tests/FixedStepTests.cpp:40-52`, including the dropped seconds and remainder.
-  Remove the three accessors. Keep `DroppedTime` for Manifest's server.
-- **Checked:** Searched both source trees with `rg 'FixedStepAccumulator|MaxStepsPerFrame|Accumulator\('`
-  and traced both owners. Neither reads the accumulator's step length. Only tests read the cap or
-  borrow the accumulator. No open card in either queue calls for these accessors.
-  `../manifest/source/apps/manifest/main.cpp:361-374` sets a custom cap and reports dropped time.
-- **Effort:** small, across the time and sim headers and suites.
+- **Where:** `source/engine/time/include/jettison/time/Clock.h:14-32` (`ReadWithTime`) and
+  `source/engine/input/src/MidiSequencer.cpp:136-149,168` (`Receive`).
+- **Now:** Each attempt overwrites the same ioctl result. If all eight take over 20 microseconds,
+  the helper returns the quickest reading. A failed last attempt can discard a valid batch. A
+  failed quickest attempt followed by success can instead use a zero queue time, dating events
+  in the future. The monotonic clamp then carries that error into later batches.
+- **Better:** Return the queue duration and saved error number together from the callback. Check
+  the selected pair and log its saved error before using the duration. Document that the callback
+  may run several times and must return all information needed to interpret its reading.
+- **Checked:** Traced both outcomes through the retry loop. No ioctl failure observed.
+  `source/engine/time/tests/ClockTests.cpp:34-47` checks only that a slow first read is retried.
+  Use scripted timestamps to force eight slow reads with the shortest first and opposite statuses
+  on the first and last. The other caller, `source/engine/audio/src/JackClient.cpp:313`, returns
+  the reading directly.
+- **Effort:** small, in the MIDI callback, helper contract and retry test.
 
 ## Looked at and sound
 
-- The clang-debug build and time suite passed through `scripts/heavy.sh` with CTest at `-j 24`.
-  All 11 cases and 1,244 assertions passed. All four time translation units use `-ffp-contract=off`.
-- The clock derives boundaries from step indices. Fast-forward advances once before callbacks,
-  as the corrected diagram shows. The calendar and world pacing controls are gone.
-- The shell primes its steady clock and clamps long frames. The accumulator caps before narrowing
-  and keeps the fractional remainder. Manifest scales elapsed time before accumulation.
+- The clang-debug build at `-j 5` and time suite at `-j 4` passed through `scripts/heavy.sh`.
+  All 17 cases and 4,882 assertions passed.
+- Verified the previous fixes. Tests bracket both rounding tolerances and exercise a custom cap.
+  The stepper hides its accumulator and the guide distinguishes prediction from interpolation.
+- Stepping, skipping and restoring derive time from the same step count. Manifest scales elapsed
+  time before accumulation and reports dropped seconds. The shell primes and clamps its frame clock.
+- Tempo edits replace later changes. Reverse lookup selects the latest visit after a backward jump.

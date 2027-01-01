@@ -1,59 +1,68 @@
 # Review: ecs
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `c5ac8795`, 2026-12-31, by Astra 6.3 at medium effort.
 
-The scheduler gives a repeatable order and reports cycles precisely. The most useful change is to
-give a component the same identity in access declarations as it has in an EnTT view.
+The scheduler preserves constraints and declared conflicts across batches. The most useful change
+is to complete the physics declarations so the scheduler can keep writers to the event queue apart.
 
 ## Findings
 
-### 6. [bug] [medium] A const reader can escape conflict detection with a writer
+### 8. [bug] [medium] Two physics systems hide writes to the shared event queue
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/physics/src/Parts.cpp:30-38,99-110,249-264,293-297`
+  (`VehicleParts::Attach`, `HasRoom` and `RaiseRest`) and
+  `source/engine/physics/src/PhysicsWorld.cpp:1607-1623` (`PhysicsWorld::Attach`).
+- **Now:** A part reaching rest and a joint breaking both append to the event vector. Neither
+  system declares that write. The two are ordered against each other, but an independent system
+  declaring only an event write can share a batch with either. Concurrent appends race.
+  The parts system also reads the transform and both frames when checking clearance without
+  declaring them. These omissions defeat both batching and the ambiguity report.
+- **Better:** Add `Sim::EventQueue` to both write lists and `Sim::Transform`, `Sim::InFrame` and
+  `LocalFrame` to the parts reads. In a physics fixture register an unconstrained queue writer
+  and check that `Ambiguities` pairs it with both systems. Check the parts reads with separate
+  writers for each type.
+- **Checked:** Traced `source/engine/ecs/src/Scheduler.cpp:199-204,327-332` and
+  `source/engine/sim/include/jettison/sim/Events.h:35-38`. The frame lookups are in
+  `source/engine/sim/src/Snapshot.cpp:180-183` and `source/engine/physics/src/Components.cpp:341-344`.
+  No race reproduced in Manifest. Its parallel comparison checks state hashes
+  (`../manifest/source/game/policy/tests/PolicyTests.cpp:3298-3335`), which exclude events.
+- **Effort:** small, in physics registration and tests.
 
-- **Where:** `source/engine/ecs/include/jettison/ecs/Scheduler.h:43-51`, `Access::Of` and `Writing`,
-  and `source/engine/ecs/src/Scheduler.cpp:100-103,266`, `ConflictsWith` and `Ambiguities`.
-- **Now:** A reader declaring `Access::Of<const Position>()` to match its `view<const Position>()`
-  gets a different type hash from a writer declaring `Writing<Position>()`. Both use the same
-  storage. The scheduler reports no ambiguity even though swapping their registration order
-  changes the value read. This affects the diagnostic. Systems still run serially.
-- **Better:** Use `entt::type_id<Components>().hash()` in both packs. EnTT already removes qualifiers
-  and references there. Test that the unordered reader and writer appear as a pair in either
-  registration order and that two readers remain compatible.
-- **Checked:** Built and ran `build/reviews/modules/ecs/const-access.cpp` against the debug scheduler.
-  The reader saw the writer's change from 1 to 2 and the scheduler reported zero pairs. Checked
-  `build/clang-debug/_deps/entt-src/src/entt/entity/registry.hpp:1027,1035` and
-  `core/type_info.hpp:150-152,216-220` under the same EnTT root. Found const views in both projects
-  but no current declaration starting with a const component in either.
-- **Effort:** small, in the header and ECS suite.
+### 9. [tests] [medium] The worker test can miss storages created too late
 
-### 7. [resilience] [medium] A missing system can be detected only after queued commands take effect
+- **Where:** `source/engine/ecs/tests/EcsTests.cpp:382-415` (worker ordering) and
+  `source/engine/ecs/src/Scheduler.cpp:269-282` (parallel `Run`).
+- **Now:** The callbacks only log names. The test checks one written type after the phase.
+  Moving storage preparation after the callbacks or dropping preparation for reads would pass.
+  Either can let a system create a storage while another thread reads the registry's table.
+- **Better:** In the first batch have both callbacks inspect a const registry for all three
+  storages, including the other system's and the read-only Velocity. Record each result separately
+  and check both after the join. Start with a fresh registry for each worker count.
+- **Checked:** EnTT's mutable `assure` inserts a missing pool and the const overload returns null
+  (`build/clang-debug/_deps/entt-src/src/entt/entity/registry.hpp:221-252`). The const checks
+  therefore cannot create the storages they are testing for.
+- **Effort:** small, in the ECS suite alone.
 
-**Fixed 2026-12-20.**
+### 10. [docs] [medium] The host example assigns random draws in storage order
 
-- **Where:** `source/engine/ecs/src/Scheduler.cpp:147,185-209`, `Register`, `Validate` and `Run`,
-  and `source/engine/sim/src/SimWorld.cpp:254-273`, `SimWorld::Step`.
-- **Now:** If a required predecessor is missing, the first ordinary step drains and applies commands
-  before `Run` checks the schedule. The clock stays put on failure, but command effects remain.
-  Fixing registration and retrying cannot replay the original queue. The shell's explicit check
-  covers the frame scheduler (`source/engine/app/src/Application.cpp:1059`). The host finishes
-  world setup without checking the world's schedule (`source/engine/host/src/Session.cpp:142-156`).
-- **Better:** Move the cached early return into `Scheduler::Validate`. Call it at the start of
-  `Step` and keep the call in `Run` for standalone schedulers. Registration already clears the flag.
-  Extend the orphan case with a queued command and check that the queue and state survive refusal,
-  then register the missing system and check that the command takes effect once.
-- **Checked:** Traced both paths. `QuietInOrder` validates before `FastForward` can fall back to
-  `Step` (`source/engine/sim/src/SimWorld.cpp:194-206,277-293`). The case in
-  `source/engine/sim/tests/FastForwardTests.cpp:187-198` checks the throws without a queued command.
-  The partial step was confirmed by source inspection only.
-- **Effort:** small, across ECS, SimWorld and the simulation suite.
+- **Where:** `docs/simulation.md:468-478` and `source/test/consumer/main.cpp:111-121`
+  (the race's `advance` system).
+- **Now:** Both copies walk a Token view and give each piece the next random draw. Repacking
+  the same entities can change which piece gets the bonus. Both declare only Token writes,
+  so the example also omits the generator write required by `docs/simulation.md:127-130`.
+- **Better:** Declare `Writing<Token, Math::Random>()` and fetch each token by entity in
+  `Sim::InEntityOrder<Token>(registry)`. Check the same pieces with reversed component insertion
+  order at the same seed and compare squares by entity.
+- **Checked:** Found both copies with `rg -F "Writing<Token>" docs source ../manifest/source`.
+  `source/engine/sim/include/jettison/sim/Order.h:17-24` supplies the order. The example has
+  only one system, so there is no competing generator user today.
+- **Effort:** small, in the consumer and guide.
 
 ## Looked at and sound
 
-- The clang-debug build and ECS suite passed through `scripts/heavy.sh` with CTest at `-j 24`.
-- Verified the five previous fixes, including the app and dock ambiguity checks, the dependency
-  removals and the transient zone around each system. Profiling was off for this build.
-- The earliest ready system wins. Optional edges enter the same ordering and reachability checks
-  as required ones when present. A refused cycle leaves the previous order intact.
-- Checked the frame loop, quiet skips and Manifest's hosted order checks. The scheduler uses
-  registration order to break ties and never relies on component hash order.
+- The clang-debug build at `-j 5` and ECS suite at `-j 4` passed through `scripts/heavy.sh`.
+- Verified both previous fixes. Const access uses the same type identity, and a missing system
+  leaves queued commands intact for a retry (`source/engine/sim/tests/FastForwardTests.cpp:187-208`).
+- Traced optional edges, cycle rejection and the earliest ready tie-break. Direct edges suffice
+  for batching because every link advances the batch. The frame runs serially and the world
+  opts into workers, as settled in J31.

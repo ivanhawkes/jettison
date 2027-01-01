@@ -1,87 +1,81 @@
 # Review: vfs
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `c5ac8795`, 2026-12-31, by Astra 6.3 at medium effort.
 
-The earlier fixes are in place, including the separation of pack refresh from readers. The first
-change I would make is to give each pack writer its own temporary file. The current cleanup can
-delete a path the writer never created.
+Range reads now check the file they actually read, and the tests cover replacement well. The first
+priority is to stop the packer shipping the author's private signing key with the mod it signs.
 
 ## Findings
 
-### 7. [bug] [medium] A pack writer can truncate or remove another writer's work
+### 11. [bug] [high] A signed pack can include its own private signing key
 
-**Fixed 2026-12-20.**
+**Fixed 2026-12-31.**
 
-- **Where:** `source/engine/vfs/src/Pack.cpp:730-751,809-818` (`WritePack`, `Discard`).
-- **Now:** Every build of the same output truncates the same `.partial`. Two overlapping builds can
-  write the same inode even after one renames it into place. A reader can then see a published pack
-  change underneath it. Even a failed open runs the guard that removes whatever was at that path.
-- **Better:** Share core's unique name and exclusive creation with the packer. Arm cleanup only
-  after creation succeeds. Keep the packer's streaming writes, header rewrite and signing on its
-  own temporary file, then rename it. Check directory creation before opening the file.
-- **Checked:** With an existing empty directory at `out.pack.partial`, the built `jettison_pack`
-  reported a write failure and deleted the directory. Traced the two writers on paper. Core already
-  handles ownership in `source/engine/core/src/File.cpp:89-93,276-301` (`UniquePartial`, `WriteDurably`).
-- **Effort:** medium, in core, the pack writer and tests for failed opens and concurrent publication.
+- **Where:** `source/tools/pack/main.cpp:128,145` (`main`) and
+  `source/engine/vfs/src/Pack.cpp:681-723,765-767` (`WritePack`).
+- **Now:** The tool reads the seed and passes only the key pair to VFS. If the author keeps the
+  key in the mod directory, the packer includes it like any other file. Anyone receiving that
+  release can sign updates under the key players have pinned. The warning in `docs/guide.md:153`
+  is the only safeguard.
+- **Better:** Carry the signing file's path from the tool to the packer's selection check. Refuse
+  publication if a selected file is equivalent to the key, including through a link, or the output
+  would replace it. Name the path and tell the author to move the key outside the content tree.
+- **Checked:** Generated a disposable key with the built tool under a directory containing one note.
+  Signing that directory to a sibling pack reported two files. A byte search confirmed the complete
+  seed text in the pack. Add a tool test for this case and a selected subtree excluding the key.
+- **Effort:** medium, in the packer, `PackOptions` and tool tests.
 
-### 8. [resilience] [medium] A failed lookup can silently omit content or select a lower mount
+### 12. [resilience] [medium] A temporary open failure can leave a rebuilt pack stale indefinitely
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/vfs/src/Pack.cpp:137-152,490-531` (`Signature`, `ReopeningPackSource::Refresh`).
+- **Now:** A failed stat returns silently even on an I/O error. When stat succeeds but opening a
+  replacement fails, every later poll skips that file by its stamp. Restoring read permission
+  leaves the stamp unchanged, so the old assets stay in use until another rebuild or restart.
+- **Better:** Keep the old pack. Distinguish a rejected layout or signer from an I/O failure.
+  Cache the former by stamp, retry the latter on the next poll and suppress repeated warnings
+  separately. Keep a missing path quiet.
+- **Checked:** Removing and restoring read permission on a scratch pack changed only the inode
+  change time among the relevant fields. Traced the skip at line 499. Add a non-root test that
+  replaces the pack with an unreadable one, refreshes, restores access and refreshes again.
+- **Effort:** medium, in pack opening, refresh and its tests.
 
-- **Where:** `source/engine/vfs/src/FileSystem.cpp:56-61,86-107,231-240` (`DirectorySource::Find`,
-  `List`, `File::Open`) and `source/engine/vfs/src/Pack.cpp:699-718` (`WritePack`).
-- **Now:** A failed stat counts as absence even for a permission or I/O error. With an unsearchable
-  mod directory, `Find` can select the base file while `Read` throws. A texture then reads the base
-  directly through `ReadRangeInMount` in `source/engine/render/src/vulkan/MaterialCache.cpp:95-101`.
-  Both directory walks also skip entries they cannot inspect, so a release can lack files without
-  even a warning in the packer's summary.
-- **Better:** Treat missing paths, dangling links and non-files as misses. Report other failures with
-  the path and cause. Share the walk between listing and packing, letting the packer collect invalid
-  names. Catch lookup failures inside the resource load and at each hot reload check so a failed
-  poll keeps the last good resource.
-- **Checked:** Packed a tree containing a link to a file under a directory without search permission.
-  The tool succeeded with two files and no warning. Restoring permission gave three. The permission
-  case in `source/engine/vfs/tests/VfsTests.cpp:106-122` checks only reads. Traced the stamp calls in
-  `source/engine/resource/src/ResourceManager.cpp:211-212,612-623` outside the load's error handler.
-- **Effort:** medium, including callers of `Find` and tests for failed lookup and enumeration.
+### 9. [bug] [medium] The first pack can still be written inside its input tree
 
-### 9. [bug] [medium] Repacking inside the source tree bundles the previous release
+- **Where:** `source/engine/vfs/src/Pack.cpp:704-723` (`WritePack`) and
+  `source/engine/core/src/File.cpp:400-404` (`IsWithin`).
+- **Now:** The previous fix stops a rebuild including the previous release. On this toolchain,
+  weakly canonicalising a new relative output with no existing prefix can still give a relative
+  path. The absolute input root then fails the containment comparison. The first build leaves
+  a pack among the assets and the same command fails next time.
+- **Better:** Make the output absolute before weakly canonicalising its parent, then append the
+  filename that rename will install. Test the tool from inside its source directory with both a
+  bare output name and a new subdirectory. Neither should create anything.
+- **Checked:** Ran the built `jettison_pack . self.pack` twice in scratch. It wrote 66 bytes, then
+  refused the second run. `new/out.pack` also succeeded on first use. An absolute output inside
+  the same directory was refused. `source/engine/vfs/tests/PackTests.cpp:325-350` uses scratch paths.
+- **Effort:** small, in the output check and packer tests.
 
-**Fixed 2026-12-20.**
+### 13. [yagni] [medium] Only tests still use the range read without file identity
 
-- **Where:** `source/engine/vfs/src/Pack.cpp:696-714,762-765` (`WritePack`).
-- **Now:** A mod author running `jettison_pack . ships.pack` a second time ships the previous pack
-  as an asset. Each rebuild carries the history of earlier releases and can retain removed content.
-- **Better:** Refuse an output inside a selected input tree before the first write, naming the output
-  and suggesting a sibling path. Resolve directory aliases and check explicitly selected files too.
-  Keep allowing outputs beside selected subdirectories under an otherwise shared root.
-- **Checked:** Ran the built packer three times with the same two source files and output
-  `src/self.pack`. The outputs were 110, 226 and 332 bytes. The second and third listed three files.
-- **Effort:** small, in `WritePack`, its tests and the packer instructions.
-
-### 10. [simplify] [medium] Reading a patched file loads every layer it will discard
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/vfs/src/FileSystem.cpp:473-483,505-535` (`ReadLayers`, `ReadPatched`).
-- **Now:** Two complete reads of the stack collect all whole files and all patches. A sort then
-  puts them in mount order and drops everything below the winning whole file. An unreadable lower
-  file can therefore prevent a complete replacement from loading. Every hidden compressed layer
-  also costs a full decode.
-- **Better:** Walk mounts from the top, collecting each patch before trying its whole file. Stop
-  reading bytes at the first whole file and reverse the collected layers. Use metadata alone below
-  that mount to set `replaced`, counting a lower patch too. Keep the orphan patch error.
-- **Checked:** Traced the ore case in `source/engine/vfs/tests/VfsTests.cpp:361-385`. It checks the
-  returned layers alone. Check the `BytesRead` difference against the mod's bytes and repeat with
-  a base file that can be listed but cannot be opened.
-- **Effort:** small, confined to VFS and its layering tests.
+- **Where:** `source/engine/vfs/src/FileSystem.cpp:84-88,167-171,506-515` (`ReadRangeInMount`),
+  `source/engine/vfs/src/Source.h:32-34` and `source/engine/vfs/src/Pack.cpp:236-266,468-472` (`ReadRange`).
+- **Now:** A second public range API and virtual dispatch path let a caller look up one version
+  and read another. The resource example still teaches that sequence. Production readers already
+  pass the file identity, including textures and audio.
+- **Better:** Keep `ReadRangeOf` with `Find` or `FindInMount`. Move the range boundary and byte-count
+  assertions to that API. Keep the pack's range slicing private and remove the unused forwarding
+  methods. Update the file guide and loader example.
+- **Checked:** `rg -n ReadRangeInMount source ../manifest/source` finds calls only in the two VFS
+  suites and `source/engine/resource/tests/ResourceTests.cpp:1042`. Neither open queue asks for it.
+  Read `source/engine/render/src/vulkan/MaterialCache.cpp:127` and
+  `source/engine/audio/src/AudioSystem.cpp:333` for the production pattern.
+- **Effort:** medium, across VFS, resource tests and documentation.
 
 ## Looked at and sound
 
-- The clang-debug build and VFS suite passed through `scripts/heavy.sh` with CTest at `-j 24` (0.82 s).
-- Host now lists and reads individual mounts. Manifest's validation passes the mounted file system
-  to package discovery. File systems are move-only and keep their byte counter across a move.
-- Loose and packed reads share the descriptor and positional read code. The suite exercises ranges
-  across replacements, simultaneous readers, signer changes and a failed refresh followed by recovery.
-- KTX 2 files are stored by default. The texture loader reads a compressed texture whole once.
-  Whole-pack signature checks and the lack of a separate checksum for stored entries are documented.
+- Exclusive temporary creation precedes cleanup. Concurrent writers leave a complete pack.
+- Loose lookup and enumeration report inaccessible entries. A replacement definition reads no
+  hidden layers. Manifest's name filter uses the shared patch reader.
+- Readers retain the open pack across a rename. A refresh with a different signer keeps the old pack.
+- The clang-debug build at `-j 5` and VFS suite at `-j 4` passed through `scripts/heavy.sh`.
+  All twelve repeat runs passed too.

@@ -1,83 +1,79 @@
 # Review: animation
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `c5ac8795`, 2026-12-31, by Astra 6.3 at medium effort.
 
-Both previous fixes hold. The most useful change is to use the same end time for a blend's events
-and its pose. Rounding the two separately can double a footstep and leave a counted tag held.
+All four earlier fixes hold. The first change worth making is to keep each limb's history with
+its name when a control file changes. Reordering two feet moved the wrong foot by 28 cm in one frame.
 
 ## Findings
 
-### 8. [bug] [medium] A blend can fire the same contact and tag hold on successive frames
+### 12. [bug] [medium] Reordering limbs on reload sends the wrong limb towards a target
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/animation/src/PoseTargets.cpp:252-258,285-289,540-578` (`Hold`, `StandFeet`,
+  `ReachTargets`) and `source/engine/scene/src/SceneSystems.cpp:749-778` (control update).
+- **Now:** The game sets targets by name. The solver keeps the last target, fade, ground height
+  and normal by position in the list. If the count stays the same, a limb moved into another's
+  slot inherits its history. An untargeted limb then fades out from the other limb's goal.
+- **Better:** Keep the limb name and joint names with each saved state. When the list changes,
+  remap matching chains before solving the feet and start new chains empty. Test that swapping
+  the two definitions leaves both feet where they were.
+- **Checked:** `build/reviews/modules/animation/limbs.cpp:4-14` used the suite's person and feet.
+  After 14 frames at 60 Hz with only the left foot targeted, swapping the definitions changed
+  the left foot's distance from rest from 224 to 16 mm and the right's from zero to 276 mm.
+- **Effort:** small, in the target component, solver and pose target tests.
 
-- **Where:** `source/engine/animation/src/Playback.cpp:105-117,218-221,456-471` (`LapTime`, `PlayBlend`,
-  `SyncTime`) and `source/engine/scene/src/SceneSystems.cpp:519-530` (tag delivery).
-- **Now:** The player subtracts two unwrapped times, adds a lap and adds the result to a separately
-  wrapped start. That can take the event interval just past the marker where the pose lands exactly.
-  The next interval includes its start, so both frames fire the marker. One release then leaves a
-  hold outstanding. This breaks the single delivery rule in `docs/characters.md:737`.
-- **Better:** Factor out the looping event walk from `AdvanceClip`. Give it the actual wrapped start
-  and end, direction and number of wraps, capped once a full lap is covered. For a blend, map each
-  phase once to its clip time and lap offset, accounting for the first marker's offset from zero.
-  Use that same end for sampling. Check the event list over two adjacent frames in both directions.
-- **Checked:** `build/reviews/modules/animation/events.cpp` played a one-second walk at full weight
-  with contacts at 0.1 and 0.6 s. From phase 1.875, two 0.0625 s frames ended at phases 0 and 0.125.
-  Each reported both `foot.left` and `hold:a` from the single landing at 0.1 s.
-- **Effort:** medium, in playback and its blend tests.
+### 13. [bug] [medium] A change of gait can prevent a timed exit from the enclosing state
 
-### 9. [tests] [medium] The entire suite passes with both cubic tangents ignored
+- **Where:** `source/engine/animation/src/ControlFile.cpp:406-443` (`MachineLayout::LayStates`) and
+  `source/engine/animation/src/Playback.cpp:333-344,391-414` (`PlayState`, `TakeWay`).
+- **Now:** Flattening a machine puts the enclosing state's ways first on each inner state.
+  Every inner transition clears all their timers, even when the enclosing state and its condition
+  persist. A character can stay in ground motion indefinitely while airborne.
+- **Better:** Keep the flat list and the one transition per frame decided in `docs/decisions.md:2088-2094`.
+  Give each inherited way the identity of its declaring state and way. Carry its elapsed time
+  across internal transitions, clearing it on a false condition or exit from that state.
+- **Checked:** In `build/reviews/modules/animation/check.cpp:5-18`, ground required 0.125 s airborne
+  to fall. Stand and turn alternated with delays of 0.0625 s. After one second continuously
+  airborne the layer was still in ground/stand. The nested case in
+  `source/engine/animation/tests/ControlMachineTests.cpp:417-465` uses an immediate exit.
+- **Effort:** medium, in machine layout, playback and the nested machine test.
 
-**Fixed 2026-12-20.**
+### 14. [bug] [medium] Reloading a control file can lose the only event that ends a state
 
-- **Where:** `source/engine/animation/src/Clip.cpp:43-55` (`Sample`) and
-  `source/engine/animation/tests/AnimationTests.cpp:362-364,387-391,918-920` (scale and morph tracks).
-- **Now:** The scale test uses flat tangents. The morph test samples the last key, which returns
-  before interpolation. Losing the authored slopes changes motion between keys without failing either.
-- **Better:** Keep the two-second scale interval from 1 to 3. Set the first outgoing X tangent to 2
-  and the last incoming X tangent to 1. At 0.5 s expect 1.78125 and at 1.5 s expect 2.59375.
-  The unequal slopes and non-unit interval check tangent order, sign and time scaling.
-- **Checked:** Linked both test objects with `build/reviews/modules/animation/flat.cpp`, a copy of
-  `Clip.cpp` with the tangent multiplier set to zero. All 50 cases and 10,342 assertions passed.
-- **Effort:** small, one sampler test.
+- **Where:** `source/engine/animation/src/Playback.cpp:733-758,786-830,890-905` (`RunControl`, `PoseRig`).
+- **Now:** A reload retains the named state and clip time but clears the winning rule. Restoring
+  the rule skips `TakeWay` that frame. Posing then overwrites the previous frame's events.
+  A non-looping strike waiting for its own `swung` event can remain at its last pose forever.
+- **Better:** When the same machine, state and clip continue across a revision, evaluate the
+  new ways once against the previous frame's events before posing. Discard those events if the
+  source changed. Extend the reload test to cover both cases.
+- **Checked:** `build/reviews/modules/animation/check.cpp:19-32` crossed `swung` at 0.25 s.
+  With the same file and only the revision advanced on the next frame, the layer was still in
+  strike a second later. Without the revision change it reached rest.
+- **Effort:** small, in playback and `ControlMachineTests.cpp`.
 
-### 10. [docs] [medium] The public loader contracts put YAML decoding on the wrong thread
+### 15. [bug] [medium] Cloth near the end of a box can be pushed sideways or refused by the cook
 
-**Fixed 2026-12-20.**
-
-- **Where:** Under `source/engine/animation/include/jettison/animation/`, `ClipFile.h:55-58`,
-  `ControlFile.h:95-98` and `BlendSpace.h:82-85` (the three loader registrations).
-- **Now:** All three promise main-thread parsing. A maintainer following that advice could move
-  reflection registration into the first read or use main-thread state in a decoder.
-- **Better:** State once that registration prepares reflection on the main thread before the I/O
-  worker parses YAML. Refer the other two loaders to that contract.
-- **Checked:** `source/engine/animation/src/ClipFile.cpp:203-204`, `ControlFile.cpp:192-193` and
-  `BlendSpace.cpp:325-326` register types first. In
-  `source/engine/resource/include/jettison/resource/ResourceManager.h:34-42,162-169`,
-  `RegisterTextLoader` installs the reader as worker decode with no finish callback.
-- **Effort:** small, three headers.
-
-### 11. [docs] [medium] The rig documentation gives callers the wrong space for skinning
-
-**Fixed 2026-12-20.**
-
-- **Where:** `docs/animation.md:131-135` (mesh poses) and
-  `source/engine/animation/include/jettison/animation/RigLoader.h:13-17` (`ReadGltfRig`).
-- **Now:** The loader promises to refuse multiple mesh nodes and the guide describes joint matrices
-  relative to the mesh node. A consumer following it could apply the node transform twice or try
-  to invert a zero scale.
-- **Better:** Document one or more drawable mesh nodes. Only an unskinned mesh takes its node's
-  model-space transform. A skinned mesh gets identity and each joint's model transform multiplied
-  by its inverse bind matrix.
-- **Checked:** Read `source/engine/animation/src/RigLoader.cpp:219-228,285-286` and
-  `source/engine/animation/src/Rig.cpp:232-239` (`MeshPoses`). The three-mesh test in
-  `source/engine/animation/tests/AnimationTests.cpp:158-194` also checks zero scale.
-- **Effort:** small, the loader header and feature guide.
+- **Where:** `source/engine/animation/include/jettison/animation/PlacedRod.h:32-47` (`Outside`),
+  `source/engine/animation/src/Garments.cpp:336-340` (`KeepOut`),
+  `source/tools/cook/Garments.cpp:113-122,248-276` (`NearestRod`, `Starts`) and
+  `source/tools/blender/addons/jettison_clothes.py:541-551,872-879` (`Standing.outside`, export check).
+- **Now:** Inside a rectangular core both implementations consider only the four side faces.
+  Near a flat end this overstates penetration and points the correction sideways. It can also
+  put a vertex past the 7 cm refusal threshold when it should only draw a warning.
+- **Better:** Include the signed distances to both ends, `-local.z` and `local.z - length`, in
+  the inside maximum before subtracting the radius. Return the corresponding axial normal when
+  an end wins. Check both ends against known distances in the engine and Blender.
+- **Checked:** With the box from `source/engine/animation/tests/GarmentsTests.cpp:188-198`,
+  `build/reviews/modules/animation/check.cpp:33-34` measured 100 mm deep towards +Z at Y = 0.999 m.
+  The top is at 1.020 m, only 21 mm away along +Y. At 1.001 m it returned 19 mm towards +Y.
+  Traced the cook and Blender checks in source.
+- **Effort:** small, across the two distance calculations and their tests.
 
 ## Looked at and sound
 
-- The clang-debug build and `ctest -j 24 -R '^animation$'` passed through `scripts/heavy.sh`.
-- `MakeSyncGroup` retains static clips and skips coincident marker boundaries. The regressions at
-  `source/engine/animation/tests/AnimationTests.cpp:1959-2025` check pose, travel and both contacts.
-- Checked interrupted fades, masks, control rig evaluation across threads and the body-to-head
-  quaternion handover. Manifest's helm loads the rig and checks for the skeleton before showing it.
+- The clang-debug build at `-j 5` and animation suite at `-j 4` passed through `scripts/heavy.sh`.
+- Blend events and sampling now share `PlaceAt`. The tests cover adjacent frames at a contact
+  and unequal cubic tangents over two seconds. The worker and skinning contracts were corrected.
+- Checked interrupted fades, masked speech, control rig evaluation across threads and Manifest's
+  helm and gear layer use. A held gear clip takes its time from the vehicle and fires no events.

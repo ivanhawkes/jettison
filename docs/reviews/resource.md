@@ -1,62 +1,53 @@
 # Review: resource
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `c5ac8795`, 2026-12-31, by Astra 6.3 at medium effort.
 
-The three earlier fixes are in place. The main remaining risk is in the loader contract. Restrict
-sources of derived resources to values that need no main-thread callbacks, as the model parse already is.
+Both previous fixes are in place. The main gap is when the manager checks that a result still belongs
+to its slot. A callback can change the owner before publication, and a cancelled read can still delay
+the next upload.
 
 ## Findings
 
-### 4. [bug] [medium] Releasing a derived handle can retire its source while the worker reads it
+### 6. [bug] [medium] A finish callback can publish one file under another file's handle
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/resource/src/ResourceManager.cpp:379-407` (`State::Finish`),
+  `:530-545,589-610` (`LoadRaw` and `ReleaseRaw`).
+- **Now:** The manager checks generation and ticket before calling finish. If finish releases the
+  last reference to A and loads B of the same type, B reuses the slot. The manager finds the slot
+  again by index and writes A into it. B looks ready, leaves the loading count and can be read as A
+  until its own result arrives. A throw can likewise mark B failed.
+- **Better:** Check `IsCurrent` again after finish, before touching the slot. If superseded, retire
+  the successfully finished value through its loader and return false so `FinishRead` stops too.
+  Test both success and throw, including the retire count and B's first revision.
+- **Checked:** In `build/reviews/modules/resource/check.cpp:19-32`, B had a value immediately and
+  reached revision 2 on its first read. This is a loader contract bug. The current model uploader
+  already excludes its own path from eviction in
+  `source/engine/render/src/vulkan/ModelCache.cpp:138-149,450-457`. I found no game trigger.
+- **Effort:** small, in finish and the resource suite.
 
-- **Where:** `source/engine/resource/src/ResourceManager.cpp:174-193,287-299` (`StartDerive`, `Supply`)
-  and `:524-545` (`ReleaseRaw`), `source/engine/resource/include/jettison/resource/ResourceManager.h:45-56,77`
-  (`Loader::retire`, `keep` and `DerivedLoader::derive`).
-- **Now:** Ask for a derived type after its source is ready and kept. The worker holds the source
-  by shared pointer. Release the last derived handle while the worker is busy and the main thread
-  releases the source too. Its retire callback can move data out from under the worker. The pointer
-  keeps the object alive but cannot prevent that race. The single worker orders reads against one
-  another only. A source with a finish callback also gives different inputs depending on timing.
-  The initial job derives before finish, a late job from a kept source after it.
-- **Better:** In `LoadRaw` at `:459-463`, alongside the check for a derived source, reject a source
-  with a finish or retire callback before allocating a slot. Also reject either callback on a
-  non-kept loader at registration, since `FinishRead` at `:405-406` drops that value without retiring
-  it. Document the constraint and test both registration orders. Keep callbacks on derived values.
-- **Checked:** In `build/reviews/modules/resource/probe.cpp:2-28` I paused derive, released the last
-  handle and observed retire clear the text before derive resumed. This tests the ordering safely.
-  The only production source found by `rg 'DerivedLoader<' source ../manifest/source` is the parse
-  at `source/engine/animation/src/RigLoader.cpp:296-304`, also used by
-  `source/engine/render/src/vulkan/ModelCache.cpp:92`. It has neither callback. No open card needs them.
-- **Effort:** small, in loader validation, the public contract and resource tests.
+### 7. [bug] [medium] A cancelled upload can block the rest of a frame's loads
 
-### 5. [tests] [medium] The suite misses an extra revision when a reload overtakes a late read
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/resource/src/ResourceManager.cpp:275-278,313-315,331-335`
-  (`TakeDependents`, `IsCurrent`, `Finish`) and `source/engine/resource/tests/ResourceTests.cpp:651-679`
-  (a late request after a file change).
-- **Now:** The test settles the late read before polling. The poll can also overtake a completed
-  read waiting for the main thread. Both results then have the same generation. Only the ticket
-  stops the old value reaching finish and adding a revision, which can mean an extra model upload.
-- **Better:** Settle Length with a dropped source, load Shout and call `WaitIdle` without draining.
-  Rewrite the file, call `CheckForChanges`, then settle. Check the new text and revision 1 for Shout.
-  Checking only the final text misses the earlier publication.
-- **Checked:** In `build/reviews/modules/resource/`, `without.cpp` omits the ticket comparison.
-  All 26 existing cases passed against it. The case at `probe.cpp:29-47` got revision 2 there and
-  revision 1 on HEAD, with the correct final text on both.
-- **Effort:** small, one test using the existing fixtures.
+- **Where:** `source/engine/resource/src/ResourceManager.cpp:193-210,379-380` (`FinishLanded`, `Finish`)
+  and `source/engine/render/src/vulkan/MaterialCache.cpp:341-342` (texture capacity check).
+- **Now:** After one completion, the manager asks whether the next value fits before checking its
+  generation. A released texture too large for the remaining staging space stops the queue even
+  though it will never be uploaded. A stale first entry also consumes the one guaranteed finish.
+- **Better:** Discard stale entries before asking what fits. Count live completions separately from
+  entries removed, keeping the initial queue length as the bound. Check that a cancelled first
+  entry followed by a live one makes progress even with a zero limit.
+- **Checked:** In `build/reviews/modules/resource/check.cpp:2-17`, I queued A, B and C, released B
+  and made only B fail the fit check. With an hour's limit the manager checked B and finished only A.
+  `source/engine/resource/tests/ResourceTests.cpp:199-204` allows two updates to get past B.
+  The shell uses a 4 ms limit outside prefetch (`source/engine/app/src/Application.cpp:125,1379-1380`).
+- **Effort:** small, in the queue loop and its existing limit tests.
 
 ## Looked at and sound
 
-- The clang-debug build and resource suite passed through `scripts/heavy.sh` with CTest at `-j 24`.
-  All 26 cases and 159 assertions passed.
-- Late requests now read for themselves once the parse is dropped. The three-type test covers
-  overlapping requests. Separate tests cover repeated polls, repeated reloads and the poll interval.
-- Render, scene systems and UI now use `Held`. Manifest's helm, the ground sample and the belt
-  benchmark give plain rig handles to scene components. Scene releases them on destruction or clear.
-- Traced slot reuse, manager destruction with queued completions, pack replacement and failed reloads.
-  The generation and weak state checks protect reuse and teardown. A failed reload keeps the last
-  good value and revision.
+- The clang-debug build at `-j 5` and resource suite at `-j 4` passed through `scripts/heavy.sh`.
+  All 31 cases and 194 assertions passed. The two scratch cases above ran separately.
+- Source loaders with finish or retire are refused in either registration order. The late-read
+  regression now checks revision 1 after a poll overtakes the queued result.
+- Traced the shared model and rig parse, Manifest's helm rig ownership and scene teardown.
+  Dropping the parse and rereading it for a late request follows the settled decision.
+- Failed reloads preserve the previous value and revision. Queued completions hold weak state
+  and safely drop their results after manager destruction.

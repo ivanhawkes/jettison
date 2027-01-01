@@ -1,115 +1,80 @@
 # Review: platform
 
-Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
+Reviewed at `c5ac8795`, 2026-12-31, by Astra 6.3 at medium effort.
 
-The previous fixes hold, including recovery from a lost watch queue and a stalled stderr reader.
-The most useful change is to keep crash diagnostics available when the report opens but the disk
-cannot take the writes.
+All six fixes from the last review hold. The most useful change is to track which crashes the player
+has actually been told about. A clock change can currently cost the player a whole unseen report.
 
 ## Findings
 
-### 9. [resilience] [medium] A full disk can silence both copies of a crash report
+### 15. [bug] [medium] Retention can delete a crash before the player hears of it
 
-**Fixed 2026-12-20.**
+- **Where:** `source/engine/platform/src/Crash.cpp:1197-1222,1266-1292` (`CrashesIn`,
+  `TakeNewCrashReports`) and `docs/decisions.md:2316-2319` (J210).
+- **Now:** Every name sorting at or below the last name announced counts as seen. After the clock
+  moves back, a new crash can sort first. With five already kept, the next start silently deletes
+  both its report and its log. Two runs crashing in the same second can also arrive out of PID order.
+- **Better:** Store the set of announced stems still present in the directory. Use membership for
+  notification and for permission to prune. Keep the date for ordering. Read the old single filename
+  as one known stem on upgrade, accepting a possible repeat warning for older files.
+- **Checked:** In `build/reviews/modules/platform/check.cpp` I added a 28 December report after five
+  later names had been seen. The call returned no paths and removed the file. The retention test in
+  `source/engine/platform/tests/CrashTests.cpp:566-603` adds crashes in increasing hour order.
+- **Effort:** small, in discovery, the marker format, its tests and the runtime guide.
 
-- **Where:** `source/engine/platform/src/Crash.cpp:235-241,745-750,827-862` (`Writer::Flush` and
-  `WriteReport`), `source/engine/core/src/Descriptor.cpp:56-68` (`WriteAll`).
-- **Now:** Opening the file switches off direct output to stderr. If the first write fails,
-  `WriteAll` stops silently. The handler ignores the flush error too and copies the empty file
-  to stderr. The player loses even the signal and instruction address.
-- **Better:** Return success from `WriteAll`. On a failed head write, send the buffered head and
-  subsequent frames through the bounded stderr writer. Keep the tail file-only. If a later write
-  or `fsync` fails, warn on stderr that the file is incomplete. Keep file-first ordering on success.
-- **Checked:** In `build/reviews/modules/platform/review.cpp` I made writes to the open report
-  fail with ENOSPC and disabled symbolisation. SIGABRT survived, with zero bytes in both outputs.
-- **Effort:** medium, in the handler, core descriptor and log-tail writers, and child tests.
+### 16. [resilience] [medium] A closed stderr pipe can prevent an uncaught exception report
 
-### 10. [resilience] [medium] Scanning old crash reports can stop the next start
+- **Where:** `source/engine/platform/src/Crash.cpp:983-990,1014-1032` (`OnSignal`, `OnTerminate`),
+  `source/engine/core/src/Log.cpp:219-265` (`UseSinks`, `Deliver`) and
+  `source/engine/render/src/vulkan/DeviceContext.cpp:69-70` (`check_vk_result`).
+- **Now:** Both callers log to blocking stderr before entering the code that ignores SIGPIPE and
+  arms the alarm. If a launcher stops reading and closes the pipe, the fatal line can kill the
+  process before it writes the report or runs the sudden-end hooks. A full pipe can stall it there.
+- **Better:** Have the direct abort path take responsibility for the fatal line. Give core a way
+  to append it to the tail and file without invoking stderr or callbacks, skipping a busy log lock.
+  Keep the reason in the report head regardless. Let the bounded report copy handle stderr.
+- **Checked:** With SIGPIPE at its default and the pipe reader closed, an uncaught worker exception
+  in the scratch child ended on signal 13 and left the report directory empty. The pipe cases in
+  `source/engine/platform/tests/CrashTests.cpp:198-248` fault directly. Repeat them with an exception.
+- **Effort:** medium, across platform, core logging, the renderer and child tests.
 
-**Fixed 2026-12-20.**
+### 17. [bug] [medium] A failed restart separates the previous run's log from its report
 
-- **Where:** `source/engine/platform/src/Crash.cpp:1039-1066` (`TakeNewCrashReports`) and
-  `source/engine/app/src/Application.cpp:1220-1235` (`InitUser`).
-- **Now:** The iterator takes an error code at construction, but the range loop advances it with
-  the throwing overload. A read failure escapes the shell's catch for installation. Conversely,
-  an entry status error silently skips a report and a later name can mark it seen for good.
-- **Better:** Check construction, each status and each explicit `increment(error)`. Keep a missing
-  directory quiet. On other failures warn with the path and return without advancing the marker.
-- **Checked:** The scratch probe returned EIO from `readdir` after one entry. The call threw
-  “directory iterator cannot advance”. The suite's discovery test covers complete scans only.
-- **Effort:** small, in discovery and its tests. The suite already injects a mid-scan error in
-  `source/engine/platform/tests/CoresTests.cpp:34-58`.
+- **Where:** `source/engine/platform/src/Crash.cpp:1234-1248,1313-1329` (`KeepLog`, `RunLog`) and
+  `source/engine/core/src/FileLock.cpp:17-48` (`TryAcquire`, `HolderOf`).
+- **Now:** The constructor reads the previous PID before locking. Taking the lock overwrites it
+  before the old log moves. If the crash directory is unavailable, the log stays behind bearing
+  the restarting process's PID. Recovery then counts one crash twice and uses two of the five places.
+  Reading before locking also misses a clean exit that clears the mark between those operations.
+- **Better:** Separate acquiring the lock from writing the holder. Read the old mark under the lock,
+  distinguishing a read error from an empty file. Move the log before publishing the new PID.
+  Keep the existing acquire-and-label operation for ordinary lock users.
+- **Checked:** I seeded a mark and report for PID 123, made the crash directory unavailable, then
+  restored it and retried. The mark had changed to 312. Discovery returned the 123 report and a
+  separate 312 log. `source/engine/platform/tests/CrashTests.cpp:709-739` checks the log bytes
+  after a failed mark write, with no previous mark or retry.
+- **Effort:** medium, in core's lock API, log recovery and their tests.
 
-### 11. [bug] [medium] A partial directory scan leaves the cook silently missing edits
+### 18. [bug] [medium] Offline symbolisation can name the wrong call for a direct abort
 
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/platform/src/DirectoryWatcher.cpp:68-87,107-115` (`Watch`, `Restart`)
-  and `source/tools/cook/Watch.cpp:62-69` (`WatchTree`).
-- **Now:** A listing error ends the loop as if the scan finished. The parent watch cannot see
-  writes inside an existing child that the scan missed. Even if the first cook reads the whole
-  tree successfully, later saves there leave the output stale.
-- **Better:** Check the iterator and entry errors before another operation can clear them. Keep
-  tolerating vanished descendants. Throw with the directory and error on other failures so the
-  cook cannot announce a complete watch. Test the initial scan and a directory moved in.
-- **Checked:** Injected EIO on the first directory read with an existing `tree/deep`. Construction
-  succeeded and a closed write to `tree/deep/edit` returned zero events in a 100 ms wait.
-- **Effort:** small, in the watcher and tests. Share the directory read failure fixture with 10.
-
-### 12. [bug] [medium] One missing build ID stops offline symbolisation of the remaining stack
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/platform/src/Crash.cpp:633-649,819-825` (`WriteBuildId`, `WriteReport`)
-  and `scripts/symbolise-crash.sh:16-17,30-37` (debug file lookup).
-- **Now:** A module without a mapped build ID gets a path alone. With a build directory supplied,
-  the grep for its ID finds nothing. Under `pipefail` the assignment fails and `errexit` ends the
-  script before its filename fallback or any later frame.
-- **Better:** Use a lookup that succeeds with empty output for an absent ID, for example an awk
-  literal prefix match. Keep read errors fatal. Test an untagged library before a tagged frame.
-- **Checked:** Ran the script with `build/reviews/modules/platform/no-id.txt` and its directory.
-  With the first ID absent and the second present it exited 1 without printing either frame.
-- **Effort:** small, in the script and a report fixture.
-
-### 13. [yagni] [medium] The SDK exposes CPU and environment test seams
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/platform/include/jettison/platform/Cpu.h:17-28` (`CpuFeatures`,
-  `DetectCpuFeatures`) and `source/engine/platform/include/jettison/platform/Paths.h:24,39-49`
-  (`EnvironmentLookup` and the overloads taking it).
-- **Now:** The guard needs feature detection internally. Only tests ask for the result directly
-  or supply environment lookups. Publishing these commits the SDK to the guard's feature list
-  and a second way of calling each path resolver.
-- **Better:** Move the CPU declarations into `src/CpuBaseline.h` and the injected overloads into
-  a private header shared with the path tests. Keep the link guard and both process resolvers.
-- **Checked:** Searched both source trees and open cards with
-  `rg 'CpuFeatures|EnvironmentLookup|ResolvePaths?\(|platform/Cpu.h'`. Outside platform the shell
-  uses the process overload, as do Manifest's server and host. No open card needs the seams.
-- **Effort:** small, in platform headers, includes, CMake and the runtime document.
-
-### 14. [dry] [medium] The crash handler formats the same numbers twice
-
-**Fixed 2026-12-20.**
-
-- **Where:** `source/engine/platform/src/Crash.cpp:205-231,271-285,585-600,674-680`
-  (`Writer::Decimal`, `Writer::Hex`, `Builder::Decimal`, `Symbolise` and `WriteBuildId`).
-- **Now:** Both outputs carry identical decimal conversion and padding. The symboliser builds
-  hexadecimal addresses separately from the raw report. Three places spell the hex alphabet.
-- **Better:** Follow `WriteTime` and share fixed-buffer decimal and hex emitters taking an output
-  with `Text`. Keep the return-address adjustment in `Symbolise` and use one hex alphabet for
-  addresses and build IDs. This keeps allocation and locale handling out of the signal path.
-- **Checked:** Compared both decimal loops and both address loops. The argument needs the same
-  prefix and minimum width as an unpadded report offset. Build IDs need two digits per byte.
-- **Effort:** small, confined to the crash writer and its output tests.
+- **Where:** `source/engine/platform/src/Crash.cpp:665,876-887,1121-1127` (`Symbolise`,
+  `WriteReport`, `ReportAndAbort`) and `scripts/symbolise-crash.sh:26-29` (frame zero).
+- **Now:** A direct abort supplies its caller's return address. The live symboliser subtracts one
+  for that frame when given a reason. The script always treats frame zero as a stopped instruction.
+  The address after a call that never returns can belong to unrelated code.
+- **Better:** Pass the origin explicitly to the report writer. For a direct abort adjust frame
+  zero's module offset once after unwinding, keeping the raw address intact. Both readers can then
+  use the stored first offset unchanged, even for an empty reason. Leave signal frames as they are.
+- **Checked:** Disassembled the debug suite. For `OnTerminate` the script on a frame fixture at
+  `0x69ea8` named an exception pointer constructor inlined at line 1020. At `0x69ea7` the same
+  `addr2line` named the actual abort call at line 1032. Test both readers against one direct abort.
+- **Effort:** small, in the writer, live symboliser, format documentation and tests.
 
 ## Looked at and sound
 
-- The clang-debug build and platform suite passed through `scripts/heavy.sh` with CTest at
-  `-j 24`. All 37 cases and 218 assertions passed.
-- The handler preserves the log tail on a damaged stack, keeps named frames in call order and
-  survives a closed or full stderr pipe. The shell catches a refused crash directory.
-- Overflow replaces the inotify queue. The cook accepts the root as a change, and moving the
-  root raises an error. Nested links stay outside the recursive watch.
-- Checked the guard's baseline flags, the shared rejection path, XDG fallbacks and worker placement
-  against the affinity mask. The topology reader follows the settled per-processor rule.
+- The clang-debug build at `-j 5` and platform suite at `-j 4` passed through `scripts/heavy.sh`.
+  All 47 cases and 342 assertions passed.
+- Checked the full-disk fallback, shared number writer, missing build ID lookup and both directory
+  scan fixes. A failed discovery scan leaves the marker alone. The watcher rebuilds after overflow.
+- The CPU and environment test seams are private. Checked XDG resolution against the shell and
+  Manifest's host and server, and worker placement against the settled per-processor topology rule.
