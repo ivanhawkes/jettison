@@ -27,7 +27,7 @@ mod's grants or fuel with a [patch](glossary.md#patch)
 | `module` | none | The `.wasm`'s virtual path, read through the VFS, usually from the same mod |
 | `fuel` | 100,000 | The interpreter's instructions one call may run before it traps |
 | `memoryPages` | 16 | The most the module's memory may grow to, in 64 KiB pages |
-| `capabilities` | none | What the module may import: `log`, `store`, `settings`, `time`, `actions`, `ui`, `send:<Command>`, `read:<Component>` |
+| `capabilities` | none | What the module may import: `log`, `store`, `settings`, `time`, `actions`, `ui`, `send:<Command>`, `read:<Component>`, `find:<Component>` |
 | `events` | none | Handlers: `{event: <registered name>, function: <export>}` |
 | `inputs` | none | Inputs it answers: `{input: <name>, function: <export>}` |
 | `actions` | none | Names of keys of the mod's own ([below](#keys-of-the-mods-own)) |
@@ -92,6 +92,7 @@ the definition:
 | `actions` | None: it lets the definition list `actions` | Hear keys of the mod's own ([below](#keys-of-the-mods-own)) |
 | `ui` | `ui_open`, `ui_close`, `ui_text`, `ui_number`, `ui_flag`, `ui_rows` | Open a document of the script's own mod, and set what it shows ([below](#a-screen-of-the-mods-own)) |
 | `read:<Component>` | `read:<Component>` | Read an entity's copy of a component from the newest snapshot (below) |
+| `find:<Component>` | `find:<Component>` | Which entities have a component in the newest snapshot (below) |
 | (answering inputs) | `input` | Ask the game for one of the option's other inputs |
 
 The `input` import is allowed when the definition lists inputs. A module that imports anything
@@ -116,6 +117,21 @@ snapshot once, `ScriptHost::ReadFrom`, as the shell gives its stepper's current 
 the step whose events it dispatches. A read is laid out as an event is, in the host's heap in the
 script's memory, and is the handler's until it returns; the host frees it then. An input may not
 read: its answer is the option's inputs' alone, so a read while answering one traps.
+
+A script need not have heard of a thing to read it. One granted `find:<Component>` imports `jettison_find_<Component>`, which answers which entities have
+the component in that snapshot: who is in my group, what is docked here. It fills an array with them in the order of their identifiers, from the first after the
+entity given, or from the first of all for `JETTISON_NO_ENTITY`, and 256 at the most, so a script goes on after the last of an answer until it is given none:
+
+```c
+jettison_entity found[64];
+jettison_entity last = JETTISON_NO_ENTITY;
+for (uint32_t count; (count = jettison_find_Test_Hold(last, found, 64)) > 0; last = found[count - 1])
+	for (uint32_t index = 0; index < count; ++index)
+		look(found[index]);
+```
+
+In Rust `find_<Component>(after, &mut buffer)` returns the part of the buffer it filled. The same is refused as for a read: a component scripts do not see, or the world does not
+show, and a find while answering an input. A client's snapshot holds only what its server lets it see, so a mod learns no more by this than its player could.
 
 A call may be made from inside another, through an import: an input asks the game for another input
 that a script answers. The inner call is held to its own rules, and the outer call's are put back as
@@ -153,7 +169,7 @@ queued, recorded and replayed as the player's own are. So, by the kind of call:
 | --- | --- | --- |
 | The option's other inputs (`input`) | No: it traps | Yes |
 | `log` | Yes | Yes |
-| Commands, components, `store` and `load`, screens | Yes, as granted | No: it traps |
+| Commands, components read and found, `store` and `load`, screens | Yes, as granted | No: it traps |
 | The time and timers (`time`) | Yes, as granted | No: it traps |
 | What is kept for the player (`settings`) | Yes, as granted | No: it traps |
 
@@ -280,6 +296,7 @@ since players build on what they are given and a grant taken back takes their mo
 | `documents` | 4 | Documents a script may have open at once |
 | `values`, `rows` | 64, 256 | Names a script may set, a list's columns each one, and rows in a list |
 | `actions` | 16 | Actions a script may declare |
+| `found` | 256 | Entities one find gives |
 | `textBytes` | 64 KiB | All the text a script's documents show together |
 | `timers` | 8 | Timers a script may have running at once |
 | `time` | 250 ms | A call's wall time, the host's alone |
@@ -315,7 +332,7 @@ the diagram shows. A failure throws `ScriptError` naming the script and keeps no
 flowchart TD
     D[defs/scripts/name.yaml] --> L{fuel and pages within the host's limits?}
     L -- no --> X[ScriptError: left out, logged]
-    L -- yes --> G{every grant known, each send: a command the world applies, each read: a component it shows?}
+    L -- yes --> G{every grant known, each send: a command the world applies, each read: or find: a component it shows?}
     G -- no --> X
     G -- yes --> H{each handler an event scripts see, each input answered once?}
     H -- no --> X
@@ -329,7 +346,7 @@ flowchart TD
 ```
 
 A handler is exported as `void f(const T *event)` and an input as `double f(void)`. A `send:` grant needs a world that applies the
-command, and a `read:` grant one that shows the component, given by `SendCommandsTo`.
+command, and a `read:` or `find:` grant one that shows the component, given by `SendCommandsTo`.
 
 ### Loading again
 

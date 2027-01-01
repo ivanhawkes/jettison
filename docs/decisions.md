@@ -648,6 +648,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   one that the game comes to have later is given up and kept, so an update of the game or a mod put back never costs the player a key of the
   game's. An action has no default, since any it came with would be another mod's too. Opaque contexts do not count, or the
   shell's own would leave a pad no button. Turned down: a context a mod, which stacks as many as there are mods for nothing. [UI](ui.md#keys-of-the-mods)
+- **A find answers by pages, from an entity on** (2027-01-01, J225). The answer is in the script's own array and never longer than it, so the
+  host makes no room in the script's memory for a world of any size; the order is the identifiers', which the snapshot has already. Turned down: an
+  event for each thing with the component as it comes and goes, which a script that wants it once pays for all the time. [Scripts](scripts.md#reading-the-world)
 - **A mod's console command has the mod's own name** (2027-01-01, J225), as it is what the player knows the mod by. One the program has already is never taken.
   [Scripts](scripts.md#keys-of-the-mods-own)
 

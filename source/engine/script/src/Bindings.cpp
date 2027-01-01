@@ -491,6 +491,12 @@ std::string ReadImport(const entt::meta_type &component)
 	return std::format("{}{}", kReadPrefix, component.name());
 }
 
+
+std::string FindImport(const entt::meta_type &component)
+{
+	return std::format("{}{}", kFindPrefix, component.name());
+}
+
 namespace
 {
 // Declares what a header needs before a type: the structs its fields hold and the arrays of them,
@@ -1070,8 +1076,18 @@ std::string Header(
 		text += std::format(
 		    "/* Granted by \"{0}\", for a handler: the entity's {1} in the newest snapshot, or null\n"
 		    " * for one that has none there. It is the handler's until it returns. */\n"
-		    "JETTISON_IMPORT(\"{0}\") const {1} *jettison_read_{1}(jettison_entity entity);\n\n",
-		    ReadImport(pLayout->type), pLayout->cName);
+		    "JETTISON_IMPORT(\"{0}\") const {1} *jettison_read_{1}(jettison_entity entity);\n\n"
+		    "/* Granted by \"{2}\", for a handler: the entities that have one in the newest snapshot, "
+		    "in\n"
+		    " * the order of their identifiers, from the first after the one given, or from the first "
+		    "of all\n"
+		    " * for JETTISON_NO_ENTITY. Puts in the array as many as it holds, 256 at the most, and "
+		    "returns\n"
+		    " * how many: ask again after the last of them until there are none. */\n"
+		    "JETTISON_IMPORT(\"{2}\")\n"
+		    "uint32_t jettison_find_{1}(jettison_entity after, jettison_entity *found, uint32_t "
+		    "capacity);\n\n",
+		    ReadImport(pLayout->type), pLayout->cName, FindImport(pLayout->type));
 	if (declared.empty())
 		return text;
 	text += std::format(
@@ -1145,8 +1161,13 @@ std::string RustModule(
 		    "    /// Granted by \"{0}\", for a handler: the entity's {1} in the newest snapshot, or\n"
 		    "    /// null for one that has none there. It is the handler's until it returns.\n"
 		    "    #[link_name = \"{0}\"]\n    pub fn jettison_read_{1}(entity: jettison_entity) -> "
-		    "*const {1}{2};\n",
-		    ReadImport(pLayout->type), pLayout->cName, Lifetime(Borrows(*pLayout), "<'static>"));
+		    "*const {1}{2};\n"
+		    "    /// Granted by \"{3}\", for a handler: see find_{1} below.\n"
+		    "    #[link_name = \"{3}\"]\n    pub fn jettison_find_{1}(after: jettison_entity, found: "
+		    "*mut "
+		    "jettison_entity, capacity: u32) -> u32;\n",
+		    ReadImport(pLayout->type), pLayout->cName, Lifetime(Borrows(*pLayout), "<'static>"),
+		    FindImport(pLayout->type));
 	text += "}\n\n";
 	text += "pub fn log(severity: i32, text: &str) {\n"
 	        "    unsafe { jettison_log(severity, text.as_ptr(), text.len() as u32) }\n}\n\n";
@@ -1177,7 +1198,20 @@ std::string RustModule(
 		    "/// copy is the host's only until the call returns, so f may not keep it.\n"
 		    "pub fn read_{0}<R>(entity: jettison_entity, f: impl {1}FnOnce(&{2}{0}{3}) -> R) -> "
 		    "Option<R> {{\n"
-		    "    unsafe {{ jettison_read_{0}(entity).as_ref() }}.map(f)\n}}\n",
+		    "    unsafe {{ jettison_read_{0}(entity).as_ref() }}.map(f)\n}}\n"
+		    "\n/// The entities that have one in the newest snapshot, in the order of their "
+		    "identifiers, from\n"
+		    "/// the first after the one given, or from the first of all for JETTISON_NO_ENTITY: as "
+		    "many as\n"
+		    "/// the buffer holds, 256 at the most. Ask again after the last of them until there are "
+		    "none.\n"
+		    "pub fn find_{0}(after: jettison_entity, buffer: &mut [jettison_entity]) -> "
+		    "&[jettison_entity] "
+		    "{{\n"
+		    "    let count = unsafe {{ jettison_find_{0}(after, buffer.as_mut_ptr(), buffer.len() as "
+		    "u32) "
+		    "}};\n"
+		    "    &buffer[..count as usize]\n}}\n",
 		    pLayout->cName, Lifetime(Borrows(*pLayout), "for<'a> "), Lifetime(Borrows(*pLayout), "'a "),
 		    Lifetime(Borrows(*pLayout), "<'a>"));
 	if (declared.empty())

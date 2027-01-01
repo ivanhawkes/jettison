@@ -81,6 +81,9 @@ struct HostLimits
 	// Timers a script may have running at once (Advance).
 	std::uint32_t timers{8};
 
+	// Entities one find gives, so that an answer has a size whatever the world holds.
+	std::uint32_t found{256};
+
 	// Actions a script may declare: as many as a player would find keys for.
 	std::uint32_t actions{16};
 
@@ -195,11 +198,12 @@ class ScriptHost
 	void SendCommandsTo(Sim::SimWorld &world, std::optional<Sim::Controller> sender = std::nullopt);
 
 	// What a handler reads the world through: the newest stepped snapshot, never the step's state
-	// (docs/decisions.md, "Scripts"). A script granted "read:<Component>", for a component Reflect
-	// marks Script and the world given to SendCommandsTo shows in its snapshots, reads an entity's
-	// copy of it here, as the snapshot is when the read is made, so a stepper's current snapshot is
-	// given once; it outlives the host or is given again. Without one a read finds nothing. An input
-	// may not read: its answer is the option's inputs' alone.
+	// (docs/decisions.md, "Scripts"). One granted "find:<Component>" is told which entities have it
+	// there. A script granted "read:<Component>", for a component Reflect marks Script and the world
+	// given to SendCommandsTo shows in its snapshots, reads an entity's copy of it here, as the
+	// snapshot is when the read is made, so a stepper's current snapshot is given once; it outlives the
+	// host or is given again. Without one a read finds nothing. An input may not read: its answer is
+	// the option's inputs' alone.
 	void ReadFrom(const Sim::Snapshot &snapshot);
 
 	// What scripts granted "ui" show their screens on, which outlives the host or is taken back with

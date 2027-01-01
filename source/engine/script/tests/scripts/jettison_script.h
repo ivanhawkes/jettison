@@ -347,6 +347,13 @@ JETTISON_IMPORT("send:Test.Pong") void jettison_send_Test_Pong(const Test_Pong *
  * for one that has none there. It is the handler's until it returns. */
 JETTISON_IMPORT("read:Test.Hold") const Test_Hold *jettison_read_Test_Hold(jettison_entity entity);
 
+/* Granted by "find:Test.Hold", for a handler: the entities that have one in the newest snapshot, in
+ * the order of their identifiers, from the first after the one given, or from the first of all
+ * for JETTISON_NO_ENTITY. Puts in the array as many as it holds, 256 at the most, and returns
+ * how many: ask again after the last of them until there are none. */
+JETTISON_IMPORT("find:Test.Hold")
+uint32_t jettison_find_Test_Hold(jettison_entity after, jettison_entity *found, uint32_t capacity);
+
 /* The layout of each type above, which the host checks a module's against as it loads: one
  * built against other bindings is refused for a type it uses whose layout has changed. A custom
  * section, which only assembly makes for wasm32. */

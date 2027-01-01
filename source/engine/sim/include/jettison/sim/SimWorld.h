@@ -338,7 +338,23 @@ class SimWorld
 			         [](const ComponentSample<T> &sample) { return entt::to_integral(sample.entity); });
 		     },
 		     [](const Snapshot &snapshot, entt::entity entity) -> const void *
-		     { return snapshot.Get<T>(entity); }});
+		     { return snapshot.Get<T>(entity); },
+		     [](const Snapshot &snapshot, entt::entity after, std::span<entt::entity> into)
+		     {
+			     const std::span<const ComponentSample<T>> samples = snapshot.Components<T>();
+			     const auto identifier = [](const ComponentSample<T> &sample)
+			     { return entt::to_integral(sample.entity); };
+			     const auto first =
+			         after == entt::null
+			             ? samples.begin()
+			             : std::ranges::upper_bound(samples, entt::to_integral(after), {}, identifier);
+			     const std::size_t count =
+			         std::min(into.size(), static_cast<std::size_t>(samples.end() - first));
+			     std::ranges::transform(
+			         first, first + static_cast<std::ptrdiff_t>(count), into.begin(),
+			         &ComponentSample<T>::entity);
+			     return count;
+		     }});
 	}
 
 	// A component the snapshots copy, by EnTT's type hash: how Capture copies it, and how one
@@ -347,11 +363,16 @@ class SimWorld
 	using ShownCapture = std::function<void(const entt::registry &, std::any &)>;
 	using ShownFind = const void *(*)(const Snapshot &snapshot, entt::entity entity);
 
+	// ListShown, for the component's type.
+	using ShownList =
+	    std::size_t (*)(const Snapshot &snapshot, entt::entity after, std::span<entt::entity> into);
+
 	struct ShownComponent
 	{
 		entt::id_type type{0};
 		ShownCapture capture;
 		ShownFind find{nullptr};
+		ShownList list{nullptr};
 	};
 
 	const std::vector<ShownComponent> &Shown() const
@@ -364,6 +385,13 @@ class SimWorld
 	// The entity's copy, in the snapshot, of the shown component of that type hash; null for an
 	// entity that has none there, or a type the world does not show.
 	const void *FindShown(const Snapshot &snapshot, entt::id_type type, entt::entity entity) const;
+
+	// The entities that have a copy of it in the snapshot, in the order of their identifiers: those
+	// after the one given, or from the first for entt::null, as many as into holds. How many it put
+	// there, so a walk of all goes on after the last of them until it is given none.
+	std::size_t ListShown(
+	    const Snapshot &snapshot, entt::id_type type, entt::entity after,
+	    std::span<entt::entity> into) const;
 
 	// A system for the simulation phase; throws std::logic_error for one in another phase, and
 	// as Ecs::Scheduler::Register does. One without a quiet (one with no next) has to run in every

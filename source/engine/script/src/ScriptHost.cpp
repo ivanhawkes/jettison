@@ -191,6 +191,10 @@ void SendNative(wasm_exec_env_t environment, std::uint32_t offset);
 std::uint32_t ReadNative(wasm_exec_env_t environment, std::uint32_t entity);
 
 
+std::uint32_t FindNative(
+    wasm_exec_env_t environment, std::uint32_t after, std::uint32_t offset, std::uint32_t capacity);
+
+
 void StoreNative(
     wasm_exec_env_t environment, const char *pKey, std::uint32_t keySize, const std::byte *pData,
     std::uint32_t size);
@@ -306,6 +310,14 @@ class Runtime
 	void EnsureRead(const entt::meta_type &type)
 	{
 		EnsureTyped(ReadImport(type), type, reinterpret_cast<void *>(&ReadNative), "(i)i");
+	}
+
+
+	// The find native for a component: the entity to go on after, and the offset and the count of an
+	// array of entities in, how many were put there out.
+	void EnsureFind(const entt::meta_type &type)
+	{
+		EnsureTyped(FindImport(type), type, reinterpret_cast<void *>(&FindNative), "(iii)i");
 	}
 
   private:
@@ -579,6 +591,13 @@ struct ScriptHost::Impl
 	// The entity's copy of a component in the snapshot the host reads, written into the calling
 	// script's heap as the component's layout says: its offset there, or 0 for an entity with none.
 	std::uint32_t Read(const entt::meta_type &type, entt::entity entity, wasm_exec_env_t environment);
+
+
+	// The entities with the component in the snapshot the host reads, those after the one given, into
+	// the calling script's array at the offset, of so many entities at the most: how many.
+	std::uint32_t Find(
+	    const entt::meta_type &type, entt::entity after, std::uint32_t offset, std::uint32_t capacity,
+	    wasm_exec_env_t environment) const;
 
 
 	void Remove(decltype(scripts)::iterator script);
@@ -951,6 +970,26 @@ HostScript *HandlerCalling(wasm_exec_env_t environment, std::string_view import)
 		return pScript;
 	Refuse(environment, *pScript, std::format("{} while answering an input", import));
 	return nullptr;
+}
+
+
+std::uint32_t FindNative(
+    wasm_exec_env_t environment, std::uint32_t after, std::uint32_t offset, std::uint32_t capacity)
+{
+	const auto *pType =
+	    static_cast<const entt::meta_type *>(wasm_runtime_get_function_attachment(environment));
+	HostScript *pScript = HandlerCalling(environment, FindImport(*pType));
+	if (pScript == nullptr)
+		return 0;
+	try
+	{
+		return pScript->pHost->Find(*pType, entt::entity{after}, offset, capacity, environment);
+	}
+	catch (const std::exception &error)
+	{
+		Refuse(environment, *pScript, error.what());
+		return 0;
+	}
 }
 
 
@@ -1467,25 +1506,30 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 				allowed.emplace(pImport);
 			continue;
 		}
-		if (capability.starts_with(kReadPrefix))
+		const bool finds = capability.starts_with(kFindPrefix);
+		if (finds || capability.starts_with(kReadPrefix))
 		{
-			const entt::meta_type type =
-			    Reflect::Resolve(std::string_view{capability}.substr(kReadPrefix.size()));
+			const entt::meta_type type = Reflect::Resolve(
+			    std::string_view{capability}.substr(finds ? kFindPrefix.size() : kReadPrefix.size()));
 			if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
 				throw fail(std::format("'{}' grants a type scripts do not see", capability));
 			if (m_pWorld == nullptr || !m_pWorld->Shows(type.info().hash()))
 				throw fail(std::format("'{}' grants a component the world does not show", capability));
+			allowed.insert(capability);
+			if (finds)
+			{
+				Runtime::Get().EnsureFind(type);
+				continue;
+			}
 			used.push_back(&m_pImpl->bindings.Layout(type));
 			Runtime::Get().EnsureRead(type);
-			allowed.insert(capability);
 			continue;
 		}
 		if (!capability.starts_with(kSendPrefix))
 			throw fail(
 			    std::format(
-			        "'{}' is not a capability: log, store, settings, time, actions, ui, send:<command> "
-			        "or "
-			        "read:<component>",
+			        "'{}' is not a capability: log, store, settings, time, actions, ui, "
+			        "send:<command>, read:<component> or find:<component>",
 			        capability));
 		const entt::meta_type type =
 		    Reflect::Resolve(std::string_view{capability}.substr(kSendPrefix.size()));
@@ -2081,6 +2125,29 @@ std::uint32_t ScriptHost::Impl::Read(
 	const std::span<std::byte> bytes = MemoryOf(wasm_runtime_get_default_memory(instance));
 	bindings.Write(layout, pComponent, bytes, static_cast<std::uint32_t>(offset));
 	return static_cast<std::uint32_t>(offset);
+}
+
+
+std::uint32_t ScriptHost::Impl::Find(
+    const entt::meta_type &type, entt::entity after, std::uint32_t offset, std::uint32_t capacity,
+    wasm_exec_env_t environment) const
+{
+	wasm_memory_inst_t memory =
+	    wasm_runtime_get_default_memory(wasm_runtime_get_module_inst(environment));
+	const std::span<std::byte> bytes = memory != nullptr ? MemoryOf(memory) : std::span<std::byte>{};
+	const std::uint64_t size = std::uint64_t{capacity} * sizeof(entt::entity);
+	if (offset > bytes.size() || size > bytes.size() - offset)
+		throw BindingError{std::format(
+		    "{}: an array of {} entities at {} is not within its memory", FindImport(type), capacity,
+		    offset)};
+	if (host.m_pSnapshot == nullptr || host.m_pWorld == nullptr)
+		return 0;
+	std::vector<entt::entity> found(std::min(capacity, Limits().found));
+	const std::size_t count =
+	    host.m_pWorld->ListShown(*host.m_pSnapshot, type.info().hash(), after, found);
+	if (count > 0)
+		std::memcpy(bytes.data() + offset, found.data(), count * sizeof(entt::entity));
+	return static_cast<std::uint32_t>(count);
 }
 
 

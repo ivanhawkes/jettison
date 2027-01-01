@@ -569,7 +569,7 @@ TEST_CASE("Script: a definition is refused for what does not fit it")
 	CHECK(
 	    refused(definition) ==
 	    "Script 'events': 'fly' is not a capability: log, store, settings, time, actions, ui, "
-	    "send:<command> or read:<component>");
+	    "send:<command>, read:<component> or find:<component>");
 	definition = Events();
 	definition.capabilities.emplace_back("send:Test.Ping");
 	CHECK(refused(definition) == "Script 'events': 'send:Test.Ping' grants a command nothing applies");

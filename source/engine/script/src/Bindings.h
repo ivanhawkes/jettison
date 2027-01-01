@@ -190,6 +190,7 @@ inline void *ObjectOf(entt::meta_any &value)
 // component, before the type's registered name.
 inline constexpr std::string_view kSendPrefix = "send:";
 inline constexpr std::string_view kReadPrefix = "read:";
+inline constexpr std::string_view kFindPrefix = "find:";
 
 // The import a script sends a command of the type with, which is also the capability that grants
 // it: "send:Dock.RequestBerth".
@@ -198,4 +199,7 @@ std::string SendImport(const entt::meta_type &command);
 // The import a script reads an entity's copy of a component with, and the capability that grants
 // it: "read:Dock.Platform".
 std::string ReadImport(const entt::meta_type &component);
+
+// "find:<component's registered name>", likewise.
+std::string FindImport(const entt::meta_type &component);
 } // namespace Jettison::Script

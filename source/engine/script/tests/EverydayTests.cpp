@@ -384,3 +384,85 @@ TEST_CASE("Script: a script hears its own actions, declared as names the setting
 	refused({"toggle"}, "it declares actions, and is not granted 'actions'");
 	CHECK(host.Actions().empty());
 }
+
+
+TEST_CASE("Script: a handler finds which entities have a component in the snapshot, so many an answer")
+{
+	ScriptTest::RegisterTypes();
+	Sim::SimWorld world{1.0 / 60.0, 1};
+	world.ShowInSnapshots<ScriptTest::Hold>();
+	entt::registry &registry = world.Registry();
+	const Vfs::FileSystem files = Modules();
+	Script::ScriptDefinition definition;
+	definition.capabilities = {"find:Test.Hold"};
+	definition.inputs = {{"finds", "finds"}};
+	constexpr std::int32_t kHolds = 600;
+
+	// Every other one, added from the last to the first, so the storage's order is not the
+	// identifiers'.
+	std::vector<entt::entity> ships(std::size_t{2} * kHolds);
+	registry.create(ships.begin(), ships.end());
+	for (std::size_t index = ships.size(); index > 0; index -= 2)
+		registry.emplace<ScriptTest::Hold>(ships[index - 1]);
+	for (const char *module : {"find.wasm", "find_rs.wasm"})
+	{
+		CAPTURE(module);
+		definition.module = module;
+		Sim::Snapshot snapshot;
+		Script::ScriptHost host{files};
+		host.SendCommandsTo(world);
+		host.Load("finds", definition);
+		const auto ask = [&](std::string_view function, std::int32_t argument)
+		{
+			const auto answer = host.Call("finds", function, std::array{argument});
+			REQUIRE(answer);
+			return answer->front();
+		};
+
+		// With no snapshot, and with one of nothing, there is none.
+		CHECK(ask("count", 10) == 0);
+		host.ReadFrom(snapshot);
+		CHECK(ask("count", 10) == 0);
+		snapshot = Sim::Capture(world);
+		CHECK(ask("count", 1) == kHolds);
+		CHECK(ask("count", 7) == kHolds);
+		CHECK(ask("count", 300) == kHolds);
+		CHECK(Ask(host, "finds", "most") == 256);
+		CHECK(ask("count", 0) == 0);
+
+		// From one that is there and from one that has none, and past the last.
+		const auto identifier = [&](std::size_t index)
+		{ return static_cast<std::int32_t>(entt::to_integral(ships[index])); };
+		CHECK(ask("after", identifier(1)) == identifier(3));
+		CHECK(ask("after", identifier(2)) == identifier(3));
+		CHECK(ask("after", identifier(ships.size() - 1)) == -1);
+
+		const Said said;
+		CHECK_FALSE(host.Call("finds", "wild", {}));
+		CHECK(said.Contains(
+		    "Script 'finds': wild trapped: find:Test.Hold: an array of 1 entities at 2147483632 is not "
+		    "within its memory"));
+
+		// A count whose bytes are past 32 bits is no small array.
+		CHECK_FALSE(host.Call("finds", "too_many", {}));
+		CHECK(said.Contains("an array of 1073741825 entities at"));
+		CHECK(host.Input("finds", [](std::string_view) { return 0.0; }) == 0.0);
+		CHECK(said.Contains("finds trapped: find:Test.Hold while answering an input"));
+	}
+	Script::ScriptHost host{files};
+	CHECK_THROWS_WITH_AS(
+	    host.Load("finds", definition),
+	    doctest::Contains("'find:Test.Hold' grants a component the world does not show"),
+	    Script::ScriptError);
+	host.SendCommandsTo(world);
+	for (const auto &[capability, why] :
+	     {std::pair{"find:Test.Pong", "grants a component the world does not show"},
+	      std::pair{"find:Test.Nothing", "grants a type scripts do not see"},
+	      std::pair{"read:Test.Hold", "it imports 'find:Test.Hold', which it is not granted"}})
+	{
+		CAPTURE(capability);
+		definition.capabilities = {capability};
+		CHECK_THROWS_WITH_AS(
+		    host.Load("finds", definition), doctest::Contains(why), Script::ScriptError);
+	}
+}

@@ -428,6 +428,9 @@ unsafe extern "C" {
     /// null for one that has none there. It is the handler's until it returns.
     #[link_name = "read:Test.Hold"]
     pub fn jettison_read_Test_Hold(entity: jettison_entity) -> *const Test_Hold<'static>;
+    /// Granted by "find:Test.Hold", for a handler: see find_Test_Hold below.
+    #[link_name = "find:Test.Hold"]
+    pub fn jettison_find_Test_Hold(after: jettison_entity, found: *mut jettison_entity, capacity: u32) -> u32;
 }
 
 pub fn log(severity: i32, text: &str) {
@@ -527,6 +530,14 @@ pub fn send_Test_Pong(command: &Test_Pong) {
 /// copy is the host's only until the call returns, so f may not keep it.
 pub fn read_Test_Hold<R>(entity: jettison_entity, f: impl for<'a> FnOnce(&'a Test_Hold<'a>) -> R) -> Option<R> {
     unsafe { jettison_read_Test_Hold(entity).as_ref() }.map(f)
+}
+
+/// The entities that have one in the newest snapshot, in the order of their identifiers, from
+/// the first after the one given, or from the first of all for JETTISON_NO_ENTITY: as many as
+/// the buffer holds, 256 at the most. Ask again after the last of them until there are none.
+pub fn find_Test_Hold(after: jettison_entity, buffer: &mut [jettison_entity]) -> &[jettison_entity] {
+    let count = unsafe { jettison_find_Test_Hold(after, buffer.as_mut_ptr(), buffer.len() as u32) };
+    &buffer[..count as usize]
 }
 
 /// The layout of each type above, which the host checks a module's against as it loads: one

@@ -185,6 +185,15 @@ const void *SimWorld::FindShown(const Snapshot &snapshot, entt::id_type type, en
 }
 
 
+std::size_t SimWorld::ListShown(
+    const Snapshot &snapshot, entt::id_type type, entt::entity after,
+    std::span<entt::entity> into) const
+{
+	const auto found = std::ranges::find(m_shown, type, &ShownComponent::type);
+	return found != m_shown.end() ? found->list(snapshot, after, into) : 0;
+}
+
+
 void SimWorld::AddCommand(const entt::meta_type &type, Applier apply)
 {
 	const std::string_view name = Detail::ReflectedName(type, "command");

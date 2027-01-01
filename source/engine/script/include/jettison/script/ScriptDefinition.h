@@ -54,11 +54,9 @@ struct ScriptDefinition
 	// heap for what it is given among them.
 	std::uint32_t memoryPages{16};
 
-	// What the module may import beyond answering inputs: "log"; "store", for the imports store and
-	// load, which keep bytes by key in the game's saves; "settings", for bytes kept for the player and
-	// not in a save; "time", for presentation's seconds, the step and timers; "ui", for screens of its
-	// own mod's (Screens); and "send:<Command>" for each command it may send, by the command's
-	// registered name.
+	// What the module may ask of the host beyond its inputs' (docs/scripts.md, "Imports are
+	// capabilities"): "log", "store", "settings", "time", "actions", "ui", and "send:", "read:" or
+	// "find:" with the registered name of the command or the component.
 	std::vector<std::string> capabilities;
 	std::vector<EventHandler> events;
 	std::vector<InputFunction> inputs;
