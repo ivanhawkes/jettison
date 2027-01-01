@@ -42,6 +42,10 @@
 				<p id="why" data-if="screen.detail.why != ''" data-class-warning="!screen.detail.failed"
 				   data-class-danger="screen.detail.failed">{{screen.detail.why}}</p>
 				<button id="put-right" data-if="screen.detail.needy" data-event-click="put_right()">[[mods.screen.put_right]]</button>
+				<div class="line" data-if="screen.detail.broke">
+					<button id="leave-off" data-event-click="leave_off()">[[mods.screen.leave_off]]</button>
+					<button id="try-again" data-event-click="put_right()">[[mods.screen.try_again]]</button>
+				</div>
 				<div id="news" data-if="screen.detail.news.size > 0">
 					<p class="warning">[[mods.screen.news]]</p>
 					<p data-for="ask : screen.detail.news">{{ask}}</p>

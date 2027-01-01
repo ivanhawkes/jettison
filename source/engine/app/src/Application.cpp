@@ -2002,9 +2002,14 @@ void Application::InitUser()
 void Application::InitResources()
 {
 	if (m_assets.Mounts().empty())
+	{
+		// Not a test's run, which ends where it likes.
+		if (!m_told && !m_arguments.smokeTest && m_arguments.frameStep <= 0.0)
+			m_modList.GuardStart();
 		m_mods = MountAssets(
 		    m_assets, m_arguments.assets, m_arguments.content, m_userPaths.userData,
 		    m_userPaths.config / kModListFile, &m_modList);
+	}
 	m_pIoWorker = std::make_unique<Jobs::IoWorker>();
 	m_pWorkers = std::make_unique<Jobs::WorkerPool>();
 
@@ -2237,6 +2242,8 @@ void Application::InitUi()
 	HoldMods(m_modList, m_areas, Scripts(), m_pModScreens.get());
 	m_pGame->OpenUi(*m_pUi, *this);
 	m_pModScreens->ReadPanels();
+	if (!m_modList.Doubted().empty() && !m_arguments.smokeTest && m_arguments.frameStep <= 0.0)
+		ShowMods(true);
 }
 
 
@@ -2706,8 +2713,16 @@ void Application::RunFrameLoop()
 		else
 			m_pendingCommands.push_back(command);
 
-	while (!glfwWindowShouldClose(m_pRenderer->GetGLFWWindow()))
+	// Until so many frames are drawn with the mods there are, a run that ends is a start that did not
+	// finish, by which the next doubts what was turned on last.
+	constexpr int kStartFrames = 120;
+	for (int frames = 0; !glfwWindowShouldClose(m_pRenderer->GetGLFWWindow()); ++frames)
+	{
+		if (frames == kStartFrames)
+			m_modList.FinishStart();
 		Tick();
+	}
+	m_modList.FinishStart();
 	FinishRun();
 	Shutdown();
 }
@@ -4285,6 +4300,8 @@ void Application::Load(std::string_view name)
 	for (const std::string &difference : Sim::ModDifferences(save.info.mods, m_mods))
 		Core::Log(
 		    Core::Severity::Warning, kShell, "'{}' was saved with other mods: {}", name, difference);
+	if (m_pModsScreen && !m_arguments.smokeTest)
+		m_pModsScreen->OfferSave(save.info.mods);
 	Core::Log(
 	    Core::Severity::Info, kShell, "Loaded '{}' at step {}, saved by engine {}", name,
 	    save.info.step, save.info.engineVersion);

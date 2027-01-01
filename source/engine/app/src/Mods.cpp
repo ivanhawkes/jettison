@@ -286,8 +286,12 @@ void RegisterModTypes()
 		    .Field<&ModEntry::key>("key", Attribute::Saved)
 		    .Field<&ModEntry::asked>("asked", Attribute::Saved)
 		    .Field<&ModEntry::areas>("areas", Attribute::Saved)
-		    .Field<&ModEntry::keyboard>("keyboard", Attribute::Saved);
-		Reflect::RegisterType<ModList>("Shell.ModList").Field<&ModList::mods>("mods", Attribute::Saved);
+		    .Field<&ModEntry::keyboard>("keyboard", Attribute::Saved)
+		    .Field<&ModEntry::fresh>("fresh", Attribute::Saved)
+		    .Field<&ModEntry::doubted>("doubted", Attribute::Saved);
+		Reflect::RegisterType<ModList>("Shell.ModList")
+		    .Field<&ModList::mods>("mods", Attribute::Saved)
+		    .Field<&ModList::starting>("starting", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -348,7 +352,11 @@ void Mods::AddFound(ModList &list) const
 {
 	for (const FoundMod &mod : m_found)
 		if (std::ranges::find(list.mods, mod.mod, &ModEntry::mod) == list.mods.end())
-			list.mods.push_back({mod.mod, true});
+		{
+			ModEntry &added = list.mods.emplace_back();
+			added.mod = mod.mod;
+			added.fresh = true;
+		}
 }
 
 
@@ -444,6 +452,71 @@ void Mods::Read(
 	}
 	AddFound(m_list);
 	m_noted = NoteAsked(m_list);
+	if (m_guarded && m_readable)
+		BeginStart();
+}
+
+
+void Mods::BeginStart()
+{
+	const ModList before = m_list;
+
+	// Those the file had: one found since was not in the start that broke.
+	for (ModEntry &entry : m_list.mods | std::views::take(m_listed))
+		if (before.starting && entry.enabled && entry.fresh)
+		{
+			entry.fresh = false;
+			entry.doubted = true;
+			Core::Log(
+			    Core::Severity::Warning, kMounts,
+			    "The last start did not finish, and the mod {} was new to it", entry.mod);
+		}
+	m_list.starting = std::ranges::any_of(
+	    m_list.mods, [](const ModEntry &entry) { return entry.enabled && entry.fresh; });
+	if (m_list == before || m_file.empty())
+		return;
+	try
+	{
+		Core::WriteFileDurably(m_file, Serialise::YamlArchive::Write(m_list, {kModFormatVersion}));
+	}
+	catch (const std::exception &problem)
+	{
+		Core::Log(
+		    Core::Severity::Error, kMounts, "The list of mods is not written: {}", problem.what());
+	}
+}
+
+
+void Mods::FinishStart()
+{
+	if (!std::exchange(m_guarded, false) || !m_readable || !m_list.starting)
+		return;
+	try
+	{
+		Change(
+		    [](ModList &list)
+		    {
+			    list.starting = false;
+			    for (ModEntry &entry : list.mods)
+				    entry.fresh = false;
+		    });
+	}
+	catch (const std::exception &problem)
+	{
+		Core::Log(
+		    Core::Severity::Error, kMounts,
+		    "The list of mods does not say that the start went well: {}", problem.what());
+	}
+}
+
+
+std::vector<std::string> Mods::Doubted() const
+{
+	std::vector<std::string> doubted;
+	for (const ModEntry &entry : m_list.mods)
+		if (entry.enabled && entry.doubted)
+			doubted.push_back(entry.mod);
+	return doubted;
 }
 
 
@@ -517,6 +590,8 @@ std::vector<std::optional<ModReason>> Mods::Judge(const ModList &list) const
 			reason = Reason(ModWhy::Off, {}, "it is off");
 		else if (pMod->problem)
 			reason = pMod->problem;
+		else if (entry.doubted)
+			reason = Reason(ModWhy::BrokeStart, {}, "the last start with it did not finish");
 		else
 			reason = lacks(*pMod, place);
 		if (!reason)
@@ -571,9 +646,12 @@ void Mods::PlanOn(ModPlan &plan, std::string_view mod) const
 	for (const std::string_view name : needed)
 	{
 		const auto entry = placeOf(name);
-		if (!entry->enabled && name != mod)
+		const bool turned = !entry->enabled || entry->doubted;
+		if (name != mod && turned)
 			plan.others.emplace_back(name);
 		entry->enabled = true;
+		entry->doubted = false;
+		entry->fresh = entry->fresh || turned;
 		entry->asked = Find(name)->asks;
 	}
 
@@ -604,7 +682,10 @@ ModPlan Mods::Plan(const ModList &list, ModDeed deed, std::string_view mod) cons
 	switch (deed)
 	{
 		case ModDeed::On: PlanOn(plan, mod); return plan;
-		case ModDeed::Off: entry->enabled = false; break;
+		case ModDeed::Off:
+			entry->enabled = false;
+			entry->doubted = false;
+			break;
 		case ModDeed::Earlier:
 			if (entry != mods.begin())
 				std::iter_swap(entry, entry - 1);
@@ -620,7 +701,10 @@ ModPlan Mods::Plan(const ModList &list, ModDeed deed, std::string_view mod) cons
 		case ModDeed::AllBack:
 			for (ModEntry &each : mods)
 				if (std::ranges::find(m_back, each.mod) != m_back.end())
+				{
 					each.enabled = true;
+					each.fresh = true;
+				}
 			return plan;
 	}
 

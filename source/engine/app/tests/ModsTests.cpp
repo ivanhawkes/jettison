@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/app/Mounts.h>
@@ -706,4 +707,56 @@ TEST_CASE("Mods: how far one may go is the player's, in the game's areas that it
 	// A list that has nothing of it begins where the game says.
 	std::filesystem::remove(player.list);
 	CHECK(status(Start{player}, 0).areas == Set{{"trade", App::Allowance::Nothing}});
+}
+
+
+TEST_CASE("Mods: what was turned on before a start that did not finish is left out of the next")
+{
+	const Player player;
+	player.Put("steady");
+	player.Put("needs-wild", "requires: [wild]\n");
+
+	// A run of the program, which goes well or ends before it has.
+	const auto run = [&](bool goesWell)
+	{
+		Vfs::FileSystem files;
+		App::Mods mods;
+		mods.GuardStart();
+		App::MountAssets(
+		    files, JETTISON_ASSET_SOURCE_DIR, {}, player.scratch.Path("user"), player.list, &mods);
+		if (goesWell)
+			mods.FinishStart();
+		std::pair<Names, Names> ran;
+		for (const Sim::ModVersion &mod : App::LoadedMods(mods, files))
+			ran.first.push_back(mod.mod);
+		ran.second = mods.Doubted();
+		return ran;
+	};
+	using Ran = std::pair<Names, Names>;
+	CHECK(run(true) == Ran{{"steady"}, {}});
+	CHECK(run(false) == Ran{{"steady"}, {}});
+
+	// One that was there through a start that went well is not doubted for another that breaks one.
+	player.Put("wild");
+	const Names all{"steady", "wild"};
+	CHECK(run(false).first == all);
+
+	// Nor is one that came after it.
+	player.Put("zz-new");
+	CHECK(run(true) == Ran{{"steady", "zz-new"}, {"wild"}});
+	std::filesystem::remove_all(player.scratch.Path("user/mods/zz-new"));
+	CHECK(run(true) == Ran{{"steady"}, {"wild"}});
+
+	// Left out until the player says: again, which is doubted again if it breaks again, or off.
+	App::Mods mods;
+	Vfs::FileSystem files;
+	App::MountAssets(
+	    files, JETTISON_ASSET_SOURCE_DIR, {}, player.scratch.Path("user"), player.list, &mods);
+	mods.Carry(App::ModDeed::On, "wild", mods.Plan(App::ModDeed::On, "wild"));
+	CHECK(run(false).first == all);
+	CHECK(run(true) == Ran{{"steady"}, {"wild"}});
+	mods.Carry(App::ModDeed::On, "wild", mods.Plan(App::ModDeed::On, "wild"));
+	CHECK(run(true).first == all);
+	CHECK(run(false).first == all);
+	CHECK(run(false) == Ran{all, {}});
 }

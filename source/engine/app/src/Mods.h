@@ -60,6 +60,9 @@ enum class ModWhy : std::uint8_t
 	BadKey,
 	OtherKey,
 
+	// A start with it did not finish.
+	BrokeStart,
+
 	// Of another it requires.
 	NeedsAbsent,
 	NeedsOff,
@@ -80,11 +83,14 @@ enum class ModWhy : std::uint8_t
 	PanelRefused,
 };
 
-inline constexpr std::array<std::string_view, 21> kModWhyKeys{
-    "off",           "missing",         "unreadable",  "newer_engine",   "client_world",
-    "reserved_name", "bad_key",         "other_key",   "needs_absent",   "needs_off",
-    "needs_after",   "needs_failed",    "needs_each",  "loads_later",    "goes_later",
-    "needs_command", "needs_component", "needs_event", "script_refused", "script_stopped",
+inline constexpr std::array<std::string_view, 22> kModWhyKeys{
+    "off",          "missing",        "unreadable",
+    "newer_engine", "client_world",   "reserved_name",
+    "bad_key",      "other_key",      "broke_start",
+    "needs_absent", "needs_off",      "needs_after",
+    "needs_failed", "needs_each",     "loads_later",
+    "goes_later",   "needs_command",  "needs_component",
+    "needs_event",  "script_refused", "script_stopped",
     "panel_refused"};
 static_assert(static_cast<std::size_t>(ModWhy::PanelRefused) + 1 == kModWhyKeys.size());
 
@@ -184,6 +190,24 @@ class Mods
 	    const Vfs::FileSystem &files, const std::filesystem::path &directory,
 	    const std::filesystem::path &list);
 
+	// Before Read, for a run that shows the game: a mod turned on since the last start that went well
+	// is doubted if that one did not, by a crash, a mod that stops the start or the player's ending it.
+	// The file says that a start is under way from Read until FinishStart.
+	//
+	// shortcut: a crash in reading the files of a mod new to the directory is not caught, as it is not
+	// in the list yet; a list written before they are read would catch it.
+	void GuardStart()
+	{
+		m_guarded = true;
+	}
+
+	// The start went well: what was turned on before it is trusted. Once a run; any call after does
+	// nothing.
+	void FinishStart();
+
+	// Those left out since a start with them did not finish.
+	std::vector<std::string> Doubted() const;
+
 	const ModList &List() const
 	{
 		return m_list;
@@ -246,6 +270,9 @@ class Mods
 	// What each mod on asks for, where the list has never had it. Whether any was noted.
 	bool NoteAsked(ModList &list) const;
 
+	// Doubts what the last start broke on, and says in the file that one is under way.
+	void BeginStart();
+
 	void ChangeEntry(std::string_view mod, const std::function<void(ModEntry &)> &edit);
 
 	ModPlan Plan(const ModList &list, ModDeed deed, std::string_view mod) const;
@@ -266,6 +293,7 @@ class Mods
 	bool m_readable{true};
 	std::vector<std::string> m_pinned;
 	bool m_noted{false};
+	bool m_guarded{false};
 	std::size_t m_listed{0};
 	std::vector<std::string> m_back;
 };

@@ -258,6 +258,14 @@ A mod's windows that open by themselves do not take the keyboard until the playe
 | `mods keyboard <name> <on or off>` | Whether its windows take the keyboard as they open by themselves |
 | `mods seen <name>` | What it newly asks for is new no longer |
 
+#### A start that does not finish, and a save's mods
+
+A mod turned on, or found, since the last start that went well is *fresh* in the list, and the list says while a start with one is under way. If the program ends before it has drawn its first 120 frames, by a crash, by a mod that stops the start or by being killed, the next start leaves
+the fresh ones out and shows the screen, which offers to leave each off or try it again. A run that is a test's (`--smoke-test`, `--frame-step`, `--check`) neither says so nor is stopped by it.
+
+A save loaded that was made with mods not loaded now shows the screen with those that are here, and what they need, to be turned on with one yes, and names those that are not here. It is asked once a run for the same ones, and not at all where none is here: the log has the
+[differences](persistence.md#loading-in-the-shell). The save is loaded either way.
+
 Turning a mod off erases nothing: its settings, its keys and what it keeps in a save are there when it is back.
 
 The list is changed as its file has it at that moment (`App::Mods::Change`), so what the player changed by hand meanwhile is kept; a file that does not read is not written over. It is written whole, beside the old one and then in its place.
@@ -699,6 +707,7 @@ manager.Release(handle);
 
 - A mod put in the directory, or changed in what it holds, as the game runs is found at the next start.
 - The keys of a mod turned off as the game runs are not free for another mod until the next start.
+- A mod new to the directory whose files crash the program as they are read, before the list names it, is not known for the one that did.
 - What `mods all off` turned off is remembered for that run alone.
 - A stored file in a pack not signed is not checked as it is read.
 - A mod's pinned key shows that its releases come from one signer, not who the signer is: no list of

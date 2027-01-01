@@ -62,6 +62,7 @@ void RegisterModsScreenTypes()
 		    .Field<&ModDetail::asked>("asked")
 		    .Field<&ModDetail::live>("live")
 		    .Field<&ModDetail::needy>("needy")
+		    .Field<&ModDetail::broke>("broke")
 		    .Field<&ModDetail::windows>("windows")
 		    .Field<&ModDetail::keyboard>("keyboard")
 		    .Field<&ModDetail::areas>("areas")
@@ -125,6 +126,7 @@ ModsScreen::ModsScreen(
 		    Do(!arguments.empty() && arguments[0].Get<int>() < 0 ? ModDeed::Earlier : ModDeed::Later,
 		       m_chosen);
 	    });
+	bind("leave_off", [this](const Rml::VariantList &) { Do(ModDeed::Off, m_chosen); });
 	bind("put_right", [this](const Rml::VariantList &) { Do(ModDeed::On, m_chosen); });
 	bind(
 	    "allow",
@@ -161,8 +163,15 @@ ModsScreen::ModsScreen(
 	    "yes",
 	    [this](const Rml::VariantList &)
 	    {
-		    if (const std::optional<Question> question = std::exchange(m_question, std::nullopt))
+		    const std::optional<Question> question = std::exchange(m_question, std::nullopt);
+		    if (!question)
+			    return;
+		    if (question->saved.empty())
 			    Carry(question->deed, question->mod, question->plan);
+
+		    // Each planned on what the one before it made of the list.
+		    for (const std::string &mod : question->saved)
+			    Carry(ModDeed::On, mod, m_mods.Plan(ModDeed::On, mod));
 	    });
 	bind(
 	    "no",
@@ -185,9 +194,54 @@ void ModsScreen::Show(bool shown)
 		m_ui.Hide(m_document);
 		return;
 	}
+	if (const std::vector<std::string> doubted = m_mods.Doubted(); !doubted.empty())
+		m_chosen = doubted.front();
 	Fill();
 	m_ui.Show(m_document);
 	GiveKeys({});
+}
+
+
+void ModsScreen::OfferSave(std::span<const Sim::ModVersion> mods)
+{
+	Question question;
+	std::vector<std::string> needed;
+	std::vector<std::string> absent;
+	const std::vector<ModStatus> all = m_ways.describe();
+	for (const Sim::ModVersion &saved : mods)
+	{
+		const auto mod = std::ranges::find(all, saved.mod, &ModStatus::mod);
+		if (mod == all.end() || m_mods.Find(saved.mod) == nullptr)
+		{
+			absent.push_back(saved.mod);
+			continue;
+		}
+		if (mod->loaded || Waits(*mod))
+			continue;
+		const ModPlan plan = m_mods.Plan(ModDeed::On, saved.mod);
+		if (plan.refused)
+		{
+			question.lines.push_back(
+			    std::format("{}: {}", Named(plan.refused->mod), Words(plan.refused->reason)));
+			continue;
+		}
+		if (!m_offered.insert(saved.mod).second)
+			continue;
+		question.saved.push_back(saved.mod);
+		for (const std::string &name : plan.others)
+			if (std::ranges::find(needed, name) == needed.end())
+				needed.push_back(name);
+		if (std::ranges::find(needed, saved.mod) == needed.end())
+			needed.push_back(saved.mod);
+	}
+	if (question.saved.empty())
+		return;
+	question.lines.insert(question.lines.begin(), Text("mods.screen.ask.here", NamesOf(needed)));
+	if (!absent.empty())
+		question.lines.push_back(Text("mods.screen.ask.absent", NamesOf(absent)));
+	Show(true);
+	m_question = std::move(question);
+	GiveKeys("yes");
 }
 
 
@@ -206,11 +260,12 @@ void ModsScreen::GiveKeys(std::string element)
 
 void ModsScreen::Choose(std::string mod)
 {
-	// One whose question is open is not turned by a yes meant for another.
-	if (m_question && m_question->mod != mod)
-		m_question.reset();
+	// A question is of what was chosen as it was asked, and so is what was said.
 	if (mod != m_chosen)
+	{
+		m_question.reset();
 		m_message.clear();
+	}
 	m_chosen = std::move(mod);
 }
 
@@ -362,6 +417,7 @@ void ModsScreen::FillDetail(const ModStatus &mod, ModDetail &detail) const
 		detail.why = Words(*mod.why);
 		detail.failed = !Waits(mod);
 		detail.needy = mod.why->why == ModWhy::NeedsOff || mod.why->why == ModWhy::NeedsAfter;
+		detail.broke = mod.why->why == ModWhy::BrokeStart;
 	}
 	detail.windows = std::ranges::find(mod.asks, Script::kScreenCapability) != mod.asks.end();
 	detail.keyboard = mod.keyboard;
@@ -451,6 +507,11 @@ void ModsScreen::Fill()
 			    Text(on ? "mods.screen.ask.needs" : "mods.screen.ask.takes", NamesOf(plan.others)));
 		if (!plan.moved.empty())
 			view.question.lines.push_back(Text("mods.screen.ask.moved", NamesOf(plan.moved)));
+		if (!m_question->saved.empty())
+		{
+			view.question.title = Text("mods.screen.ask.save");
+			view.question.lines = m_question->lines;
+		}
 		view.question.yes = Text(on ? "mods.screen.ask.yes_on" : "mods.screen.ask.yes_off");
 	}
 	if (view == m_view)

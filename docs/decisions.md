@@ -578,6 +578,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   keyboard until the player lets that mod's, a mod whose window the player closed opens none by itself for two seconds, and no mod reaches files outside its own. A game may begin an area lower for mods, or close it to them. It is of mods alone: what an AI model may do by default is
   [J212](kanban/02-in-progress/runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md)'s to settle, with the same three settings. [Files, packs and mods](files-and-mods.md#how-far-a-mod-may-go)
 
+- **A start with a mod new to it is on probation for 120 frames** (2027-01-01, J230, a best guess, open to change). The list says so on the disk before the world is made, so a crash, a hang the player ends or a mod that stops the start leaves it said, whatever ended the program.
+  All that were new are left out at the next, since which of them it was is not known. Reading the crash report for a mod's name was turned down: a mod seldom is on the stack of what it broke. [Files, packs and mods](files-and-mods.md#a-start-that-does-not-finish-and-a-saves-mods)
+
 ## Scripts
 
 - **The engine facilitates mods, and each game restricts them** (2027-01-01, the user's). What a mod, a macro or an [AI model](kanban/02-in-progress/runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md)

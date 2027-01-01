@@ -5,6 +5,8 @@
 #include <deque>
 #include <functional>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -72,6 +74,7 @@ struct ModDetail
 
 	// What it needs is there and off, or after it.
 	bool needy{false};
+	bool broke{false};
 
 	// It opens windows, and whether they take the keyboard by themselves.
 	bool windows{false};
@@ -134,6 +137,10 @@ class ModsScreen
 		return m_shown;
 	}
 
+	// The mods a save just loaded was made with: those of them that are here and could be turned on are
+	// offered, on the screen, once a run for the same ones. Nothing to offer shows nothing.
+	void OfferSave(std::span<const Sim::ModVersion> mods);
+
 	// The mods the server the player is on asks for, by their identifiers; none where there is no
 	// server.
 	void SetServerMods(std::optional<std::vector<std::string>> mods);
@@ -176,6 +183,10 @@ class ModsScreen
 		ModDeed deed{ModDeed::On};
 		std::string mod;
 		ModPlan plan;
+
+		// Of a save's: those to turn on, and what to say of the others.
+		std::vector<std::string> saved{};
+		std::vector<std::string> lines{};
 	};
 
 	Ui::UiSystem &m_ui;
@@ -192,6 +203,7 @@ class ModsScreen
 	std::string m_chosen;
 	std::string m_message;
 	std::optional<Question> m_question;
+	std::set<std::string> m_offered;
 	std::optional<std::vector<std::string>> m_server;
 	std::deque<std::function<void()>> m_waiting;
 

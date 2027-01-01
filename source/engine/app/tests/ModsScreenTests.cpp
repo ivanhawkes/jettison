@@ -413,3 +413,64 @@ TEST_CASE("Mods screen: the player says how far a mod may go, and has seen what 
 	run.Frames();
 	CHECK(run.mods.List().mods[0].areas.at(0).allow == App::Allowance::Act);
 }
+
+
+TEST_CASE("Mods screen: a save's mods that are here are offered once, with what they need")
+{
+	const Player player;
+	player.PutPanel("dials", "name: Dials\nrequires: [frame]\n");
+	player.PutPanel("frame", "name: Frame\n");
+	player.PutPanel("clock", "name: Clock\n");
+	player.Put("future", "name: Future\nengine: 99.0.0\n");
+	player.scratch.Put(
+	    "config/mods.yaml",
+	    "version: 1\nmods: [{mod: frame, enabled: false}, {mod: dials, enabled: false}, {mod: clock}, "
+	    "{mod: future}]\n");
+	Run run{player};
+	run.screen->Show(false);
+	const auto offer = [&](const Names &mods)
+	{
+		std::vector<Sim::ModVersion> saved;
+		for (const std::string &mod : mods)
+			saved.push_back({mod, {}});
+		run.screen->OfferSave(saved);
+		run.Frames();
+		return run.screen->Shown();
+	};
+	CHECK_FALSE(offer({"clock", "gone", "future"}));
+	CHECK(offer({"clock", "dials", "gone", "future"}));
+	CHECK(run.Says("This save was made with mods that are not loaded"));
+	CHECK(run.Says("These are here, and can be turned on: Frame, Dials"));
+	CHECK(run.Says("These are not here: gone"));
+	CHECK(run.Says("Future: It needs version 99.0.0 of the engine"));
+	run.Press(KI_RETURN);
+	CHECK(run.HasPanel("dials"));
+	CHECK(run.HasPanel("frame"));
+
+	// Off again by the player, it is not offered at each load.
+	run.screen->Show(false);
+	run.mods.Carry(App::ModDeed::Off, "dials", run.mods.Plan(App::ModDeed::Off, "dials"));
+	CHECK_FALSE(offer({"dials"}));
+}
+
+
+TEST_CASE("Mods screen: a mod that a start did not finish with is left off, or tried again")
+{
+	const Player player;
+	player.PutPanel("steady", "name: Steady\n");
+	player.PutPanel("wild", "name: Wild\n");
+	player.scratch.Put(
+	    "config/mods.yaml", "version: 1\nmods: [{mod: steady}, {mod: wild, doubted: true}]\n");
+	Run run{player};
+	CHECK(run.Shown("name") == "Wild");
+	CHECK(run.Shown("why") == "It is left out: the last start, the first with it on, did not finish.");
+	CHECK_FALSE(run.HasPanel("wild"));
+	run.ui->Press("ui/mods.rml", "try-again");
+	run.Frames();
+	CHECK(run.HasPanel("wild"));
+	CHECK(run.mods.List().mods[1].fresh);
+	run.ui->Press("ui/mods.rml", "on-1");
+	run.Frames();
+	CHECK(run.Rows()[1] == "Wild: Off");
+	CHECK_FALSE(run.HasPanel("wild"));
+}

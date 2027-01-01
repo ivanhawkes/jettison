@@ -49,6 +49,12 @@ struct ModEntry
 	// Whether its windows take the keyboard as they open by themselves.
 	bool keyboard{false};
 
+	// Turned on, or found, since the last start that went well (App::Mods::FinishStart).
+	bool fresh{false};
+
+	// Fresh as a start did not go well, and left out until the player turns it on again, or off.
+	bool doubted{false};
+
 	bool operator==(const ModEntry &) const = default;
 };
 
@@ -58,6 +64,9 @@ struct ModEntry
 struct ModList
 {
 	std::vector<ModEntry> mods;
+
+	// A start with a fresh mod is under way, or ended before it went well.
+	bool starting{false};
 
 	bool operator==(const ModList &) const = default;
 };
