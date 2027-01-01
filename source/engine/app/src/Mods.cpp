@@ -784,7 +784,7 @@ void Mods::Pin(std::string_view mod, std::string key)
 
 void Mods::Keep()
 {
-	if (m_file.empty() || !m_readable ||
+	if (m_file.empty() || !m_readable || !m_keeps ||
 	    (m_listed == m_list.mods.size() && m_pinned.empty() && !m_noted))
 		return;
 	try

@@ -262,7 +262,8 @@ A mod's windows that open by themselves do not take the keyboard until the playe
 #### A start that does not finish, and a save's mods
 
 A mod turned on, or found, since the last start that went well is *fresh* in the list, and the list says while a start with one is under way. If the program ends before it has drawn its first 120 frames, by a crash, by a mod that stops the start or by being killed, the next start leaves
-the fresh ones out and shows the screen, which offers to leave each off or try it again. A run that is a test's (`--smoke-test`, `--frame-step`, `--check`) neither says so nor is stopped by it.
+the fresh ones out and shows the screen, which offers to leave each off or try it again. A run that is a test's (`--smoke-test`, `--frame-step`) neither says so nor is stopped by it. `--check` and
+`--describe` read the mods as a start would and leave the list's file as it is: a mod new to the directory is not added to it, and no key is pinned.
 One turned on while those frames are drawn was not in that start, and stays fresh for the next.
 
 A save loaded that was made with mods not loaded now shows the screen with those that are here, and what they need, to be turned on with one yes, and names those that are not here. It is asked once a run for the same ones, and not at all where none is here: the log has the

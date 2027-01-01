@@ -1644,6 +1644,38 @@ entities:
 }
 
 
+TEST_CASE("Game: --check and --describe read a new mod as a start would, and leave the list of mods")
+{
+	const Test::Scratch scratch{"inspect-tests"};
+	scratch.Put("content/defs/crates/tin.yaml", "version: 1\nlabel: tin\n");
+	scratch.Put("content/scene/main.yaml", "version: 3\nentities: []\n");
+	scratch.Put("user/data/mods/extra/defs/crates/crude.yaml", "version: 1\nlabel: crude\nmass: -2\n");
+	const std::filesystem::path list = scratch.Path("user/config/mods.yaml");
+	for (const bool check : {true, false})
+	{
+		CAPTURE(check);
+		const auto inspected = [&]
+		{
+			App::AppArguments arguments = WindowlessArguments(scratch.Path("user"));
+			(check ? arguments.check : arguments.describe) = true;
+			arguments.content = scratch.Path("content");
+			SeamGame game;
+			App::Application shell{arguments, "Worlds", &game, std::make_unique<CrateWorld>()};
+			return Printed(shell);
+		};
+		CHECK(Test::Contains(inspected(), "crude"));
+		CHECK_FALSE(std::filesystem::exists(list));
+
+		// Nor is a start said to be under way, which the next would take for one that broke.
+		const std::string kept = "version: 1\nmods: [{mod: gone}, {mod: extra, fresh: true}]\n";
+		scratch.Put("user/config/mods.yaml", kept);
+		CHECK(Test::Contains(inspected(), "crude"));
+		CHECK(Core::ReadTextFile(list) == kept);
+		std::filesystem::remove(list);
+	}
+}
+
+
 TEST_CASE("Game: a game's frame system naming no system of the shell's fails the shell's start")
 {
 	SeamGame game;

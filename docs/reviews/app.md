@@ -6,22 +6,6 @@ The shell has strong windowless tests for world composition, restoration and fra
 
 ## Findings
 
-### 12. [bug] [medium] Checking content writes the player's mod list
-
-- **Where:** `source/engine/app/src/Application.cpp:1780-1784,1802-1816,1966-1971` (`DescribeContent`,
-  `CheckContent`, `InitResources`) and `source/engine/app/src/Mounts.cpp:188-203,246-272` (`MountAssets`).
-- **Now:** Running `--check` with a newly installed mod records it as enabled in `config/mods.yaml`.
-  The same write can pin a signer's key. It occurs before the world is checked, even if that check
-  later fails. This breaks the promise in `docs/app-shell.md:320` and
-  `source/engine/app/src/Description.cpp:143-145`. The description run shares the write path.
-- **Better:** Separate resolving the list from saving additions and pins. Read the player's order,
-  disabled entries and pins for both inspection commands, then leave the resolved list in memory.
-  Only a normal start should commit the changes.
-- **Checked:** Ran `render_test --check` with a scratch user directory, an empty config directory and
-  one mod called `extra`. The check passed and created `mods.yaml` with `extra` enabled. Traced the
-  pin write and the description path in source.
-- **Effort:** small, in mount setup and the windowless command tests.
-
 ### 13. [bug] [medium] Live display changes bypass command-line and shot overrides
 
 - **Where:** `source/engine/app/src/DisplayControl.cpp:406-417,608-612,723-736` (`Held`, `Settings`, `Set`)

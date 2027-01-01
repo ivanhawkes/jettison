@@ -201,6 +201,13 @@ class Mods
 		m_guarded = true;
 	}
 
+	// Before Read, for a run that only tells of the content: the list is as a start would have it, in
+	// memory alone, and Keep writes nothing.
+	void LeaveFile()
+	{
+		m_keeps = false;
+	}
+
 	// The start went well: what was turned on before it is trusted, and not what was turned on since.
 	// Once a run; any call after does nothing.
 	void FinishStart();
@@ -247,7 +254,8 @@ class Mods
 
 	void Pin(std::string_view mod, std::string key);
 
-	// Writes what Read and Pin added, if the file read. Logs what it added, or why it could not.
+	// Writes what Read and Pin added, if the file read and is not to be left (LeaveFile). Logs what it
+	// added, or why it could not.
 	void Keep();
 
 	// The player's change: made to the list as its file has it now, whoever wrote it last, and written
@@ -294,6 +302,7 @@ class Mods
 	std::vector<std::string> m_pinned;
 	bool m_noted{false};
 	bool m_guarded{false};
+	bool m_keeps{true};
 
 	// The fresh ones this start is with. One turned on since is not, and waits for a start of its own.
 	std::vector<std::string> m_starting;

@@ -2003,8 +2003,10 @@ void Application::InitResources()
 {
 	if (m_assets.Mounts().empty())
 	{
-		// Not a test's run, which ends where it likes.
-		if (!m_told && !m_arguments.smokeTest && m_arguments.frameStep <= 0.0)
+		// A start is told of in the list but for a test's run, which ends where it likes.
+		if (m_arguments.check || m_arguments.describe)
+			m_modList.LeaveFile();
+		else if (!m_arguments.smokeTest && m_arguments.frameStep <= 0.0)
 			m_modList.GuardStart();
 		m_mods = MountAssets(
 		    m_assets, m_arguments.assets, m_arguments.content, m_userPaths.userData,
