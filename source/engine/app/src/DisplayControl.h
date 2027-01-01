@@ -63,6 +63,10 @@ class DisplayControl
 
 	SubtitleSettings Subtitles() const;
 
+	// Whether hair is at its best but for what a shot has. Set does not tell the renderer, for a shot
+	// may have it at its best meanwhile: whoever calls it does (Shell::SetCinematicHair).
+	bool CinematicHair() const;
+
 	// Whether the clothes of those near the camera hang and swing.
 	bool ClothesMove() const;
 

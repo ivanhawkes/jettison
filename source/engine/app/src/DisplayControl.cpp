@@ -490,7 +490,7 @@ void DisplayControl::Fill(Render::RendererOptions &options) const
 	if (const std::optional<std::string> vsync = Asked(kVsyncKey))
 		options.vsync = Named(kVsyncNames, *vsync);
 	options.fineOcclusion = AskedSwitch(kFineOcclusionKey).value_or(false);
-	options.cinematicHair = AskedSwitch(kCinematicHairKey).value_or(false);
+	options.cinematicHair = CinematicHair();
 	options.fineSmoke = AskedSwitch(kFineSmokeKey).value_or(false);
 	options.fineWater = AskedSwitch(kFineWaterKey).value_or(false);
 	options.motionBlur = AskedSwitch(kMotionBlurKey).value_or(false);
@@ -528,6 +528,12 @@ SubtitleSettings DisplayControl::Subtitles() const
 	    AskedOrStandard(kSubtitlesKey) == kOn, AskedOrStandard(kCaptionsKey) == kOn,
 	    *Core::ParseNumber<double>(AskedOrStandard(kSubtitleSizeKey)) / kWhole,
 	    *Core::ParseNumber<double>(AskedOrStandard(kSubtitleBackingKey)) / kWhole};
+}
+
+
+bool DisplayControl::CinematicHair() const
+{
+	return AskedOrStandard(kCinematicHairKey) == kOn;
 }
 
 
@@ -720,8 +726,6 @@ std::string DisplayControl::Set(
 		renderer.SetPaths(Paths());
 	else if (key == kFineOcclusionKey)
 		renderer.SetFineOcclusion(*AskedSwitch(key));
-	else if (key == kCinematicHairKey)
-		renderer.SetCinematicHair(*AskedSwitch(key));
 	else if (key == kFineSmokeKey)
 		renderer.SetFineSmoke(*AskedSwitch(key));
 	else if (key == kFineWaterKey)
@@ -729,11 +733,11 @@ std::string DisplayControl::Set(
 	else if (key == kMotionBlurKey)
 		renderer.SetMotionBlur(*AskedSwitch(key));
 	else if (key == kPlantsKey)
-		renderer.SetPlants(*Named(Render::kPlantDetailNames, *read));
+		renderer.SetPlants(*Named(Render::kPlantDetailNames, *Asked(key)));
 	else if (key == kProbeUpdatesKey)
-		renderer.SetProbeUpdates(*Named(Render::kProbeUpdatesNames, *read));
+		renderer.SetProbeUpdates(*Named(Render::kProbeUpdatesNames, *Asked(key)));
 	else if (key == kLightShaftsKey)
-		renderer.SetLightShafts(*Named(Render::kLightShaftsNames, *read));
+		renderer.SetLightShafts(*Named(Render::kLightShaftsNames, *Asked(key)));
 	else if (key == kReduceFlashingKey)
 		renderer.SetReduceFlashing(*AskedSwitch(key));
 	else if (key == kVsyncKey)

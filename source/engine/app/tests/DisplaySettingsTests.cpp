@@ -126,12 +126,12 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(run.renderer.drawn.rayReflections.enabled);
 
 	// A shot that has hair at its best for a while leaves the player's own as it is shown.
-	CHECK_FALSE(run.renderer.cinematicHair);
+	CHECK_FALSE(run.display.CinematicHair());
 	run.renderer.SetCinematicHair(true);
 	CHECK(run.Of(kCinematicHairKey).current == "false");
 	CHECK(run.Of(kCinematicHairKey).why.empty());
 	set(kCinematicHairKey, "true");
-	CHECK(run.renderer.cinematicHair);
+	CHECK(run.display.CinematicHair());
 	CHECK_FALSE(run.Of(kCinematicHairKey).restart);
 	CHECK(run.Of(kCinematicHairKey).current == "true");
 

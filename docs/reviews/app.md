@@ -6,25 +6,6 @@ The shell has strong windowless tests for world composition, restoration and fra
 
 ## Findings
 
-### 13. [bug] [medium] Live display changes bypass command-line and shot overrides
-
-- **Where:** `source/engine/app/src/DisplayControl.cpp:406-417,608-612,723-736` (`Held`, `Settings`, `Set`)
-  and `source/engine/app/src/Application.cpp:3954-3968,4763-4770,4994-4999` (`ShowShotsHair`,
-  `SetCinematicHair`, `SetDisplaySetting`).
-- **Now:** With `--best`, choosing off for plants, probe updates or light shafts immediately turns
-  them off while the screen still reports high until restart. The setters pass the player's choice
-  straight through. Hair has a second route around an override. A setting changed during a cinematic
-  shot goes to the renderer and the shot then restores the old choice, losing the change for this run.
-- **Better:** Use the same effective levels as `Fill` for the three setters. Pass the effective hair
-  choice through the shell's existing `SetCinematicHair` so it updates the value due after the shot.
-  Keep saving the player's choice separately. Exercise both through `Shell::SetDisplaySetting`.
-- **Checked:** With the three arguments high, the renderer double reported all three off while every
-  `current` was high. The Vulkan setters store those levels directly in
-  `source/engine/render/src/vulkan/Renderer.h:490-520`. Starting with hair off, choosing true during
-  a shot left true in the file and false on the renderer after the shot. The test at
-  `source/engine/app/tests/GameTests.cpp:1655-1692` changes hair through the game's other entry point.
-- **Effort:** small, across display control, the shell and their tests.
-
 ### 15. [speed] [medium] Disabled navigation drawing still waits for the simulation every frame
 
 - **Where:** `source/engine/app/src/Application.cpp:1220-1229,1453-1473,4584-4592,4661-4665,4700-4712`

@@ -5146,6 +5146,8 @@ void Application::SetDisplaySetting(std::string_view key, std::string_view value
 	    std::ranges::find(offered, key, &DisplaySetting::key) == offered.end())
 		throw std::invalid_argument{std::format("'{}' is no display setting", key)};
 	Keep(key, m_display->Set(key, value, *m_pRenderer));
+	if (key == kCinematicHairKey)
+		SetCinematicHair(m_display->CinematicHair());
 }
 
 

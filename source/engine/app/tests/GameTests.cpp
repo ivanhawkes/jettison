@@ -1725,6 +1725,65 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Game: hair chosen in the settings during a shot is the run's once the shot is over")
+{
+	const Test::Scratch scratch{"game-shot-hair-tests"};
+	App::Application shell{WindowlessArguments(scratch.Path("user")), "Hair"};
+	App::ApplicationProbe::Start(shell);
+	auto owned = std::make_unique<App::QuietRenderer>();
+	const App::QuietRenderer &renderer = *owned;
+	App::ApplicationProbe::StartRenderer(shell, std::move(owned));
+	entt::registry &scene = App::ApplicationProbe::SceneOf(shell).Registry();
+	const entt::entity camera = scene.create();
+	App::Shell &game = App::ApplicationProbe::AsShell(shell);
+	for (const bool chosen : {true, false})
+	{
+		CAPTURE(chosen);
+		scene.emplace_or_replace<Scene::SequencePlayerComponent>(camera).cinematicHair = true;
+		App::ApplicationProbe::ShowSequence(shell);
+		game.SetDisplaySetting(App::kCinematicHairKey, chosen ? "true" : "false");
+		CHECK(renderer.cinematicHair);
+		scene.remove<Scene::SequencePlayerComponent>(camera);
+		App::ApplicationProbe::ShowSequence(shell);
+		CHECK(renderer.cinematicHair == chosen);
+	}
+	game.SetDisplaySetting(App::kCinematicHairKey, "true");
+	CHECK(renderer.cinematicHair);
+}
+
+
+TEST_CASE("Game: what the command line holds stays as a setting of it is chosen for the next start")
+{
+	const Test::Scratch scratch{"game-held-tests"};
+	App::AppArguments arguments = WindowlessArguments(scratch.Path("user"));
+	arguments.cinematicHair = true;
+	arguments.plants = Render::PlantDetail::High;
+	arguments.probeUpdates = Render::ProbeUpdates::High;
+	arguments.lightShafts = Render::LightShafts::High;
+	App::Application shell{arguments, "Held"};
+	App::ApplicationProbe::Start(shell);
+	auto owned = std::make_unique<App::QuietRenderer>();
+	const App::QuietRenderer &renderer = *owned;
+	App::ApplicationProbe::StartRenderer(shell, std::move(owned));
+	App::Shell &game = App::ApplicationProbe::AsShell(shell);
+	for (const std::string_view key :
+	     {App::kCinematicHairKey, App::kPlantsKey, App::kProbeUpdatesKey, App::kLightShaftsKey})
+	{
+		CAPTURE(key);
+		const std::string off{key == App::kCinematicHairKey ? "false" : "off"};
+		game.SetDisplaySetting(key, off);
+		const std::vector<App::DisplaySetting> settings = game.DisplaySettings();
+		const auto setting = std::ranges::find(settings, key, &App::DisplaySetting::key);
+		CHECK(setting->value == off);
+		CHECK(setting->current != off);
+	}
+	CHECK(renderer.cinematicHair);
+	CHECK(renderer.plants == Render::PlantDetail::High);
+	CHECK(renderer.probeUpdates == Render::ProbeUpdates::High);
+	CHECK(renderer.lightShafts == Render::LightShafts::High);
+}
+
+
 TEST_CASE("Game: a shot's exposure gives way to the console's while it holds one")
 {
 	const auto user =
