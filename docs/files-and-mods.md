@@ -148,7 +148,8 @@ A package's world is what a server reads, under `defs/`, `scripts/`, `collision/
 files baked from its models ([physics](physics.md#a-models-collision-shape)), and `navigation/`, the meshes
 baked of those ([AI](ai.md#navigation-meshes)) (`Host::kWorldDirectories`); the rest (models, textures, scenes, UI, sounds and string tables) is
 presentation ([decisions](decisions.md#files-packs-and-mods)). A package for the client alone may
-hold no world, so one that does is refused: left out as a mod, a start-up failure as content. A
+hold no world, so one that does is refused: left out as a mod, a start-up failure as content. Its
+[panels with no code](ui.md#a-hud-mod-with-no-code) are therefore defined under `ui/panels/`. A
 server's session (`Host::Options::server`) leaves the client's packages out, logged, before its
 content phase checks the rest, so a world package that requires a cosmetic one fails there.
 

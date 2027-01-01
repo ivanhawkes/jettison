@@ -8,7 +8,9 @@
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
 #include <jettison/host/Package.h>
+#include <jettison/reflect/Reflect.h>
 #include <jettison/script/ScriptHost.h>
+#include <jettison/serialise/Archive.h>
 #include <jettison/sim/Events.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -61,6 +63,158 @@ void ModScreens::GivePlace(std::string_view name, Scene::ScreenHandle screen)
 	if (name == kPanelPlace)
 		throw std::invalid_argument{std::format("the place '{}' is the HUD's panels'", name)};
 	m_places.insert_or_assign(std::string{name}, screen);
+
+	// What was on the screen before is gone with it, or is the game's to keep.
+	for (Defined &panel : m_defined)
+		if (panel.definition.place == name && !m_ui.IsOpen(panel.handle))
+		{
+			panel.handle = {};
+			panel.refused.clear();
+		}
+	OpenDefined();
+}
+
+
+std::optional<std::string_view> ModScreens::HolderOf(
+    std::string_view place, std::string_view mount) const
+{
+	for (const auto &[script, owner] : m_owners)
+		for (const Shown &shown : owner.shown)
+			if (shown.place == place && owner.mount != mount && m_ui.IsOpen(shown.handle))
+				return ModName(owner.mount);
+	for (const Defined &panel : m_defined)
+		if (panel.definition.place == place && panel.mount != mount && m_ui.IsOpen(panel.handle))
+			return ModName(panel.mount);
+	return std::nullopt;
+}
+
+
+void RegisterPanelTypes()
+{
+	static const bool registered = []
+	{
+		using Reflect::Attribute;
+		Reflect::RegisterType<PanelDefinition>("App.PanelDefinition")
+		    .Field<&PanelDefinition::document>("document", Attribute::Saved | Attribute::File)
+		    .Field<&PanelDefinition::place>("place", Attribute::Saved);
+		return true;
+	}();
+	(void)registered;
+}
+
+
+ModScreens::Defined ModScreens::ReadPanel(std::size_t mount, const std::string &path) const
+{
+	Defined panel;
+	panel.mount = m_files.Mounts()[mount].name;
+	panel.path = path;
+	try
+	{
+		panel.info = m_files.FindInMount(mount, path).value_or(Vfs::FileInfo{});
+		const std::vector<std::byte> bytes =
+		    m_files.ReadInMount(mount, path).value_or(std::vector<std::byte>{});
+		panel.definition = Serialise::YamlArchive::Read<PanelDefinition>(
+		    {reinterpret_cast<const char *>(bytes.data()), bytes.size()}, {kPanelVersion});
+	}
+	catch (const std::exception &error)
+	{
+		panel.refused = error.what();
+	}
+	return panel;
+}
+
+
+void ModScreens::ReadPanels()
+{
+	std::vector<Defined> before = std::exchange(m_defined, {});
+	const std::vector<Vfs::Mount> &mounts = m_files.Mounts();
+	for (std::size_t mount = 0; mount < mounts.size(); ++mount)
+	{
+		if (!mounts[mount].name.starts_with(Host::kModMountPrefix))
+			continue;
+		std::vector<std::string> paths = m_files.EnumerateInMount(mount, kPanelDirectory);
+		std::erase_if(paths, [](const std::string &path) { return !path.ends_with(".yaml"); });
+		if (paths.size() > kMaxDefinedPanels)
+			paths.resize(kMaxDefinedPanels);
+		for (const std::string &path : paths)
+		{
+			const auto same = std::ranges::find_if(
+			    before, [&](const Defined &each)
+			    { return each.mount == mounts[mount].name && each.path == path; });
+			if (same == before.end() || m_files.FindInMount(mount, path) != same->info)
+			{
+				m_defined.push_back(ReadPanel(mount, path));
+				if (!m_defined.back().refused.empty())
+					TellRefused(m_defined.back());
+				continue;
+			}
+
+			// Its document mended, it is tried again: refused, or closed by the UI for what it made.
+			const std::string &document = same->definition.document;
+			if (!m_ui.IsOpen(same->handle) && same->document &&
+			    m_files.FindInMount(mount, document).value_or(Vfs::FileInfo{}) != same->document)
+			{
+				same->handle = {};
+				same->refused.clear();
+			}
+			m_defined.push_back(std::move(*same));
+			before.erase(same);
+		}
+	}
+	for (const Defined &gone : before)
+		m_ui.Close(gone.handle);
+	OpenDefined();
+}
+
+
+void ModScreens::TellRefused(const Defined &panel)
+{
+	Core::Log(
+	    Core::Severity::Warning, kModScreens, "The mod '{}' has no panel by '{}': {}",
+	    ModName(panel.mount), panel.path, panel.refused);
+}
+
+
+void ModScreens::OpenDefined()
+{
+	for (Defined &panel : m_defined)
+	{
+		const std::string &place = panel.definition.place;
+		const auto given = m_places.find(place);
+		const bool waits = !place.empty() && (given == m_places.end() || given->second.IsNull());
+		if (!panel.handle.IsNull() || !panel.refused.empty() || waits)
+			continue;
+		try
+		{
+			OpenPanel(panel);
+		}
+		catch (const std::exception &error)
+		{
+			panel.refused = error.what();
+			TellRefused(panel);
+		}
+	}
+}
+
+
+void ModScreens::OpenPanel(Defined &panel)
+{
+	const auto &[document, place] = panel.definition;
+	const Mod &mod = ModOf(panel.mount);
+	if (Vfs::FileSystem::IsValidPath(document))
+		panel.document = m_files.FindInMount(mod.mount, document).value_or(Vfs::FileInfo{});
+	CheckOwn(mod, document);
+	if (place.empty())
+	{
+		panel.handle = m_ui.OpenPanel(mod.handle, document);
+		m_panels.Add(panel.handle, mod.name);
+		return;
+	}
+	if (const std::optional<std::string_view> holder = HolderOf(place, panel.mount))
+		throw std::invalid_argument{std::format("'{}' has the place '{}'", *holder, place)};
+	constexpr bool kTakesKeyboard = true;
+	panel.handle =
+	    m_ui.OpenDocument(mod.handle, document, !kTakesKeyboard, m_places.find(place)->second);
 }
 
 
@@ -183,10 +337,8 @@ bool ModScreens::Open(
 		const auto given = m_places.find(place);
 		if (given == m_places.end() || given->second.IsNull())
 			return without(std::format("the game gives no place '{}'", place));
-		for (const auto &[script, other] : m_owners)
-			for (const Shown &shown : other.shown)
-				if (shown.place == place && other.mount != owner.mount && m_ui.IsOpen(shown.handle))
-					return without(std::format("'{}' has the place '{}'", ModName(other.mount), place));
+		if (const std::optional<std::string_view> holder = HolderOf(place, owner.mount))
+			return without(std::format("'{}' has the place '{}'", *holder, place));
 		screen = given->second;
 	}
 	by.shown.push_back(
@@ -385,6 +537,14 @@ std::vector<std::string> ModScreens::Describe() const
 		for (const Shown &shown : owner.shown)
 			if (!shown.place.empty())
 				add(script, owner, shown);
+	for (const Defined &panel : m_defined)
+		lines.push_back(
+		    std::format(
+		        "{}: {} of the mod {}, {}", panel.path, panel.definition.document, ModName(panel.mount),
+		        !panel.refused.empty()           ? "refused: " + panel.refused
+		        : !m_ui.IsOpen(panel.handle)     ? std::string{"not open"}
+		        : panel.definition.place.empty() ? std::string{"a panel of the HUD"}
+		                                         : std::format("in '{}'", panel.definition.place)));
 	return lines;
 }
 } // namespace Jettison::App

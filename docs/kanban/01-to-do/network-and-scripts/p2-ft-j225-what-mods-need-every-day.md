@@ -32,7 +32,7 @@ Each a capability of its own, granted as the others are, and each useful without
 
 ## Why
 
-With [screens](../../02-in-progress/ui-and-localisation/p0-ft-j224-screens-of-a-mods-own.md) they are what the common mods of other games are made of (the user's, 2027-01-01).
+With [screens](../../03-done/ui-and-localisation/p0-ft-j224-screens-of-a-mods-own.md) they are what the common mods of other games are made of (the user's, 2027-01-01).
 
 **Done when** the test content has a meter: it adds up an event's amounts, shows each one's share and rate a second as bars that move, is put away by a key of its own, and has its colour after a restart.
 

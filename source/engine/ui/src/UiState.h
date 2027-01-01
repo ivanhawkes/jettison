@@ -16,6 +16,7 @@
 #include <jettison/render/Overlay.h>
 #include <jettison/ui/DataModel.h>
 #include <jettison/ui/PanelPlace.h>
+#include <jettison/ui/Published.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/ui/ValueModel.h>
 
@@ -55,12 +56,23 @@ class ReflectedDefinition;
 class Definitions
 {
   public:
+	// Of values no document may write, where that is asked.
+	explicit Definitions(bool readOnly = false) : m_readOnly{readOnly}
+	{
+	}
+
+	bool ReadOnly() const
+	{
+		return m_readOnly;
+	}
+
 	// Throws std::logic_error naming the path for a type that cannot be shown, or that has a field
 	// that cannot be.
 	Rml::VariableDefinition *For(const entt::meta_type &type, const std::string &path);
 
   private:
 	std::map<entt::id_type, std::unique_ptr<Rml::VariableDefinition>> m_definitions;
+	bool m_readOnly;
 };
 
 struct Surface;
@@ -80,6 +92,34 @@ class DataModelState
 	Surface &surface;
 	Definitions definitions;
 	std::set<std::string, std::less<>> bound;
+};
+
+class PublishedState
+{
+  public:
+	struct Bound
+	{
+		Published::Value value;
+		Rml::VariableDefinition *pDefinition;
+		void *pValue;
+	};
+
+	// A context whose documents read them: a mod's.
+	struct Attachment
+	{
+		Surface *pSurface;
+		Rml::DataModelConstructor constructor;
+	};
+
+	void Attach(Surface &surface, const StringTable &strings);
+
+	void Detach(const Surface &surface);
+
+	static constexpr bool kReadOnly = true;
+	Definitions definitions{kReadOnly};
+	std::vector<Bound> values;
+	std::vector<Attachment> attachments;
+	bool given{false};
 };
 
 // The transforms every document may apply to a value, {{credits | thousands}}, {{price | decimal(2)}},
@@ -173,6 +213,10 @@ struct Panel
 	// in: none to measure it again.
 	glm::vec2 own{0.0f};
 	std::optional<std::pair<FrameBox, float>> measuredIn;
+
+	// Whether its document holds it by both its edges, across and down, which then are what size it.
+	bool spansAcross{false};
+	bool spansDown{false};
 };
 
 struct DocumentSlot
@@ -221,6 +265,9 @@ class UiState
 	Surface *pPressed{nullptr};
 	Surface *pKeyboard{nullptr};
 	std::uint64_t keyboardPasses{0};
+
+	// What the game publishes for mods, or null.
+	PublishedState *pPublished{nullptr};
 
 	// UiSystem::SetPanelRoom's.
 	FrameBox roomShares{.left = 0.0f, .top = 0.0f, .width = 1.0f, .height = 1.0f};

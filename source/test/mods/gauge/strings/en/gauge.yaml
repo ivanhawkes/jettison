@@ -1,0 +1,4 @@
+# The test mod's panel (ui/gauge/speed.rml).
+version: 1
+gauge:
+  title: Speed

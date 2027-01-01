@@ -61,6 +61,7 @@ struct Snapshot;
 } // namespace Jettison::Sim
 namespace Jettison::Ui
 {
+class Published;
 class Subtitles;
 class UiSystem;
 struct DocumentTag;
@@ -382,6 +383,12 @@ class Game
 	// not fit, which leaves the world as it was. What it read it applies once the world has loaded
 	// (Loaded).
 	virtual void ReadSave(const Sim::SaveGame &save, Shell &shell);
+
+	// What any mod may show of the game on a panel of its own (docs/ui.md, "A HUD mod with no code"):
+	// bind the values it is content for every player to have on the screen, each with a line for a
+	// mod's author. Before OpenUi, and for --describe, which has no UI; the values are presentation's,
+	// and last as long as the shell. None, the default.
+	virtual void Publish(Ui::Published &values);
 
 	// Once the game UI is made: the game's data models and documents.
 	virtual void OpenUi(Ui::UiSystem &ui, Shell &shell);

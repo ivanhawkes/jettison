@@ -10,9 +10,11 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/app/PanelDefinition.h>
 #include <jettison/script/Screens.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/ui/ValueModel.h>
+#include <jettison/vfs/FileSystem.h>
 
 #include <entt/entt.hpp>
 
@@ -23,10 +25,6 @@ class ScriptHost;
 namespace Jettison::Sim
 {
 struct SimEvent;
-}
-namespace Jettison::Vfs
-{
-class FileSystem;
 }
 
 namespace Jettison::App
@@ -39,6 +37,9 @@ inline constexpr std::string_view kPanelPlace = "panel";
 // How long a mod may open no window by itself once the player has put one of its away: long enough that
 // one opened again at every event does not keep the player from the game.
 inline constexpr double kReopenSeconds = 2.0;
+
+// The most panels a mod may define; more than a screen has room for.
+inline constexpr std::size_t kMaxDefinedPanels = 16;
 
 // The most presses and typed values that wait for the scripts in one frame; more than a hand makes.
 inline constexpr std::size_t kMaxWaitingEvents = 256;
@@ -64,6 +65,12 @@ class ModScreens final : public Script::Screens
 	// A screen the game made, which mods may open a document on by that name, one mod at a time, or
 	// null to have it back. Throws std::invalid_argument for kPanelPlace.
 	void GivePlace(std::string_view name, Scene::ScreenHandle screen);
+
+	// The panels the mods define with no code (PanelDefinition), read and opened: once as the UI is
+	// ready, and again whenever a file may have changed, since one changed, added or taken away is
+	// followed. One that cannot be opened is logged, naming its mod and its file, and tried again once
+	// its file or its document changes.
+	void ReadPanels();
 
 	// The event to every script with a handler for it. A window one opens as it hears an event the
 	// player asked for has the keyboard at once; any other waits for the player to go to it.
@@ -137,6 +144,20 @@ class ModScreens final : public Script::Screens
 		std::set<std::string> told;
 	};
 
+	// A panel with no code.
+	struct Defined
+	{
+		std::string mount;
+		std::string path;
+		Vfs::FileInfo info;
+		PanelDefinition definition;
+		Ui::DocumentHandle handle;
+
+		// Why it is not open, and its document as it then was: tried again once that changes.
+		std::string refused;
+		std::optional<Vfs::FileInfo> document;
+	};
+
 	struct Waiting
 	{
 		std::string script;
@@ -151,6 +172,18 @@ class ModScreens final : public Script::Screens
 
 	// Refuses a document that is not one of the mod's own, saying whose it is.
 	void CheckOwn(const Mod &mod, std::string_view document) const;
+
+	// The other mod that has a document on the place, or none.
+	std::optional<std::string_view> HolderOf(std::string_view place, std::string_view mount) const;
+
+	Defined ReadPanel(std::size_t mount, const std::string &path) const;
+
+	static void TellRefused(const Defined &panel);
+
+	// Those not open yet whose place there is.
+	void OpenDefined();
+
+	void OpenPanel(Defined &panel);
 
 	// Whether a window of the mod's that opens now has the keyboard.
 	bool TakesKeyboard(const Mod &mod) const;
@@ -168,6 +201,7 @@ class ModScreens final : public Script::Screens
 	std::map<std::string, Mod, std::less<>> m_mods;
 	std::map<std::string, Owner, std::less<>> m_owners;
 	std::map<std::string, Scene::ScreenHandle, std::less<>> m_places;
+	std::vector<Defined> m_defined;
 	std::vector<Waiting> m_waiting;
 	double m_seconds{0.0};
 

@@ -15,6 +15,7 @@
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/ClothFile.h>
 #include <jettison/animation/ControlFile.h>
+#include <jettison/app/PanelDefinition.h>
 #include <jettison/core/Assert.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Text.h>
@@ -27,6 +28,7 @@
 #include <jettison/serialise/Describe.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SimWorld.h>
+#include <jettison/ui/Published.h>
 #include <jettison/vfs/FileSystem.h>
 
 namespace Jettison::App
@@ -72,7 +74,10 @@ constexpr std::array kFileKinds{
         Animation::kClothFileVersion},
     FileKind{
         "clips on a scene's entities", "animations/<name>.clip.yaml", "Animation.ClipFile",
-        Animation::kClipFileVersion}};
+        Animation::kClipFileVersion},
+    FileKind{
+        "a mod's panel on the HUD, with no code", "ui/panels/<name>.yaml", "App.PanelDefinition",
+        kPanelVersion}};
 
 // The mounts' files of a kind, whole or patched, each once and by its whole file's path.
 std::set<std::string> PathsOf(const Vfs::FileSystem &files, std::string_view kind)
@@ -156,6 +161,45 @@ constexpr std::string_view kHowItIsAsked =
 } // namespace
 
 
+namespace
+{
+// A value's type as a document reads it, and what is in it under it. A class within itself is named and
+// not told again.
+std::string PublishedText(
+    const entt::meta_type &type, const std::string &indent, std::vector<entt::meta_type> &within)
+{
+	if (const std::optional<Reflect::Leaf> leaf = Reflect::LeafOf(type))
+		return std::string{leaf->name};
+	if (type.is_sequence_container())
+		return "list of " + PublishedText(type.template_arg(0), indent, within);
+	std::string text{type.name()};
+	if (!type.is_class() || std::ranges::find(within, type) != within.end())
+		return text;
+	within.push_back(type);
+	for (const entt::meta_data &field : Reflect::Fields(type))
+		text += std::format(
+		    "\n{}{}: {}", indent, field.name(), PublishedText(field.type(), indent + "  ", within));
+	within.pop_back();
+	return text;
+}
+} // namespace
+
+
+std::string DescribePublished(const Ui::Published &published)
+{
+	std::string text;
+	for (const Ui::Published::Value &value : published.Values())
+	{
+		std::vector<entt::meta_type> within;
+		const std::string type = PublishedText(value.type, "    ", within);
+		const std::size_t line = std::min(type.find('\n'), type.size());
+		text += std::format(
+		    "  {}: {}. {}{}\n", value.name, type.substr(0, line), value.about, type.substr(line));
+	}
+	return text;
+}
+
+
 std::string DescribeRun(const DescribedRun &run)
 {
 	std::string text = std::format(
@@ -213,6 +257,13 @@ std::string DescribeRun(const DescribedRun &run)
 		text += std::format("  {}\n", name);
 		add(name);
 	}
+
+	text += std::format(
+	    "\nWhat the game publishes for a mod's documents to show, read by data-model=\"{}\" and "
+	    "written by "
+	    "none\n\n",
+	    Ui::kPublishedModel);
+	text += DescribePublished(run.published);
 
 	text += "\nThe console's lines\n\n";
 	for (const std::string &command : run.commands)

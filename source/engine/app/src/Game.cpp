@@ -69,6 +69,11 @@ void Game::ReadSave(const Sim::SaveGame & /*save*/, Shell & /*shell*/)
 }
 
 
+void Game::Publish(Ui::Published & /*values*/)
+{
+}
+
+
 void Game::OpenUi(Ui::UiSystem & /*ui*/, Shell & /*shell*/)
 {
 }

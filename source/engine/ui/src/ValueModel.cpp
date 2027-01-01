@@ -38,27 +38,6 @@ bool IsLetter(char character)
 }
 
 
-void CheckWord(std::string_view word, std::string_view name)
-{
-	const auto refuse = [&](std::string_view why)
-	{ throw std::invalid_argument{std::format("'{}' cannot be a name: {}", name, why)}; };
-	if (word.empty() || !IsLetter(word.front()) || name.size() > kMaxNameBytes ||
-	    !std::ranges::all_of(
-	        word,
-	        [](char character)
-	        {
-		        return IsLetter(character) || character == '_' ||
-		               (character >= '0' && character <= '9');
-	        }))
-		refuse(
-		    std::format(
-		        "each part is a letter and then letters, digits and underscores, {} bytes at most",
-		        kMaxNameBytes));
-	if (std::ranges::find(kReserved, word) != kReserved.end())
-		refuse(std::format("'{}' means something else in a document", word));
-}
-
-
 // The whole text as a finite number, or 0.
 double NumberOf(std::string_view text)
 {
@@ -210,6 +189,27 @@ void Press(
 } // namespace
 
 
+void Detail::CheckWord(std::string_view word, std::string_view name)
+{
+	const auto refuse = [&](std::string_view why)
+	{ throw std::invalid_argument{std::format("'{}' cannot be a name: {}", name, why)}; };
+	if (word.empty() || !IsLetter(word.front()) || name.size() > kMaxNameBytes ||
+	    !std::ranges::all_of(
+	        word,
+	        [](char character)
+	        {
+		        return IsLetter(character) || character == '_' ||
+		               (character >= '0' && character <= '9');
+	        }))
+		refuse(
+		    std::format(
+		        "each part is a letter and then letters, digits and underscores, {} bytes at most",
+		        kMaxNameBytes));
+	if (std::ranges::find(kReserved, word) != kReserved.end())
+		refuse(std::format("'{}' means something else in a document", word));
+}
+
+
 Detail::ValueModelState::ValueModelState(std::string name, const Reach &reach)
     : name{std::move(name)}, reach{reach}, pValue{std::make_unique<ValueDefinition>(*this)},
       pRow{std::make_unique<RowDefinition>(*pValue)},
@@ -247,9 +247,9 @@ Detail::Value &Detail::ValueModelState::Make(std::string_view key, std::uint32_t
 {
 	const std::size_t dot = key.find('.');
 	const std::string_view first = key.substr(0, dot);
-	CheckWord(first, key);
+	Detail::CheckWord(first, key);
 	if (dot != std::string_view::npos)
-		CheckWord(key.substr(dot + 1), key);
+		Detail::CheckWord(key.substr(dot + 1), key);
 
 	const auto inUse = names.find(key);
 	if (inUse == names.end() && names.size() >= limits.names)
@@ -388,7 +388,7 @@ void ValueModel::SetFlag(std::string_view name, std::uint32_t row, bool flag)
 
 void ValueModel::SetRows(std::string_view list, std::uint32_t count)
 {
-	CheckWord(list, list);
+	Detail::CheckWord(list, list);
 	if (m_pState->values.contains(list))
 		throw std::invalid_argument{std::format("'{}' is a value, and not a list", list)};
 	if (count > m_pState->limits.rows)

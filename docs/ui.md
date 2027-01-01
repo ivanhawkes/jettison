@@ -605,7 +605,8 @@ ui.NameScreen("item", screen); // <img src="screen:item"/>
 A [script](scripts.md#a-screen-of-the-mods-own) opens documents of its mod's. `UiSystem` keeps them apart, whoever asks:
 
 - **A context a mod.** RmlUi shares data models, and names, within a context, so each mod has one, drawn into the frame's
-  overlay under the game's own documents. It sees no data model but its scripts'.
+  overlay under the game's own documents. It sees no data model but its scripts' and, to read alone,
+  [what the game publishes](#a-hud-mod-with-no-code).
 - **Files of its own.** RmlUi keeps stylesheets, templates and pictures by path for every context at once. A mod's paths
   are therefore known to it with the mod before them (`@copper/ui/bids.rcss`), and are read from the mod's own files over
   the engine's and the game's, never another mod's nor the player's. A template is refused, since RmlUi has one table of
@@ -656,6 +657,38 @@ gamepad and the keys do the same, and so does the console's `panels`.
   (`Shell::GiveModsPlace`), and no one drags those.
 
 While the panels are arranged the game hears no key (the opaque context `arranging`), and a mod's window the player asks for ends it.
+
+### A HUD mod with no code
+
+A game publishes values for any mod to show, and a mod shows them by a document and a small file that names it, with no script
+and nothing for the game to grant. The engine's example is a speedometer, `source/test/mods/gauge`, over the ground sample:
+
+```text
+mods/gauge/mod.yaml                   name: Speedometer, side: client
+mods/gauge/ui/panels/speed.yaml       version: 1
+                                      document: ui/gauge/speed.rml
+mods/gauge/ui/gauge/speed.rml         <body data-model="game" class="panel"> ... {{speed | decimal(0)}} km/h
+```
+
+- **For a mod's author.** `<game> --describe` lists what the game publishes, each value with its type and a line on what it is. Every document
+  of every mod, a script's too, reads them by `data-model="game"`, and none can write one. A document has one model on an element,
+  so a script's document names `game` on a part of its own beside the script's.
+- **The file** in `ui/panels/` (`App.PanelDefinition`) is apart from `defs/`, which is the world's, so that a mod for the client alone may have it.
+  Its panel is on the HUD, [the player's to arrange](#panels-on-the-hud), or in a `place` the game gives by that name, once it is given. A mod has 16 at most.
+- **Each is followed as it is saved,** where the program reloads its content: changed, added or taken away. One that cannot be read, or whose document is the game's or
+  another mod's, is logged by its mod and file and left out, and the rest go on; it is tried again once it or its document changes. The console's `mod_screens` says
+  how each stands.
+- **For a game.** `Game::Publish` binds what it is content for every player to have on the screen, by address as a
+  [data model](#data-models-the-screen-and-the-simulation)'s values are, and `Ui::Published::Changed(name)` says that one has moved:
+
+```cpp
+void MyGame::Publish(Ui::Published &values)
+{
+	values.Bind("speed", &m_shownSpeed, "How fast the vehicle driven goes, in kilometres an hour");
+}
+```
+
+Choose them early, as players build on what they are given. A value published is published with every field it has.
 
 ### Data models: the screen and the simulation
 
@@ -1232,11 +1265,11 @@ to be is in [history](history.md).
   (`JoystickMap`), `input/Midi.h` (`MidiInput`), `input/MidiFollower.h`, `input/MidiOutput.h`, `src/MidiSequencer.h` and `src/MidiSender.h` (the kernel's). Tests: `InputTests.cpp`, `JoystickTests.cpp`, `MidiTests.cpp`, `MidiFollowerTests.cpp`, `MidiOutputTests.cpp`, `MidiSenderTests.cpp`.
 - Rumble, in `app`: `app/Rumble.h` (`Shake`, `Rumble`), `src/PadMotors.h`. Tests: `RumbleTests.cpp`, `PadMotorsTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
-  `ui/DataModel.h`, `ui/PanelPlace.h` (where a panel stands), `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),
+  `ui/DataModel.h`, `ui/Published.h` (what a game publishes for mods), `ui/PanelPlace.h` (where a panel stands), `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),
   `ui/SubtitleText.h` (cutting a line, reading a film's); `src/KeyElement.cpp` (the `<key>` element),
   `src/RmlInterfaces.cpp` (RmlUi's file, system and
   render interfaces over the VFS, the log and the overlay). Tests: `UiTests.cpp`,
-  `ScreenTests.cpp`, `ModUiTests.cpp`, `PanelTests.cpp`, `InputNamesTests.cpp`, `StringTableTests.cpp`, `SubtitlesTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
+  `ScreenTests.cpp`, `ModUiTests.cpp`, `PanelTests.cpp`, `PublishedTests.cpp`, `InputNamesTests.cpp`, `StringTableTests.cpp`, `SubtitlesTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
   the disk and read again, and the debugger, among them); `UiTests.cpp` writes a font of its own
   for a game's fallback face, generated, so it carries no one's licence.
 - Module `console` (`source/engine/console`), in the CPU engine: `console/Console.h`. Tests:
@@ -1249,6 +1282,7 @@ to be is in [history](history.md).
 - Shell side: `source/engine/app/src/GlfwInput.h` (the window's input),
   `source/engine/app/src/Settings.h` (`bind`, `unbind`, the settings file),
   `source/engine/app/src/HudPanels.h` (the panels arranged and kept),
+  `source/engine/app/src/ModScreens.h` (a mod's windows, and its panels with no code),
   `source/engine/app/src/Saves.h`
   (the saves screen's data), `source/engine/app/src/SubtitlesScreen.h` (the subtitles').
 - Assets: `assets/ui` (`base.rcss`, `saves.rml`, `saves.rcss`, `arrange.rml`, `arrange.rcss`, `window-waits.rml`), `assets/strings/en`,

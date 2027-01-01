@@ -45,13 +45,37 @@ void SetFree(const Detail::DocumentSlot &slot, const FrameBox &room, float pixel
 {
 	Rml::ElementDocument &document = *slot.pDocument;
 	for (const Rml::PropertyId property :
-	     {Rml::PropertyId::Left, Rml::PropertyId::Top, Rml::PropertyId::BoxSizing,
-	      Rml::PropertyId::Width, Rml::PropertyId::Height})
+	     {Rml::PropertyId::Left, Rml::PropertyId::Right, Rml::PropertyId::Top, Rml::PropertyId::Bottom,
+	      Rml::PropertyId::BoxSizing, Rml::PropertyId::Width, Rml::PropertyId::Height})
 		document.RemoveProperty(property);
 	if (const std::optional<glm::vec2> &size = slot.panel->place.size)
 		SetSides(
 		    document, {std::min(size->x * pixelsPerDp, room.width),
 		               std::min(size->y * pixelsPerDp, room.height)});
+}
+
+
+// Stood at the box's corner. Its other edges are let go, or one its document holds by the bottom would
+// be stretched up to there; but where both edges size it, the far one goes along.
+void StandAt(Rml::ElementDocument &document, const Detail::Panel &panel, const FrameBox &box)
+{
+	// RmlUi places the margin's edge.
+	const Rml::Box &edges = document.GetBox();
+	const auto margin = [&](Rml::BoxEdge edge) { return edges.GetEdge(Rml::BoxArea::Margin, edge); };
+	const Rml::Vector2i frame = document.GetContext()->GetDimensions();
+	SetPixels(document, Rml::PropertyId::Left, box.left - margin(Rml::BoxEdge::Left));
+	SetPixels(document, Rml::PropertyId::Top, box.top - margin(Rml::BoxEdge::Top));
+	const auto far = [&](Rml::PropertyId property, bool spans, float pixels)
+	{
+		if (spans)
+			SetPixels(document, property, pixels);
+		else
+			document.SetProperty(property, Rml::Property{Rml::Style::Right::Auto});
+	};
+	far(Rml::PropertyId::Right, panel.spansAcross,
+	    static_cast<float>(frame.x) - box.left - box.width - margin(Rml::BoxEdge::Right));
+	far(Rml::PropertyId::Bottom, panel.spansDown,
+	    static_cast<float>(frame.y) - box.top - box.height - margin(Rml::BoxEdge::Bottom));
 }
 } // namespace
 
@@ -104,8 +128,14 @@ void Detail::HoldPanels(UiState &state, Surface &surface)
 		surface.pContext->Update();
 	for (DocumentSlot *pSlot : measured)
 	{
-		pSlot->panel->own = PlaceIn(BoxOf(*pSlot->pDocument), room);
-		pSlot->panel->measuredIn = within;
+		Panel &panel = *pSlot->panel;
+		panel.own = PlaceIn(BoxOf(*pSlot->pDocument), room);
+		panel.measuredIn = within;
+		const auto &style = pSlot->pDocument->GetComputedValues();
+		using Edge = Rml::Style::LengthPercentageAuto;
+		const auto isSet = [](const Edge &edge) { return edge.type != Edge::Auto; };
+		panel.spansAcross = isSet(style.left()) && isSet(style.right());
+		panel.spansDown = isSet(style.top()) && isSet(style.bottom());
 	}
 
 	// Each frame, since what a panel shows may make it larger.
@@ -124,15 +154,7 @@ void Detail::HoldPanels(UiState &state, Surface &surface)
 		if (std::abs(stands.left - box.left) <= kHeldWithin &&
 		    std::abs(stands.top - box.top) <= kHeldWithin)
 			continue;
-
-		// RmlUi places the margin's edge.
-		const Rml::Box &edges = document.GetBox();
-		SetPixels(
-		    document, Rml::PropertyId::Left,
-		    stands.left - edges.GetEdge(Rml::BoxArea::Margin, Rml::BoxEdge::Left));
-		SetPixels(
-		    document, Rml::PropertyId::Top,
-		    stands.top - edges.GetEdge(Rml::BoxArea::Margin, Rml::BoxEdge::Top));
+		StandAt(document, *pSlot->panel, stands);
 		moved = true;
 	}
 	if (moved)

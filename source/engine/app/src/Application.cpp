@@ -1137,6 +1137,7 @@ Application::Application(
 	RegisterSavesScreenTypes();
 	RegisterSubtitlesScreenTypes();
 	RegisterArrangeScreenTypes();
+	RegisterPanelTypes();
 	m_pGame->Register(*this);
 	m_pGame->AddCommands(m_console, *this);
 	RegisterFrameSystems();
@@ -1789,10 +1790,12 @@ void Application::DescribeContent()
 		if (line.kind == Console::ConsoleLine::Kind::Output)
 			commands.push_back(std::move(line.text));
 
+	m_pGame->Publish(m_published);
+
 	// The run's output, which the log on stderr is kept out of.
 	std::cout << DescribeRun(
 	    {m_windowTitle, m_pGame->DefaultScene(), m_pSession->Definitions(), presentation,
-	     m_pSession->World(), std::move(commands)});
+	     m_pSession->World(), m_published, std::move(commands)});
 }
 
 
@@ -2166,6 +2169,8 @@ void Application::InitUi()
 	// The headless run shows the screens from its first frame, so the overlay's path is drawn in every
 	// stage the render test walks, and the save stage lists its save on one of them.
 	ShowSaves(m_arguments.smokeTest);
+	m_pGame->Publish(m_published);
+	m_pUi->Publish(m_published);
 	m_pPanels = std::make_unique<HudPanels>(
 	    *m_pUi, m_settings->Values(),
 	    [this]
@@ -2182,6 +2187,7 @@ void Application::InitUi()
 	    });
 	m_pModScreens = std::make_unique<ModScreens>(*m_pUi, m_assets, Scripts(), *m_pPanels);
 	m_pGame->OpenUi(*m_pUi, *this);
+	m_pModScreens->ReadPanels();
 }
 
 
@@ -2613,7 +2619,10 @@ void Application::UpdateGameUi(const entt::registry &registry, double deltaTime)
 	// A document or stylesheet changed on the disk is read again where the scripts are, before the game
 	// fills its screens, so it draws this frame.
 	if (ReloadDue(m_lastUiPoll))
+	{
 		m_pUi->ReloadChanged();
+		m_pModScreens->ReadPanels();
+	}
 	m_pUi->ShowDebugger(m_showUI && m_devTools.showUiDebugger);
 
 	ShowSubtitles(registry, deltaTime);

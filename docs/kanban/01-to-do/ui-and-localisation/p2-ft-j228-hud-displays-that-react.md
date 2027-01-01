@@ -11,7 +11,7 @@ params:
         - p0-ft-j224-screens-of-a-mods-own
 ---
 
-A [HUD mod with no code](../../02-in-progress/ui-and-localisation/p0-ft-j224-screens-of-a-mods-own.md) shows a value. With rules it shows when it matters: a bar that lights up as it runs low, an icon that wakes as its ability is ready.
+A [HUD mod with no code](../../03-done/ui-and-localisation/p0-ft-j224-screens-of-a-mods-own.md) shows a value. With rules it shows when it matters: a bar that lights up as it runs low, an icon that wakes as its ability is ready.
 
 <!--more-->
 

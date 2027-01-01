@@ -38,6 +38,7 @@ jettison_add_module(app
 		include/jettison/app/HeadSettings.h
 		include/jettison/app/Mounts.h
 		include/jettison/app/Obstruction.h
+		include/jettison/app/PanelDefinition.h
 		include/jettison/app/PoseParts.h
 		include/jettison/app/RenderApplication.h
 		include/jettison/app/Rumble.h
@@ -98,6 +99,7 @@ jettison_add_module(app
 		tests/ModScreensTests.cpp
 		tests/MountsTests.cpp
 		tests/PadMotorsTests.cpp
+		tests/PanelModTests.cpp
 		tests/ReasonsTests.cpp
 		tests/RecorderTests.cpp
 		tests/RumbleTests.cpp

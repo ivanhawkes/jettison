@@ -167,7 +167,8 @@ world and no other grant. What keeps one mod's screens from another's and from t
   place, as a [panel of the HUD](ui.md#panels-on-the-hud) for the place `panel`, or in a place the game gives by that name (`App::Shell::GiveModsPlace`). It says no, and logs why once, where a
   script should go on without: there is no screen (a server), too many are open, the place is not given or is another
   mod's, or the player has just closed one of the mod's. A document that is not the mod's traps, naming whose it is.
-- **What it shows.** A document reads a [data model](ui.md#data-models-the-screen-and-the-simulation) of the script's name.
+- **What it shows.** What the game publishes needs no script at all: [a HUD mod with no code](ui.md#a-hud-mod-with-no-code). Else a
+  document reads a [data model](ui.md#data-models-the-screen-and-the-simulation) of the script's name.
   `ui_text("title", 0, ...)` sets `{{title}}`; `ui_rows("bids", 2)` and then `ui_text("bids.who", 1, ...)` set the second
   row's `{{row.who}}` under `data-for="row : bids"`. A name not set reads as nothing. Call a row by no name that is set as a value,
   which RmlUi reads in its place.

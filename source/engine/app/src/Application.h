@@ -48,6 +48,7 @@
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Stepper.h>
 #include <jettison/time/Clock.h>
+#include <jettison/ui/Published.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/video/Films.h>
@@ -910,6 +911,9 @@ class Application final : private Shell
 
 	// The ray check's, likewise.
 	Render::RayCheckTotals m_rayChecks;
+
+	// What the game publishes for mods, which the UI's documents read.
+	Ui::Published m_published;
 
 	// The game UI: RmlUi, drawing into the overlay the renderer draws over the scene. Made after the
 	// window, so its size is the frame's, and released before the renderer.

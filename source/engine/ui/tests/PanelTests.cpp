@@ -162,6 +162,41 @@ TEST_CASE("Panels: the game's room holds every panel, and one that grows is kept
 }
 
 
+TEST_CASE("Panels: one its document holds by its far edges, or by both, is as large wherever it stands")
+{
+	const glm::vec2 middle{0.5f, 0.5f};
+	{
+		Fixture fixture{"body { top: auto; bottom: 10dp; height: auto; } button { height: auto; "
+		                "min-height: 30dp; }"};
+		const Ui::DocumentHandle panel = fixture.Open();
+		const Ui::FrameBox own = fixture.Box(panel);
+		CHECK(own.top + own.height == 470.0f);
+		fixture.ui->PlacePanel(panel, {.at = middle, .size = {}, .hidden = false});
+		fixture.Update();
+		CHECK(
+		    fixture.Box(panel) == Ui::FrameBox{270.0f, (480.0f - own.height) / 2, 100.0f, own.height});
+
+		// It still grows with what it shows.
+		fixture.ui->Values(fixture.mod, "gauge").SetRows("rows", 3);
+		fixture.Update();
+		fixture.Update();
+		CHECK(fixture.Box(panel).height > own.height);
+		fixture.ui->PlacePanel(panel, {});
+		fixture.ui->Values(fixture.mod, "gauge").SetRows("rows", 0);
+		fixture.Update();
+		fixture.Update();
+		CHECK(fixture.Box(panel) == own);
+	}
+	Fixture fixture{
+	    "body { left: 40dp; right: 40dp; top: 10dp; bottom: 400dp; width: auto; height: auto; }"};
+	const Ui::DocumentHandle bar = fixture.Open();
+	CHECK(fixture.Box(bar) == Ui::FrameBox{45.0f, 10.0f, 555.0f, 70.0f});
+	fixture.ui->PlacePanel(bar, {.at = glm::vec2{1.0f, 1.0f}, .size = {}, .hidden = false});
+	fixture.Update();
+	CHECK(fixture.Box(bar) == Ui::FrameBox{85.0f, 410.0f, 555.0f, 70.0f});
+}
+
+
 TEST_CASE("Panels: a mod's panel has no input, is no window, and is read again where it stands")
 {
 	Fixture fixture;

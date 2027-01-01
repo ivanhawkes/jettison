@@ -1,0 +1,186 @@
+#include <jettison/ui/Published.h>
+#include <jettison/ui/UiSystem.h>
+#include <jettison/ui/ValueModel.h>
+
+#include <jettison/reflect/Reflect.h>
+#include <jettison/test/Checks.h>
+#include <jettison/test/Scratch.h>
+#include <jettison/vfs/FileSystem.h>
+
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+using namespace Jettison;
+
+namespace
+{
+struct PublishedRow
+{
+	std::string name;
+	double worth{0.0};
+};
+
+constexpr const char *kDocument =
+    "<rml><head><style>body, p, div { display: block; font-family: Droid Sans; font-size: 16px; } "
+    "input { width: 100px; height: 20px; } body { width: 300px; height: 200px; }</style></head>"
+    "<body data-model=\"game\"><p id=\"speed\">{{speed | decimal(1)}}</p>"
+    "<div id=\"rows\"><p data-for=\"row : rows\">{{row.name}} {{row.worth}}</p></div>"
+    "<input id=\"field\" type=\"text\" autofocus data-value=\"speed\"/>"
+    "<div id=\"write\" data-event-click=\"speed = 99\">x</div></body></rml>";
+
+
+struct Fixture
+{
+	Test::Scratch scratch{"published-tests"};
+	Vfs::FileSystem files;
+	double speed{3.0};
+	std::vector<PublishedRow> rows{{"ore", 12.0}};
+	Ui::Published published;
+	std::optional<Ui::UiSystem> ui;
+	double seconds{0.0};
+
+
+	Fixture()
+	{
+		static const bool registered = []
+		{
+			Reflect::RegisterType<PublishedRow>("Test.PublishedRow")
+			    .Field<&PublishedRow::name>("name")
+			    .Field<&PublishedRow::worth>("worth");
+			return true;
+		}();
+		(void)registered;
+		files.AddMount({"assets", JETTISON_ASSET_SOURCE_DIR, false});
+		scratch.Put("mod/ui/a.rml", kDocument);
+		files.AddMount({"mod", scratch.Path("mod"), false});
+		published.Bind("speed", &speed, "How fast, in metres a second");
+		published.Bind("rows", &rows, "What is aboard");
+		ui.emplace(files, 640, 480);
+		ui->LoadFont("fonts/DroidSans.ttf");
+	}
+
+
+	void Update()
+	{
+		ui->Update(seconds += 0.02);
+	}
+};
+} // namespace
+
+
+TEST_CASE(
+    "Published: a mod's panel, window and screen each show what the game publishes, as it changes")
+{
+	Fixture fixture;
+	Ui::UiSystem &ui = *fixture.ui;
+	ui.Publish(fixture.published);
+	const Ui::ModHandle mod = ui.AddMod({"copper", 1, {0}});
+	const Scene::ScreenHandle screen = ui.CreateScreen(300, 200);
+	const Ui::DocumentHandle panel = ui.OpenPanel(mod, "ui/a.rml");
+	const Ui::DocumentHandle window = ui.OpenDocument(mod, "ui/a.rml", false);
+	const Ui::DocumentHandle placed = ui.OpenDocument(mod, "ui/a.rml", false, screen);
+	fixture.Update();
+	for (const Ui::DocumentHandle each : {panel, window, placed})
+		CHECK(ui.ElementText(each, "speed") == "3.0");
+	CHECK(ui.ElementText(panel, "rows").find("ore 12") != std::string::npos);
+
+	fixture.speed = 7.5;
+	fixture.rows.push_back({"tin", 2.0});
+	fixture.published.Changed("speed");
+	fixture.published.Changed("rows");
+	fixture.Update();
+	for (const Ui::DocumentHandle each : {panel, window, placed})
+		CHECK(ui.ElementText(each, "speed") == "7.5");
+	CHECK(ui.ElementText(panel, "rows").find("tin 2") != std::string::npos);
+
+	// The screen back, and given again, with the values on it again.
+	ui.Close(placed);
+	const Ui::DocumentHandle again = ui.OpenDocument(mod, "ui/a.rml", false, screen);
+	fixture.Update();
+	CHECK(ui.ElementText(again, "speed") == "7.5");
+	ui.DestroyScreen(screen);
+	fixture.speed = 1.0;
+	fixture.published.Changed("speed");
+	fixture.Update();
+	CHECK(ui.ElementText(panel, "speed") == "1.0");
+
+	// Gone with the UI, and told of a change all the same.
+	fixture.ui.reset();
+	fixture.published.Changed("speed");
+}
+
+
+TEST_CASE("Published: a script's document reads it on a part of its own, beside the script's values")
+{
+	Fixture fixture;
+	fixture.scratch.Put(
+	    "mod/ui/both.rml", "<rml><head/><body data-model=\"mine\"><p id=\"mine\">{{word}}</p>"
+	                       "<div data-model=\"game\"><p id=\"game\">{{speed}}</p></div></body></rml>");
+	Ui::UiSystem &ui = *fixture.ui;
+	ui.Publish(fixture.published);
+	const Ui::ModHandle mod = ui.AddMod({"copper", 1, {0}});
+	Ui::ValueModel &mine = ui.Values(mod, "mine");
+	mine.SetLimits({.names = 8, .rows = 8, .textBytes = 64});
+	mine.SetText("word", 0, "here");
+	const Ui::DocumentHandle window = ui.OpenDocument(mod, "ui/both.rml", false);
+	fixture.Update();
+	CHECK(ui.ElementText(window, "mine") == "here");
+	CHECK(ui.ElementText(window, "game") == "3");
+}
+
+
+TEST_CASE("Published: no document writes it, by a control or by an event")
+{
+	Fixture fixture;
+	Ui::UiSystem &ui = *fixture.ui;
+	ui.Publish(fixture.published);
+	const Ui::ModHandle mod = ui.AddMod({"copper", 1, {0}});
+	const Ui::DocumentHandle window = ui.OpenDocument(mod, "ui/a.rml", true);
+	fixture.Update();
+	REQUIRE(ui.WantsKeyboard());
+	ui.Text(U'5');
+	fixture.Update();
+	CHECK(fixture.speed == 3.0);
+	REQUIRE(ui.Click(window, "write"));
+	fixture.Update();
+	CHECK(fixture.speed == 3.0);
+	CHECK(ui.ElementText(window, "speed") == "3.0");
+}
+
+
+TEST_CASE("Published: what cannot be published is refused, and a script cannot take the name")
+{
+	Fixture fixture;
+	Ui::Published &published = fixture.published;
+	const double value = 0.0;
+	struct Unknown
+	{
+	};
+	const Unknown unknown;
+	const auto refusal = [&](const char *name, const char *about)
+	{ return Test::Refusal([&] { published.Bind(name, &value, about); }); };
+	CHECK(refusal("speed", "Again") == "Published: 'speed' is bound already");
+	CHECK(refusal("heat", "") == "Published: nothing is said about 'heat'");
+	CHECK(refusal("no-dash", "A dash").starts_with("Published: 'no-dash' cannot be a name"));
+	CHECK(refusal("size", "A word of RmlUi's").starts_with("Published: 'size' cannot be a name"));
+	CHECK(
+	    Test::Refusal([&] { published.Bind("odd", &unknown, "No type"); }).find("'odd' is of a type") !=
+	    std::string::npos);
+	REQUIRE(published.Values().size() == 2);
+	CHECK(published.Values()[0].name == "speed");
+	CHECK(published.Values()[1].about == "What is aboard");
+
+	Ui::UiSystem &ui = *fixture.ui;
+	ui.Publish(published);
+	CHECK(refusal("late", "Too late") == "Published: 'late' is bound once a UI has the rest");
+	const Ui::ModHandle mod = ui.AddMod({"copper", 1, {0}});
+	CHECK(
+	    Test::Refusal([&] { ui.Values(mod, "game"); }) ==
+	    "'game' is the name of what the game publishes");
+	Ui::Published second;
+	CHECK_FALSE(Test::Refusal([&] { ui.Publish(second); }).empty());
+}

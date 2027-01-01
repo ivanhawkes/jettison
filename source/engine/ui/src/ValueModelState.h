@@ -22,6 +22,9 @@ namespace Jettison::Ui::Detail
 {
 struct Surface;
 
+// Refuses a word that no document could say for a part of the name, saying why (ValueModel).
+void CheckWord(std::string_view word, std::string_view name);
+
 // A value as a script set it or a player typed it: nothing, a text, a number or a flag.
 struct Value
 {

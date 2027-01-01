@@ -33,7 +33,8 @@ struct Snapshot;
 namespace Jettison::Ui
 {
 class DataModel;
-}
+class Published;
+} // namespace Jettison::Ui
 
 namespace Jettison::Sample
 {
@@ -155,12 +156,15 @@ class GroundGame final : public App::Game
 
 	void ReadSave(const Sim::SaveGame &save, App::Shell &shell) override;
 
+	// What a mod may show: how fast the vehicle driven goes, and its top speed.
+	void Publish(Ui::Published &values) override;
+
 	// The settings screen's data model, "settings" (ui/settings.rml, shown by the console's document):
 	// the player's palette and display settings, which a button sets as a game's own settings screen
 	// does (App::Shell::SetPalette, SetDisplaySetting).
 	void OpenUi(Ui::UiSystem &ui, App::Shell &shell) override;
 
-	// The display settings worded again where the language has changed.
+	// The speeds published, and the display settings worded again where the language has changed.
 	void UpdateUi(App::Shell &shell) override;
 
 	// The keys and the pad, as the driven vehicle's controls when they change, their steer eased by the
@@ -330,6 +334,11 @@ class GroundGame final : public App::Game
 	// The display settings, as the screen shows them, in the language they were worded in.
 	std::vector<SettingRow> m_display;
 	std::string m_displayLanguage;
+
+	// What mods may show, in kilometres an hour.
+	double m_shownSpeed{0.0};
+	double m_shownTopSpeed{0.0};
+	Ui::Published *m_pPublished{nullptr};
 	const Ui::UiSystem *m_pUi{nullptr};
 	Ui::DataModel *m_pSettings{nullptr};
 

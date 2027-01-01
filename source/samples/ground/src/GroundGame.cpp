@@ -46,6 +46,7 @@
 #include <jettison/sim/Snapshot.h>
 #include <jettison/spatial/FrameIndices.h>
 #include <jettison/ui/DataModel.h>
+#include <jettison/ui/Published.h>
 #include <jettison/ui/StringTable.h>
 #include <jettison/ui/UiSystem.h>
 
@@ -710,6 +711,14 @@ void GroundGame::ReadSave(const Sim::SaveGame &save, App::Shell & /*shell*/)
 }
 
 
+void GroundGame::Publish(Ui::Published &values)
+{
+	m_pPublished = &values;
+	values.Bind("speed", &m_shownSpeed, "How fast the vehicle driven goes, in kilometres an hour");
+	values.Bind("top_speed", &m_shownTopSpeed, "The fastest it goes, in kilometres an hour");
+}
+
+
 void GroundGame::OpenUi(Ui::UiSystem &ui, App::Shell &shell)
 {
 	m_palette = shell.Palette();
@@ -750,6 +759,24 @@ void GroundGame::UpdateUi(App::Shell &shell)
 {
 	if (m_pUi->Strings().Language() != m_displayLanguage)
 		ShowDisplay(shell);
+	if (m_pPublished == nullptr)
+		return;
+	constexpr double kKilometresAnHour = 3.6;
+	const DrawnVehicle *pDriven = Driven();
+	const auto *pProxy =
+	    pDriven != nullptr ? shell.Scene().Registry().try_get<Scene::SimProxyComponent>(pDriven->proxy)
+	                       : nullptr;
+	const auto show = [this](std::string_view name, double &shown, double now)
+	{
+		if (std::exchange(shown, now) != now)
+			m_pPublished->Changed(name);
+	};
+	show(
+	    "speed", m_shownSpeed,
+	    pProxy != nullptr && pProxy->velocity ? glm::length(*pProxy->velocity) * kKilometresAnHour
+	                                          : 0.0);
+	show(
+	    "top_speed", m_shownTopSpeed, pDriven != nullptr ? pDriven->topSpeed * kKilometresAnHour : 0.0);
 }
 
 

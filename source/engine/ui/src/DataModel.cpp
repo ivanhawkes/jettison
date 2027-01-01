@@ -151,6 +151,8 @@ class ReflectedDefinition final : public Rml::VariableDefinition
 
 	bool Set(void *pValue, const Rml::Variant &variant) override
 	{
+		if (m_definitions.ReadOnly())
+			return false;
 		switch (m_kind)
 		{
 			case Kind::Bool: *static_cast<bool *>(pValue) = variant.Get<bool>(); return true;

@@ -13,6 +13,11 @@ class DefinitionRegistry;
 class SimWorld;
 } // namespace Jettison::Sim
 
+namespace Jettison::Ui
+{
+class Published;
+}
+
 namespace Jettison::Vfs
 {
 class FileSystem;
@@ -33,6 +38,9 @@ struct DescribedRun
 	const Sim::DefinitionRegistry &presentation;
 	const Sim::SimWorld &simulation;
 
+	// What the game publishes for mods to show.
+	const Ui::Published &published;
+
 	// The console's commands, each with its help.
 	std::vector<std::string> commands;
 };
@@ -41,6 +49,9 @@ struct DescribedRun
 // definition with its fields, and how to draw what was written: all that an agent or an editor needs to
 // write them, from the registrations alone.
 std::string DescribeRun(const DescribedRun &run);
+
+// The values, each by its name, its type and what it is, and a class's fields under it.
+std::string DescribePublished(const Ui::Published &published);
 
 // Tells everything wrong with the files of those kinds: each scene, with the groups it places and the
 // files it names, and the text of each other. A scene's file on disk, where one is given, is in place

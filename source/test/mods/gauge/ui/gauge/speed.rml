@@ -1,0 +1,29 @@
+<rml>
+<head>
+	<title>[[gauge.title]]</title>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<style>
+		/* A panel is its document's body: here at the bottom left until the player puts it elsewhere. */
+		body {
+			left: 24dp;
+			bottom: 24dp;
+			width: 190dp;
+			height: auto;
+			padding: 10dp 14dp 12dp 14dp;
+			border-width: 1dp;
+			border-radius: 6dp;
+			overflow: hidden;
+		}
+		.reading { display: flex; align-items: baseline; justify-content: space-between; }
+		#speed { font-family: Hack; font-size: 34dp; }
+		#scale { height: 4dp; margin-top: 8dp; border-radius: 2dp; background-color: #45475a; }
+		#share { height: 4dp; border-radius: 2dp; background-color: #89b4fa; }
+	</style>
+</head>
+<!-- speed and top_speed are what the game publishes: <game> --describe lists them. -->
+<body data-model="game" class="panel">
+	<div class="reading"><span id="speed">{{speed | decimal(0)}}</span> <span class="muted">km/h</span></div>
+	<div id="scale"><div id="share" data-if="top_speed > 0"
+		data-style-width="(speed < top_speed ? 100 * speed / top_speed : 100) + '%'"></div></div>
+</body>
+</rml>

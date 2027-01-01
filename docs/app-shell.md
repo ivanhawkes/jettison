@@ -57,6 +57,7 @@ nothing by default, so a game overrides only those it needs. It reads and drives
 | `LoadDefinitions` | For [`--describe`](#a-description-of-what-is-read) and [`--check`](#a-check-of-what-is-written), and as the game itself calls it | Loads the definitions only its presentation reads |
 | `SceneLoaded`, `SceneUnloading` | After each scene loads, and before one is replaced | Builds onto the scene; releases what it built |
 | `StepsBesideFrame` | Once, as the world starts | Returns true for the world to step on a thread of its own beside the frame, the frame then costing the longer of the two rather than their sum and showing the world a frame later; refused while a script is loaded ([the stepper](simulation.md#snapshots-and-the-stepper)) |
+| `Publish` | Before `OpenUi`, and for `--describe` | Binds the values any mod may show ([a HUD mod with no code](ui.md#a-hud-mod-with-no-code)) |
 | `OpenUi` | Once the game UI exists | Adds its data models and documents ([UI](ui.md)) |
 | `PollInput`, `Back` | Each frame's input phase; on Escape | Reads its actions and sends commands; closes what it has open |
 | `UpdateUi` | Each frame's presentation phase | Refreshes its screens |
@@ -300,7 +301,7 @@ frame are all written of it. Lines due on one frame run in the order given.
 
 `ground --describe` prints, for an agent or an editor that writes a game's files, all that they need to know: how a file is
 written, how to try one, the mounts, each kind of file and definition with where it is found and the names there are,
-the models, the simulation's components, the console's lines, and every type with its fields, their types, [limits](persistence.md#reflection)
+the models, the simulation's components, what the game publishes for mods' documents, the console's lines, and every type with its fields, their types, [limits](persistence.md#reflection)
 and defaults. The game's own are among the engine's. It is made from the registrations as it is asked for
 (`app/src/Description.cpp`), so it is never out of date and there is no document of it.
 

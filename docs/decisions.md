@@ -629,6 +629,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   screen at any size and scale with no rule for when it is off, and keeps one at an edge at the edge. Turned down: pixels or
   dp from a corner, which want that corner chosen and the place clamped again at each size. A mod's panels have a context
   of their own, as a stylesheet can give any element the mouse back. [UI](ui.md#panels-on-the-hud)
+- **A mod shows the game's values with no code, from a model the game publishes** (2027-01-01, J224). One model, `game`, in every mod's
+  context, by address and refusing every write, so a game chooses once what all mods may show and `--describe` lists it. The panel's file is
+  under `ui/panels/`, as `defs/` is the world's: a client's mod may hold none of that, and it would change the digest a server compares. Turned
+  down: a grant a mod, as what is published is content for anyone; and reading the document alone for a mark of a panel, which would have
+  every document of every mod read at the start. [UI](ui.md#a-hud-mod-with-no-code)
 
 ## Networking
 

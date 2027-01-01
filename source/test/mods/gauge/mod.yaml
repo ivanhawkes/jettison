@@ -1,0 +1,7 @@
+# The engine's test mod with no code (docs/ui.md, "A HUD mod with no code"): a speedometer, of what the
+# ground sample publishes. The app suite opens it over the same two values. For the client alone, as a mod of
+# the screen's should be, so that no server asks for it.
+version: 1
+name: Speedometer
+release: 1.0.0
+side: client

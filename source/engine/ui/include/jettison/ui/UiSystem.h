@@ -46,6 +46,7 @@ using DocumentHandle = Core::Handle<struct DocumentTag>;
 // A mod that has screens of its own (UiSystem::AddMod), for as long as the UI.
 using ModHandle = Core::Handle<struct ModTag>;
 
+class Published;
 class ValueModel;
 
 // Whose files a mod's documents are read from: the mod's own mount, over the mounts beneath that any
@@ -202,8 +203,12 @@ class UiSystem
 	// std::invalid_argument for a name that cannot be part of an address, or that another mod has.
 	ModHandle AddMod(ModFiles mod);
 
+	// What every mod's documents may read as the data model kPublishedModel, which outlives the UI.
+	// Before the first AddMod; throws std::logic_error after it, or a second time.
+	void Publish(Published &values);
+
 	// The mod's values under that name, for its documents to read by data-model, made the first time
-	// and kept as long as the UI.
+	// and kept as long as the UI. Throws std::invalid_argument for kPublishedModel, the game's.
 	ValueModel &Values(ModHandle mod, std::string_view name);
 
 	// Loads a document of the mod's and shows it: over the game and under the frame's documents, or on
