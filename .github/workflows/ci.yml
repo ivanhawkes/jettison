@@ -1,7 +1,7 @@
 name: ci
 
 # main only, and by hand (gh workflow run ci --ref <branch>). Every commit has passed ci.sh locally;
-# CI shows only that a clean checkout builds and runs on Ubuntu: the headless preset built, and its
+# CI shows only that a clean checkout builds and runs on Ubuntu: the Debug preset built, and its
 # smoke test from the packed assets on lavapipe (the user's, 2026-11-25).
 on:
   push:
@@ -40,16 +40,16 @@ jobs:
         run: nix profile add github:cachix/devenv/v2.4.0
 
       # The smoke test's own build keeps its output to itself, so a compiler's errors are shown here.
-      - name: Build (clang-headless)
+      - name: Build (clang-debug)
         shell: bash -euo pipefail {0}
         run: >-
-          devenv shell -- bash -c 'cmake --preset clang-headless -DJETTISON_WERROR=ON
-          && cmake --build --preset clang-headless' 2>&1 | tee ci.log
+          devenv shell -- bash -c 'cmake --preset clang-debug -DJETTISON_WERROR=ON
+          && cmake --build --preset clang-debug' 2>&1 | tee ci.log
 
       - name: Smoke test (packed, lavapipe, virtual display)
         shell: bash -euo pipefail {0}
         run: >-
-          devenv shell -- ./scripts/smoke-test.sh --preset clang-headless --build --xvfb --llvmpipe
+          devenv shell -- ./scripts/smoke-test.sh --preset clang-debug --build --xvfb --llvmpipe
           --packed --werror 2>&1 | tee -a ci.log
 
       - name: Upload log

@@ -39,7 +39,10 @@ headless_use_lavapipe() {
 
 # Starts Xvfb with the screen given (WxHxD) on the first free display from 99, sets
 # HEADLESS_DISPLAY to it, and stops it as the script exits. Returns 1, having said why, if it
-# cannot.
+# cannot. What the script starts after it opens its windows there and nowhere else: a program with GLFW's
+# Wayland backend beside X11's takes the session's kind from XDG_SESSION_TYPE, by which X11 is named to it, and
+# tries no other. Without that it would open them on the desktop of whoever runs this, WAYLAND_DISPLAY
+# unset or not, since libwayland then looks for a compositor by its usual name.
 headless_start_xvfb() {
 	local screen="$1"
 	local xvfb
@@ -69,6 +72,8 @@ headless_start_xvfb() {
 	done
 	[ -e "$lock" ] || { echo "$0: Xvfb failed to start on :$display_number" >&2; return 1; }
 	HEADLESS_DISPLAY=":$display_number"
+	export DISPLAY="$HEADLESS_DISPLAY" XDG_SESSION_TYPE=x11
+	unset WAYLAND_DISPLAY
 }
 
 headless_stop_xvfb() {

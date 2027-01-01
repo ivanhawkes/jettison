@@ -72,6 +72,9 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
   by `dlsym`'s `RTLD_NEXT`.
 - **Tools:** the gate, captures and reference frames run in bash under Xvfb on lavapipe
   ([build and gates](../../../build-and-gates.md)).
+- **The cook's name for itself** (`source/tools/cook`): the GNU build ID of a program linked with `--strip-debug`, and its texture code's
+  hash, a file's of a program linked with `--strip-all`. A linker that writes the time into a program would
+  have everything cooked again at each link.
 
 ## Why
 

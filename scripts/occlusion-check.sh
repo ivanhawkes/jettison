@@ -16,7 +16,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=lib/headless.sh
 source scripts/lib/headless.sh
 
-preset="clang-headless"
+preset="clang-debug"
 build=1
 while [ "$#" -gt 0 ]; do
 	case "$1" in

@@ -8,7 +8,7 @@
 # source/test/frames/red-wall-blender.png. The lamp is a square that sends out its lumens over pi and its area, in nits, and
 # the picture is in the exposure's whites, as the engine's linear view is. The second compares that view with it:
 #
-#   scripts/capture.sh build/red-wall.png --scene build/clang-headless/source/test/content/scene/red-wall.yaml \
+#   scripts/capture.sh build/red-wall.png --scene build/clang-debug/source/test/content/scene/red-wall.yaml \
 #       --ray-shadows --ambient-occlusion --run 'view linear'
 #
 # by the mean light of a part of each surface, in nits. Cycles' seed and samples are fixed.

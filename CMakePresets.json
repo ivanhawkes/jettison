@@ -12,6 +12,7 @@
 				"CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
 				"JETTISON_BUILD_TESTS": "ON",
 				"JETTISON_PRESENTATION": "ON",
+				"JETTISON_GLFW_WAYLAND": "ON",
 				"JETTISON_GLFW_X11": "OFF",
 				"JETTISON_DEPENDENCY_PROBE": "ON"
 			}
@@ -22,7 +23,8 @@
 			"inherits": "clang-base",
 			"binaryDir": "${sourceDir}/build/clang-debug",
 			"cacheVariables": {
-				"CMAKE_BUILD_TYPE": "Debug"
+				"CMAKE_BUILD_TYPE": "Debug",
+				"JETTISON_GLFW_X11": "ON"
 			}
 		},
 		{
@@ -37,19 +39,19 @@
 			}
 		},
 		{
-			"name": "clang-headless",
-			"displayName": "Clang Debug + GLFW X11 (headless smoke tests)",
+			"name": "clang-x11",
+			"hidden": true,
+			"displayName": "Clang Debug, GLFW with X11 alone, for the sanitised trees",
 			"inherits": "clang-debug",
-			"binaryDir": "${sourceDir}/build/clang-headless",
 			"cacheVariables": {
-				"JETTISON_GLFW_X11": "ON",
+				"JETTISON_GLFW_WAYLAND": "OFF",
 				"JETTISON_DEPENDENCY_PROBE": "OFF"
 			}
 		},
 		{
 			"name": "clang-asan",
 			"displayName": "Clang Debug + X11 + address and undefined sanitizers",
-			"inherits": "clang-headless",
+			"inherits": "clang-x11",
 			"binaryDir": "${sourceDir}/build/clang-asan",
 			"cacheVariables": {
 				"JETTISON_SANITIZE": "address;undefined",
@@ -62,7 +64,7 @@
 		{
 			"name": "clang-tsan",
 			"displayName": "Clang -O1 + X11 + thread sanitizer",
-			"inherits": "clang-headless",
+			"inherits": "clang-x11",
 			"binaryDir": "${sourceDir}/build/clang-tsan",
 			"cacheVariables": {
 				"JETTISON_SANITIZE": "thread",
@@ -88,7 +90,7 @@
 		{
 			"name": "clang-fuzz",
 			"displayName": "Clang -O1 + X11, the fuzz targets: libFuzzer with address and undefined sanitizers",
-			"inherits": "clang-headless",
+			"inherits": "clang-x11",
 			"binaryDir": "${sourceDir}/build/clang-fuzz",
 			"cacheVariables": {
 				"JETTISON_FUZZ": "ON",
@@ -111,10 +113,6 @@
 		{
 			"name": "clang-release",
 			"configurePreset": "clang-release"
-		},
-		{
-			"name": "clang-headless",
-			"configurePreset": "clang-headless"
 		},
 		{
 			"name": "clang-asan",

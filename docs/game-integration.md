@@ -105,6 +105,15 @@ with its matching development environment. The delivery is a card in the
 [kanban](kanban/README.md#stages), in `02-in-progress` while it is open and in `03-done` once
 done.
 
+**The gate's scripts** a game takes at its pin are `scripts/lib/gate.sh`, `lib/headless.sh`, `affected.py`, `heavy.sh`, `kanban.py` and
+`tidy.py`. Of J235 (2027-01-01) a game need change nothing, and should know:
+
+- The preset `clang-headless` is gone, and `JETTISON_GLFW_X11=ON` adds X11 to Wayland where it took its place; a tree that wants X11
+  alone sets `JETTISON_GLFW_WAYLAND=OFF` ([one Debug tree](build-and-gates.md#one-debug-tree)).
+- `headless_start_xvfb` exports `DISPLAY` and `XDG_SESSION_TYPE` itself, and unsets `WAYLAND_DISPLAY`.
+- The first build at the new pin cooks a game's content once more, and after that a change of engine code cooks no loose image
+  again ([the cook and its code](dense-geometry-and-ray-tracing.md#the-cook-and-its-code)).
+
 Keep dependency and ABI ownership where it is. Do not rewrite every subsystem at once, or add
 speculative support for every genre.
 

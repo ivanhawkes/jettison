@@ -271,7 +271,7 @@ pause): what was under way is over, and does not come back.
   it is given next.
 
 The `app` suite has all above the device with a stand-in for it. The device's own cases make a gamepad (`/dev/uinput`),
-and so are asked for by name. They need no window; the one with two of a model needs a display for GLFW, Xvfb's from a headless tree:
+and so are asked for by name. They need no window; the one with two of a model needs a display for GLFW, Xvfb's ([one Debug tree](build-and-gates.md#one-debug-tree)):
 
 ```bash
 build/clang-debug/source/engine/app/jettison_app_tests -ns -tc='Pad device*' -tce='*two of one model*'

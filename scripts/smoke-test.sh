@@ -10,23 +10,22 @@
 # a driver that hangs. The sequence's stages and the frames --run names count only frames with nothing loading, so a
 # busy machine takes longer and does the same.
 #
-# The project builds GLFW Wayland-only by default, so a headless run needs the
-# 'clang-headless' preset, which turns on GLFW's X11 backend, and a Vulkan implementation
-# that does not need a physical GPU: Mesa's lavapipe (llvmpipe-backed) covers that.
+# A headless run needs GLFW's X11 backend, which the clang-debug preset builds beside Wayland's, and a
+# Vulkan implementation that does not need a physical GPU: Mesa's lavapipe (llvmpipe-backed) covers that.
 #
 # Usage: scripts/smoke-test.sh [--preset NAME] [--build-dir DIR] [--no-build]
 #                              [--llvmpipe] [--icd PATH] [--xvfb] [--no-xvfb]
 #                              [--offscreen] [--gpu NAME] [--no-every-hit]
 #
-#  --preset NAME   CMake preset to build (default: clang-headless)
+#  --preset NAME   CMake preset to build (default: clang-debug)
 #  --build-dir DIR Build tree (default: build/<preset>)
 #  --build         Configure and build the preset before running (the default)
 #  --no-build      Skip configure/build; the tree must already contain source/test/render_test
 #  --llvmpipe      Pin the software Vulkan driver (lavapipe) for deterministic, GPU-free runs
 #  --werror        Configure the build with warnings treated as errors
 #  --icd PATH      Pin an explicit ICD manifest instead of lavapipe
-#  --xvfb          Force running under a virtual X server (default: only when DISPLAY is unset)
-#  --no-xvfb       Run on the current DISPLAY / compositor session
+#  --xvfb          Run under a virtual X server (the default, so no window opens on a desktop unasked)
+#  --no-xvfb       Run in the current session, its windows on that desktop
 #  --screen GEOM   Xvfb screen geometry, WxHxD (default: 1280x720x24; keep it small for
 #                  software rendering, which is fill-rate bound)
 #  --offscreen     Draw offscreen (render_test --offscreen): no display, no Xvfb, no window on any
@@ -45,13 +44,13 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=lib/headless.sh
 source scripts/lib/headless.sh
 
-preset="clang-headless"
+preset="clang-debug"
 build_dir=""
 build=1
 icd=""
 software=0
 werror=()
-xvfb_mode="auto"
+xvfb=1
 screen="1280x720x24"
 packed=0
 offscreen=0
@@ -90,11 +89,11 @@ while [ "$#" -gt 0 ]; do
 		shift 2
 		;;
 	--xvfb)
-		xvfb_mode=force
+		xvfb=1
 		shift
 		;;
 	--no-xvfb)
-		xvfb_mode=off
+		xvfb=0
 		shift
 		;;
 	--screen)
@@ -155,9 +154,8 @@ run_limit=300
 
 if [ "$build" -eq 1 ]; then
 	cmake --preset "$preset" ${werror[@]+"${werror[@]}"} >/dev/null
-	# The render test alone, with the shaders and assets it stages: nothing else in this tree is run
-	# here, and the Debug tree builds and tests the rest. In the sanitised tree the rest was a third
-	# of the build, 18 s of 68 after a change to a header most of the engine includes.
+	# What is run here alone, with the shaders and assets it stages. In the sanitised tree the rest was a
+	# third of the build, 18 s of 68 after a change to a header most of the engine includes.
 	cmake --build --preset "$preset" --target render_test ground sound-lab >/dev/null
 	if [ "$packed" -eq 1 ]; then
 		cmake --build --preset "$preset" --target jettison_assets_pack jettison_test_content_pack >/dev/null
@@ -175,7 +173,7 @@ fi
 
 for program in "$executable" "$ground" "$lab"; do
 	if [ ! -x "$program" ]; then
-		echo "smoke-test: no executable at $program (GLFW's X11 backend needs the $preset preset)" >&2
+		echo "smoke-test: no executable at $program (build the $preset preset)" >&2
 		exit 1
 	fi
 done
@@ -368,12 +366,12 @@ if [ "$offscreen" -eq 1 ]; then
 	echo "smoke-test: offscreen${gpu:+, on the GPU named '$gpu'}"
 	run_app timeout --kill-after=10 "$run_limit" env -u DISPLAY -u WAYLAND_DISPLAY "$executable" --smoke-test --offscreen "${budget_args[@]}" \
 		${gpu_args[@]+"${gpu_args[@]}"}
-elif [ "$xvfb_mode" = off ] || { [ "$xvfb_mode" = auto ] && [ -n "${DISPLAY:-}" ]; }; then
-	echo "smoke-test: running on DISPLAY=${DISPLAY:-unset} (native session)"
+elif [ "$xvfb" -eq 0 ]; then
+	echo "smoke-test: running in the current session"
 	run_app "$executable" --smoke-test "${budget_args[@]}" ${gpu_args[@]+"${gpu_args[@]}"}
 else
 	headless_start_xvfb "$screen" || exit 1
-	run_app env DISPLAY="$HEADLESS_DISPLAY" "$executable" --smoke-test "${budget_args[@]}" \
+	run_app "$executable" --smoke-test "${budget_args[@]}" \
 		${gpu_args[@]+"${gpu_args[@]}"}
 fi
 

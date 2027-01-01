@@ -145,9 +145,9 @@ The lab must present, by `gamescope` here: a try with `--offscreen` in its place
 By another Mesa, to learn whether the scene can be drawn again; it is a crash of `render_test` until then:
 
 ```bash
-build/clang-headless/source/test/render_test --offscreen --gpu llvmpipe --no-sound --user-dir "$(mktemp -d)" \
+build/clang-debug/source/test/render_test --offscreen --gpu llvmpipe --no-sound --user-dir "$(mktemp -d)" \
 	--ray-shadows --ray-reflections --ambient-occlusion --ray-occlusion --frame-step 1/60 --after-frames 20 \
-	--screenshot build/every-hit.png --scene build/clang-headless/source/test/content/scene/every-hit.yaml
+	--screenshot build/every-hit.png --scene build/clang-debug/source/test/content/scene/every-hit.yaml
 ```
 
 What the sanitisers say of libraries that is no fault of ours is in `cmake/tsan-suppressions.txt`, and the loader's two

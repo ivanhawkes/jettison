@@ -105,6 +105,13 @@ if(JETTISON_BUILD_TESTS)
 	file(MAKE_DIRECTORY "${hall_output}")
 	add_test(NAME hall COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/check_hall.py" $<TARGET_FILE:render_test>
 		"${content_cooked}" "${hall_output}")
+	# A run on a virtual display is on X11, and no window of it on the desktop.
+	if(JETTISON_GLFW_X11)
+		set(window_output "${CMAKE_CURRENT_BINARY_DIR}/window-system")
+		file(MAKE_DIRECTORY "${window_output}")
+		add_test(NAME window_system COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/check_window_system.py"
+			$<TARGET_FILE:render_test> "${PROJECT_SOURCE_DIR}/scripts/lib/headless.sh" "${window_output}")
+	endif()
 endif()
 
 # The belt benchmark (J72): the station kit with 10,000 rocks, each a body in the simulation and a

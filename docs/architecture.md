@@ -31,7 +31,7 @@ jettison/
 ├── .claude/                    Claude Code's project settings and hooks (formats edited sources)
 ├── .mcp.json                   MCP servers for coding agents: Context7, for library documentation
 ├── CMakeLists.txt              project, options, warnings target, shader helper, Jettison::Engine
-├── CMakePresets.json           clang-debug, clang-release, clang-headless, clang-asan, clang-tsan,
+├── CMakePresets.json           clang-debug, clang-release, clang-asan, clang-tsan,
 │                               clang-cpu, clang-fuzz
 ├── cmake/                      jettison_add_module(), jettison_check_dependencies(),
 │                               neutral-words.txt, JettisonConfig.cmake.in

@@ -98,18 +98,15 @@ if(JETTISON_PRESENTATION)
 	set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 	set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 	set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-	# Window backends. The desktop build is Wayland-only. GLFW's X11 backend is off by default
-	# and enabled by the clang-headless preset (JETTISON_GLFW_X11=ON), which is the tree the
-	# headless smoke tests run under a virtual display (see scripts/smoke-test.sh).
-	option(JETTISON_GLFW_X11 "Build GLFW with X11 support for headless smoke tests" OFF)
-	# One backend per tree. The headless presets ask for X11, and building Wayland alongside it
-	# leaves libwayland loaded, where it leaks 192 bytes at exit that LeakSanitizer reports
-	# against code we do not own (measured with clang-asan on wayland 1.26.0).
-	if(JETTISON_GLFW_X11)
-		set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
-	else()
-		set(GLFW_BUILD_WAYLAND ON CACHE BOOL "" FORCE)
-	endif()
+	# Window backends. The desktop is Wayland's. clang-debug has X11 beside it, for the smoke test and the
+	# captures under a virtual display, where GLFW chooses as it starts: scripts/lib/headless.sh names X11 to
+	# it, or a desktop's Wayland session would have the window.
+	option(JETTISON_GLFW_WAYLAND "Build GLFW with its Wayland backend" ON)
+	option(JETTISON_GLFW_X11 "Build GLFW with its X11 backend, for a virtual display" OFF)
+	# The sanitised trees have X11 alone: where both were asked for a display, libwayland stayed loaded and
+	# leaked 192 bytes at exit, which LeakSanitizer reports against code we do not own (measured with
+	# clang-asan on wayland 1.26.0).
+	set(GLFW_BUILD_WAYLAND ${JETTISON_GLFW_WAYLAND} CACHE BOOL "" FORCE)
 	set(GLFW_BUILD_X11 ${JETTISON_GLFW_X11} CACHE BOOL "" FORCE)
 	# 3.5.1, not 3.5.0: upstream skipped 3.5 after publishing an incorrect tag for it.
 	FetchContent_Declare(
@@ -434,7 +431,7 @@ target_compile_definitions(openriglogic PRIVATE
 target_link_libraries(openriglogic PUBLIC openriglogic_dna)
 
 # Unit tests: every engine module's suite links doctest_with_main, and the dependency probe links
-# doctest. Fetched in every tree, probe or not, because the headless trees run the unit tests too.
+# doctest. Fetched in every tree, probe or not, because every tree runs the unit tests.
 block()
 	set(DOCTEST_WITH_TESTS OFF)
 	set(DOCTEST_NO_INSTALL ON)

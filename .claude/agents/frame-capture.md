@@ -12,13 +12,14 @@ How (from docs/build-and-gates.md, "Seeing the app", which is the authority if i
 
 - First choice, for a frame the camera alone can place: `scripts/capture.sh <out.png> --scene
   $PWD/assets/scene/orbit.yaml [--run "orbit <yaw> <pitch> <distance> [body]"]...` (`--no-build`
-  if the headless tree is current). It writes the frame from inside the frame loop, the same every
+  if the tree is current). It writes the frame from inside the frame loop, the same every
   run, with no keys and no settling wait. The distance is from the body's centre: under its radius
   is inside the planet and black. Run captures one after another, never two at once: each stops the
   Xvfb it started under the other. Everything below is for frames that need keys or the UI.
-- Binary: `build/clang-headless/source/test/render_test [--scene ...]`. Build it first with
-  `cmake --build --preset clang-headless` if it is missing or stale.
-- Display: `Xvfb :97 -screen 0 1920x1080x24`. Check `pgrep -a Xvfb` and `pgrep -a render_test`
+- Binary: `build/clang-debug/source/test/render_test [--scene ...]`. Build it first with
+  `cmake --build --preset clang-debug` if it is missing or stale.
+- Display: `Xvfb :97 -screen 0 1920x1080x24`, and start the binary with `env -u WAYLAND_DISPLAY
+  XDG_SESSION_TYPE=x11 DISPLAY=:97`: with `DISPLAY` alone its window opens on the user's desktop. Check `pgrep -a Xvfb` and `pgrep -a render_test`
   first; a killed script may carry on. Leaving `devenv shell` kills what it started, so put Xvfb,
   the app and the captures in one script and run it as a background task. Its completion
   notification is the wait: never poll for it with `until ! pgrep -f "<script>"`, which matches the

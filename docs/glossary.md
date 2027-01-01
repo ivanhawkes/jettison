@@ -329,7 +329,7 @@ It is only seen, and gives the simulation nothing. The groups of [physics](physi
 
 ### Headless
 
-Run with no desktop session: on a virtual X server (Xvfb) from the `clang-headless`
+Run with no desktop session: on a virtual X server (Xvfb) from the `clang-debug`
 [preset](#preset), or [offscreen](#offscreen). The reference frames run on [lavapipe](#lavapipe)
 under Xvfb; the gate's smoke test runs offscreen on the GPU, or on lavapipe under Xvfb with
 `--llvmpipe` or no `/dev/dri`. See [build and gates](build-and-gates.md#headless-render-test).

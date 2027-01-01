@@ -324,7 +324,7 @@ std::string VolumeKey(std::string_view name)
 
 // Minimizing is X11's and the offscreen null platform's: on Wayland a minimized surface leaves the
 // frame loop parked in DeviceContext::WaitOnWindowResized until the window is restored, and a headless
-// run cannot arrange the restore from inside the loop it is parked in. The headless presets build
+// run cannot arrange the restore from inside the loop it is parked in. The Debug presets build
 // GLFW's X11 backend, so the gated run takes the stage.
 bool CanIconifyWindow()
 {

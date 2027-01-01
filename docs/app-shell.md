@@ -687,7 +687,7 @@ for a frame of a game's world, such as its bodies with `--run "bodies on"`.
 ### Running the render test
 
 ```bash
-./scripts/smoke-test.sh               # builds clang-headless; the current display, or Xvfb if none
+./scripts/smoke-test.sh               # builds clang-debug; under Xvfb
 ./scripts/smoke-test.sh --packed      # from assets.pack and content.pack, as a shipped build
 ./scripts/smoke-test.sh --offscreen   # no display at all; on the GPU outside the sandbox
 ```

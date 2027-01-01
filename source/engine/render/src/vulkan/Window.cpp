@@ -7,12 +7,28 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
+#include <jettison/core/Log.h>
+
+#include "RenderLog.h"
 
 namespace Jettison::Render
 {
 namespace
 {
+// Where GLFW opens windows, as it chose or was told (scripts/lib/headless.sh), for the log.
+std::string_view PlatformName()
+{
+	switch (glfwGetPlatform())
+	{
+		case GLFW_PLATFORM_WAYLAND: return "on Wayland";
+		case GLFW_PLATFORM_X11: return "on X11";
+		default: return "on no display";
+	}
+}
+
+
 // Wayland tells a client neither where its window is nor lets it say.
 bool PlacesWindows()
 {
@@ -71,6 +87,7 @@ void Window::Init(bool offscreen, std::uint32_t width, std::uint32_t height, boo
 		throw std::runtime_error(
 		    std::string("Failed to initialize GLFW: ") + (description ? description : "unknown error"));
 	}
+	Core::Log(Core::Severity::Info, kRender, "The window is {}", PlatformName());
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 
 	// A fullscreen window that loses the focus stays: minimized, it would stop the frame loop, and a

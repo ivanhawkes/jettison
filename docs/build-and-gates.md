@@ -35,7 +35,7 @@ OpenRigLogic's DNA library on 2026-12-02 and RigLogic on 2026-12-03.
 |---|---|---|---|
 | EnTT | v4.0.0 | `reflect`, `ecs` and the modules above | Requires C++20 and CMake 3.28 |
 | GLM | 1.0.3 | `math` and most modules | Geometry ABI asserted by the dependency probe |
-| GLFW | 3.5.1 | `render`, `app` | Upstream skipped 3.5.0 (bad tag); one window backend a tree |
+| GLFW | 3.5.1 | `render`, `app` | Upstream skipped 3.5.0 (bad tag); Wayland's backend, and X11's beside it in `clang-debug` ([one Debug tree](#one-debug-tree)) |
 | Dear ImGui | v1.93.0 (commit) | `devtools`, `render` | GLFW and Vulkan backends from the same release; fonts through `imgui_freetype` |
 | stb | master, 2026-11-10 (commit) | `render`, `jettison_cook` | No releases; fetched in every tree |
 | yaml-cpp | 0.9.0 | `core`, `serialise` and others | |
@@ -106,7 +106,7 @@ Debug suites. A new dependency is added to it ([coding standards](coding-standar
 
 The probe links `Jettison::App`, so it is built only where `JETTISON_PRESENTATION` is on, whatever
 `JETTISON_DEPENDENCY_PROBE` says: the `clang-cpu` tree has none, and its configure says so. The
-`clang-headless`, `clang-asan`, `clang-tsan`, `clang-cpu` and `clang-fuzz` presets turn the option
+`clang-asan`, `clang-tsan`, `clang-cpu` and `clang-fuzz` presets turn the option
 off, needing no probe. Every library the engine links is built in every tree regardless.
 
 ### Integration rules the set follows
@@ -135,16 +135,31 @@ Wayland development libraries. `devenv.nix` supplies all of them.
 
 | Preset | Build type | What it is for | Options it sets |
 |---|---|---|---|
-| `clang-debug` | Debug | Development, on Wayland | the base: tests, presentation and the planned set ON, GLFW X11 OFF |
-| `clang-release` | Release | Holding Release to Debug's results; benchmarks | as `clang-debug`, with `-gline-tables-only`: file and line for a crash report, the machine code unchanged |
-| `clang-headless` | Debug | The smoke test and reference frames under Xvfb | `JETTISON_GLFW_X11=ON`, planned set OFF |
-| `clang-asan` | Debug | `clang-headless` with AddressSanitizer and UndefinedBehaviorSanitizer | `JETTISON_SANITIZE=address;undefined`: the project's own code instrumented ([sanitisers](#sanitisers)) |
-| `clang-tsan` | Debug, at `-O1` | `clang-headless` with ThreadSanitizer, run weekly (`--tsan`) and by hand | `JETTISON_SANITIZE=thread` ([sanitisers](#sanitisers)) |
-| `clang-fuzz` | Debug, at `-O1` | The fuzz targets ([fuzzing](#fuzzing)) | `clang-headless` with `JETTISON_FUZZ=ON`, tests off, and `JETTISON_SANITIZE=fuzzer-no-link;address;undefined` |
+| `clang-debug` | Debug | Development, the suites, and the smoke test and reference frames under Xvfb | the base: tests, presentation and the planned set ON; `JETTISON_GLFW_X11=ON` beside Wayland ([one Debug tree](#one-debug-tree)) |
+| `clang-release` | Release | Holding Release to Debug's results; benchmarks | as `clang-debug`, on Wayland alone, with `-gline-tables-only`: file and line for a crash report, the machine code unchanged |
+| `clang-asan` | Debug | `clang-debug` with X11 alone, AddressSanitizer and UndefinedBehaviorSanitizer | `JETTISON_SANITIZE=address;undefined`: the project's own code instrumented ([sanitisers](#sanitisers)) |
+| `clang-tsan` | Debug, at `-O1` | `clang-debug` with X11 alone and ThreadSanitizer, run weekly (`--tsan`) and by hand | `JETTISON_SANITIZE=thread` ([sanitisers](#sanitisers)) |
+| `clang-fuzz` | Debug, at `-O1` | The fuzz targets ([fuzzing](#fuzzing)) | X11 alone, `JETTISON_FUZZ=ON`, tests off, and `JETTISON_SANITIZE=fuzzer-no-link;address;undefined` |
 | `clang-cpu` | Debug | The CPU engine a game's server builds | `JETTISON_PRESENTATION=OFF`, `CMAKE_DISABLE_FIND_PACKAGE_Vulkan=ON`, planned set OFF |
 
 Each tree is `build/<preset>`, and every preset has a build preset of its name. Only `clang-debug`
 and `clang-tsan` have a test preset; for another tree, use `ctest --test-dir build/<preset>`.
+
+### One Debug tree
+
+The suites, the smoke test and the reference views all run from `clang-debug` (J235, 2027-01-01). Until then
+the last two had a tree of their own, `clang-headless`, for GLFW's X11 backend alone: the engine compiled and its content
+cooked a second time in every gate. GLFW builds both backends into one library and chooses as it starts:
+
+- **On a desktop** it takes Wayland, by `XDG_SESSION_TYPE`.
+- **Under Xvfb** `headless_start_xvfb` (`scripts/lib/headless.sh`) names X11: `XDG_SESSION_TYPE=x11` with `DISPLAY`, by which GLFW
+  tries X11 and nothing else. `DISPLAY` alone is not enough, nor is `WAYLAND_DISPLAY` unset: libwayland looks for a
+  compositor by its usual name, and the window would open on the desktop of whoever ran the script.
+- **`--offscreen`** asks for no display at all.
+
+The run logs which (`The window is on X11`). The `window_system` test runs `render_test` through that helper with a stand-in for the desktop's
+compositor, `WAYLAND_DISPLAY` set and not, and fails if it is connected to. A program started by hand on a
+virtual display is given both variables ([seeing the app](#seeing-the-app)).
 
 ### CMake options
 
@@ -157,7 +172,8 @@ and `clang-tsan` have a test preset; for another tree, use `ctest --test-dir bui
 | `JETTISON_SANITIZE` | empty | The sanitisers for the project's own code, a list (`address;undefined`), and their runtime linked into every executable; the dependencies build without them ([sanitisers](#sanitisers)). `clang-asan`, `clang-tsan` and `clang-fuzz` set it |
 | `JETTISON_WERROR` | OFF | Adds `-Werror` to the project's warnings ([warnings](#warnings)). `ci.sh --werror` sets it. |
 | `JETTISON_CCACHE` | ON | Compiles through ccache when it is on the `PATH` ([compiler cache](#compiler-cache)). A `CMAKE_CXX_COMPILER_LAUNCHER` you set wins. |
-| `JETTISON_GLFW_X11` | OFF | Builds GLFW with its X11 backend instead of Wayland, for Xvfb ([sanitisers](#sanitisers)). |
+| `JETTISON_GLFW_WAYLAND` | ON | Builds GLFW with its Wayland backend. |
+| `JETTISON_GLFW_X11` | OFF | Builds GLFW with its X11 backend, for Xvfb, beside Wayland's where that is on ([one Debug tree](#one-debug-tree)). |
 | `JETTISON_PROFILE` | OFF | Compiles the Tracy client in (`TRACY_ENABLE`) ([profiling](#profiling)). |
 | `JETTISON_INSTALL` | OFF | Adds install rules and the `Jettison` package; not yet a supported path ([consuming the engine](#consuming-the-engine)). |
 
@@ -301,7 +317,7 @@ flowchart TD
     tidy -.-> dtests["clang-debug: CTest (suites, probe, separation checks)"]
     dtests --> release["clang-release: build; fingerprint and smoke suites (--skip-release)"]
     release --> cpu["clang-cpu: configure, build; smoke suites"]
-    cpu --> smoke["Smoke test, clang-headless, packed; the reference views tried on a card beside them (--skip-smoke)"]
+    cpu --> smoke["Smoke test, clang-debug, packed; the reference views tried on a card beside them (--skip-smoke)"]
     smoke --> frames["Reference frames, lavapipe (--skip-smoke)"]
     frames --> asan["clang-asan: smoke test and sanitised suites (--asan, --weekly)"]
     asan --> tsan["clang-tsan: every suite (--tsan, --weekly)"]
@@ -364,7 +380,7 @@ A gate builds both trees with `--full`, but runs only the suites that carry a CT
 
 `--weekly` runs every suite of both trees. A suite that pins hashes, or starts a session, takes its label
 in its `CMakeLists.txt`, so the gate runs it in Release. The graphical smoke test and the reference frames are
-`clang-headless`'s, a Debug tree, and are not run in Release.
+`clang-debug`'s, and are not run in Release.
 
 ### Reading the result
 
@@ -435,7 +451,7 @@ codemodel, asked for before each configure), so no list kept by hand falls behin
 Everything runs with `--full`, with no recorded pass for these options and
 toolchain (or one `git gc` has pruned, after two weeks), and when that pass drew by other drivers. Every Debug target and
 suite, but no more, when a file changes that reaches every target without one of its own: the top `CMakeLists.txt`,
-`cmake/`, a preset, `source/external`, `devenv.lock` and the like, `.clang-format`, or the smoke and capture scripts. A
+`cmake/`, a preset, `source/external`, `devenv.lock` and the like, `.clang-format`, or the smoke and capture scripts and what they share (`scripts/lib/headless.sh`). A
 change of documents alone (`*.md`, `docs/`, the other scripts, whose tests the first stage runs, `devenv.nix`, and the
 dot-directories' settings) runs the document checks and records the pass, and one of a `CMakeLists.txt`'s comments alone
 is no change.
@@ -468,13 +484,12 @@ file API before each configure, reads `gate_base` and passes `--base` and `--hea
 | `--tsan` | Add `clang-tsan` and every suite under the thread sanitiser (weekly, or after a change to what threads share) |
 | `--weekly` | The weekly review's run: `--full --asan --tsan`, and every suite of the Release and CPU trees ([above](#release-and-cpu-trees)); `--tidy` is added beside it |
 | `--llvmpipe` | Run the smoke test on lavapipe under Xvfb, through the swapchain; implied with no `/dev/dri` |
-| `--preset NAME` | The Debug preset (default `clang-debug`) |
+| `--preset NAME` | The Debug preset (default `clang-debug`), whose tree the suites, the smoke test and the reference views run from |
 | `--log FILE` | Full output to the file; stages, summary and a failure's errors to the terminal |
 | `--force` | Run even when the inputs are those of a passed gate |
 | `--full` | Build and run everything the gate runs, not what the change since the last pass reaches ([above](#a-gate-runs-what-the-change-reaches)), and not the sanitisers or the full Release and CPU suites, which are `--weekly`'s; on inputs that passed too |
 
-Environment: `CTEST_PARALLEL_LEVEL` overrides the suites' parallelism (default `nproc`);
-`JETTISON_CI_HEADLESS_PRESET` overrides the smoke test's preset (default `clang-headless`).
+Environment: `CTEST_PARALLEL_LEVEL` overrides the suites' parallelism (default `nproc`).
 
 ### Machine-specific concurrency
 
@@ -513,6 +528,7 @@ cases of one name, and `render` those no part has. CTest also has:
 | `blender_clothes` | The [clothes add-on](characters.md#clothes) in Blender with no window; it skips where there is no Blender |
 | `blender_ground` | The [ground add-on](terrain.md#ground-made-in-blender) in Blender with no window; it skips where there is no Blender |
 | `neutral_words`, `devtools_alone` | [Separation checks](#separation-checks) |
+| `window_system` | A run on a virtual display opens no window on the desktop ([one Debug tree](#one-debug-tree)) |
 | `dependency_probe` | [The probe](#the-dependency-probe) |
 | `test_content_cooked` | The tree's test content was written by the cook the tree has built ([the cook and its code](dense-geometry-and-ray-tracing.md#the-cook-and-its-code)) |
 
@@ -643,7 +659,7 @@ warnings; the `grep` keeps the project's own.
 
 Every compile goes through ccache when it is on the `PATH`, as the devenv shell puts it, so the
 fetched dependencies, most of the build, are cached too. A new worktree starts with no build trees
-(worktrunk copies none), and a gate builds four (debug, release, cpu and headless), and `--weekly` six, with asan and tsan. Through the cache, a clean Release tree built before rebuilds in 17 s against 75 s compiling
+(worktrunk copies none), and a gate builds one (debug), `--full` three, with release and cpu, and `--weekly` five, with asan and tsan. Through the cache, a clean Release tree built before rebuilds in 17 s against 75 s compiling
 (2026-11-12).
 
 `devenv.nix` sets the cache up:
@@ -677,7 +693,7 @@ and does nothing outside the devenv shell, which may lack a new enough clang-for
 
 ### Sanitisers
 
-`clang-asan` builds ASan and UBSan into the headless tree with `-fno-sanitize-recover=all`, so the
+`clang-asan` builds ASan and UBSan into a Debug tree of its own with `-fno-sanitize-recover=all`, so the
 first finding stops the run. They instrument the project's own code alone: `JETTISON_SANITIZE`
 (`CMakeLists.txt`) puts them on `jettison_warnings`, which every target of the project links, and
 every executable links their runtime, so LeakSanitizer still sees every allocation. The imported
@@ -699,7 +715,7 @@ find the cause.
   `LD_LIBRARY_PATH`, which `devenv.nix` builds in `enterShell`. An older shell fails with
   `X11: Failed to load Xlib`, and `smoke-test.sh` says which library and variable.
 
-`clang-tsan` builds ThreadSanitizer into a headless tree of its own, at `-O1` (ThreadSanitizer cannot
+`clang-tsan` builds ThreadSanitizer into a tree of its own, at `-O1` (ThreadSanitizer cannot
 share a build with ASan). It is not in a routine gate: `--tsan` runs it, as part of `--weekly`, and by hand
 after a change to the worker pool or anything else that shares memory between threads. The runtime comes with devenv's LLVM; the first configure,
 like any new tree's, fetches the dependencies, so it needs the network once.
@@ -783,7 +799,7 @@ In a Debug tree it first checks that a missing validation layer and a missing sh
 cleanly, with no validation error.
 
 ```bash
-./scripts/smoke-test.sh --llvmpipe                       # build, then lavapipe (Xvfb if no DISPLAY)
+./scripts/smoke-test.sh --llvmpipe                       # build, then lavapipe under Xvfb
 ./scripts/smoke-test.sh --offscreen --packed             # no display at all, on the GPU, from packs
 ./scripts/smoke-test.sh --no-build --xvfb                # the existing tree, on a virtual display
 ./scripts/smoke-test.sh --icd /path/to/lvp_icd.x86_64.json   # pin a driver explicitly
@@ -791,14 +807,14 @@ cleanly, with no validation error.
 
 | Flag | Effect |
 |---|---|
-| `--preset NAME` | Preset to build and run (default `clang-headless`) |
+| `--preset NAME` | Preset to build and run (default `clang-debug`) |
 | `--build-dir DIR` | Build tree (default `build/<preset>`) |
 | `--build` / `--no-build` | Configure and build `render_test` and `ground` first (the default), or run the tree as it is |
 | `--werror` | Configure with `JETTISON_WERROR=ON` |
 | `--llvmpipe` | Pin [lavapipe](glossary.md#lavapipe), Mesa's software Vulkan driver |
 | `--icd PATH` | Pin an ICD manifest instead of finding lavapipe |
-| `--xvfb` | Run under a virtual X server (default: only when `DISPLAY` is unset) |
-| `--no-xvfb` | Run on the current display: opens windows on your desktop |
+| `--xvfb` | Run under a virtual X server (the default) |
+| `--no-xvfb` | Run in the current session: opens windows on your desktop |
 | `--screen WxHxD` | Xvfb's screen (default `1280x720x24`; software rendering is fill-rate bound) |
 | `--offscreen` | `render_test --offscreen`: no display, Xvfb or window ([offscreen](#offscreen)) |
 | `--gpu NAME` | Part of the name of the device to draw with |
@@ -865,8 +881,9 @@ from there to the archive, `~/data/devlogs/<project>/<work day>/<date>-<time>-<s
 needs an old one no longer in `build/show` copies it from the archive, and changes nothing there. Its films may be HEVC made from the
 first ones: for a comparison to the bit, the original is in `~/projects/devlog/.cache/originals`.
 
-For a frame that needs keys or the UI, run `build/clang-headless/source/test/render_test [--scene
-...]` on `Xvfb :97 -screen 0 1920x1080x24` with lavapipe's ICD in `VK_ICD_FILENAMES`
+For a frame that needs keys or the UI, run `env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 DISPLAY=:97
+build/clang-debug/source/test/render_test [--scene ...]` on `Xvfb :97 -screen 0 1920x1080x24` (both variables, or [the window
+opens on the desktop](#one-debug-tree)) with lavapipe's ICD in `VK_ICD_FILENAMES`
 (`scripts/lib/headless.sh` finds it), and the console's `screenshot <file.png>` writes the next
 frame; or grab the screen with `xwd -root -silent | magick xwd:- out.png`, from `nix shell
 nixpkgs#xorg.xwd nixpkgs#imagemagick nixpkgs#xdotool`.
@@ -890,7 +907,7 @@ capture runs `fade_in 0` before its first frame, so nothing [fades in](rendering
 unless a view's own `--run` sets a fade after it.
 
 ```bash
-./scripts/capture.sh out.png --scene $PWD/build/clang-headless/source/test/content/scene/orbit.yaml \
+./scripts/capture.sh out.png --scene $PWD/build/clang-debug/source/test/content/scene/orbit.yaml \
     --run "orbit 0.8 -0.1 2.0e7 ostra"                  # one frame, camera placed by a console line
 ./scripts/capture.sh --references                       # compare every view with its reference
 ./scripts/capture.sh --references corva                 # one view
@@ -903,7 +920,7 @@ unless a view's own `--run` sets a fade after it.
 | `--ground` | Capture the ground sample (`source/samples/ground`) in `render_test`'s place, with its own content |
 | `--references [name...]` | Capture and compare the views (all, or those named) |
 | `--update` | With `--references`: write the captures as the new references |
-| `--preset NAME` | Preset to build and run (default `clang-headless`) |
+| `--preset NAME` | Preset to build and run (default `clang-debug`) |
 | `--no-build` | Run the tree as it is |
 | `--window WxH` | The frame's size (default `960x540`) |
 | `--frames N` | Frames with nothing loading before the one captured (default 30) |
@@ -1017,7 +1034,7 @@ runs past ten seconds or takes past 2 GiB. What each loader checks is in
 [files and mods](files-and-mods.md#what-a-loader-checks); the engine's checks before a library reads
 a file (size limits, structure) are its own code and are fuzzed through the target of their format.
 
-The `clang-fuzz` preset builds them (`JETTISON_FUZZ=ON`): the headless tree, tests off, every unit
+The `clang-fuzz` preset builds them (`JETTISON_FUZZ=ON`): a Debug tree, tests off, every unit
 of the project's own code compiled with libFuzzer's coverage (`-fsanitize=fuzzer-no-link`), ASan and
 UBSan, the libraries uninstrumented as in [the sanitised tree](#sanitisers) but for miniaudio, whose Vorbis lets a page's wrong checksum pass there, at `-O1` for speed with
 assertions kept; each target links libFuzzer's `main` (`-fsanitize=fuzzer`). `jettison_fuzz` builds them all.
@@ -1070,9 +1087,9 @@ what it got.
 # Hardware: a Release tree, on the desktop session. NVIDIA's driver cannot present to Xvfb.
 build/clang-release/source/test/render_test \
     --scene build/clang-release/source/test/content/scene/orbit.yaml --benchmark 600 --no-sound
-# Lavapipe: the headless tree on Xvfb, at the smoke test's size.
-VK_DRIVER_FILES=<lvp_icd.x86_64.json> DISPLAY=:<n> build/clang-headless/source/test/render_test \
-    --scene build/clang-headless/source/test/content/scene/orbit.yaml --benchmark 60 --window 640x480 \
+# Lavapipe: the Debug tree on Xvfb, at the smoke test's size.
+VK_DRIVER_FILES=<lvp_icd.x86_64.json> XDG_SESSION_TYPE=x11 DISPLAY=:<n> build/clang-debug/source/test/render_test \
+    --scene build/clang-debug/source/test/content/scene/orbit.yaml --benchmark 60 --window 640x480 \
     --no-sound
 # A station with 265 more lights, written beside the orbit scene in a build tree.
 python3 scripts/make-light-budget-scene.py build/clang-release/source/test/content/scene/orbit.yaml
@@ -1397,7 +1414,7 @@ hand, with a 45-minute timeout. Why it was cut down from the full gate is in [hi
 2. Install Nix, enable the public `devenv` Cachix cache (no token is needed to read it), and install
    devenv 2.4.0, following the [devenv GitHub Actions
    guide](https://devenv.sh/integrations/github-actions/).
-3. In the devenv shell, build `clang-headless` with `JETTISON_WERROR=ON`.
+3. In the devenv shell, build `clang-debug` with `JETTISON_WERROR=ON`.
 4. Run `smoke-test.sh --xvfb --llvmpipe --packed --werror`.
 5. Upload `ci.log`.
 

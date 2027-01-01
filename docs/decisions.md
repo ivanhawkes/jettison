@@ -2586,7 +2586,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **C++20** (2026-11-10). `std::expected` and `std::print` are not available; [coding
   standards](coding-standards.md#errors) say what is used instead. [Build and
   gates](build-and-gates.md)
-- **Linux only, on x86-64** (2026-11-10): Wayland for the desktop, X11 for the headless tests, one
+- **Linux only, on x86-64** (2026-11-10): Wayland for the desktop, X11 for the headless tests, both in the one Debug tree since 2027-01-01 ([one Debug
+  tree](build-and-gates.md#one-debug-tree)), one
   toolchain (Clang 21 from the devenv shell). [Build and gates](build-and-gates.md)
 - **Windows comes near the end of this development phase** (2026-11-25, the user's). Until then the
   code is designed for Linux alone, with no compromise made for a Windows build; platform code stays

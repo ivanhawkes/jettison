@@ -15,7 +15,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-preset="clang-headless"
+preset="clang-debug"
 build=1
 if [ "${1:-}" = "--no-build" ]; then
 	build=0

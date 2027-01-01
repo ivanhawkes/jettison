@@ -21,7 +21,8 @@
 #                   and CPU trees, not only their fingerprint and smoke suites
 #  --llvmpipe       Force software Vulkan (lavapipe) for the smoke test, on a virtual display;
 #                   without it the plain smoke test draws offscreen on the GPU the renderer chooses
-#  --preset NAME    Debug preset (default: clang-debug)
+#  --preset NAME    Debug preset (default: clang-debug), whose tree the suites, the smoke test and the
+#                   reference views all run from
 #  --log FILE       Write the full output to FILE and print only the stages, the summary and, if a
 #                   stage fails, its errors and last lines
 #  --force          Run even when the inputs are those of a gate that passed
@@ -49,7 +50,6 @@ source scripts/lib/asan.sh
 jobs="${CTEST_PARALLEL_LEVEL:-$(nproc)}"
 
 preset="clang-debug"
-headless_preset="${JETTISON_CI_HEADLESS_PRESET:-clang-headless}"
 smoke=1
 release=1
 tidy=0
@@ -76,7 +76,7 @@ while [ "$#" -gt 0 ]; do
 	--log) log="$2"; shift 2 ;;
 	--force) force=1; shift ;;
 	--full) full=1; shift ;;
-	-h | --help) sed -n '2,32p' "$0"; exit 0 ;;
+	-h | --help) sed -n '2,33p' "$0"; exit 0 ;;
 	*) echo "ci: unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
@@ -91,7 +91,7 @@ cpu_only='^smoke$'
 
 # The options every stage depends on, in the gate's key.
 options() {
-	echo "$preset $headless_preset $smoke $release $tidy $asan $tsan $weekly ${software[*]-} ${werror[*]-}"
+	echo "$preset $smoke $release $tidy $asan $tsan $weekly ${software[*]-} ${werror[*]-}"
 }
 # Each stage is timed, and the run ends with one line per stage whether it passed or not, so a
 # reader (or an agent) can see what ran without reading the build's output. With --log that output
@@ -149,7 +149,7 @@ end_stage() {
 finish() {
 	local status=$?
 	# The views on a card stop at those being drawn, as after one that failed.
-	[ -z "$views" ] || touch "build/$headless_preset/frames-gpu/failed" || true
+	[ -z "$views" ] || touch "build/$preset/frames-gpu/failed" || true
 	# A signal ends the run with the status of the last command that finished, which is often 0.
 	[ "$complete" -eq 1 ] || [ "$status" -ne 0 ] || status=143
 	if [ "$status" -eq 0 ]; then
@@ -217,7 +217,7 @@ fi
 # repository's.
 affected() {
 	python3 scripts/affected.py --root "$PWD" --base "$base" --head "$head" \
-		--everything scripts/smoke-test.sh --everything scripts/capture.sh "$@"
+		--everything scripts/smoke-test.sh --everything scripts/capture.sh --everything scripts/lib/headless.sh "$@"
 }
 stage "scope (scripts/affected.py)"
 everything=1
@@ -391,30 +391,30 @@ elif [ "$smoke" -eq 1 ]; then
 		# One card's smoke test, and no views on a card, which stay owed.
 		[ "$whole" -eq 1 ] || { trying=(); gpus=("${gpus[0]}"); }
 		for gpu in "${gpus[@]}"; do
-			stage "smoke test: $headless_preset (offscreen, ${gpu:-GPU}, packed)"
-			./scripts/smoke-test.sh --preset "$headless_preset" "$build_smoke" --offscreen --packed \
+			stage "smoke test: $preset (offscreen, ${gpu:-GPU}, packed)"
+			./scripts/smoke-test.sh --preset "$preset" "$build_smoke" --offscreen --packed \
 				${gpu:+--gpu "$gpu"} ${every_hit[@]+"${every_hit[@]}"} ${werror[@]+--werror}
 			build_smoke=--no-build
 		done
 	else
-		stage "smoke test: $headless_preset (X11 GLFW build, virtual display, packed)"
-		./scripts/smoke-test.sh --preset "$headless_preset" --build --xvfb --packed ${software[@]+"${software[@]}"} ${werror[@]+--werror}
+		stage "smoke test: $preset (lavapipe, virtual display, packed)"
+		./scripts/smoke-test.sh --preset "$preset" --build --xvfb --packed ${software[@]+"${software[@]}"} ${werror[@]+--werror}
 	fi
 	# The frames phase 10 is judged by, against the references kept beside views.txt; always on
 	# lavapipe, which the references were taken on (scripts/capture.sh).
 	if [ ${#trying[@]} -eq 0 ]; then
-		stage "reference frames: $headless_preset (lavapipe, virtual display${views_due[*]:+, ${#views_due[@]} views})"
-		./scripts/capture.sh --preset "$headless_preset" --no-build --references ${views_due[@]+"${views_due[@]}"}
+		stage "reference frames: $preset (lavapipe, virtual display${views_due[*]:+, ${#views_due[@]} views})"
+		./scripts/capture.sh --preset "$preset" --no-build --references ${views_due[@]+"${views_due[@]}"}
 	else
 		# Beside them, the same views on the cards, one card after another: lavapipe has the cores, and a card's
 		# views take two. Both are heard out, and the summary has how each went.
-		stage "reference frames: $headless_preset (lavapipe, virtual display), and the views tried on a card"
-		mkdir -p "build/$headless_preset"
-		views_log="build/$headless_preset/views-tried.log"
+		stage "reference frames: $preset (lavapipe, virtual display), and the views tried on a card"
+		mkdir -p "build/$preset"
+		views_log="build/$preset/views-tried.log"
 		try_views() {
 			local card
 			for card in "${trying[@]}"; do
-				if ! ./scripts/capture.sh --preset "$headless_preset" --no-build --references --gpu "$card"; then
+				if ! ./scripts/capture.sh --preset "$preset" --no-build --references --gpu "$card"; then
 					echo "tried: $card FAILED in $((SECONDS - stage_start)) s"
 					return 1
 				fi
@@ -424,7 +424,7 @@ elif [ "$smoke" -eq 1 ]; then
 		try_views >"$views_log" 2>&1 &
 		views=$!
 		went="lavapipe passed"
-		./scripts/capture.sh --preset "$headless_preset" --no-build --references --beside-card || went="lavapipe FAILED"
+		./scripts/capture.sh --preset "$preset" --no-build --references --beside-card || went="lavapipe FAILED"
 		went+=" in $((SECONDS - stage_start)) s"
 		wait "$views" && to_try=none
 		views=""

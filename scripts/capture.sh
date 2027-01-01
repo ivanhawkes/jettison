@@ -25,7 +25,7 @@
 # one that failed: a card that hung could take each one's whole time.
 #
 # Options:
-#  --preset NAME   CMake preset to build and run (default: clang-headless)
+#  --preset NAME   CMake preset to build and run (default: clang-debug)
 #  --ground        Run the ground sample (source/samples/ground) in place of render_test, for a
 #                  frame of a game's world: its bodies, say (the console's bodies on)
 #  --no-build      Run the tree as it is
@@ -41,7 +41,7 @@ source scripts/lib/headless.sh
 # shellcheck source=lib/memory.sh
 source scripts/lib/memory.sh
 
-preset="clang-headless"
+preset="clang-debug"
 build=1
 window="960x540"
 frames=30
@@ -118,7 +118,7 @@ capture() {
 	# llvmpipe's vector width pinned to what it picks here, so a runner with wider vectors compiles
 	# the same shaders. Nothing fades in (docs/rendering.md, "Fading in what loads late"), unless a
 	# view's own --run sets a fade after this one.
-	local device=(env DISPLAY="${HEADLESS_DISPLAY:-}" LP_NATIVE_VECTOR_WIDTH=256 "$program")
+	local device=(env LP_NATIVE_VECTOR_WIDTH=256 "$program")
 	[ -z "$gpu" ] || device=(timeout --kill-after=10 "$VIEW_SECONDS" env -u DISPLAY -u WAYLAND_DISPLAY "$program"
 		--offscreen --gpu "$gpu")
 	"${device[@]}" --window "$window" --no-sound --user-dir "$user" \

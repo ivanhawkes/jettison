@@ -80,7 +80,7 @@
     libxkbcommon
     libffi
 
-    # X11 development libraries: only for the clang-headless preset, which builds GLFW's
+    # X11 development libraries: for the clang-debug preset and the sanitised ones, which build GLFW's
     # X11 backend so scripts/smoke-test.sh can render under a virtual display.
     libX11
     libXext
@@ -138,8 +138,8 @@
   enterShell = ''
     # GLFW loads its window-system libraries at runtime, so the shell has to make them
     # findable, not just buildable: a Nix shell puts package libraries nowhere unless they
-    # are named here. Wayland and libxkbcommon serve the default Wayland-only build; the
-    # clang-headless preset builds GLFW X11-only (JETTISON_GLFW_X11=ON), and without the
+    # are named here. Wayland and libxkbcommon serve the desktop; the clang-debug preset builds
+    # GLFW with X11 beside it (JETTISON_GLFW_X11=ON), and without the
     # xorg list below the smoke test dies at "X11: Failed to load Xlib". miniaudio loads its
     # sound libraries at runtime too: without libpulse and libasound here it falls through to
     # the system's PipeWire JACK library, whose clients leak at exit (34 allocations each). The

@@ -33,13 +33,15 @@ and **9.5** in `clang-headless`, where the longest source compiled took 2. On th
 - **Less cooking** ([the cook and its code](../../../dense-geometry-and-ray-tracing.md#the-cook-and-its-code)): what the three cooks of a tree did in 9.9 minutes on
   24 cores takes 4 on six, to the same bytes, since the encoder is built with `-O2`; a change to the cook, the scene or physics cooks no loose image
   again, and takes about 72 s on six cores, in place of all of it; a comment that moves no logged line cooks nothing. `test_content_cooked` fails where a tree's content is another cook's.
+- **One tree** ([one Debug tree](../../../build-and-gates.md#one-debug-tree)): `clang-debug` has both of GLFW's backends, and the suites, the smoke test and the views run from it;
+  the preset `clang-headless` is gone. X11 is named to GLFW under Xvfb, and the `window_system` test holds that the desktop's compositor is not connected to, with `WAYLAND_DISPLAY` set and not.
+  The 35 views of that evening's gate came out of it the same to the bit as out of `clang-headless`, and the other 141 with no pixel past the references' fuzz.
 
 ## What remains
 
 1. Done: measured, above.
-2. **One tree.** GLFW 3.5 takes both backends in one library and chooses as it starts, so `clang-debug` may have both, and the smoke test and the views be run from it. To look at: that under Xvfb it takes X11, with `WAYLAND_DISPLAY` set in the shell, and that no window then comes up on the user's desktop; and that the views come out the same to the bit. The
-   backends were parted for a leak of libwayland's under LeakSanitizer, so `clang-asan` and `clang-tsan` keep X11 alone.
-3. **If that fails,** let ccache share between the two: `hash_dir` off, with the build's directory mapped out of the debug information, and a debugger still finding the sources.
+2. Done: one tree, above.
+3. Not needed: a cache shared between two trees.
 4. Done: less cooking, above.
 5. **The gate goes on past a stage that fails,** where the later ones do not need it, and ends with all that failed. It stops at the first today, so each fault costs a run.
 6. **What is run again** after that is what failed and what the mend reaches: a stage that passed on inputs that have not changed since is kept, as a whole gate is now. Only a run in which every stage has passed on the same tree counts as a pass.
