@@ -989,7 +989,19 @@ the fine one brought in from an FBX, on the figure of boxes, but for Blender's.
 | Blender's denim on the coarse coat, without the arms | 0 | 0 | 0 | 175 to 235 | |
 
 In the sharp turn a hand is up to 3.8 cm in for a few frames. At 30 frames a second it does as well. It takes 1.3 ms a frame of one core of the 3900X for 949 free vertices, 0.75
-before, and 0.75 for the test content's 540 (both rough: other work was running).
+before (both rough: other work was running).
+
+**What it costs** (2027-01-01, commit 1c86abdb, Release, Ryzen 9 3900X, NVIDIA 620.85.02, the other lanes frozen), for the test content's coat (540 free vertices), walking, at 60 frames a second, the middle of three runs:
+
+| | One, close up | Twenty, on the worker pool |
+| --- | --- | --- |
+| CPU time a frame, all cores together | 0.83 ms | 17.8 ms |
+| The damping's share of the step (`Step::Settle`) | 7% | 8% |
+| The frame's wall time, clothes on less off (`render.clothes`, 640 x 360 on a 5070 Ti) | 0.80 ms | 1.58 ms |
+| The pass `deform` on a 5060 Ti at 1440p, the same with clothes on and off | 0.003 ms | 0.018 ms |
+
+**The mark of 0.5 ms for one garment close up is missed.** A scene with no garment pays nothing: no sample falls in `UpdateGarments`. The CPU time is the task clock sampled by `perf` at 4 kHz under it, the frames 150 to 450 of `render_test --benchmark`, in
+the scene `coat.yaml` with its wearer walking by its clip, and in the same with twenty wearers in rows.
 
 **A garment's levels of detail are judged bent.** Laid out at rest a coat is nearly flat, so a sixteenth of its triangles passed for the whole at arm's length, and a knee's corner came through
 those. The cook now makes a garment's levels of triangles much of a size, and counts each as far off as its longest side is from a bend of 6 cm. Rays are traced against the finest.
