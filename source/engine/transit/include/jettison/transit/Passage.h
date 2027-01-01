@@ -138,15 +138,16 @@ class Passages
 	// state, the same every run; asked only of a passage with a carrier. It throws
 	// std::invalid_argument for a carrier it does not have, and places one it has at any time for as
 	// long as a passage is carried by it: it is asked as a passage begins and as a save is loaded, and
-	// then each step after physics has run, when nothing can be undone.
+	// then each step after physics has run, when nothing can be undone. It may ask physics for its
+	// frames in a load as in a step (PhysicsWorld::HasFrame).
 	using Locate =
 	    std::function<glm::dvec3(std::uint64_t frame, std::string_view carrier, double time)>;
 
 	// Registers the component and the "transit" system, ordered after physics, given the physics
 	// world whose shapes say how far apart arrivals come out, and the game's carriers, and a check
-	// that refuses a save with a passage carried by what the game does not have
-	// (SimWorld::AddLoadCheck). Throws std::logic_error as SimWorld's registrations do, for one
-	// already made.
+	// that refuses a save with a passage carried by what the game does not have, or arriving in a
+	// local frame physics does not have (SimWorld::AddLoadCheck). Throws std::logic_error as SimWorld's
+	// registrations do, for one already made.
 	static Passages &Attach(
 	    Sim::SimWorld &world, const Physics::PhysicsWorld &physics, Locate locate = {});
 
@@ -155,7 +156,8 @@ class Passages
 	// DepartureStep: its Body taken out (TakeOut), its departure and arrival steps set. Throws
 	// std::invalid_argument, having changed nothing, for an entity without them, one on rails
 	// (Physics::OnRails), which would draw it back as it arrived, one already on a passage, a way with
-	// no point, and a carrier the game's Locate does not have.
+	// no point, a local frame to arrive in that physics does not have, and a carrier the game's Locate
+	// does not have.
 	void Begin(Sim::SimWorld &world, entt::entity entity, Passage passage, double seconds) const;
 
   private:
@@ -166,8 +168,8 @@ class Passages
 
 	glm::dvec3 Origin(std::uint64_t frame, const Passage &passage, double time) const;
 
-	// Why the entity cannot be carried on the passage, by a carrier the game does not have or with no
-	// Locate; none when it can.
+	// Why the entity cannot go on the passage: to a local frame physics does not have, by a carrier the
+	// game does not have, or with no Locate; none when it can.
 	std::optional<std::string> Missing(
 	    entt::entity entity, std::uint64_t frame, const Passage &passage, double time) const;
 

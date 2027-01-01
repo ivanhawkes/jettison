@@ -216,6 +216,16 @@ glm::dvec3 Passages::Origin(std::uint64_t frame, const Passage &passage, double 
 std::optional<std::string> Passages::Missing(
     entt::entity entity, std::uint64_t frame, const Passage &passage, double time) const
 {
+	// Physics makes its body there in the step after it arrives, when nothing can be undone.
+	try
+	{
+		(void)m_physics.FrameOrigin(frame, passage.frame, time);
+	}
+	catch (const std::invalid_argument &problem)
+	{
+		return std::format(
+		    "Transit: {} cannot arrive on its passage: {}", Sim::Describe(entity), problem.what());
+	}
 	if (passage.carrier.empty())
 		return std::nullopt;
 	if (!m_locate)

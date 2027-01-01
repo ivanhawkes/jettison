@@ -281,6 +281,48 @@ TEST_CASE("Passage: a save on its way in a body of a shape the world does not ha
 }
 
 
+TEST_CASE(
+    "Passage: one arriving in a local frame physics does not have is refused, whatever carries it")
+{
+	const std::vector<glm::dvec3> up{{0.0, 0.0, 0.0}, {0.0, 10.0, 0.0}};
+	Fixture fixture;
+	fixture.physics.DefineFrame(kBuilding, std::make_unique<Harbour>());
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity car = fixture.Car(kBuilding, up.front(), Physics::BodyKind::Dynamic);
+	fixture.world.Step();
+
+	// On a fixed way, so no carrier is asked for.
+	Transit::Passage passage;
+	passage.path = up;
+	passage.frame = "raft";
+	const std::vector<std::byte> ashore = fixture.world.Save();
+	const std::string refused = Test::Refusal<std::invalid_argument>(
+	    [&] { fixture.passages.Begin(fixture.world, car, passage, 3 * kStep); });
+	CHECK(Test::Contains(refused, "'raft'"));
+	CHECK(Test::Contains(refused, Sim::Describe(car)));
+	CHECK(fixture.world.Save() == ashore);
+
+	passage.frame = "ferry";
+	fixture.passages.Begin(fixture.world, car, passage, 3 * kStep);
+	fixture.world.Step();
+	const std::vector<std::byte> underway = fixture.world.Save();
+
+	// Refused as it loads, the world as it was, and not in the step after it arrives.
+	Fixture ferryless;
+	const std::vector<std::byte> before = ferryless.world.Save();
+	const std::string unloaded =
+	    Test::Refusal<Serialise::FormatError>([&] { ferryless.world.Load(underway); });
+	CHECK(Test::Contains(unloaded, "'ferry'"));
+	CHECK(Test::Contains(unloaded, Sim::Describe(car)));
+	CHECK(ferryless.world.Save() == before);
+
+	for (int step = 0; step < 4; ++step)
+		fixture.world.Step();
+	CHECK_FALSE(registry.all_of<Transit::Passage>(car));
+	CHECK(fixture.physics.BodyCount(kBuilding) == 1);
+}
+
+
 TEST_CASE("Path: Facing turns -z along any direction, a unit turn however near it is to y")
 {
 	// Each pole, a direction off one by a hair either side of where Facing takes x as up instead, and

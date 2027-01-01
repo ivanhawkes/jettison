@@ -130,12 +130,15 @@ class Portals
 	// Where an exit in a frame is at a time. The game's, a definition and not state, the same every
 	// run; it throws std::invalid_argument for an exit it does not have, and places one it has at any
 	// time for as long as an entity is bound for it: it is asked as an entity enters and as a save is
-	// loaded, and then as the entity comes out, after physics has run, when nothing can be undone.
+	// loaded, for when the entity arrives, and then as it comes out, after physics has run, when
+	// nothing can be undone. It may ask physics for its frames in a load as in a step
+	// (PhysicsWorld::HasFrame).
 	using Locate = std::function<Exit(std::uint64_t frame, std::string_view exit, double time)>;
 
 	// Registers the component and the "portals" system, ordered after physics, given the physics
 	// world whose shapes say how far apart arrivals come out, and the game's exits, and a check that
-	// refuses a save with an entity bound for an exit the game does not have (SimWorld::AddLoadCheck).
+	// refuses a save with an entity bound for an exit the game does not have, or with a body for a
+	// local frame physics does not have (SimWorld::AddLoadCheck).
 	// Throws std::invalid_argument for no Locate, and std::logic_error as SimWorld's registrations do,
 	// for one already made.
 	static Portals &Attach(Sim::SimWorld &world, const Physics::PhysicsWorld &physics, Locate locate);
@@ -143,8 +146,8 @@ class Portals
 	// Sends an entity in a frame through the entrance, to come out of the exit in that frame after
 	// that many seconds (Steps), from its DepartureStep (Depart). Throws std::invalid_argument, having
 	// changed nothing, for an entity in no frame, one in a portal already among them, one on rails
-	// (Physics::OnRails), which are in the frame it leaves, one on a passage, and an exit the game's
-	// Locate does not have.
+	// (Physics::OnRails), which are in the frame it leaves, one on a passage, an exit the game's
+	// Locate does not have, and one with a body for an exit in a local frame physics does not have.
 	void Enter(
 	    Sim::SimWorld &world, entt::entity entity, std::string entrance, std::uint64_t to,
 	    std::string exit, double seconds) const;
@@ -157,10 +160,11 @@ class Portals
 
 	void Arrive(Sim::SimWorld &world) const;
 
-	// Why the entity cannot come out of the exit, which the game's Locate does not have; none when it
-	// can.
+	// Why the entity cannot come out of the exit at the time it arrives: the game's Locate does not
+	// have it, or physics has not the local frame it gives for the entity's body. None when it can.
 	std::optional<std::string> Missing(
-	    entt::entity entity, std::uint64_t frame, std::string_view exit, double time) const;
+	    const entt::registry &registry, entt::entity entity, std::uint64_t frame, std::string_view exit,
+	    double arrives) const;
 
 	const Physics::PhysicsWorld &m_physics;
 	Locate m_locate;

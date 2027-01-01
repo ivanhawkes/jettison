@@ -315,6 +315,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   entity that went in fast into whatever is ahead of the exit. At rest in the exit's local frame, it
   can meet what is there, a platform's berths among them, without changing frames.
   [Transit](transit.md)
+- **A trip is refused where its body could not be made** (2027-01-01). Physics makes an arrival's body in the step after
+  it comes out, and throws for a local frame it does not have, when the trip is over and nothing can be undone. So the
+  local frame is checked with the carrier or the exit, as a trip begins and as a save holding it loads, a portal's
+  exit as it will be when the entity arrives. An entity with no body needs none. [Transit](transit.md)
 - **A profile's end speeds are along its way; the rest of a velocity drifts across it** (2026-11-28,
   for Manifest's L37). A cruise leaving with its body's velocity and arriving with its target's needs
   a velocity at each end, mostly across the way. A profile with a speed along the way at each end is

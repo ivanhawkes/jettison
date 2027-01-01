@@ -83,13 +83,15 @@ Portals &Portals::Attach(Sim::SimWorld &world, const Physics::PhysicsWorld &phys
 	     { portals->Arrive(world); }},
 	    {.next = NextArrival<InPortal>});
 	world.AddLoadCheck(
-	    [portals](const entt::registry &loaded, double simSeconds) -> std::optional<std::string>
+	    [portals,
+	     &world](const entt::registry &loaded, double /*simSeconds*/) -> std::optional<std::string>
 	    {
 		    for (const entt::entity entity : Sim::InEntityOrder<InPortal>(loaded))
 		    {
 			    const InPortal &portal = loaded.get<const InPortal>(entity);
-			    if (std::optional<std::string> missing =
-			            portals->Missing(entity, portal.to, portal.exit, simSeconds))
+			    if (std::optional<std::string> missing = portals->Missing(
+			            loaded, entity, portal.to, portal.exit,
+			            world.Clock().TimeAt(portal.arrivalStep)))
 				    return missing;
 			    // Physics holds no body for it to check until it comes out, and needs its shape then.
 			    if (const auto *body = loaded.try_get<const Physics::Body>(entity);
@@ -126,10 +128,11 @@ void Portals::Enter(
 		throw std::invalid_argument{std::format(
 		    "Transit: {} cannot go through '{}' for {} s, not a count of steps a run has",
 		    Sim::Describe(entity), entrance, seconds)};
-	const std::uint64_t departure = DepartureStep(world, m_physics);
-	if (std::optional<std::string> missing = Missing(entity, to, exit, world.Clock().TimeAt(departure)))
+	const std::uint64_t arrival = DepartureStep(world, m_physics) + *steps;
+	if (std::optional<std::string> missing =
+	        Missing(registry, entity, to, exit, world.Clock().TimeAt(arrival)))
 		throw std::invalid_argument{*missing};
-	const InPortal portal{inFrame->frame, std::move(entrance), to, std::move(exit), departure + *steps};
+	const InPortal portal{inFrame->frame, std::move(entrance), to, std::move(exit), arrival};
 	registry.emplace<InPortal>(entity, portal);
 	Depart(registry, entity);
 }
@@ -164,17 +167,21 @@ void Portals::Arrive(Sim::SimWorld &world) const
 
 
 std::optional<std::string> Portals::Missing(
-    entt::entity entity, std::uint64_t frame, std::string_view exit, double time) const
+    const entt::registry &registry, entt::entity entity, std::uint64_t frame, std::string_view exit,
+    double arrives) const
 {
 	try
 	{
-		m_locate(frame, exit, time);
+		// Physics makes its body there in the step after it comes out, when nothing can be undone.
+		const Exit out = m_locate(frame, exit, arrives);
+		if (registry.all_of<Physics::Body>(entity))
+			(void)m_physics.FrameOrigin(frame, out.localFrame, arrives);
 		return std::nullopt;
 	}
 	catch (const std::invalid_argument &problem)
 	{
 		return std::format(
-		    "Transit: {} is bound for exit '{}' in frame {}, which the game does not have: {}",
+		    "Transit: {} is bound for exit '{}' in frame {}, where it cannot come out: {}",
 		    Sim::Describe(entity), exit, frame, problem.what());
 	}
 }

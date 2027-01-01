@@ -16,7 +16,9 @@
 #include <glm/geometric.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -54,6 +56,15 @@ struct Fixture
 			         Transit::Facing({0.0, 0.0, 1.0})},
 			        "ferry",
 			        kDoorDepth};
+
+		    // Exits into local frames physics may not have: the deck's, which the building has only
+		    // where a test gives it a ferry, the raft's, and the tender's, which is the raft's from 1 s
+		    // on.
+		    const Sim::Transform place{kGangway, Transit::Facing({0.0, 0.0, 1.0})};
+		    if (frame == kBuilding && exit == "deck")
+			    return {place, "ferry", kDoorDepth};
+		    if (frame == kHarbour && (exit == "raft" || exit == "tender"))
+			    return {place, exit == "raft" || time >= 1.0 ? "raft" : "ferry", kDoorDepth};
 		    throw std::invalid_argument{"no such exit"};
 	    })};
 
@@ -243,6 +254,50 @@ TEST_CASE("Portal: a save in a portal in a body of a shape the world does not ha
 	while (vans.world.Registry().all_of<Transit::InPortal>(car))
 		vans.world.Step();
 	CHECK(vans.world.Registry().get<Sim::InFrame>(car).frame == kHarbour);
+}
+
+
+TEST_CASE("Portal: an exit in a local frame physics does not have takes no body")
+{
+	Fixture fixture;
+	fixture.physics.DefineFrame(kBuilding, std::make_unique<Harbour>());
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity car = TransitTests::Car(registry, kHarbour, {}, Physics::BodyKind::Dynamic);
+	fixture.world.Step();
+	const std::vector<std::byte> ashore = fixture.world.Save();
+
+	// The tender is the ferry's as the car enters and the raft's as it would come out.
+	for (const char *exit : {"raft", "tender"})
+	{
+		CAPTURE(exit);
+		const std::string refused = Test::Refusal<std::invalid_argument>(
+		    [&] { fixture.portals.Enter(fixture.world, car, "quay", kHarbour, exit, 2.0); });
+		CHECK(Test::Contains(refused, "'raft'"));
+		CHECK(Test::Contains(refused, Sim::Describe(car)));
+		CHECK(fixture.world.Save() == ashore);
+	}
+
+	// One with no body has none for physics to make there.
+	const entt::entity walker = registry.create();
+	registry.emplace<Sim::Transform>(walker);
+	registry.emplace<Sim::InFrame>(walker, kHarbour);
+	fixture.portals.Enter(fixture.world, walker, "quay", kHarbour, "raft", 2 * kStep);
+	fixture.portals.Enter(fixture.world, car, "quay", kBuilding, "deck", 2 * kStep);
+	const std::vector<std::byte> underway = fixture.world.Save();
+
+	// Refused as it loads, the world as it was, and not in the step after it comes out.
+	Fixture ferryless;
+	const std::vector<std::byte> before = ferryless.world.Save();
+	const std::string refused =
+	    Test::Refusal<Serialise::FormatError>([&] { ferryless.world.Load(underway); });
+	CHECK(Test::Contains(refused, "'ferry'"));
+	CHECK(Test::Contains(refused, Sim::Describe(car)));
+	CHECK(ferryless.world.Save() == before);
+
+	for (int step = 0; step < 4; ++step)
+		fixture.world.Step();
+	CHECK(registry.get<Sim::InFrame>(walker).frame == kHarbour);
+	CHECK(fixture.physics.BodyCount(kBuilding) == 1);
 }
 
 

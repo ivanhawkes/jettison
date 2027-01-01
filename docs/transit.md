@@ -180,7 +180,8 @@ flowchart LR
 
 1. `Passages::Begin(world, entity, passage, seconds)` needs an entity with a body, a transform and
    a frame (not `Sim::kNoFrame`, so none in a portal), not on rails, which would draw it back as it
-   arrived, not already on a passage, a way of at least one point, and a carrier, if it has one, that the game's `Locate` places; otherwise it throws
+   arrived, not already on a passage, a way of at least one point, a local frame to arrive in, if it names one, that physics
+   has, and a carrier, if it has one, that the game's `Locate` places; otherwise it throws
    `std::invalid_argument` and changes nothing. It sets the departure step (`DepartureStep`) and the arrival step
    that many steps later, and takes the body out (`TakeOut`).
 2. `TakeOut` removes the body, velocity and local frame, and returns the body to keep in the
@@ -231,8 +232,9 @@ sequenceDiagram
 ```
 
 1. `Portals::Enter(world, entity, entrance, to, exit, seconds)` throws, changing nothing, for an
-   entity in no frame, which includes one already in a portal, one on rails, one on a passage, and an
-   exit the game's `Locate` does not have. It records an `InPortal` (the frame it left, the
+   entity in no frame, which includes one already in a portal, one on rails, one on a passage, an
+   exit the game's `Locate` does not have when the entity would arrive, and, for an entity with a
+   body, an exit in a local frame physics does not have then. It records an `InPortal` (the frame it left, the
    entrance, the frame and exit it comes out of, the arrival step) and calls `Depart`, which puts
    the entity in no frame and gives up its destination.
 2. Nothing in a portal changes until the arrival step, so the system is quiet until then
@@ -285,7 +287,10 @@ parts directly: `TakeOut`, `Underway`, `Occupants`, `Admit`, `ClearPlace` and `B
 `Depart`, `Arriving`, `NextArrival` and `ComeOut` for portals. Such a system runs after physics,
 and an exception there leaves the step part-way, so, as `Passages` and `Portals` do, it asks its
 game for a trip's exit or carrier as the trip begins and as a save holding it loads
-(`Sim::SimWorld::AddLoadCheck`), and refuses one the game does not have then. It counts the trip
+(`Sim::SimWorld::AddLoadCheck`), and refuses one the game does not have then, or one whose body would
+arrive in a local frame physics does not have (`PhysicsWorld::FrameOrigin` throws for it). A `Locate`
+may ask physics in a load as in a step: physics answers by the frames the save makes
+([physics](physics.md#frames-and-places-defined-while-the-world-runs)). Such a system counts the trip
 from `DepartureStep`, and lets a traveller on rails off them, by its own docking or vehicle rules,
 before `TakeOut` or `Depart`.
 
