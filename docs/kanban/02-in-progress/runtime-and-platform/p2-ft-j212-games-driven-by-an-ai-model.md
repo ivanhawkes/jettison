@@ -79,7 +79,7 @@ The posts were told by their shape in a second run, once the shell did so, its w
 
 - **A model in Claude Code has not been asked yet,** which is the first half of *Done when*. The user adds the server by the line in the docs, or not.
 - **Oddkind's server over the engine's part** waits for its pin to have this, with Manifest's L136 and Lexagon's X22.
-- [For every player](#for-every-player) is not begun.
+- [For every player](#for-every-player) and [the chat](#the-chat-in-the-game) are not begun, here or in any lane.
 
 ## What was learned
 
@@ -100,6 +100,28 @@ The user's, 2026-12-30.
   command. A game may, and the player always says how far. One setting serves a model and a mod ([J230](../../01-to-do/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md)).
 - **A model may play the games too,** by the same interface. Each player gives their own API key, which is kept on their own machine alone; chooses the model and its effort; and says how much it may control, and where.
 
+- **A chat in the game is the engine's to make,** for each game to dress and extend (the user's, 2027-01-01, by way of the Oddkind session: all four products want the same). A player talks to their own AI, on their machine or online by their key, in a panel of the game's UI, and it can do all that a
+  client can by MCP. They suggested the OpenAI kind of interface. It has not been asked for yet: this is how it is to be made when it is.
+
+## The chat in the game
+
+What is whose, proposed by the Oddkind session (its K33) and agreed here:
+
+| The engine's | A game's own |
+| --- | --- |
+| The panel, its settings, and the key that stops the model | The panel's style and its place |
+| The helper program, which is the MCP server too | Its table of tools |
+| How a model is asked, here or online | What the model is told it is |
+| The player's key, what is allowed, and what it costs | The areas that may be allowed, and when the model may be asked |
+
+- **The way in to a shipped build comes first** (steps 1 and 2 below): MCP and the chat both wait for it.
+- **The table of tools is a file,** and not code in a script, since the helper is one program for every game. The same file serves a client that starts the helper itself, and the game that starts it for the chat.
+- **The stop is in the game's own process:** it shuts the way in, whatever the helper is doing. The game also holds and lets go of the asking, since a model on the player's machine shares the graphics card (Oddkind's: between songs).
+- **The engine lacks two things for it** (looked for on 2027-01-01): a client for HTTP with TLS, and a way to start a helper and speak to it, as only the crash reporter starts a program. The first is a new dependency and so the user's to say; it is linked to the helper alone, never to the engine or a game.
+- **The panel** can share its text field, its copying and its scrolling with [the players' chat window](../../01-to-do/network-and-scripts/p6-ft-j227-a-chat-window.md), and the areas and their three settings with [the mods' screen](../../01-to-do/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md).
+
+**The user's to decide:** the OpenAI kind first and Claude's own as an adapter after it, or Claude first as below; the helper in C++, so that no player needs Python, with `scripts/model_server.py` kept for development; and whether the chat is typed alone or spoken too.
+
 ## For every player
 
 Proposed, from what was decided. A part of its own, after the steps above. **Done when** a player with a shipped build sets a key, a model and what it may do, on screen; it does that and is refused the rest by the game; and the key is found in no log, save, crash report or picture.
@@ -109,5 +131,5 @@ Proposed, from what was decided. A part of its own, after the steps above. **Don
 3. **They can see it and stop it.** The screen shows that a model is connected and what it last did, and one key ends it at once.
 4. **The key** is kept in a file of its own with mode 0600, or in the desktop's keyring, and never in `settings.yaml`, which players send to each other. It is typed into a masked field, and can be taken out again. No command prints it, and it goes to its maker alone: not to a log, a save, a crash report or a game's server.
 5. **What it costs is shown,** in tokens for the session, with a limit that the player sets.
-6. **The model is asked by a helper program,** as there is no Anthropic library for C++, with the same tools as the server's. Claude first; the rest of it knows no maker's name, so that another can be added.
+6. **The model is asked by a helper program,** as there is no Anthropic library for C++, with the same tools as the server's. Claude first, or [the OpenAI kind](#the-chat-in-the-game); the rest of it knows no maker's name, so that another can be added.
 7. **What a model reads may be written by somebody else:** another player's name, a song's title, a chat. It is given as what the game holds and never as instructions, and what may be done is held by step 1 whatever it says.
