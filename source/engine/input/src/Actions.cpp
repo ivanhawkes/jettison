@@ -57,7 +57,7 @@ ActionId InputSystem::DefineAction(std::string name, ActionType type)
 	CheckName(name, "action");
 	if (std::ranges::find(m_actions, name, &ActionState::name) != m_actions.end())
 		throw std::logic_error{std::format("Input: action '{}' is already defined", name)};
-	m_actions.push_back({std::move(name), type});
+	m_actions.push_back({std::move(name), type, {}});
 	return {static_cast<std::uint32_t>(m_actions.size() - 1)};
 }
 
