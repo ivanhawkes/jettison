@@ -244,6 +244,27 @@ TEST_CASE("Spatial: queries agree with brute force through every change")
 }
 
 
+TEST_CASE("Spatial: a crowd is parted down to 32 m and no further")
+{
+	// Two groups either side of 32 m, more than a leaf holds together and fewer apart.
+	constexpr std::uint32_t kGroup = 40;
+	Octree index;
+	entt::registry registry;
+	for (std::uint32_t person = 0; person < kGroup; ++person)
+	{
+		index.Insert(registry.create(), glm::dvec3{20.0, 1.0, 1.0});
+		index.Insert(registry.create(), glm::dvec3{44.0, 1.0, 1.0});
+	}
+	const std::size_t parted = index.NodeCount();
+	CHECK(parted == 1 + 8 * 39);
+
+	// One of them past what a leaf holds: there is no smaller one to split it into.
+	for (std::uint32_t person = 0; person < 2 * kGroup; ++person)
+		index.Insert(registry.create(), glm::dvec3{person < kGroup ? 2.0 : 30.0, 1.0, 1.0});
+	CHECK(index.NodeCount() == parted);
+}
+
+
 TEST_CASE("Spatial: points outside the root's cube neither split the tree nor keep it split")
 {
 	Octree index({.halfExtent = 1024.0, .leafCapacity = 4, .maxDepth = 8});

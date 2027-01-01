@@ -43,8 +43,9 @@ class Octree
 		// slower to update.
 		std::uint32_t leafCapacity{64};
 
-		// 2^43 m halved 36 times is a leaf 256 m on a side.
-		std::uint32_t maxDepth{36};
+		// The root's 2^44 m halved 39 times is a leaf 32 m on a side, the smallest there is: a leaf
+		// is so small only where a crowd is.
+		std::uint32_t maxDepth{39};
 	};
 
 	Octree();

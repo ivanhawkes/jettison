@@ -67,7 +67,7 @@ Physics is not split by a grid at all: Jolt went from 17.1 to 12.8 ms at 10,000 
 - The colour says how full a leaf is, from empty to about to split, and another view which worker had it last, once there are parcels. A leaf that has just split or been gathered back flashes, so that one that does so to and fro is seen. Empty ones are left out unless asked for.
 - The leaf looked at says its size, how deep it lies, and how many things it holds; the whole tree, how many leaves and the fullest.
 - It is drawn from a copy left at the step's end and never from the tree itself, which a step may be changing ([J236](../runtime-and-platform/p3-ft-j236-the-frame-beside-the-simulation.md)): a frame late, which does not matter. Off, it costs nothing and waits for nothing.
-- A leaf is 256 m at its smallest now, the depth's limit, so a town would lie in a few of them. Seeing it will say whether that is fine enough.
+- A leaf is 32 m at its smallest (the user's, 2027-01-01; it was 256), so that a tester sees several at once from above. A spell's usual 30 m (the user's) then reaches from one only into those beside it, nine on the flat. Most are larger, since one is split only past 64 things; to test with few things about, the command may set that number lower for the run.
 
 Then, in this order, each only if the one before it says so:
 

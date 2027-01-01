@@ -72,7 +72,8 @@ the game's ([Process](#process)).
   3900X). Loose cubes overlap, which made every small query 2.5 to 4 times slower for no cheaper
   update at 60 Hz. Range results past 512 are radix sorted. The benchmark is
   `source/engine/spatial/tests/SpatialBenchmark.cpp`; the grid it was measured against is at commit
-  64d5488. [Scenes](scene.md)
+  64d5488. [Scenes](scene.md) Its smallest leaf is 32 m on a side (2027-01-01, the user's; 256 m before),
+  for a town's crowd and so that several are seen from above at once; where fewer than 64 are about, leaves are larger.
 - **The spatial index is made from the components each step** (2026-11-12). It is not state: a save
   does not hold it, and a loaded world has it from its next step. One system builds it as the step
   begins (`Spatial::FrameIndices`, an index a frame), so steering, a sensor and a game system read
