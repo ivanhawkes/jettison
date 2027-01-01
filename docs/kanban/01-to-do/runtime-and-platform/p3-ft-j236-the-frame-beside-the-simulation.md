@@ -36,13 +36,23 @@ planned; dogfights in space and Lexagon's dodgems are.
 
 What a debug drawing may not do is read the world while a step writes it: that is a race, and not lateness. The step leaves a copy of its lines, and the frame draws that, a frame late.
 
+## What was built
+
+The first two steps, which came sooner than the rest (the user's, 2027-01-01), on 2027-01-02. The figures are in [rendering](../../../rendering.md#the-wait-before-the-input).
+
+- **Measured.** `--benchmark` prints the CPU's time by phase, its waits for the GPU and the recording of commands apart, and how old the input was as each frame was sent.
+- **The GPU is waited for, then the input is read** (`IRenderer::WaitForFrame`): the slot's fence and the swapchain's image, before the clocks, the lines that are due and the input. In the two rooms on the 5060 Ti at 2560 x 1440 the input went from 18.6 ms old to 1.1, and the
+  ground sample's from 4.1 to 1.2, the frame as long as before; with vsync at 60 Hz from 16.5 to 3.4. With mailbox the frame is 0.2 ms longer, of 5.0.
+- **What it showed of the rest.** Recording is 0.23 to 0.49 ms of a frame in these scenes, so step 4 has that and no more to share out there.
+- **Found beside it, and left:** with mailbox the swapchain gives back the image of the frame just before, and the frame waits for the GPU to be done with it (`m_imagesInFlight`), though the acquire's semaphore orders the two on the GPU already. So one frame is in
+  flight and not two. Without that wait frames would come faster and each be later: a choice, to be measured first.
+
 ## What remains
 
-In this order, each by what the one before it measured. **The first two come sooner than the rest** (the user's, 2027-01-01):
+In this order, each by what the one before it measured:
 
-1. **Measure.** From input to the picture shown, and a frame's CPU time by phase, recording apart, in the ground sample, Lexagon and Manifest, on a card that holds the frame back and on one that does not.
-2. **Wait for the GPU, then read the input.** A frame reads the input, steps, and only then waits for the GPU's last frame of its slot and for an image (`Renderer::Render`), so where the card holds the frame back the input is old by that wait. The frame limit already sleeps before the
-   input is read. No thread is needed.
+1. **Measure the rest.** The same figures in Lexagon and Manifest; and when the picture is shown, which needs an extension that tells it (`VK_KHR_present_wait`, say) and a window.
+2. Done, above.
 3. **The mouse's look taken at the last,** just before the frame is sent, with culling a little wider than the view. What remembers a frame (motion vectors, temporal anti-aliasing) must be told of the same camera.
 4. **Recording over several threads,** if the first step shows that it is worth it.
 5. **The steps beside what does not need them,** in the same frame: uploads, finished loads, the GPU's wait.

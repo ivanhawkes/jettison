@@ -2895,6 +2895,11 @@ void Application::Tick()
 
 	// After what a frame waits for by choice, which is no slowness of its own.
 	Profile::StartFrame();
+
+	// Before the clocks and the input too, and after the limit's sleep, which an image is not held
+	// through. A recording has no input, and ticks that draw nothing, which would hold an image.
+	if (!m_recorder)
+		m_pRenderer->WaitForFrame();
 	if (!m_recorder || m_recorder->TakesLines())
 		RunDueCommands();
 #ifndef NDEBUG

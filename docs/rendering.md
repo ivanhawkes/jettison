@@ -3589,6 +3589,56 @@ What a player changes of the renderer while it runs (`IRenderer::SetVsync`, `Set
 - **Budgets** are held to the device's memory. The texture budget is read each frame, and the geometry
   budget sizes [the page pool](#the-meshlet-page-pool) as it is made, so it takes a restart.
 
+### The wait before the input
+
+A frame waits for two things of the GPU's: for the last frame of its slot to be done with, and for an image of the swapchain's that nothing draws to.
+`IRenderer::WaitForFrame` waits for both, and the shell calls it at a frame's start, before it reads a clock, runs a line or asks the window for the player's
+input ([the frame](app-shell.md#the-frame)). Where the card holds the frame back, or vsync does, the input is then as old as the CPU's own work when the frame is sent, and not older by the wait (J236).
+
+- **The image is held until `Render` takes it,** which is once: a second wait before then asks for nothing, as the acquire's semaphore would be signalled twice. A `Render` that nobody waited for waits itself.
+- **A swapchain found out of date by the wait** is made again in `Render`, as [above](#presenting). A window resized, or the vsync changed, while an image is held: the frame is drawn to it at the old
+  size and presented, and the swapchain is made again behind it.
+- **A frame that draws nothing holds no image.** Only a recording has such frames, and it has no input, so the shell does not wait for one. A window with no size is waited for
+  behind the frame before, as the swapchain is made again, with no image held.
+- **Offscreen** there is no image to wait for but the fence, and a fixed-step run's pictures are the same to the bit, since nothing but the time the wait comes at is changed.
+
+What it gains and costs, before and after, in milliseconds: the mean frame, and the mean age of the input as the frame was sent (`--benchmark`, a Release build,
+driver 620.85.02, 2027-01-02). Offscreen, the middle of three runs with the other lanes stopped:
+
+| Scene | Frame | Input's age |
+| --- | --- | --- |
+| The [two rooms](#two-rooms)' lounge, 5060 Ti, 2560 x 1440 | 18.62 to 18.63 | 18.61 to 1.07 |
+| The ground sample, 5060 Ti, 2560 x 1440 | 4.104 to 4.107 | 4.10 to 1.19 |
+| The belt benchmark, 5060 Ti, 2560 x 1440 | 2.594 to 2.600 | 2.59 to 2.23 |
+| The ground sample, 5060 Ti, 1280 x 720 | 1.539 to 1.542 | 1.53 to 1.14 |
+| The ground sample, 5070 Ti, 640 x 360, which holds nothing back | 1.144 to 1.143 | 1.14 to 1.14 |
+| The belt benchmark, 5070 Ti, 640 x 360, which holds nothing back | 2.215 to 2.235, within its spread | 2.21 to 2.23 |
+
+Presented, through gamescope's headless compositor, which opens no window; beside other work but for the last, which is the middle of four runs with the lanes stopped:
+
+| The ground sample unless said, 5060 Ti, 2560 x 1440 | Frame | Input's age |
+| --- | --- | --- |
+| Vsync on, 60 Hz | 16.67 to 16.67 | 16.5 to 3.4 |
+| Vsync on, 144 Hz | 6.94 to 6.94 | 6.8 to 2.6 |
+| Vsync on, 60 Hz, the two rooms, slower than the refresh | 19.17 to 19.18 | 19.1 to 1.7 |
+| Vsync mailbox, 60 Hz | 4.98 to 5.20 | 4.93 to 1.10 |
+
+- **Mailbox is slower by 0.2 ms,** a twentieth. There the swapchain gives back the image of the frame just before, and the frame waits until the GPU has done that one
+  (`m_imagesInFlight`), so the GPU has nothing queued: what the CPU does before `Render` came during that wait, and now comes after it. It is taken for the 3.8 ms the input is newer by.
+- **Not measured:** when the frame is seen. No extension that tells it is turned on, and offscreen nothing is shown.
+
+Every option was given by name: `--ambient-occlusion --no-fine-occlusion --ray-occlusion --ray-shadows --soft-shadows --ray-reflections --glossy-reflections on --no-fine-water --no-fine-smoke
+--no-motion-blur --no-cinematic-hair --probe-updates on --plants on --light-shafts off --bloom 0.04 --no-sound`.
+
+**The CPU's time by phase,** from the same runs, after the change, in milliseconds. Render is less its waits, with what is in no phase:
+
+| Scene | Waits | Input, commands | Simulation | Sync | Presentation | Render | Of it recording |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The two rooms, 5060 Ti, 2560 x 1440 | 17.59 | 0.04 | 0.00 | 0.00 | 0.19 | 0.84 | 0.49 |
+| The ground sample, 5060 Ti, 2560 x 1440 | 2.91 | 0.04 | 0.05 | 0.00 | 0.10 | 1.01 | 0.39 |
+| The ground sample, 5070 Ti, 640 x 360 | 0.00 | 0.04 | 0.01 | 0.00 | 0.10 | 0.99 | 0.39 |
+| The belt benchmark, 5070 Ti, 640 x 360 | 0.00 | 0.02 | 0.00 | 0.16 | 0.95 | 1.10 | 0.23 |
+
 ### Measuring the frame
 
 `GpuProfiler` writes a GPU timestamp either side of every declared pass, in a query pool per frame
@@ -3651,7 +3701,8 @@ m_pRenderer = Render::CreateRenderer(m_assets, *m_pResources, std::move(options)
 m_pRenderer->Init();
 ```
 
-Each frame, after presentation has updated the scene, it calls
+Each frame it calls `m_pRenderer->WaitForFrame()` before it reads the input
+([above](#the-wait-before-the-input)), and after presentation has updated the scene
 `m_pRenderer->Render(*m_pScene, m_debugDraw, overlay, screens, presentationTime)`. A game on the shell
 never calls the renderer; it puts components in the scene ([the app shell and tools](app-shell.md)).
 

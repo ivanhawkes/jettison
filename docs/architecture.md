@@ -347,6 +347,7 @@ sequenceDiagram
     participant World as Sim::SimWorld
     participant Scene as Scene registry
     participant Renderer as IRenderer
+    Tick->>Renderer: WaitForFrame: the GPU's last frame of the slot, and an image
     Tick->>Tick: Input: poll devices, map to actions
     Tick->>World: Commands: push the frame's commands
     Tick->>Stepper: Simulation: Advance(frame seconds)

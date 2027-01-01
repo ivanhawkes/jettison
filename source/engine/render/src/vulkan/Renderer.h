@@ -240,6 +240,9 @@ class Renderer : private GradeTables
 	// IRenderer::Finish; may be followed by more frames.
 	void Finish();
 
+	// IRenderer::WaitForFrame.
+	void WaitForFrame();
+
 	// Records and submits the scene as it stands: the presentation phase has already animated it
 	// and computed its world transforms (SceneUpdateSystem), so this frame only reads it. The
 	// presentation time, in seconds, drives the materials' time-driven parameters. True when this
@@ -869,6 +872,10 @@ class Renderer : private GradeTables
 	// False when the window was asked to close while minimized, the swapchain and targets left as
 	// they were for the frame loop to leave (Swapchain::Recreate).
 	bool RecreateSwapchain();
+
+	// Asks the swapchain for the image the current slot's frame draws to (m_presentImageIndex), and
+	// waits for the frame that last drew to it.
+	VkResult AcquireImage();
 
 	// Grows a buffer of a frame slot to hold the bytes asked for, after the slot's fence: an upload
 	// buffer, or one in the device's memory. It grows by doubling, to no more than most unless the
@@ -2082,6 +2089,10 @@ class Renderer : private GradeTables
 	// The swapchain image the current frame slot acquired. Render's acquire writes it and Present
 	// reads it, one frame at a time.
 	uint32_t m_presentImageIndex{0};
+
+	// What the acquire said that WaitForFrame made for the next Render, until that takes it: none
+	// else may ask for an image meanwhile, since the slot's semaphore is signalled by this one.
+	std::optional<VkResult> m_acquired;
 
 	// Per swapchain image: the semaphore its present waits on, and the fence of the frame that last
 	// rendered into it.

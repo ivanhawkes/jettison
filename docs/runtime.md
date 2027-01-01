@@ -446,7 +446,7 @@ a frame of 2,340 ms at 60.99 s: pipelines 2,326 ms (mesh_rays 2,128, unlit 198),
 | `models` | A model's buffers placed, its finer levels' and its meshlets' | The model |
 | `ray structures` | The structures rays are traced against, and opacity micromaps, built for models. A deformed draw's are built by the frame's own commands | The first of them, and how many more |
 | `sky light` | The sky's light baked again | |
-| `device waits` | The frame before, an image to draw to, the present, the device idle, a window with no size | Which |
+| `device waits` | The frame before and an image to draw to, both [before the input](rendering.md#the-wait-before-the-input); the present, the device idle, a window with no size | Which |
 | `swapchain` | The swapchain and its targets made again | |
 | `resources` | A resource finished on the main thread, or a look for changed files | Its path |
 | `load waits` | A run by a fixed step waiting for all it loads | |

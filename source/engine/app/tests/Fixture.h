@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -37,7 +38,7 @@ class QuietRenderer final : public Render::IRenderer
 
 	GLFWwindow *GetGLFWWindow() const override
 	{
-		return nullptr;
+		return window;
 	}
 
 
@@ -51,11 +52,21 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void WaitForFrame() override
+	{
+		if (calls)
+			calls->push_back("wait");
+		waited = std::chrono::steady_clock::now();
+	}
+
+
 	bool Render(
 	    const Scene::Scene & /*scene*/, const Render::DebugDraw & /*debug*/,
 	    const Render::Overlay & /*overlay*/, std::span<const Render::ScreenSource> /*screens*/,
 	    double /*seconds*/) override
 	{
+		if (calls)
+			calls->push_back("draw");
 		return false;
 	}
 
@@ -573,5 +584,12 @@ class QuietRenderer final : public Render::IRenderer
 	std::string device;
 	std::size_t screenshotsFailed{0};
 	bool failsToFinish{false};
+
+	// The null platform's, for a case that runs whole frames.
+	GLFWwindow *window{nullptr};
+
+	// Where the calls of a frame are noted, in order, and when the last wait ended.
+	std::vector<std::string> *calls{nullptr};
+	std::chrono::steady_clock::time_point waited;
 };
 } // namespace Jettison::App

@@ -3,6 +3,7 @@
 // vkQueuePresentKHR, vkCreateSwapchainKHR, vkGetPhysicalDeviceSurfaceFormatsKHR and vkAllocateMemory
 // stand in front of the loader's, as InjectedResultTests.cpp's do.
 
+#include <GLFW/glfw3.h>
 #include <doctest/doctest.h>
 
 #include <dlfcn.h>
@@ -10,6 +11,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <csignal>
 #include <cstdio>
@@ -22,6 +24,7 @@
 #include <utility>
 
 #include <jettison/test/Checks.h>
+#include <jettison/test/LogCapture.h>
 
 #include "Stage.h"
 #include "vulkan/TextureUpload.h"
@@ -35,6 +38,7 @@ int acquiresSaying = 0;
 // What the next present says once it is done.
 VkResult presentSays = VK_SUCCESS;
 
+int acquires = 0;
 int swapchains = 0;
 int presents = 0;
 
@@ -57,6 +61,7 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkAcquireNextImageKHR(
     uint32_t *pImageIndex)
 {
 	static const auto next = Next<PFN_vkAcquireNextImageKHR>("vkAcquireNextImageKHR");
+	++acquires;
 	const VkResult said = acquiresSaying > 0 ? acquireSays : VK_SUCCESS;
 	if (acquiresSaying > 0)
 		--acquiresSaying;
@@ -140,6 +145,7 @@ void AcquiresSay(VkResult result, int count)
 {
 	acquireSays = result;
 	acquiresSaying = count;
+	acquires = 0;
 	swapchains = 0;
 	presents = 0;
 }
@@ -240,6 +246,112 @@ TEST_CASE("Swapchain: an image acquired or presented as suboptimal is drawn to, 
 	CHECK(swapchains == 1);
 	CHECK_FALSE(Frame(stage));
 	CHECK(presents == 4);
+}
+
+
+TEST_CASE("Swapchain: the image waited for before a frame is the one it draws to, and the only one")
+{
+	const Test::LogCapture warnings{{}, Core::Severity::Warning};
+	Stage stage{SmallWindow(), Stage::kLoaded, true};
+	if (!stage.pRenderer)
+		return;
+	AcquiresSay(VK_SUCCESS, 0);
+
+	// Asked twice before it is drawn to, it is held: a second acquire would signal the slot's
+	// semaphore again.
+	stage.pRenderer->WaitForFrame();
+	stage.pRenderer->WaitForFrame();
+	CHECK(acquires == 1);
+	CHECK(presents == 0);
+	CHECK_FALSE(Frame(stage));
+	CHECK(acquires == 1);
+	CHECK(presents == 1);
+
+	// A frame that nobody waited for waits itself.
+	CHECK_FALSE(Frame(stage));
+	CHECK(acquires == 2);
+	CHECK(presents == 2);
+
+	// Out of date as it is waited for, it is made again by the frame, which says so.
+	AcquiresSay(VK_ERROR_OUT_OF_DATE_KHR, 1);
+	stage.pRenderer->WaitForFrame();
+	CHECK(swapchains == 0);
+	CHECK(Frame(stage));
+	CHECK(acquires == 2);
+	CHECK(swapchains == 1);
+	CHECK(presents == 1);
+
+	// The window resized, or the vsync changed, with an image held: the frame is drawn to it, and the
+	// swapchain made again behind it.
+	const auto changedWhileHeld = [&](const auto &change)
+	{
+		AcquiresSay(VK_SUCCESS, 0);
+		stage.pRenderer->WaitForFrame();
+		change();
+		CHECK(Frame(stage));
+		CHECK(acquires == 1);
+		CHECK(swapchains == 1);
+		CHECK(presents == 1);
+		stage.pRenderer->WaitForFrame();
+		CHECK_FALSE(Frame(stage));
+		CHECK(acquires == 2);
+		CHECK(presents == 2);
+	};
+	changedWhileHeld([&] { glfwSetWindowSize(stage.pRenderer->GetGLFWWindow(), 96, 64); });
+	CHECK(stage.pRenderer->FrameWidth() == 96);
+	const DisplayState display = stage.pRenderer->GetDisplayState();
+	const auto other =
+	    std::ranges::find_if(display.vsyncOffered, [&](Vsync vsync) { return vsync != display.vsync; });
+	if (other != display.vsyncOffered.end())
+		changedWhileHeld([&] { stage.pRenderer->SetVsync(*other); });
+
+	// The window divided between two cameras, whose targets are made again, and whole again.
+	entt::registry &registry = stage.scene.Registry();
+	const entt::entity second = registry.create();
+	registry.emplace<Scene::CameraComponent>(second, registry.get<Scene::CameraComponent>(stage.camera))
+	    .active = false;
+	for (const bool halves : {true, false})
+	{
+		stage.pRenderer->WaitForFrame();
+		if (halves)
+			registry.emplace<Scene::HalfCameraComponent>(second);
+		else
+			registry.remove<Scene::HalfCameraComponent>(second);
+		for (int frame = 0; frame < 4; ++frame)
+		{
+			CHECK_FALSE(Frame(stage));
+			stage.pRenderer->WaitForFrame();
+		}
+		CHECK(stage.pRenderer->GetFrameStats().otherViews == (halves ? 1 : 0));
+	}
+
+	// Gone with an image held.
+	stage.pRenderer.reset();
+	CHECK(warnings.Messages().empty());
+}
+
+
+TEST_CASE("Swapchain: a frame waited for shows, to the bit, what one that waits itself does")
+{
+	std::array<TextureData, 2> shots;
+	for (const bool before : {false, true})
+	{
+		// Offscreen, as the runs by a fixed step are.
+		Stage stage{SmallWindow(), Stage::kLoaded};
+		if (!stage.pRenderer)
+			return;
+		for (int frame = 0; frame < Stage::kSettled; ++frame)
+		{
+			stage.scene.Registry().get<Scene::CameraComponent>(stage.camera).position.x += 0.02;
+			if (before)
+				stage.pRenderer->WaitForFrame();
+			stage.Frames(1);
+		}
+		if (before)
+			stage.pRenderer->WaitForFrame();
+		shots.at(before ? 1 : 0) = stage.Shot();
+	}
+	CHECK(Difference(shots[0], shots[1]) == 0);
 }
 
 

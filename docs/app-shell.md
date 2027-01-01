@@ -143,8 +143,9 @@ as the audio stage starts.
 
 `RunFrameLoop` runs `Tick` until the window closes. A tick runs the frame scheduler's six phases in
 order on the scene's registry: input, commands, simulation, sync, presentation and render. Under a
-[frame limit](#display-settings) it first sleeps until the frame is due, before it reads a clock or the
-player's input. Each of the shell's systems names the one before it, so a game's system slotted between two leaves the rest
+[frame limit](#display-settings) it first sleeps until the frame is due; then it waits until the GPU is done with the last frame of its slot
+and there is an image to draw to ([rendering](rendering.md#the-wait-before-the-input)); and only then does it read a clock, run the lines that are due, or read the
+player's input. A recording does neither wait here. Each of the shell's systems names the one before it, so a game's system slotted between two leaves the rest
 in order. The diagram shows the shell's systems by phase, and the table what each does.
 
 ```mermaid
@@ -592,7 +593,7 @@ them. A [recording](recording.md) reads the subtitles' four, and no other. `rend
 once until then, with no spin, so a frame begins as late as the system's timer wakes it, and that lateness
 does not add up. A frame already late begins at once, and none after it hurries. The wait comes before the
 frame reads its clocks, so the [fixed steps](glossary.md#fixed-step) make up for it as for any frame's
-time and the simulation runs at its own rate. With vsync too, the slower sets the pace.
+time and the simulation runs at its own rate. With vsync too, the slower sets the pace. The sleep comes before the wait for the GPU and for an image, so that no image is held through it.
 
 ### The render test
 

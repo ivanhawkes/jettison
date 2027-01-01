@@ -2,6 +2,7 @@
 #include "Fixture.h"
 #include "RunLog.h"
 
+#include <GLFW/glfw3.h>
 #include <doctest/doctest.h>
 
 #include <unistd.h>
@@ -49,6 +50,7 @@
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/test/Checks.h>
+#include <jettison/test/HeadlessImGui.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 
@@ -223,6 +225,25 @@ struct ApplicationProbe
 		shell.m_benchmarkFrame = benchmarkFrame;
 		const std::array events{Profile::FrameEvent{"pipelines", std::move(name), took.count()}};
 		shell.FinishFrame({took.count(), events});
+	}
+
+
+	static void Tick(Application &shell)
+	{
+		shell.Tick();
+	}
+
+
+	// When the frame last begun read its clock.
+	static std::chrono::steady_clock::time_point FrameStart(const Application &shell)
+	{
+		return shell.m_frameStart;
+	}
+
+
+	static void Record(Application &shell, const RecordArguments &recording)
+	{
+		shell.m_recorder.emplace(recording, 1.0 / 60.0);
 	}
 
 
@@ -587,6 +608,25 @@ class BesideGame final : public App::Game
 
   private:
 	bool m_beside;
+};
+
+
+// A game that notes each time it is asked for the player's input.
+class ListeningGame final : public App::Game
+{
+  public:
+	explicit ListeningGame(std::vector<std::string> &calls) : m_calls{calls}
+	{
+	}
+
+
+	void PollInput(const Input::InputSystem & /*input*/, App::Shell & /*shell*/) override
+	{
+		m_calls.push_back("input");
+	}
+
+  private:
+	std::vector<std::string> &m_calls;
 };
 
 
@@ -1033,6 +1073,48 @@ TEST_CASE("Game: a scripted run fails on a save or load refused, and on a screen
 		    std::runtime_error);
 	}
 	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE(
+    "Game: a frame waits for the GPU before its clock, its lines and the input, and a recording not")
+{
+	const Test::Scratch user{"jettison-wait-tests"};
+	const Test::HeadlessImGui imgui;
+	glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
+	REQUIRE(glfwInit() == GLFW_TRUE);
+	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+	glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+	GLFWwindow *window = glfwCreateWindow(64, 64, "waits", nullptr, nullptr);
+	REQUIRE(window != nullptr);
+	{
+		using Calls = std::vector<std::string>;
+		Calls calls;
+		ListeningGame game{calls};
+		App::Application shell{WindowlessArguments(user.Path("user")), "Waits", &game};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::NoteRuns(shell, calls);
+		auto owned = std::make_unique<App::QuietRenderer>();
+		App::QuietRenderer &renderer = *owned;
+		renderer.window = window;
+		renderer.calls = &calls;
+		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
+		App::ApplicationProbe::RunDueAt(
+		    shell, 0.0, {{.line = "ran line", .frame = 2, .simulationSeconds = {}}});
+		App::ApplicationProbe::Tick(shell);
+		CHECK(calls == Calls{"wait", "line", "input", "draw"});
+		CHECK(App::ApplicationProbe::FrameStart(shell) >= renderer.waited);
+
+		// A tick of a recording that draws nothing would hold an image, and none has an input.
+		calls.clear();
+		App::ApplicationProbe::Record(
+		    shell, {.from = 1.0, .to = 2.0, .pictures = user.Path("pictures"), .lead = 0.0});
+		App::ApplicationProbe::Tick(shell);
+		CHECK(calls == Calls{"input"});
+		App::ApplicationProbe::Shutdown(shell);
+	}
+	glfwDestroyWindow(window);
+	glfwTerminate();
 }
 
 

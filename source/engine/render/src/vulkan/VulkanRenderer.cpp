@@ -139,6 +139,12 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void WaitForFrame() override
+	{
+		m_pRenderer->WaitForFrame();
+	}
+
+
 	bool Render(
 	    const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
 	    std::span<const ScreenSource> screens, double presentationTime) override

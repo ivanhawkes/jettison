@@ -2507,6 +2507,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A setting never asks a CPU device for rays; only the command line does** (2026-12-25, J131). A file kept on a graphics
   card, where on is the default, is no wish to trace at seconds a frame. The reason is one of its own, so a screen
   knows such a device. [Display settings](app-shell.md#display-settings)
+- **The frame waits for the GPU and for its image before it reads the input, whatever the vsync** (2027-01-02, J236). The input is then as old as the CPU's work when
+  the frame is sent, 1.1 ms for 18.6 where the card holds the frame back. With mailbox the frame is 0.2 ms longer by it, of 5.0, and the input 3.8 ms newer; waiting for the image there as
+  late as before would give back the one and lose the other. Rejected: a wait for the fence alone, since with vsync it is the image that is waited for.
+  [The wait before the input](rendering.md#the-wait-before-the-input)
 - **The frame limit is one sleep to a deadline, with no spin** (2026-12-25, J127). A spin's last fraction of
   a millisecond costs a core, and the lateness of a sleep does not add up, since each frame is due from the
   one before's due time. [Display settings](app-shell.md#display-settings)

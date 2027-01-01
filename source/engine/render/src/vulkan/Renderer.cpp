@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <jettison/animation/Components.h>
+#include <jettison/core/Assert.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Sorted.h>
@@ -3124,6 +3125,9 @@ void Renderer::CreateRenderFinishedSemaphores()
 bool Renderer::RecreateSwapchain()
 {
 	const Profile::ScopedEvent event{"swapchain", "made again"};
+
+	// An image held for the next Render would go, and leave its semaphore signalled.
+	JETTISON_ASSERT(!m_acquired);
 
 	// The device is idle once it returns (DeviceContext::WaitOnWindowResized).
 	if (!m_pSwapchain->Recreate())
@@ -6336,6 +6340,54 @@ void Renderer::PlanViews(
 }
 
 
+void Renderer::WaitForFrame()
+{
+	if (m_acquired)
+		return;
+	{
+		const Profile::ScopedEvent event{kDeviceWaits, "the frame before"};
+		RequireSuccess(
+		    vkWaitForFences(
+		        m_pDeviceContext->GetLogicalDevice(), 1, m_frames[m_currentFrame].inFlight.Address(),
+		        VK_TRUE, UINT64_MAX),
+		    std::format("waiting for the last frame of slot {}", m_currentFrame));
+	}
+
+	// One that is out of date is for Render to make again, which says so to its caller.
+	m_acquired = AcquireImage();
+}
+
+
+VkResult Renderer::AcquireImage()
+{
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+
+	// Present reads this index, and it is written here alone: a recreate can change the image count
+	// behind it, and the next acquire replaces it before the next present looks at it.
+	std::uint32_t &imageIndex = m_presentImageIndex;
+	VkResult acquired = VK_SUCCESS;
+	if (m_pSwapchain->IsOffscreen())
+		imageIndex = m_pSwapchain->NextOffscreenImage();
+	else
+	{
+		const Profile::ScopedEvent event{kDeviceWaits, "an image to draw to"};
+		acquired = vkAcquireNextImageKHR(
+		    device, m_pSwapchain->GetVkSwapchainHandle(), UINT64_MAX,
+		    m_frames[m_currentFrame].imageAvailable, VK_NULL_HANDLE, &imageIndex);
+	}
+	if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR)
+		return acquired;
+	if (m_imagesInFlight[imageIndex] != VK_NULL_HANDLE)
+	{
+		const Profile::ScopedEvent event{kDeviceWaits, "the image's last frame"};
+		RequireSuccess(
+		    vkWaitForFences(device, 1, &m_imagesInFlight[imageIndex], VK_TRUE, UINT64_MAX),
+		    std::format("waiting for the frame that last drew swapchain image {}", imageIndex));
+	}
+	return acquired;
+}
+
+
 bool Renderer::Render(
     const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
     std::span<const ScreenSource> screens, double presentationTime)
@@ -6343,12 +6395,7 @@ bool Renderer::Render(
 	FrameData &frame = m_frames[m_currentFrame];
 	ViewFrame &viewFrame = m_pView->Frame();
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	{
-		const Profile::ScopedEvent event{kDeviceWaits, "the frame before"};
-		RequireSuccess(
-		    vkWaitForFences(device, 1, frame.inFlight.Address(), VK_TRUE, UINT64_MAX),
-		    std::format("waiting for the last frame of slot {}", m_currentFrame));
-	}
+	WaitForFrame();
 	frame.ahead = {};
 
 	// The slot's last frame is done, and with it everything retired long enough ago to free: frames up
@@ -6401,21 +6448,6 @@ bool Renderer::Render(
 		RemakeWindowTargets();
 	}
 
-	const bool offscreen = m_pSwapchain->IsOffscreen();
-	uint32_t imageIndex = 0;
-	const auto acquire = [&]
-	{
-		if (offscreen)
-		{
-			imageIndex = m_pSwapchain->NextOffscreenImage();
-			return VK_SUCCESS;
-		}
-		const Profile::ScopedEvent event{kDeviceWaits, "an image to draw to"};
-		return vkAcquireNextImageKHR(
-		    device, m_pSwapchain->GetVkSwapchainHandle(), UINT64_MAX, frame.imageAvailable,
-		    VK_NULL_HANDLE, &imageIndex);
-	};
-
 	// Recreated and acquired again rather than the frame skipped: when the display server's resize
 	// arrives is its own timing, and a frame that draws nothing resolves no material, so a fixed-step
 	// run's loads, and the frame it shoots, would follow that timing (12,383 pixels of dock-sequence
@@ -6428,7 +6460,7 @@ bool Renderer::Render(
 	                      std::ranges::any_of(
 	                          screens, [](const ScreenSource &source)
 	                          { return source.overlay != nullptr && SavesLayer(*source.overlay); });
-	VkResult acquired = acquire();
+	VkResult acquired = *std::exchange(m_acquired, std::nullopt);
 	bool recreated = false;
 	for (int recreates = 0;
 	     acquired == VK_ERROR_OUT_OF_DATE_KHR && recreates < (mustDraw ? kMaxRecreates : 1);
@@ -6437,7 +6469,7 @@ bool Renderer::Render(
 		if (!RecreateSwapchain())
 			return recreated;
 		recreated = true;
-		acquired = acquire();
+		acquired = AcquireImage();
 	}
 	if (acquired == VK_ERROR_OUT_OF_DATE_KHR)
 	{
@@ -6449,16 +6481,8 @@ bool Renderer::Render(
 	if (acquired != VK_SUBOPTIMAL_KHR)
 		RequireSuccess(acquired, "acquiring a swapchain image");
 
-	// Present reads this index, and it is the only writer: a recreate can change the image count
-	// behind it, and the next acquire replaces it before the next present looks at it.
-	m_presentImageIndex = imageIndex;
-	if (m_imagesInFlight[imageIndex] != VK_NULL_HANDLE)
-	{
-		const Profile::ScopedEvent event{kDeviceWaits, "the image's last frame"};
-		RequireSuccess(
-		    vkWaitForFences(device, 1, &m_imagesInFlight[imageIndex], VK_TRUE, UINT64_MAX),
-		    std::format("waiting for the frame that last drew swapchain image {}", imageIndex));
-	}
+	const bool offscreen = m_pSwapchain->IsOffscreen();
+	const std::uint32_t imageIndex = m_presentImageIndex;
 	m_imagesInFlight[imageIndex] = frame.inFlight;
 
 	// Models and named materials are keyed on what the scene names, not on addresses, so a scene

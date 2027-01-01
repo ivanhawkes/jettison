@@ -294,6 +294,13 @@ class IRenderer
 
 	virtual void EndUi() = 0;
 
+	// Waits until the next frame may be drawn: for the GPU to be done with the last frame of its slot,
+	// and for an image of the swapchain's, which the next Render draws to. The shell calls it before it
+	// reads the player's input, so that a card that holds the frame back does not age it
+	// (docs/rendering.md, "The wait before the input"). Once a frame: a second call before the next
+	// Render waits for nothing, and a Render with none before it waits itself.
+	virtual void WaitForFrame() = 0;
+
 	// Records and submits the scene as it stands: the presentation phase has already animated it
 	// and computed its world transforms (Scene::SceneUpdateSystem), so this frame only reads it.
 	// The overlay, the game UI's drawing (render/Overlay.h), goes over the tonemapped scene and under
