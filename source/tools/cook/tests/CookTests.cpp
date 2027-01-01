@@ -5100,7 +5100,7 @@ TEST_CASE("Where two biomes meet their plants are mixed over the border, alike o
 {
 	const Hills hills{"hills-biome-border"};
 	WriteBiome(hills, "meadow", "meadow", 1);
-	WriteBiome(hills, "heath", "heath", 1);
+	WriteBiome(hills, "heath", "heath", 4);
 
 	// From x 16 on, which is the join of two tiles, in metres.
 	for (const int row : {-1, 0})
@@ -5125,6 +5125,19 @@ TEST_CASE("Where two biomes meet their plants are mixed over the border, alike o
 	CHECK(share(20, 24) == doctest::Approx(0.875).epsilon(0.1));
 	CHECK(share(24, 32) == 1.0);
 
+	// How dark the ground is, a tenth for each kind, goes by how much of each biome there is and not by
+	// the one chance took, which would be dark squares on the lighter side, 38 off in the middle. At
+	// the most it is off by the quarter of the places that lie either side of the edge, and a metre's
+	// change.
+	for (int x = 0; x < 32; ++x)
+	{
+		const double mixed = 25.5 + (76.5 * std::clamp((x + 0.5 - 8.0) / 16.0, 0.0, 1.0));
+		for (int z = -32; z < 32; ++z)
+			CHECK(
+			    std::abs(GrownAt(hills, 1, x + 0.5, z + 0.5) - mixed) <
+			    (76.5 / 4.0) + (76.5 / 16.0) + 1.0);
+	}
+
 	// The line two tiles meet on, and two clusters.
 	const auto levels = [&](const char *pTile)
 	{
@@ -5138,14 +5151,15 @@ TEST_CASE("Where two biomes meet their plants are mixed over the border, alike o
 	{
 		const std::size_t side = first[level].width;
 		for (std::size_t along = 0; along < side; ++along)
-		{
-			CHECK(
-			    first[level].pixels[((along * side) + side - 1) * 4] ==
-			    right[level].pixels[along * side * 4]);
-			CHECK(
-			    above[level].pixels[(((side - 1) * side) + along) * 4] ==
-			    first[level].pixels[along * 4]);
-		}
+			for (const std::size_t channel : {0u, 1u})
+			{
+				CHECK(
+				    first[level].pixels[(((along * side) + side - 1) * 4) + channel] ==
+				    right[level].pixels[(along * side * 4) + channel]);
+				CHECK(
+				    above[level].pixels[((((side - 1) * side) + along) * 4) + channel] ==
+				    first[level].pixels[(along * 4) + channel]);
+			}
 	}
 
 	// The map for the game has no chance in it.

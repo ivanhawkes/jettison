@@ -234,7 +234,7 @@ growByBiome: true      # false: cooked as if it named no biomes
 - **What a kind's own file says still holds** inside its biome: its slope, height, water and `material`. One with no `material` grows all over its biome by itself, and its own paint is over that, the middle grey
   leaving it as it is. Paint of a kind outside its biomes does nothing.
 - **A kind in no biome** grows in all of them, by its own rules, as it did before there were any.
-- **Where two meet** each half metre is of one or the other, by chance, as often as there is of it. So plants of both stand among each other, and there is neither a line nor a gap. A rule's own two numbers are its width, and `border` is the paint's. Chance goes by the
+- **Where two meet** each half metre is of one or the other, by chance, as often as there is of it. So plants of both stand among each other, and there is neither a line nor a gap. How dark the ground is under them is the mean of the two and no chance: laid by chance it was dark squares of half a metre. A rule's own two numbers are its width, and `border` is the paint's. Chance goes by the
   place alone, in whole numbers, so it is the same at every cook and on every machine, and two tiles have the same along their join.
 - **The cover** of a tile (`-plants.ktx2` and the rest) then has, at each texel, its biome's number, how dark the ground is under all that grows there, and a channel for each of that biome's kinds. `plant_place.comp` reads the number,
   and by it the channel its kind has there. So the images go by the longest list in the tile, and not by how many biomes meet in it. All the kinds darken the ground, and not only the first eight.

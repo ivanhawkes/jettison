@@ -10,7 +10,6 @@
 #include <optional>
 #include <stdexcept>
 
-#include <jettison/math/Random.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 
@@ -25,6 +24,9 @@ constexpr double kWhole = std::numeric_limits<std::uint8_t>::max();
 // The places of a tile's texels to a square, its edges' among them: what chance goes by is whole
 // numbers of these.
 constexpr double kPlaces = 2.0 * kPaintTexels;
+
+// How many places each way over a border a texel's mix is the mean of.
+constexpr int kMixPlaces = 4;
 
 
 void RegisterTypes()
@@ -115,12 +117,17 @@ glm::dvec2 TerrainBiomes::OnTile::PlaceAt(std::int64_t row, std::int64_t column)
 }
 
 
+Math::Random TerrainBiomes::OnTile::ChanceAt(std::int64_t row, std::int64_t column) const
+{
+	const glm::i64vec2 key{glm::round(PlaceAt(row, column) * kPlaces)};
+	return Math::Random::FromKeys(static_cast<std::uint64_t>(key.x), static_cast<std::uint64_t>(key.y));
+}
+
+
 std::uint8_t TerrainBiomes::OnTile::At(
     std::int64_t row, std::int64_t column, double lean, double height) const
 {
-	const glm::i64vec2 key{glm::round(PlaceAt(row, column) * kPlaces)};
-	Math::Random random =
-	    Math::Random::FromKeys(static_cast<std::uint64_t>(key.x), static_cast<std::uint64_t>(key.y));
+	Math::Random random = ChanceAt(row, column);
 	const double across = double{m_biomes.m_source.border} / double{m_biomes.m_source.spacing};
 	const double along = random.NextDouble() - 0.5;
 	const double down = random.NextDouble() - 0.5;
@@ -142,6 +149,27 @@ std::uint8_t TerrainBiomes::OnTile::StrongestAt(
 {
 	const Shares shares = SharesAt(row, column, lean, height, glm::dvec2{0.0});
 	return static_cast<std::uint8_t>(std::ranges::max_element(shares) - shares.begin());
+}
+
+
+TerrainBiomes::OnTile::Shares TerrainBiomes::OnTile::MixAt(
+    std::int64_t row, std::int64_t column, double lean, double height) const
+{
+	// A place by chance in each of as many squares as the border is cut into: evenly spaced ones
+	// would show as steps.
+	Math::Random random = ChanceAt(row, column);
+	const double across = double{m_biomes.m_source.border} / double{m_biomes.m_source.spacing};
+	Shares mix{};
+	for (int down = 0; down < kMixPlaces; ++down)
+		for (int along = 0; along < kMixPlaces; ++along)
+		{
+			const double x = ((along + random.NextDouble()) / kMixPlaces) - 0.5;
+			const double z = ((down + random.NextDouble()) / kMixPlaces) - 0.5;
+			const Shares shares = SharesAt(row, column, lean, height, glm::dvec2{x, z} * across);
+			for (std::size_t biome = 0; biome < mix.size(); ++biome)
+				mix[biome] += shares[biome] / (kMixPlaces * kMixPlaces);
+		}
+	return mix;
 }
 
 

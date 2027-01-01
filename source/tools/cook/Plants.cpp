@@ -260,10 +260,11 @@ TileCover PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) con
 	// Which biome each texel is of, and by the biomes the tile has any of, how many channels it needs.
 	TileCover cover;
 	std::vector<std::uint8_t> biomes;
+	std::optional<TerrainBiomes::OnTile> where;
 	std::size_t channels = m_growing.front().size();
 	if (!m_biomes.empty())
 	{
-		const TerrainBiomes::OnTile where{m_where, tile};
+		where.emplace(m_where, tile);
 		biomes.reserve(static_cast<std::size_t>(side * side));
 		const std::int64_t across = Geometry::BiomeBlocksAlong(m_source.squares);
 		cover.blocks.resize(static_cast<std::size_t>(across * across));
@@ -278,13 +279,13 @@ TileCover PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) con
 			for (std::int64_t column = 0; column < side; ++column)
 			{
 				const auto [lean, height] = groundAt(row, column);
-				biomes.push_back(where.At(row, column, lean, height));
+				biomes.push_back(where->At(row, column, lean, height));
 				for (const std::int64_t down : {blockOf(row - 1), blockOf(row + 1)})
 					for (const std::int64_t along : {blockOf(column - 1), blockOf(column + 1)})
 						cover.blocks[static_cast<std::size_t>((down * across) + along)] |=
 						    static_cast<std::uint16_t>(1u << biomes.back());
 				if (row % kPaintTexels == 0 && column % kPaintTexels == 0)
-					cover.biomes.push_back(where.StrongestAt(row, column, lean, height));
+					cover.biomes.push_back(where->StrongestAt(row, column, lean, height));
 			}
 		channels = 0;
 		for (std::size_t biome = 0; biome < m_biomes.size(); ++biome)
@@ -351,10 +352,7 @@ TileCover PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) con
 					        double{m_source.spacing}))
 						clear = 0.0;
 			const auto texel = static_cast<std::size_t>((row * side) + column);
-			if (!biomes.empty())
-				weights.insert(weights.end(), {biomes[texel], 0});
-			double shade = 0.0;
-			for (const Kind &kind : growing[biomes.empty() ? 0 : biomes[texel]])
+			const auto grownAt = [&](const Kind &kind)
 			{
 				double grown = kind.share ? 1.0 : 0.0;
 				if (kind.material)
@@ -378,13 +376,26 @@ TileCover PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) con
 					grown *= GrownBy(*kind.pPlant, waters[texel]);
 				else if (kind.pPlant->depth)
 					grown = 0.0;
-				weights.push_back(static_cast<std::uint8_t>(std::lround(grown * kWhole)));
+				return grown;
+			};
+			if (!biomes.empty())
+				weights.insert(weights.end(), {biomes[texel], 0});
+			for (const Kind &kind : growing[biomes.empty() ? 0 : biomes[texel]])
+			{
+				weights.push_back(static_cast<std::uint8_t>(std::lround(grownAt(kind) * kWhole)));
 				if (weights.back() != 0)
 					cover.kinds.set(kind.plant);
-				shade += grown * double{kind.pPlant->shade};
 			}
 			if (!biomes.empty())
 			{
+				// Of all that are mixed there, and not the one chance took: its shade would lie in
+				// squares of a texel, where its few plants may not stand.
+				const TerrainBiomes::OnTile::Shares mix = where->MixAt(row, column, lean, height);
+				double shade = 0.0;
+				for (std::size_t biome = 0; biome < growing.size(); ++biome)
+					if (const double share = mix[biome]; share > 0.0)
+						for (const Kind &kind : growing[biome])
+							shade += share * grownAt(kind) * double{kind.pPlant->shade};
 				weights.resize((texel + 1) * channels);
 				weights[(texel * channels) + kShadeChannel] =
 				    static_cast<std::uint8_t>(std::lround(std::min(shade, 1.0) * kWhole));

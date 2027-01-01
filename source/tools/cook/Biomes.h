@@ -12,6 +12,7 @@
 #include <glm/vec2.hpp>
 
 #include <jettison/geometry/Terrain.h>
+#include <jettison/math/Random.h>
 
 #include "Terrain.h"
 #include "Water.h"
@@ -69,12 +70,19 @@ class TerrainBiomes
 		std::uint8_t StrongestAt(
 		    std::int64_t row, std::int64_t column, double lean, double height) const;
 
-	  private:
+		// How much there is of each, in all one.
 		using Shares = std::array<double, Geometry::kMostTerrainBiomes>;
 
+		// How often At would take each, were it asked many times.
+		Shares MixAt(std::int64_t row, std::int64_t column, double lean, double height) const;
+
+	  private:
 		glm::dvec2 PlaceAt(std::int64_t row, std::int64_t column) const;
 
-		// How much there is of each, its paint being that so many squares aside.
+		// The same at every cook and from either tile of a join.
+		Math::Random ChanceAt(std::int64_t row, std::int64_t column) const;
+
+		// Its paint being that so many squares aside.
 		Shares SharesAt(
 		    std::int64_t row, std::int64_t column, double lean, double height,
 		    const glm::dvec2 &aside) const;
