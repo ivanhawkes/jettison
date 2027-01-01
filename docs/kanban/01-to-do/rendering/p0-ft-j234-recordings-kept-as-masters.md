@@ -35,13 +35,24 @@ A recording is made once, from perfect pictures, at the smallest size that keeps
 
 `--quality` by hand stays, and the lossless copy can be kept by asking.
 
+## The floor of a master
+
+**45 dB over all and 43 at the worst picture** (XPSNR of the brightness), for all new recordings; the films there are stay at `film/shrink`'s 42 and 40, and their originals are kept (the user's, 2027-01-01). Measured on ten seconds or less of each of eight films, from their H.264 originals, by the card's HEVC. What is lost is after a film's own compression and one like YouTube's
+(x264 at 9 to 40 Mbit a second by size, a guess at it), against the same from the lossless copy, by the nearest quality tried:
+
+| Floor | MB a minute, the mean | The least and the most | Lost, dB | 3 TB holds |
+| --- | --- | --- | --- | --- |
+| 42 | 121 | 20 (small text), 292 (water at noon) | about 1.5 | 413 hours |
+| **45** | 311 | 35, 638 | about 0.7 | 161 hours |
+| 48 | 674 | 99, 1254 | about 0.4 | 74 hours |
+
+The films of H.264 that there are would often grow at 45, and gain nothing. Of the qualities, 45 took 16 for water, 19 for forest and a tunnel, 22 for mist, rooms and a dark hall, and 25 for small text: none alone would do.
+
 ## To settle first, by measuring
 
-- **The floor of a master.** `film/shrink` has 42 dB over all and 40 at the worst picture (XPSNR of the brightness), chosen so that a film *looks* the same as it is played. A master is cut, perhaps graded, and compressed again by a film's own making and then by YouTube, so it wants something over. Take a forest, water, a fog, a dark hall and
-  a screen of small text; make each at floors of 42, 45 and 48; then cut and compress them again as a film is; and compare that with the lossless one, beside the sizes. The user picks from pictures.
 - **Whole colour (4:4:4) or a quarter of it (4:2:0),** which blurs small coloured text and red edges. Whether the cutting tool and the card's decoder take it, and what it adds.
 - **A whole picture every half second,** not every two as now, so that little is drawn again at a cut. Measured at quality 22, ten seconds at 1440p: forest from the air 11.9 MB with one every two seconds, 16.0 every half, 43.7 every tenth; water 48.7, 50.9 and 62.4. So a half.
 
-**Done when** a recording of a forest and one of a fog come out at qualities of their own, over the floor the user picked, from one compression; a run that is stopped and begun again gives the same film; `the-coat` is made at 4K with its words drawn at that size, and looked at beside itself at 1440p; a film cut from plain clips at their own size has their pictures to the bit; and the lossless copy is gone after it.
+**Done when** a recording of a forest and one of a fog come out at qualities of their own, over the floor, from one compression; a run that is stopped and begun again gives the same film; `the-coat` is made at 4K with its words drawn at that size, and looked at beside itself at 1440p; a film cut from plain clips at their own size has their pictures to the bit; and the lossless copy is gone after it.
 
 **Feature doc:** [recording](../../../recording.md).
