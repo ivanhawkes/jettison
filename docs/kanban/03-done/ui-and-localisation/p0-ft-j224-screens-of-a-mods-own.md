@@ -54,7 +54,7 @@ in its own code, by a data model of its own and events it dispatches; that was r
 
 - **A mod is kept apart by a context of its own,** and its panels by another that has no input. **Who opened a window settles the keyboard.** **A panel's place is a share of the room beside it.** **What a game publishes is one model for every mod, with no grant.**
   Why, and what was turned down, is in [decisions](../../../decisions.md#scripts).
-- **Mods are drawn under the game's documents,** and Escape closes a mod's window before the game's.
+- **Mods are drawn under the game's documents,** and Escape closes a mod's window before the game's. Added for Oddkind, which is played on a document that hid every mod's window: one loaded with `UiSystem::kBehindMods` is behind them, and its menus stay in front.
 - **A panel the player has hidden stays hidden** whoever shows it, a game's too, and gives up its mouse.
 - **One its document holds by the bottom or the right** keeps its size as it is moved, and still grows with what it shows. The speedometer, seen in the program, was stretched down the screen by the first build.
 

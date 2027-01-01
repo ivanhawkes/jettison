@@ -139,11 +139,16 @@ struct Surface
 	{
 	}
 
-	// A mod's over the frame, which draws into the frame's overlay.
+	// Over the frame as well, drawn into the frame's overlay: the game's behind the mods', or a mod's.
+	Surface(Render::Overlay &over, const Vfs::FileSystem &files, Resource::ResourceManager *pResources)
+	    : render{over, files, pResources}
+	{
+	}
+
 	Surface(
 	    Render::Overlay &over, const Vfs::FileSystem &files, Resource::ResourceManager *pResources,
 	    Reach &mod)
-	    : render{over, files, pResources}
+	    : Surface{over, files, pResources}
 	{
 		SetReach(&mod);
 	}
@@ -239,7 +244,8 @@ class UiState
 {
   public:
 	UiState(const Vfs::FileSystem &files, Resource::ResourceManager *pResources)
-	    : files{files}, pResources{pResources}, fileInterface{files}, frame{files, pResources}
+	    : files{files}, pResources{pResources}, fileInterface{files}, frame{files, pResources},
+	      behind{frame.overlay, files, pResources}
 	{
 	}
 
@@ -251,6 +257,9 @@ class UiState
 	KeyNames keys{std::as_const(system).Strings()};
 	KeyInstancer keyInstancer{keys};
 	Surface frame;
+
+	// UiSystem::kBehindMods's.
+	Surface behind;
 
 	// By the screens' handles, each at an address its models and RmlUi keep.
 	std::vector<std::unique_ptr<Surface>> screens;
@@ -293,11 +302,11 @@ class UiState
 
 	Mod &Get(ModHandle mod);
 
-	// The surfaces over the frame that have documents, the front one first: the frame's, then the
-	// mods'.
+	// The surfaces over the frame that have documents, the front one first: the frame's, the mods',
+	// and the game's behind them.
 	std::vector<Surface *> OverFrame();
 
-	// OverFrame, and the mods' panels behind them, which no input reaches.
+	// OverFrame, and the mods' panels behind their windows, which no input reaches.
 	std::vector<Surface *> Drawn();
 
 	FrameBox PanelRoom() const;

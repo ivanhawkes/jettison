@@ -11,7 +11,9 @@
 #include <RmlUi/Core/ElementDocument.h>
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -609,6 +611,71 @@ TEST_CASE("Mod UI: the game's documents are over the mods', and have the mouse f
 	CHECK(heard.size() == 2);
 	ui.MouseMove(20, 400, 0);
 	CHECK_FALSE(ui.WantsMouse());
+}
+
+
+TEST_CASE("Mod UI: a game played on a document has it behind the mods' windows and panels")
+{
+	Fixture fixture;
+	Ui::UiSystem &ui = *fixture.ui;
+	std::vector<std::string> heard;
+	fixture.Values(fixture.copper, "bids")
+	    .Hear([&](const Ui::PressedEvent &event) { heard.push_back(event.name); }, {});
+	const auto ground = [](std::string_view colour)
+	{
+		return std::format(
+		    "body {{ position: absolute; left: 0px; top: 0px; background-color: {}; }}"
+		    "button {{ display: block; width: 300px; height: 100px; }}",
+		    colour);
+	};
+	fixture.scratch.Put(
+	    "copper/ui/a.rml", Document(
+	                           "<body data-model=\"bids\">"
+	                           "<button data-event-click=\"press('mod')\"/></body>",
+	                           {}, ground("#ff0000")));
+	fixture.scratch.Put("copper/ui/panel.rml", Document("<body></body>", {}, ground("#00ff00")));
+	fixture.scratch.Put(
+	    "base/ui/stage.rml", Document(
+	                             "<body data-model=\"stage\">"
+	                             "<button data-event-click=\"press()\"/></body>",
+	                             {}, ground("#0000ff")));
+	ui.CreateDataModel("stage", Ui::UiSystem::kBehindMods)
+	    .BindEvent("press", [&](const Rml::VariantList &) { heard.emplace_back("stage"); });
+	const Ui::DocumentHandle stage = ui.LoadDocument("ui/stage.rml", Ui::UiSystem::kBehindMods);
+	ui.Show(stage);
+	CHECK(ui.Context(Ui::UiSystem::kBehindMods).GetNumDocuments() == 1);
+	const Ui::DocumentHandle window = ui.OpenDocument(fixture.copper, "ui/a.rml", true);
+	ui.OpenPanel(fixture.copper, "ui/panel.rml");
+	fixture.Update();
+
+	// The grounds, in the order they are drawn.
+	using Colour = std::array<std::uint8_t, 4>;
+	const std::vector<Colour> grounds{{0, 0, 255, 255}, {0, 255, 0, 255}, {255, 0, 0, 255}};
+	std::vector<Colour> drawn;
+	const auto has = [](const std::vector<Colour> &colours, const Colour &colour)
+	{ return std::ranges::find(colours, colour) != colours.end(); };
+	for (const Render::OverlayVertex &vertex : ui.Overlay().DrawList().vertices)
+		if (has(grounds, vertex.color) && !has(drawn, vertex.color))
+			drawn.push_back(vertex.color);
+	CHECK(drawn == grounds);
+
+	// The stage has the mouse where no window is, and a click on it gives the keyboard back.
+	fixture.Click(20, 20);
+	CHECK(heard == std::vector<std::string>{"mod"});
+	CHECK(ui.ModHasKeyboard());
+	ui.Close(window);
+	fixture.Update();
+	fixture.Click(20, 20);
+	CHECK(heard == std::vector<std::string>{"mod", "stage"});
+	CHECK_FALSE(ui.ModHasKeyboard());
+	CHECK(ui.Elements("ui/stage.rml").size() == 1);
+
+	// It is the game's, and lasts.
+	CHECK_THROWS_AS(
+	    ui.OpenDocument(fixture.copper, "ui/a.rml", false, Ui::UiSystem::kBehindMods),
+	    std::invalid_argument);
+	ui.DestroyScreen(Ui::UiSystem::kBehindMods);
+	CHECK(ui.IsOpen(stage));
 }
 
 

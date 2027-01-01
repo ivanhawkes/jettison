@@ -245,6 +245,8 @@ Detail::Surface *Detail::UiState::Find(Scene::ScreenHandle screen)
 {
 	if (screen.IsNull())
 		return &frame;
+	if (screen == UiSystem::kBehindMods)
+		return &behind;
 	if (screen.index >= screens.size())
 		return nullptr;
 	Surface &surface = *screens[screen.index];
@@ -264,7 +266,7 @@ Detail::Surface &Detail::UiState::SurfaceOf(const Rml::Context *pContext)
 	for (const std::unique_ptr<Surface> &pSurface : screens)
 		if (pSurface->pContext == pContext)
 			return *pSurface;
-	return frame;
+	return behind.pContext == pContext ? behind : frame;
 }
 
 
@@ -319,11 +321,12 @@ UiSystem::UiSystem(
 	Rml::RegisterPlugin(&m_pState->attributes);
 	Rml::Factory::RegisterElementInstancer("key", &m_pState->keyInstancer);
 	m_pState->frame.pContext = Rml::CreateContext("main", {width, height});
-	if (!m_pState->frame.pContext)
+	m_pState->behind.pContext = Rml::CreateContext("behind", {width, height}, &m_pState->behind.render);
+	if (!m_pState->frame.pContext || !m_pState->behind.pContext)
 	{
 		Rml::Shutdown();
 		g_live = false;
-		throw std::runtime_error("UiSystem: RmlUi did not make its context");
+		throw std::runtime_error("UiSystem: RmlUi did not make its contexts");
 	}
 }
 
@@ -374,7 +377,8 @@ void UiSystem::SetTheme(std::string_view theme)
 	{
 		if (m_pState->theme.empty())
 			return;
-		m_pState->frame.pContext->ActivateTheme(m_pState->theme, active);
+		for (const Detail::Surface *pSurface : {&m_pState->frame, &m_pState->behind})
+			pSurface->pContext->ActivateTheme(m_pState->theme, active);
 		for (const std::unique_ptr<Detail::Mod> &pMod : m_pState->mods)
 			for (const Detail::Surface *pSurface : {&pMod->surface, &pMod->panels})
 				pSurface->pContext->ActivateTheme(m_pState->theme, active);
@@ -421,7 +425,8 @@ Scene::ScreenHandle UiSystem::CreateScreen(int width, int height)
 
 void UiSystem::DestroyScreen(Scene::ScreenHandle screen)
 {
-	Detail::Surface *pSurface = screen.IsNull() ? nullptr : m_pState->Find(screen);
+	Detail::Surface *pSurface =
+	    screen.IsNull() || screen == kBehindMods ? nullptr : m_pState->Find(screen);
 	if (pSurface == nullptr)
 		return;
 	for (Detail::DocumentSlot &slot : m_pState->documents)
@@ -570,7 +575,7 @@ void TakeScreen(Detail::UiState &state, Detail::Surface &screen, Detail::Mod &mo
 	const bool used = std::ranges::any_of(
 	    state.documents, [&](const Detail::DocumentSlot &slot)
 	    { return slot.pDocument != nullptr && slot.pDocument->GetContext() == screen.pContext; });
-	if (screen.pReach != nullptr || !screen.models.empty() || used)
+	if (&screen == &state.behind || screen.pReach != nullptr || !screen.models.empty() || used)
 		throw std::invalid_argument{std::format(
 		    "the screen is not free for the mod '{}': it is the game's or another mod's",
 		    mod.reach.Name())};
@@ -908,9 +913,9 @@ void UiSystem::SetSize(int width, int height, float pixelsPerDp)
 }
 
 
-Rml::Context &UiSystem::Context()
+Rml::Context &UiSystem::Context(Scene::ScreenHandle screen)
 {
-	return *m_pState->frame.pContext;
+	return *m_pState->Get(screen).pContext;
 }
 
 

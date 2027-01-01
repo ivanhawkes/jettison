@@ -125,6 +125,11 @@ struct Clipboard
 class UiSystem
 {
   public:
+	// In the place of a screen, for the game's documents that are drawn behind every mod's windows and
+	// panels: what stands in for the scene in a game played on a document. They have the mouse where no
+	// other has it, and never the keyboard, and an image of a screen is not for them (NameScreen).
+	static constexpr Scene::ScreenHandle kBehindMods{.index = 0xffffffffu, .generation = 1};
+
 	// A UI over a frame of that size in pixels. The file system outlives it, and so does the resource
 	// manager, which reads and decodes a document's images on its I/O worker: an image is laid out at
 	// once by the size its header gives, and its element draws without it until it is there; one whose
@@ -327,11 +332,11 @@ class UiSystem
 
 	void Text(char32_t character);
 
-	// RmlUi's context the frame's documents are in, not a screen's, which no input reaches, nor a
-	// mod's; used through RmlUi's own interface, for what a game reads or drives of what RmlUi offers.
-	// A document is loaded, shown and closed through UiSystem, whose handle would otherwise name a
-	// document RmlUi has freed.
-	Rml::Context &Context();
+	// RmlUi's context the frame's documents are in, or kBehindMods's or a screen's, never a mod's; used
+	// through RmlUi's own interface, for what a game reads or drives of what RmlUi offers. A document
+	// is loaded, shown and closed through UiSystem, whose handle would otherwise name a document RmlUi
+	// has freed.
+	Rml::Context &Context(Scene::ScreenHandle screen = {});
 
 	// Whether the mouse is over a shown document's element, so a click there is not a click on the
 	// scene behind it.

@@ -622,6 +622,9 @@ A [script](scripts.md#a-screen-of-the-mods-own) opens documents of its mod's. `U
 - **A context a mod.** RmlUi shares data models, and names, within a context, so each mod has one, drawn into the frame's
   overlay under the game's own documents. It sees no data model but its scripts' and, to read alone,
   [what the game publishes](#a-hud-mod-with-no-code).
+- **A game played on a document,** and not in a scene, loads that one as `LoadDocument(path, UiSystem::kBehindMods)`, its data
+  model made with the same, or it would cover every mod's window and panel. It has the mouse where nothing is over it,
+  and never the keyboard. The game's menus stay over the mods as they are.
 - **Files of its own.** RmlUi keeps stylesheets, templates and pictures by path for every context at once. A mod's paths
   are therefore known to it with the mod before them (`@copper/ui/bids.rcss`), and are read from the mod's own files over
   the engine's and the game's, never another mod's nor the player's. A template is refused, since RmlUi has one table of

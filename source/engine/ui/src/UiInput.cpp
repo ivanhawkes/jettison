@@ -100,6 +100,7 @@ std::vector<Detail::Surface *> Detail::UiState::OverFrame()
 	std::vector<Surface *> surfaces{&frame};
 	for (Mod *pMod : std::ranges::reverse_view(order))
 		surfaces.push_back(&pMod->surface);
+	surfaces.push_back(&behind);
 	return surfaces;
 }
 
@@ -108,7 +109,7 @@ std::vector<Detail::Surface *> Detail::UiState::Drawn()
 {
 	std::vector<Surface *> surfaces = OverFrame();
 	for (const std::unique_ptr<Mod> &pMod : mods)
-		surfaces.push_back(&pMod->panels);
+		surfaces.insert(surfaces.end() - 1, &pMod->panels);
 	return surfaces;
 }
 
@@ -196,7 +197,7 @@ void UiSystem::MouseButton(int button, bool pressed, int modifiers)
 		const Detail::Acting acting{*m_pState, surface};
 		surface.pContext->ProcessMouseButtonDown(button, modifiers);
 	}
-	Detail::Surface *pKeyboard = &surface != &m_pState->frame ? &surface : nullptr;
+	Detail::Surface *pKeyboard = surface.pReach != nullptr ? &surface : nullptr;
 	if (pKeyboard != m_pState->pKeyboard)
 		m_pState->GiveKeyboard(pKeyboard);
 }
