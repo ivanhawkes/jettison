@@ -38,7 +38,7 @@ What a debug drawing may not do is read the world while a step writes it: that i
 
 ## What remains
 
-In this order, each by what the one before it measured:
+In this order, each by what the one before it measured. **The first two come sooner than the rest** (the user's, 2027-01-01):
 
 1. **Measure.** From input to the picture shown, and a frame's CPU time by phase, recording apart, in the ground sample, Lexagon and Manifest, on a card that holds the frame back and on one that does not.
 2. **Wait for the GPU, then read the input.** A frame reads the input, steps, and only then waits for the GPU's last frame of its slot and for an image (`Renderer::Render`), so where the card holds the frame back the input is old by that wait. The frame limit already sleeps before the

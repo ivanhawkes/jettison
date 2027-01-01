@@ -61,7 +61,15 @@ Physics is not split by a grid at all: Jolt went from 17.1 to 12.8 ms at 10,000 
 
 ## What remains
 
-In this order, each only if the one before it says so:
+**First, the octree to be seen,** the user's wish (2027-01-01), for whoever works on this: a console command `octree`, as `navigation` is one, and an option to start with it.
+
+- `octree [off | lines | filled] [metres]`: the leaves within so far of the camera, as edges or as boxes one sees through. The lines are there to use (`Render::DebugDraw`); a box filled in is not, and is to be added.
+- The colour says how full a leaf is, from empty to about to split, and another view which worker had it last, once there are parcels. A leaf that has just split or been gathered back flashes, so that one that does so to and fro is seen. Empty ones are left out unless asked for.
+- The leaf looked at says its size, how deep it lies, and how many things it holds; the whole tree, how many leaves and the fullest.
+- It is drawn from a copy left at the step's end and never from the tree itself, which a step may be changing ([J236](../runtime-and-platform/p3-ft-j236-the-frame-beside-the-simulation.md)): a frame late, which does not matter. Off, it costs nothing and waits for nothing.
+- A leaf is 256 m at its smallest now, the depth's limit, so a town would lie in a few of them. Seeing it will say whether that is fine enough.
+
+Then, in this order, each only if the one before it says so:
 
 1. **A town to measure by:** bots over loopback, 64, then five boroughs of 64, walking, crossing and shooting, in an engine test and not a game's. It writes down the step, the sending, the bytes, and how old what each sees is, near and far.
 2. **The sending over the workers,** a session to a task, handed to ENet on the one thread it knows. A record that is the same for all is encoded once.
