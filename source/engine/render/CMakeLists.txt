@@ -199,6 +199,7 @@ jettison_add_module(render
 		tests/GpuProfilerTests.cpp
 		tests/GradeBlendTests.cpp
 		tests/HazeTests.cpp
+		tests/HeldCullingTests.cpp
 		tests/InjectedResultTests.cpp
 		tests/LightShapeTests.cpp
 		tests/DrawBatchTests.cpp

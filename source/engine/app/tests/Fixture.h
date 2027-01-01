@@ -337,6 +337,21 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void HoldCulling(bool held) override
+	{
+		cullingHeld = held;
+	}
+
+
+	std::optional<Render::HeldCulling> CullingHeldFrom() const override
+	{
+		return cullingHeld ? std::optional{Render::HeldCulling{}} : std::nullopt;
+	}
+
+
+	bool cullingHeld{false};
+
+
 	void SetStillsByGpu(bool /*enabled*/) override
 	{
 	}

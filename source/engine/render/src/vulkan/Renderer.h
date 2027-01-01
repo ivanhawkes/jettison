@@ -417,6 +417,18 @@ class Renderer : private GradeTables
 		return m_occlusionCulling;
 	}
 
+	// Whether what the window's view draws stays chosen from where its camera is now, as
+	// IRenderer::HoldCulling has it; and where that is, none until it is held.
+	void HoldCulling(bool held)
+	{
+		m_holdsCulling = held;
+	}
+
+	std::optional<HeldCulling> CullingHeldFrom() const
+	{
+		return m_view.held ? std::optional{m_view.held->from} : std::nullopt;
+	}
+
 	// Whether the still things that can be are chosen by the GPU for the view (docs/rendering.md,
 	// "Still things chosen by the GPU"), or the CPU draws them all.
 	void SetStillsByGpu(bool enabled)
@@ -1319,7 +1331,17 @@ class Renderer : private GradeTables
 	// for a recording's, none of which may be drawn without what its view wants.
 	float PagesAhead() const
 	{
-		return m_sample ? kRecordedPagesAhead : 0.0f;
+		return m_sample && !m_pView->held ? kRecordedPagesAhead : 0.0f;
+	}
+
+	// Holds the window's view's culling as it is asked to, once the programs that choose from elsewhere
+	// than the camera are in place.
+	void PlanHeld(const CameraView &camera);
+
+	// Whether the view draws by a pyramid an earlier frame built, which is to stay.
+	bool HoldsPyramid() const
+	{
+		return m_pView->held && !m_pView->held->begins;
 	}
 
 	// Whether so many are summed that each is drawn by itself: temporal anti-aliasing and the history
@@ -1781,6 +1803,10 @@ class Renderer : private GradeTables
 	bool m_reduceFlashing{false};
 
 	bool m_occlusionCulling{true};
+
+	// Whether the culling is to be held, and whether the programs it is held by are in place.
+	bool m_holdsCulling{false};
+	bool m_canHold{false};
 	float m_bloom{kDefaultBloom};
 
 	FrameStats m_frameStats{};

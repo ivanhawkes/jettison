@@ -160,7 +160,7 @@ GpuMeshletView MakeMeshletView(const Frustum &frustum, const LodSelection &selec
 {
 	GpuMeshletView view;
 	for (std::size_t plane = 0; plane < frustum.planes.size(); ++plane)
-		view.planes[plane] = glm::vec4{frustum.planes[plane]};
+		view.planes[plane] = PlaneAbout(frustum.planes[plane], selection.from);
 	view.pixelsPerRadian = static_cast<float>(selection.pixelsPerRadian);
 	view.threshold = static_cast<float>(selection.thresholdPixels);
 	view.nearPlane = static_cast<float>(selection.nearPlane);
@@ -181,6 +181,8 @@ GpuMeshletView MakeCascadeMeshletView(const ShadowCascade &cascade, const LodSel
 	view.planes[2] = Plane(-row(1), 1.0 - matrix[3][1]);
 	view.planes[3] = Plane(row(1), 1.0 + matrix[3][1]);
 	view.planes[4] = Plane(row(2), matrix[3][2]);
+	for (glm::vec4 &plane : view.planes)
+		plane = PlaneAbout(plane, selection.from);
 	view.cones = 0.0f;
 	return view;
 }

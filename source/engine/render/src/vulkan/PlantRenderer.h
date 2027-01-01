@@ -67,11 +67,13 @@ class PlantRenderer
 	void Init(const PlantRenderer &first);
 
 	// The frame's plants, for its slot, whose last frame is done: once the frame's draws have placed
-	// their materials, and before the parameters are uploaded, which the plants' own are added to.
+	// their materials, and before the parameters are uploaded, which the plants' own are added to. What
+	// there is of them is chosen from the one view and seen by the camera, which are the same but while
+	// the culling is held.
 	void Collect(
 	    std::uint32_t slot, PlantDetail detail, const entt::registry &registry,
-	    const CameraView &camera, double aspect, double seconds, std::vector<glm::vec4> &parameters,
-	    Jobs::WorkerPool &workers);
+	    const CameraView &camera, const HeldCulling &from, double seconds,
+	    std::vector<glm::vec4> &parameters, Jobs::WorkerPool &workers);
 
 	// How many times a kind's own distance it is drawn to in the frame, nought for none drawn: what the
 	// ground under them is darkened by (ground.glsl).

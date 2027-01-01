@@ -2417,8 +2417,8 @@ TEST_CASE("Game: its own overlay is among the engine's, and the old commands tur
 	for (const App::ViewOverlay &overlay : views.Overlays())
 		names.push_back(overlay.name);
 	CHECK(
-	    names ==
-	    std::vector<std::string>{"lights", "bodies", "navigation", "rooms", "picked", "wells"});
+	    names == std::vector<std::string>{
+	                 "lights", "bodies", "navigation", "rooms", "picked", "held-culling", "wells"});
 	CHECK(views.marks.texels.right == 2.0f);
 	CHECK(views.marks.texelsAMetre.right == 256.0f);
 	CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "navigation on"));

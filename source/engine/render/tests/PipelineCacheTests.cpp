@@ -519,6 +519,49 @@ TEST_CASE("Pipeline cache: a reload waits for nothing, and replaces all of a pro
 }
 
 
+TEST_CASE(
+    "Pipeline cache: what chooses is built held and as it was again, and one that does not is left")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	Vfs::FileSystem files;
+	files.AddMount({"assets", JETTISON_ENGINE_ASSET_DIR, false});
+	const VkDevice handle = device.context->GetLogicalDevice();
+	const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, 128};
+	VkPipelineLayoutCreateInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+	info.pushConstantRangeCount = 1;
+	info.pPushConstantRanges = &range;
+	VkPipelineLayout made = VK_NULL_HANDLE;
+	REQUIRE(vkCreatePipelineLayout(handle, &info, nullptr, &made) == VK_SUCCESS);
+	const Owned<VkPipelineLayout> layout{handle, made};
+	PipelineCache cache{device.context, files, {.settled = false, .directory = {}}};
+	CHECK(cache.HoldCulling(false));
+	const PipelineRef chooses = cache.AskCompute("still_things", layout);
+	REQUIRE(Within(
+	    [&]
+	    {
+		    cache.Take();
+		    return chooses.Made();
+	    }));
+	for (const bool held : {true, false})
+	{
+		CAPTURE(held);
+		const VkPipeline before = chooses;
+		const bool atOnce = cache.HoldCulling(held);
+		CHECK((atOnce || VkPipeline{chooses} == before));
+		REQUIRE(Within([&] { return cache.HoldCulling(held); }));
+		CHECK(chooses.Made());
+		CHECK(VkPipeline{chooses} != before);
+	}
+	CHECK(cache.ReloadChanged().empty());
+}
+
+
 TEST_CASE("Pipelines made off the frame: a draw waits for all of its own, in no pass and then in each")
 {
 	const Test::Scratch scratch{"pipelines-off-the-frame"};

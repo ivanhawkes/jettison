@@ -142,7 +142,8 @@ LodSelection MakeLodSelection(const CameraView &camera, double viewportHeight, d
 
 double ProjectedError(double error, const Math::DSphere &sphere, const LodSelection &selection)
 {
-	const double distance = std::max(glm::length(sphere.centre) - sphere.radius, selection.nearPlane);
+	const double distance =
+	    std::max(glm::length(sphere.centre - selection.from) - sphere.radius, selection.nearPlane);
 	return error * selection.pixelsPerRadian / distance;
 }
 

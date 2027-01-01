@@ -14,6 +14,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -104,6 +105,10 @@ inline constexpr const char *kPrepassSuffix = "_prepass";
 
 // The program whose task stage every meshlet program has: shaders/meshlet.task.spv.
 inline constexpr const char *kMeshletTaskProgram = "meshlet";
+
+// What the programs that choose what is drawn are named with as built with HELD
+// (PipelineCache::HoldCulling).
+inline constexpr std::string_view kHeldVariantSuffix = "_held";
 
 enum class BlendMode
 {
@@ -334,6 +339,12 @@ class PipelineCache
 		return m_fitsLights;
 	}
 
+	// Has each stage that there is a held variant of (kHeldVariantSuffix) built from that, or from its
+	// own again, as the culling is held still or let go (docs/rendering.md, "The culling held still");
+	// called each frame. What there is is built again as FitLights' is, and whether all of it is in
+	// place is returned. Between frames only.
+	bool HoldCulling(bool held);
+
 	// Has every pipeline of each program whose SPIR-V changed on the disk built again, on the workers,
 	// and returns the programs whose are by now, which a later call may say of this one's (this one,
 	// where settled), a program with no pipeline built yet among them. A program's pipelines are
@@ -401,6 +412,7 @@ class PipelineCache
 	ProgramFiles m_files;
 	const bool m_settled;
 	std::uint32_t m_fitsLights{0};
+	bool m_held{false};
 
 	// A map's elements stay where they are as others are added, so a PipelineRef can hold one.
 	std::map<PipelineKey, PipelineSlot> m_pipelines;

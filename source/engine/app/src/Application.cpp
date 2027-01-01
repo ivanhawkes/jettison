@@ -268,6 +268,12 @@ constexpr std::string_view kBodiesOverlay = "bodies";
 constexpr std::string_view kNavigationOverlay = "navigation";
 constexpr std::string_view kRoomsOverlay = "rooms";
 constexpr std::string_view kPickedOverlay = "picked";
+constexpr std::string_view kHeldOverlay = "held-culling";
+
+// How far from where the culling is held its view's edges are drawn, in metres, unless it is set: past
+// most of what is in a room or a yard.
+constexpr float kHeldDrawnTo = 30.0f;
+constexpr float kHeldDrawnMost = 1'000.0f;
 
 // How far off bodies' lines are drawn, in metres, unless it is turned down: past any body a game
 // shows the shapes of.
@@ -370,6 +376,7 @@ constexpr glm::vec4 kSensorBody{0.75f, 0.4f, 1.0f, 1.0f};
 // And rooms' boxes and doors', for the console's rooms.
 constexpr glm::vec4 kRoomBox{0.3f, 1.0f, 0.9f, 1.0f};
 constexpr glm::vec4 kDoorBox{1.0f, 0.5f, 0.9f, 1.0f};
+constexpr glm::vec4 kHeldView{1.0f, 0.55f, 0.1f, 1.0f};
 
 
 // Each box, by the corners of one from -1 to 1 on each axis: from each, the edge along each axis that
@@ -391,6 +398,25 @@ void DrawBoxes(Render::DebugDraw &draw, std::span<const Audio::RoomBox> boxes, c
 				};
 				draw.Line(at(corner), at(corner | 1u << axis), color, Render::DebugDepth::Overlay);
 			}
+}
+
+
+// The edges of the view the culling is held by, to so far off, seen through what is in front of them.
+void DrawHeldView(Render::DebugDraw &draw, const Render::HeldCulling &held, double reach)
+{
+	const double up = reach * Render::TanHalfFov(held.camera);
+	const double across = up * held.aspect;
+	const auto corner = [&](double x, double y)
+	{ return held.camera.position + held.camera.orientation * glm::dvec3{x * across, y * up, -reach}; };
+	const std::array<glm::dvec3, 4> corners{
+	    corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)};
+	for (std::size_t index = 0; index < corners.size(); ++index)
+	{
+		draw.Line(held.camera.position, corners[index], kHeldView, Render::DebugDepth::Overlay);
+		draw.Line(
+		    corners[index], corners[(index + 1) % corners.size()], kHeldView,
+		    Render::DebugDepth::Overlay);
+	}
 }
 
 
@@ -1565,6 +1591,7 @@ void Application::RegisterFrameSystems()
 		     HoldForModels();
 		     ApplyFade();
 		     m_pRenderer->SetDebugView(m_views.Painted());
+		     m_pRenderer->HoldCulling(m_views.OverlayOn(kHeldOverlay));
 		     if (Render::IsCostView(m_views.Painted()))
 			     m_pRenderer->SetCosts(m_views.marks, PointerShare(m_arguments.offscreen));
 		     std::vector<Render::ScreenSource> screens =
@@ -4783,6 +4810,34 @@ void Application::AddOverlays()
 		     for (const Math::DSphere &ball :
 		          m_pRenderer->DrawnBounds(ProxyOf(m_pScene->Registry(), m_picked->entity)))
 			     draw.Sphere(ball.centre, ball.radius, kPickedBounds);
+	     }});
+	m_views.AddOverlay(
+	    {.name = std::string{kHeldOverlay},
+	     .title = "Hold the culling still",
+	     .shows = "Only what is drawn from where you are now stays drawn, while you fly on: look back "
+	              "to see "
+	              "what was left out, and what was drawn though nothing of it showed.",
+	     .key = {colour(kHeldView, "The view it was chosen for")},
+	     .settings = {{"distance", "metres drawn", kHeldDrawnTo, 1.0f, kHeldDrawnMost}},
+	     .missing = {},
+	     .draw =
+	         [this](Render::DebugDraw &draw, std::span<const ViewSetting> settings)
+	     {
+		     // From there itself they are the picture's own.
+		     constexpr double kAway = 0.1;
+		     const auto held = m_pRenderer ? m_pRenderer->CullingHeldFrom() : std::nullopt;
+		     if (held && glm::distance(
+		                     held->camera.position,
+		                     Render::ActiveCameraView(m_pScene->Registry()).position) > kAway)
+			     DrawHeldView(draw, *held, double{settings[0].value});
+	     },
+	     .warns =
+	         [this]
+	     {
+		     return m_pRenderer && m_pRenderer->CullingHeldFrom()
+		                ? "The culling is held still: things are missing on purpose. "
+		                  "Light, shadows and reflections still go by where you are."
+		                : "Getting ready to hold the culling still...";
 	     }});
 }
 

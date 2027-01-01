@@ -60,6 +60,13 @@ const float kPatchYellow = 0.5;
 // How much of the ground's colour a grouped kind's root takes: it stands on what its kind is not the colour of.
 const float kGroupTakes = 0.35;
 
+// A place in render space from where what is drawn is chosen: the camera, or where the culling is held (HELD).
+#ifdef HELD
+#define FROM_CHOOSER(place) ((place) - frame.meshletAhead.yzw)
+#else
+#define FROM_CHOOSER(place) (place)
+#endif
+
 shared uint standing[2];
 
 bool Hidden(vec4 sphere)
@@ -147,7 +154,7 @@ bool PlantOf(PlantPatch patchOf, PlantModel model, PlantTile tile, uvec2 cell, o
 	               min(along.x, along.y) * (HeightOf(last, range) - HeightOf(between, range));
 	vec3 root = tile.corner.xyz + vec3(at.x * tile.corner.w, height - kPlantSunk, at.y * tile.corner.w);
 
-	float away = length(root);
+	float away = length(FROM_CHOOSER(root));
 	float left = PlantsLeft(away, model.reach.x, model.reach.y);
 	float growth = PlantGrowth(PlantChance(hash, kRankUse), left);
 	if (growth <= 0.0)
@@ -162,7 +169,7 @@ bool PlantOf(PlantPatch patchOf, PlantModel model, PlantTile tile, uvec2 cell, o
 	float broad = PlantBreadth(left, model.reach.y);
 	float tall = model.look.w * size;
 	float reach = max(model.reach.z * size * broad, tall * kPlantBlown);
-	vec4 sphere = vec4(root + vec3(0.0, tall * 0.5, 0.0), length(vec2(reach, tall * 0.5)));
+	vec4 sphere = vec4(FROM_CHOOSER(root) + vec3(0.0, tall * 0.5, 0.0), length(vec2(reach, tall * 0.5)));
 	if (!MeshletInView(sphere, frame.meshletViews[0], 0.0) || Hidden(sphere))
 		return false;
 

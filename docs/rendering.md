@@ -3660,7 +3660,8 @@ is measured with the benchmark and recorded in [history](history.md).
 
 The debug views make a fault visible rather than inferred. They are of two kinds: a **view** is what the surfaces are
 painted with in place of their light, one at a time, and an **overlay** is lines laid over the picture, any number together.
-All of them are in one list, `App::ViewList`, its views those of `Render::kDebugViews`, each with its name, its group, what it
+An overlay with a warning (`ViewOverlay::warns`) is a **way of drawing**: the picture is wrong on purpose while it is on, and that is said along
+the top of the screen for as long, key or no key. All of them are in one list, `App::ViewList`, its views those of `Render::kDebugViews`, each with its name, its group, what it
 shows in plain words, what its colours mean and the path it needs. Everything that shows them reads that list, and a test holds
 each to it, so a view added to it is in them all:
 
@@ -3706,6 +3707,7 @@ turned off (`view key off`), as the reference frames have it.
 | Walkers' ground | `view navigation`, `navigation` | Where walkers may go, and their ways ([AI](ai.md#navigation-meshes)) |
 | Rooms for sound | `view rooms`, `rooms on` | The [rooms'](audio.md#rooms) boxes and the doors' |
 | Bounds of what was clicked | `view picked` | The ball each part of the picked thing is culled by (`IRenderer::DrawnBounds`) |
+| Hold the culling still | `view held-culling` | A way of drawing: what is drawn [stays as it was chosen](#the-culling-held-still) from where the camera was, whose view is drawn to `distance` metres |
 
 A game adds its own with `App::Shell::AddOverlay`, in `Game::Register`, and it is then in the panel, F3, the console and `--view`
 as the engine's are:
@@ -3769,6 +3771,29 @@ another view than the first (a split screen's second half, a camera shown on a s
 inside a model's own file, which is not streamed and has no path to be named by. At the pointer, a thing the GPU chose is named by
 its model. A device must have geometry stages and let a fragment write to a buffer (`geometryShader`, `fragmentStoresAndAtomics`); on one that
 does not they are greyed.
+
+#### The culling held still
+
+`view held-culling`, or its box in the Views panel, keeps what the window's view draws as it is chosen from where the camera is at that
+moment (`IRenderer::HoldCulling`), and the camera flies on. From anywhere else it is then plain what was left out, and what was drawn
+though nothing of it showed. Orange lines are the view it was chosen for.
+
+- **What is held:** all that chooses what the view draws. By what is in view, by size on the screen, by a planet's horizon, by level of detail, by which way a [meshlet](#culling-meshlets) faces and by what hides
+  what ([the depth pyramid](#occlusion-culling) of the frame it began in), for the CPU's draws and emitters, the [still things](#still-things), the
+  [meshlets](#culling-meshlets) and the [plants](#plants). The choice is made afresh each frame as from there, so what moves into that view is drawn, and
+  what stood behind a wall then is left out though the wall has gone.
+- **What is not:** the sun's shadow maps, lamps, decals, haze, reflections and all else that rays meet go by where the camera is now, so a
+  thing that is left out may still throw a shadow or be seen in a mirror. So does what is loaded: textures and terrain. Of other views, a split
+  screen's second half and a camera shown on a screen are not held.
+- **When it begins and ends.** The programs it needs are made the first time, a moment in which the screen says so and nothing is held yet. Let go, the next
+  frame is chosen from the camera again, and the picture is as it was to the bit. Another scene, or a window of another size, has it held anew from where
+  the camera then is.
+
+**How it is drawn.** Everything is in [render space](#concepts), the camera at its origin, and each test takes that origin to be where the view is from. While
+it is held, each is given the place less where it is held from (`LodSelection::from`), with planes and a pyramid about that. On the GPU the programs that choose,
+`meshlet.task`, `still_things.comp` and `plant_place.comp`, are each built a second time with `HELD`, and `PipelineCache::HoldCulling` puts those in
+the place of the others between frames. The others are the same as without it to the byte, and no lit program knows of it. Under it the
+[meshlet check](#drawing-meshlets) rests, and no finer pages are asked for ahead.
 
 #### The worst first
 

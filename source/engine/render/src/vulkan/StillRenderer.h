@@ -63,7 +63,8 @@ class StillRenderer
 		const Model *pPictureSquare{nullptr};
 	};
 
-	// The view the things are tested against, and what their instances say of it.
+	// The view the things are tested against, in render space, and what their instances say of it. How
+	// far off a thing is, and what hides it, is from where the levels' distances are.
 	struct View
 	{
 		// The camera's, or one more than the shadow map's into which each casts whole (frame.glsl's

@@ -1813,6 +1813,7 @@ void Renderer::CreateTargets()
 	// Each frame in flight's depth pyramid. What the last frame's held is gone with it, so the next
 	// frame's early phase draws every meshlet.
 	m_pView->lastPyramid.reset();
+	m_pView->held.reset();
 	if (m_meshlets)
 	{
 		m_pView->pyramidLevels = MakePyramidLayout({extent.width, extent.height});
@@ -3556,7 +3557,8 @@ void Renderer::WriteFrame(
 			constants.meshletViews.at(1 + cascade) =
 			    MakeCascadeMeshletView(m_pView->frameCascades.cascades[cascade], m_pView->frameLods);
 	}
-	constants.meshletViews[0] = MakeMeshletView(m_pView->frameFrustum, m_pView->frameLods);
+	constants.meshletViews[0] = MakeMeshletView(m_pView->chosenFrustum, m_pView->frameLods);
+	constants.meshletAhead = {constants.meshletAhead.x, glm::vec3{m_pView->frameLods.from}};
 	if (m_checkMeshlets && window)
 		std::ranges::copy(constants.meshletViews, frame.meshletCheckViews.begin());
 
@@ -3592,9 +3594,27 @@ void Renderer::WriteFrame(
 	                                                    { return batch.key.meshlets; });
 	const std::optional<ViewState::PyramidCamera> last =
 	    std::exchange(m_pView->lastPyramid, std::nullopt);
-	if (m_pView->frameOcclusion)
+	if (HoldsPyramid())
+	{
+		// By the one it is held by alone, so that the prepass's late phase has nothing left to draw.
+		const ViewState::Held &held = *m_pView->held;
+		m_pView->frameOcclusion = m_pView->frameOcclusion && held.pyramid;
+		if (m_pView->frameOcclusion)
+		{
+			constants.pyramidLevels = m_pView->pyramidLevels.levels;
+			constants.pyramids[0] = constants.pyramids[1] = MakePyramidView(
+			    held.pyramid->camera, held.pyramid->projection, held.pyramid->camera,
+			    m_pDeviceContext->GetBufferAddress(m_pView->frames[held.pyramidTurn].pyramid));
+		}
+	}
+	else if (m_pView->frameOcclusion)
 	{
 		m_pView->lastPyramid = ViewState::PyramidCamera{camera, constants.projection};
+		if (m_pView->held)
+		{
+			m_pView->held->pyramid = m_pView->lastPyramid;
+			m_pView->held->pyramidTurn = m_pView->turn;
+		}
 		constants.pyramidLevels = m_pView->pyramidLevels.levels;
 		constants.pyramids[0] = MakePyramidView(
 		    camera, constants.projection, camera, m_pDeviceContext->GetBufferAddress(frame.pyramid));
@@ -4528,6 +4548,18 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 
 	const auto nearest = [](const Math::DSphere &bounds)
 	{ return std::max(glm::length(bounds.centre) - bounds.radius, 0.0); };
+	const auto behindHorizon = [this](const Math::DSphere &bounds)
+	{
+		const glm::dvec3 &from = m_pView->frameLods.from;
+		return std::ranges::any_of(
+		    m_pView->occluders,
+		    [&](const HorizonOccluder &occluder)
+		    {
+			    const Math::DSphere &body = occluder.sphere;
+			    return Occludes(
+			        {{body.centre - from, body.radius}}, {bounds.centre - from, bounds.radius});
+		    });
+	};
 	const auto triangles = [this](const std::vector<DrawBatch> &batches)
 	{
 		std::uint64_t total = 0;
@@ -4715,19 +4747,16 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 
 			    // A skinned draw's pose can leave its model's bounds, so it is always drawn.
 			    const bool skinned = draw.Skinned();
-			    if (!skinned && !Intersects(m_pView->frameFrustum, ahead))
+			    if (!skinned && !Intersects(m_pView->chosenFrustum, ahead))
 				    seen[drawIndex] = Seen::OutsideView;
-			    else if (
-			        !skinned && std::ranges::any_of(
-			                        m_pView->occluders, [&](const HorizonOccluder &occluder)
-			                        { return Occludes(occluder, draw.bounds); }))
+			    else if (!skinned && behindHorizon(draw.bounds))
 				    seen[drawIndex] = Seen::BehindHorizon;
 			    else if (
 			        !skinned &&
 			        TooSmallToSee(draw.breadth, draw.bounds, m_pView->frameLods, kDetailPixels))
 				    seen[drawIndex] = Seen::TooSmall;
 			    else
-				    seen[drawIndex] = skinned || Intersects(m_pView->frameFrustum, draw.bounds)
+				    seen[drawIndex] = skinned || Intersects(m_pView->chosenFrustum, draw.bounds)
 				                          ? Seen::Visible
 				                          : Seen::Ahead;
 
@@ -4980,10 +5009,7 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 		if (draw.emitter->debris || (!draw.emitter->material.empty() && draw.gpu.picture.z == 0u))
 			continue;
 		const Math::DSphere &reach = draw.bounds;
-		if (!Intersects(m_pView->frameFrustum, reach) ||
-		    std::ranges::any_of(
-		        m_pView->occluders,
-		        [&](const HorizonOccluder &occluder) { return Occludes(occluder, reach); }))
+		if (!Intersects(m_pView->chosenFrustum, reach) || behindHorizon(reach))
 			continue;
 		m_sortedScratch.push_back(
 		    {{}, static_cast<std::uint32_t>(emitter), glm::length(reach.centre), true, false});
@@ -5271,7 +5297,7 @@ void Renderer::PlanStills(ViewFrame &frame)
 	const auto first =
 	    static_cast<std::uint32_t>(std::max<std::size_t>(m_pView->instanceDraws.size(), 1));
 	StillRenderer::View view{
-	    .frustum = m_pView->frameFrustum,
+	    .frustum = m_pView->chosenFrustum,
 	    .occluders = m_pView->occluders,
 	    .lods = m_pView->frameLods,
 	    .ahead = PagesAhead(),
@@ -5317,7 +5343,7 @@ void Renderer::PlanStills(ViewFrame &frame)
 	{
 		view.which = 1 + cascade;
 		std::ranges::copy(
-		    MakeCascadeMeshletView(m_pView->frameCascades.cascades[cascade], m_pView->frameLods).planes,
+		    MakeCascadeMeshletView(m_pView->frameCascades.cascades[cascade], {}).planes,
 		    view.frustum.planes.begin());
 		const std::uint32_t from = first + m_pView->stillInstances + m_pView->stillCasters;
 		const std::size_t room =
@@ -5570,7 +5596,7 @@ void Renderer::PlanMeshletCheck(ViewFrame &frame)
 	frame.meshletCheckInstances.clear();
 	m_pView->meshletKeptAddress = 0;
 	m_pView->meshletPrepassKeptAddress = 0;
-	if (!m_checkMeshlets || !IsWindowView())
+	if (!m_checkMeshlets || !IsWindowView() || m_pView->held)
 		return;
 
 	// Each instance a batch draws by meshlets is in one view's batches alone, and the prepass and the
@@ -6036,9 +6062,11 @@ void Renderer::WriteMaterials(FrameData &frame, const entt::registry &registry, 
 	const auto collectPlants = [&](ViewState &view)
 	{
 		const VkExtent2D extent = view.targets.extent;
+		const HeldCulling from{
+		    view.cameraView,
+		    double{static_cast<float>(extent.width) / static_cast<float>(std::max(extent.height, 1u))}};
 		view.pPlants->Collect(
-		    view.turn, m_plantDetail, registry, view.cameraView,
-		    double{static_cast<float>(extent.width) / static_cast<float>(std::max(extent.height, 1u))},
+		    view.turn, m_plantDetail, registry, view.cameraView, view.held ? view.held->from : from,
 		    time, m_materialParameters, m_workers);
 	};
 	collectPlants(m_view);
@@ -6226,13 +6254,31 @@ void Renderer::CollectView(const entt::registry &registry)
 
 	// The levels of detail are chosen in the view's pixels; an entity's authored levels first, of
 	// which only the one its distance picks is drawn, deformed or shadowed.
-	m_pView->frameLods = MakeLodSelection(
-	    camera, double{static_cast<float>(m_pView->targets.extent.height)}, double{m_lodThreshold});
+	PlanHeld(camera);
 	m_pView->lastGroupLevels.swap(m_pView->groupLevels);
 	SelectAuthoredLevels(
 	    m_pView->drawCollection.draws, m_pView->frameLods, m_pView->lastGroupLevels,
 	    m_pView->groupLevels);
 	FinestDrawnLevels(m_pView->drawCollection.draws, m_pView->drawnLevels);
+}
+
+
+void Renderer::PlanHeld(const CameraView &camera)
+{
+	const glm::dvec2 extent{m_pView->targets.extent.width, m_pView->targets.extent.height};
+	const double aspect = extent.x / std::max(extent.y, 1.0);
+	if (!m_canHold || !IsWindowView())
+		m_pView->held.reset();
+	else if (m_pView->held)
+		m_pView->held->begins = false;
+	else
+		m_pView->held = ViewState::Held{.from = {camera, aspect}};
+	const HeldCulling from = m_pView->held ? m_pView->held->from : HeldCulling{camera, aspect};
+	m_pView->frameLods = MakeLodSelection(from.camera, extent.y, double{m_lodThreshold});
+	m_pView->frameLods.from = from.camera.position - camera.position;
+	m_pView->chosenFrustum = ViewFrustum(from.camera, from.aspect);
+	for (glm::dvec4 &plane : m_pView->chosenFrustum.planes)
+		plane.w -= glm::dot(glm::dvec3{plane}, m_pView->frameLods.from);
 }
 
 
@@ -6451,6 +6497,7 @@ bool Renderer::Render(
 	}
 	if (fits != 0)
 		m_pPipelines->FitLights(fits);
+	m_canHold = m_pPipelines->HoldCulling(m_holdsCulling) && m_holdsCulling;
 	m_pMaterials->MeasureCosts(IsCostView(m_debugView));
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
@@ -6533,6 +6580,7 @@ bool Renderer::Render(
 		m_pView->drawCollection.standIns.clear();
 		m_pView->pStills->Clear();
 		m_pView->lastView.reset();
+		m_pView->held.reset();
 	}
 	const double seconds =
 	    m_lastPresentationTime ? std::max(presentationTime - *m_lastPresentationTime, 0.0) : 0.0;
@@ -7532,7 +7580,7 @@ void Renderer::RecordDepthPrepass(
 
 void Renderer::RecordDepthPyramid(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
 {
-	if (!m_pView->frameOcclusion)
+	if (!m_pView->frameOcclusion || HoldsPyramid())
 		return;
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_pyramidPipeline);
 	vkCmdBindDescriptorSets(

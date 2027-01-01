@@ -206,7 +206,8 @@ void PlantRenderer::Init(const PlantRenderer &first)
 
 void PlantRenderer::Collect(
     std::uint32_t slot, PlantDetail detail, const entt::registry &registry, const CameraView &camera,
-    double aspect, double seconds, std::vector<glm::vec4> &parameters, Jobs::WorkerPool &workers)
+    const HeldCulling &from, double seconds, std::vector<glm::vec4> &parameters,
+    Jobs::WorkerPool &workers)
 {
 	m_slot = slot;
 	m_detail = detail;
@@ -220,7 +221,8 @@ void PlantRenderer::Collect(
 		m_lastCamera.reset();
 		return;
 	}
-	const Frustum frustum = ViewFrustum(camera, aspect);
+	const Frustum frustum = ViewFrustum(from.camera, from.aspect);
+	const glm::dvec3 moved = from.camera.position - camera.position;
 	for (const auto [entity, terrain, transform] :
 	     registry.view<const Scene::TerrainComponent, const Scene::TransformComponent>().each())
 	{
@@ -232,7 +234,8 @@ void PlantRenderer::Collect(
 		for (const Geometry::TerrainPlant &plant : index.plants)
 			furthest = std::max(furthest, plant.distance * reach.distance);
 
-		// The tiles near enough, whose ground is in, with the kinds each has any of.
+		// The tiles near enough, whose ground is in, with the kinds each has any of, each corner from
+		// where they are chosen.
 		struct Near
 		{
 			std::uint32_t tile;
@@ -246,7 +249,7 @@ void PlantRenderer::Collect(
 			for (const Geometry::TerrainTile &tile : cluster.tiles)
 			{
 				const glm::dvec3 corner =
-				    transform.translation + Geometry::PlaceOf(index, tile) - camera.position;
+				    transform.translation + Geometry::PlaceOf(index, tile) - from.camera.position;
 				const double x = std::max({corner.x, -(corner.x + side), 0.0});
 				const double z = std::max({corner.z, -(corner.z + side), 0.0});
 				if ((x * x) + (z * z) > double{furthest} * double{furthest})
@@ -270,7 +273,7 @@ void PlantRenderer::Collect(
 				    {static_cast<std::uint32_t>(m_tiles.size()), kinds, corner, &cluster,
 				     Geometry::BiomeBlocksOf(tile, index.squares)});
 				m_tiles.push_back(
-				    {glm::vec4{glm::vec3{corner}, static_cast<float>(side)},
+				    {glm::vec4{glm::vec3{corner + moved}, static_cast<float>(side)},
 				     {tile.row, tile.column, static_cast<std::int32_t>(material),
 				      static_cast<std::int32_t>(index.squares)}});
 			}

@@ -451,6 +451,15 @@ class IRenderer
 
 	virtual bool GetOcclusionCulling() const = 0;
 
+	// Has what the window's view draws stay as it is chosen from where its camera is when this is first
+	// asked for, while the camera goes on: by what is in view, by what hides what, by size and by level
+	// of detail, the CPU's choice and the GPU's (docs/rendering.md, "The culling held still"). A new
+	// scene, or a window of another size, has it held anew from where the camera then is.
+	virtual void HoldCulling(bool held) = 0;
+
+	// Where it is held from: none while it is not, or not yet, as the programs that hold it are made.
+	virtual std::optional<HeldCulling> CullingHeldFrom() const = 0;
+
 	// Whether the GPU chooses the still things the view draws, on unless set, where it can
 	// (docs/rendering.md, "Still things chosen by the GPU"), or the CPU makes a draw of each. The frame
 	// is the same either way, but where two depths tie.

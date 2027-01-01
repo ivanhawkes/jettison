@@ -2601,6 +2601,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A level of detail is in a colour a level, red for the finest, and what has one alone is white** (2027-01-02, J240; the white is the
   user's). The finest costs the most, so red says what it says in the other views. What is drawn by meshlets is coloured meshlet by meshlet, each by how
   deep it is in its hierarchy, since the whole has no one level. [The views of cost](rendering.md#the-views-of-cost)
+- **Culling held still is another set of programs, and what is chosen is chosen afresh each frame from the held place** (2027-01-02, J240). Keeping the
+  lists of what was drawn would have held them too, but the GPU's are rebuilt each frame in buffers of its own, and what moves or loads would have been
+  missing or wrong. A word in the frame for where to choose from, read always, would have cost every frame a little; the programs are swapped instead. Shadows, lights
+  and reflections are not held, as they choose by themselves and the screen says so. [The culling held still](rendering.md#the-culling-held-still)
 - **How much of a texture was ever wanted is kept for each path, whatever its file** (2027-01-02, J238), not only for those that are
   loaded by levels: a colour map packed the smallest way is always loaded whole, so it is the one that most needs saying.
 - **What costs most is listed by a thing's largest share of any of the scene's totals** (2027-01-02, J238), not of the marks: a small

@@ -291,6 +291,29 @@ TEST_CASE("ViewList: the key of colours is on the picture with the panel shut, u
 	CHECK(keyed());
 	(void)Command(views, {"key", "off"});
 	CHECK_FALSE(keyed());
+
+	// What is wrong on purpose is said whether or not the key is.
+	ViewOverlay held = Called("held");
+	held.warns = [] { return std::string{"Things are missing on purpose."}; };
+	views.AddOverlay(std::move(held));
+	const auto warned = [&]
+	{
+		bool drawn = false;
+		Test::HeadlessImGui::Frame(
+		    [&]
+		    {
+			    DrawViewKeys(views);
+			    drawn = ImGui::GetForegroundDrawList()->VtxBuffer.Size > 0;
+		    });
+		return drawn;
+	};
+	views.AllOff();
+	CHECK_FALSE(warned());
+	views.Show("held");
+	CHECK(warned());
+	CHECK_FALSE(keyed());
+	views.AllOff();
+	CHECK_FALSE(warned());
 }
 
 

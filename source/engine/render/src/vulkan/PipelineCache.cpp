@@ -128,6 +128,15 @@ struct CacheHit
 // What FitLights has built again, in a program's place.
 constexpr const char *kLitPrograms = "all that light";
 
+// And what HoldCulling has.
+constexpr const char *kHeldPrograms = "all that choose what is drawn";
+
+
+std::string HeldVariant(const std::string &program)
+{
+	return program + std::string{kHeldVariantSuffix};
+}
+
 
 // A program that changed and did not build again.
 void SayKept(const std::string &path, const std::string &program, std::string_view why)
@@ -309,20 +318,46 @@ void PipelineCache::FitLights(std::uint32_t kinds)
 }
 
 
+bool PipelineCache::HoldCulling(bool held)
+{
+	if (std::exchange(m_held, held) != held)
+	{
+		Reload reload{kHeldPrograms, {"the culling held still, or let go,"}, {}};
+		for (auto &[key, slot] : m_pipelines)
+			if (key.state.vertices == VertexLayout::Meshlets)
+				reload.builds.emplace_back(&slot, Start(key));
+		for (auto &[key, slot] : m_computePipelines)
+			if (m_files.Has(HeldVariant(key.first), ShaderStage::Compute))
+				reload.builds.emplace_back(&slot, StartCompute(key.first, key.second));
+		m_reloads.push_back(std::move(reload));
+		if (m_settled)
+			Wait();
+	}
+	if (!m_reloads.empty())
+		std::ranges::move(TakeReloads(), std::back_inserter(m_reloaded));
+	return std::ranges::find(m_reloads, kHeldPrograms, &Reload::program) == m_reloads.end();
+}
+
+
 std::vector<std::string> PipelineCache::ReloadChanged()
 {
 	for (auto &[program, paths] : m_files.TakeChanged())
 	{
 		Reload reload{program, std::move(paths), {}};
+
+		// A held variant's are the program's it stands in for.
+		std::string_view of{program};
+		if (of.ends_with(kHeldVariantSuffix))
+			of.remove_suffix(kHeldVariantSuffix.size());
 		try
 		{
 			// The task stage is every meshlet program's.
 			for (auto &[key, slot] : m_pipelines)
 				if (key.program == program ||
-				    (program == kMeshletTaskProgram && key.state.vertices == VertexLayout::Meshlets))
+				    (of == kMeshletTaskProgram && key.state.vertices == VertexLayout::Meshlets))
 					reload.builds.emplace_back(&slot, Start(key));
 			for (auto &[key, slot] : m_computePipelines)
-				if (key.first == program)
+				if (key.first == of)
 					reload.builds.emplace_back(&slot, StartCompute(key.first, key.second));
 		}
 		catch (const std::exception &error)
@@ -354,7 +389,8 @@ std::vector<std::string> PipelineCache::TakeReloads()
 			        reload.builds, [](const auto &build) { return build.second->done; }))
 				break;
 		}
-		if (Replace(reload, replaced) && reload.program != kLitPrograms)
+		if (Replace(reload, replaced) && reload.program != kLitPrograms &&
+		    reload.program != kHeldPrograms)
 			reloaded.push_back(reload.program);
 		m_reloads.pop_front();
 	}
@@ -396,8 +432,9 @@ bool PipelineCache::Replace(Reload &reload, std::vector<Owned<VkPipeline>> &repl
 
 void PipelineCache::AddStage(PipelineBuild &build, const std::string &program, ShaderStage stage)
 {
-	build.stages.push_back(
-	    {StageBit(stage), ProgramFilePath(program, stage), m_files.Read(program, stage)});
+	const bool held = m_held && m_files.Has(HeldVariant(program), stage);
+	const std::string &read = held ? HeldVariant(program) : program;
+	build.stages.push_back({StageBit(stage), ProgramFilePath(read, stage), m_files.Read(read, stage)});
 }
 
 

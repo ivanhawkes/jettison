@@ -50,5 +50,9 @@ struct ViewOverlay
 
 	// Called in the presentation phase of each frame it is on, with its settings as they stand.
 	std::function<void(Render::DebugDraw &, std::span<const ViewSetting>)> draw;
+
+	// Of a way of drawing, by which the picture is wrong on purpose, what is said of that on the screen
+	// for as long as it is on. None for what is only laid over the picture.
+	std::function<std::string()> warns{};
 };
 } // namespace Jettison::App

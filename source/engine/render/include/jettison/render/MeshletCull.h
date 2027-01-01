@@ -114,7 +114,8 @@ void MarkResidentGroups(MeshletCullTables &tables, const std::vector<bool> &resi
 std::vector<bool> ResidentGroups(
     const MeshletCullTables &tables, const std::vector<bool> &residentMeshlets);
 
-// The camera's view: its frustum and level-of-detail selection, culling by cone.
+// The camera's view: its frustum and level-of-detail selection, culling by cone. The planes are about
+// where the selection's distances are from, and so is every sphere that is tested against the view.
 GpuMeshletView MakeMeshletView(const Frustum &frustum, const LodSelection &selection);
 
 // A shadow cascade's view: the four sides of its map's square and its far side, which hold the prism

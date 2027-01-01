@@ -86,7 +86,9 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	vec4 canopy[2];
 	vec4 canopyBeside;
 	// The meshlets' pages asked for ahead of the view, x: by what share of its distance nearer a mesh is taken to be
-	// (meshlet_cull.glsl's MeshletAheadSphere), 0 in a frame that asks for what it draws alone.
+	// (meshlet_cull.glsl's MeshletAheadSphere), 0 in a frame that asks for what it draws alone. yzw: where what is drawn is
+	// chosen from while the culling is held still, in render space, which a program built with HELD alone reads;
+	// meshletViews and pyramids are then about that place.
 	vec4 meshletAhead;
 	// The probe volumes (probes.glsl), x: how many are read, 0 in a frame with none; y: the atlases' layer they are read
 	// from; z: the lights that follow the view's in the light list, for what rays meet; w: 1 where a leaf reads them for itself,

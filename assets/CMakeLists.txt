@@ -135,6 +135,14 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/cost.vert DEFINES COSTS)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/cost.mesh DEFINES COSTS)
+# What chooses what is drawn, while the culling is held still (docs/rendering.md, "The culling held still"): each in the
+# place of the program it is named for (PipelineCache::HoldCulling), which nothing else is drawn by.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.task OUTPUT shaders/meshlet_held.task DEFINES HELD)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/still_things.comp OUTPUT shaders/still_things_held.comp DEFINES HELD)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/plant_place.comp OUTPUT shaders/plant_place_held.comp DEFINES HELD)
 # The sun's shadow pass: the mesh vertex stage alone, into a cascade.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/shadow_depth.vert DEFINES SHADOW_DEPTH)

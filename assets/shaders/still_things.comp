@@ -165,7 +165,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer St
 	vec4 occluders[2u * kMostStillOccluders];
 	// x: pixels a radian, y: the least distance, z: the pixels under which a thing is not seen, w: how far rays go.
 	vec4 view;
-	// x: by what share of its distance a thing may be out of the view and still be kept.
+	// x: by what share of its distance a thing may be out of the view and still be kept; yzw: where the things are chosen
+	// from, in render space, which the program built with HELD alone reads: the planes and the bodies are about it.
 	vec4 margin;
 	// xy: the pixels a tree's leaves are across from which and past which it is all drawn by its parts, z: how far a
 	// stand-in that gives way strays, a metre off, w: 1 where an instance says how far it strays.
@@ -264,9 +265,19 @@ Thing ThingOf(StillRun run, uint index)
 	thing.axes = mat3(thing.model);
 	thing.scale = LargestScale(thing.axes);
 	thing.middle = thing.model[3].xyz + thing.axes * run.bounds.xyz;
+#ifdef HELD
+	thing.middle -= push.frame.margin.yzw;
+#endif
 	thing.radius = run.bounds.w * thing.scale;
 	return thing;
 }
+
+// A thing's middle from the camera, by which rays have it or not.
+#ifdef HELD
+#define FROM_CAMERA(middle) ((middle) + push.frame.margin.yzw)
+#else
+#define FROM_CAMERA(middle) (middle)
+#endif
 
 // What a size covers in pixels at the thing's nearest (Culling.h's ProjectedError).
 float Pixels(float size, Thing thing)
@@ -353,7 +364,7 @@ void Trace(StillRun run, uint index, Thing thing)
 		traced.rows = StillRows(
 		    vec4(kLeastSide, 0.0, 0.0, thing.model[3].x), vec4(0.0, kLeastSide, 0.0, thing.model[3].y),
 		    vec4(0.0, 0.0, kLeastSide, thing.model[3].z));
-	if (noVolume || length(thing.middle) - thing.radius > push.frame.view.w)
+	if (noVolume || length(FROM_CAMERA(thing.middle)) - thing.radius > push.frame.view.w)
 		traced.what.x = kUnmet | (traced.what.x & kIndexBits);
 	run.tracedAt.at[index] = traced;
 }
@@ -454,7 +465,7 @@ void Write()
 	if (ways.z != 0u)
 	{
 		thing = ThingOf(run, group.first + local);
-		away = length(thing.middle);
+		away = length(FROM_CAMERA(thing.middle));
 	}
 	standsAway[local] = away;
 	marks[local] = mark;

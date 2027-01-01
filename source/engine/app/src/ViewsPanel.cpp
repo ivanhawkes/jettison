@@ -25,6 +25,10 @@ namespace
 // colours mean is at its left while the panels are shown.
 constexpr ImVec2 kPanelPlace{1230.0f, 24.0f};
 
+// Of what is said while the picture is wrong on purpose.
+constexpr ImU32 kWarning = IM_COL32(255, 191, 51, 255);
+constexpr ImU32 kWarningBacking = IM_COL32(16, 16, 24, 230);
+
 
 const char *GroupTitle(Render::ViewGroup group)
 {
@@ -158,12 +162,42 @@ bool DrawPainted(ViewList &views)
 }
 
 
-bool DrawOverlays(ViewList &views)
+// Along the top of the screen, a line each, over the panels: they begin under the first.
+void DrawWarnings(const ViewList &views)
 {
-	bool changed = false;
-	ImGui::SeparatorText("Lay over the picture");
+	constexpr ImVec2 kPadding{10.0f, 2.0f};
+	const ImGuiViewport *pViewport = ImGui::GetMainViewport();
+	float top = pViewport->WorkPos.y;
 	for (const ViewOverlay &overlay : views.Overlays())
 	{
+		if (!overlay.warns || !views.OverlayOn(overlay.name))
+			continue;
+		const std::string text = overlay.warns();
+		const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+		const float left = pViewport->WorkPos.x + (pViewport->WorkSize.x - size.x) * 0.5f;
+		const float bottom = top + size.y + 2.0f * kPadding.y;
+		ImDrawList *pOver = ImGui::GetForegroundDrawList();
+		pOver->AddRectFilled(
+		    {left - kPadding.x, top}, {left + size.x + kPadding.x, bottom}, kWarningBacking);
+		pOver->AddText({left, top + kPadding.y}, kWarning, text.c_str());
+		top = bottom;
+	}
+}
+
+
+// Those laid over the picture, or the ways of drawing it.
+bool DrawOverlays(ViewList &views, bool ways)
+{
+	const auto among = [ways](const ViewOverlay &overlay)
+	{ return (overlay.warns != nullptr) == ways; };
+	if (std::ranges::none_of(views.Overlays(), among))
+		return false;
+	bool changed = false;
+	ImGui::SeparatorText(ways ? "Ways of drawing" : "Lay over the picture");
+	for (const ViewOverlay &overlay : views.Overlays())
+	{
+		if (!among(overlay))
+			continue;
 		ImGui::PushID(overlay.name.c_str());
 		const std::string why = ViewList::WhyNot(overlay);
 		bool on = views.OverlayOn(overlay.name);
@@ -330,7 +364,8 @@ bool DrawViewsPanel(
 		changed |= DrawPainted(views);
 		if (!textures.empty())
 			DrawWaste(textures);
-		changed |= DrawOverlays(views);
+		changed |= DrawOverlays(views, false);
+		changed |= DrawOverlays(views, true);
 		changed |= DrawSets(views, state);
 		ImGui::Separator();
 		changed |= ImGui::Checkbox("The same views again at the next start", &views.again);
@@ -342,6 +377,7 @@ bool DrawViewsPanel(
 
 void DrawViewKeys(const ViewList &views, const std::string &atPointer, bool besidePanels)
 {
+	DrawWarnings(views);
 	if (!views.showKey)
 		return;
 	const Render::DebugViewInfo &painted = Render::InfoOf(views.Painted());

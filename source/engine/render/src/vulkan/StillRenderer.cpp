@@ -866,27 +866,28 @@ void StillRenderer::Write(const View &view, const Target &target)
 
 	GpuFrame frame;
 	for (std::size_t plane = 0; plane < frame.planes.size(); ++plane)
-		frame.planes.at(plane) = glm::vec4{view.frustum.planes.at(plane)};
+		frame.planes.at(plane) = PlaneAbout(view.frustum.planes.at(plane), view.lods.from);
 
 	// shortcut: the first eight bodies hide things, and past them things are drawn that are behind one;
 	// a list as long as the scene's once one has more in view.
 	for (const HorizonOccluder &body : view.occluders)
 	{
-		const double away = glm::length(body.sphere.centre);
+		const glm::dvec3 centre = body.sphere.centre - view.lods.from;
+		const double away = glm::length(centre);
 		const double radius = body.sphere.radius;
 		if (frame.occluderCount == kMostOccluders || away <= radius || radius <= 0.0)
 			continue;
 		const double sine = radius / away;
 		const double horizon = ((away * away) - (radius * radius)) / away;
 		const std::size_t at = std::size_t{2} * frame.occluderCount++;
-		frame.occluders.at(at) = glm::vec4{glm::vec3{body.sphere.centre / away}, horizon};
+		frame.occluders.at(at) = glm::vec4{glm::vec3{centre / away}, horizon};
 		frame.occluders.at(at + 1) = {
 		    static_cast<float>(sine), static_cast<float>(std::sqrt(1.0 - (sine * sine))), 0.0f, 0.0f};
 	}
 	frame.view = {
 	    static_cast<float>(view.lods.pixelsPerRadian), static_cast<float>(view.lods.nearPlane),
 	    view.detailPixels, static_cast<float>(kRayTracingRange)};
-	frame.margin.x = view.ahead;
+	frame.margin = {view.ahead, glm::vec3{view.lods.from}};
 	frame.trees = {
 	    static_cast<float>(kTreePartsFrom), static_cast<float>(kTreePartsWhole), view.standInStray,
 	    view.strays ? 1.0f : 0.0f};

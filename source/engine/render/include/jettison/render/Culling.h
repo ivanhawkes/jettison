@@ -36,6 +36,13 @@ double MinScale(const glm::dmat4 &transform);
 using Frustum = Math::DFrustum<5>;
 
 Frustum ViewFrustum(const CameraView &camera, double aspect);
+
+// A plane of render space's for places taken from another there.
+inline glm::vec4 PlaneAbout(const glm::dvec4 &plane, const glm::dvec3 &from)
+{
+	return glm::vec4{glm::dvec4{glm::dvec3{plane}, plane.w + glm::dot(glm::dvec3{plane}, from)}};
+}
+
 // A planet as something that hides what is behind it: a sphere wholly inside the surface it draws,
 // so whatever it hides is hidden by the mesh too.
 struct HorizonOccluder
@@ -64,6 +71,18 @@ struct LodSelection
 	double pixelsPerRadian{1.0};
 	double thresholdPixels{1.0};
 	double nearPlane{0.1};
+
+	// Where, in render space, distances are from: the camera, unless the culling is held still
+	// elsewhere.
+	glm::dvec3 from{0.0};
+};
+
+// Where what is drawn is chosen from while the culling is held still (docs/rendering.md, "The culling
+// held still"): the camera as it stood, and the shape of its view.
+struct HeldCulling
+{
+	CameraView camera;
+	double aspect{1.0};
 };
 
 LodSelection MakeLodSelection(const CameraView &camera, double viewportHeight, double thresholdPixels);

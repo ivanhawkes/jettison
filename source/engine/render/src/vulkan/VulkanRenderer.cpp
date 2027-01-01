@@ -441,6 +441,18 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void HoldCulling(bool held) override
+	{
+		m_pRenderer->HoldCulling(held);
+	}
+
+
+	std::optional<HeldCulling> CullingHeldFrom() const override
+	{
+		return m_pRenderer->CullingHeldFrom();
+	}
+
+
 	void SetStillsByGpu(bool enabled) override
 	{
 		m_pRenderer->SetStillsByGpu(enabled);

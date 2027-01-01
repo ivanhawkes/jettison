@@ -323,6 +323,18 @@ struct ViewState
 		glm::mat4 projection{1.0f};
 	};
 
+	// What the culling is held still by, from the frame it began in: that frame's view, and the pyramid
+	// it built, in the slot of its turn, none where it built none (docs/rendering.md, "The culling held
+	// still").
+	struct Held
+	{
+		HeldCulling from;
+		bool begins{true};
+		std::optional<PyramidCamera> pyramid{};
+		std::uint32_t pyramidTurn{0};
+	};
+	std::optional<Held> held;
+
 	// Of a view that draws onto a screen (Scene::ScreenCameraComponent), the screen; null for the
 	// window's, and for that of its second half. Its camera, and that as this frame has it.
 	Scene::ScreenHandle screen;
@@ -429,6 +441,10 @@ struct ViewState
 	// the batches the view and each cascade draw, whose instances are runs of the frame's instance
 	// buffer.
 	Frustum frameFrustum{};
+
+	// What the view draws is chosen by this frustum, in render space, and as from LodSelection::from:
+	// the frame's own, but while the culling is held.
+	Frustum chosenFrustum{};
 	LodSelection frameLods{};
 	std::vector<std::uint32_t> drawLods;
 

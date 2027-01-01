@@ -45,6 +45,7 @@ std::optional<glm::vec2> PointerShare(bool without);
 
 // Inside an ImGui frame. What the colours on the picture mean, at its foot, in the right corner or,
 // while the panels are shown, at the left of those that are there, for what of the list is on, with
-// what is at the pointer; nothing where that has no colours to tell of, or the list's key is off.
+// what is at the pointer; nothing where that has no colours to tell of, or the list's key is off. What
+// a way of drawing warns of is along the top of the screen, whether or not the key is off.
 void DrawViewKeys(const ViewList &views, const std::string &atPointer = {}, bool besidePanels = false);
 } // namespace Jettison::App
