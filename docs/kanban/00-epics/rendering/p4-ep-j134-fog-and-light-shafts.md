@@ -4,7 +4,7 @@ description: 'Haze, lit fog and fog placed by hand'
 date: '2026-12-27'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2027-01-01'
     due: null
     dependencies: null
     references:
@@ -25,6 +25,6 @@ Two levels where it is costly, a cheap one for every day and a full one, as the 
 
 ## Cards
 
-- [ ] [Haze over everything](../../01-to-do/rendering/p4-ft-j134a-haze-over-everything.md)
+- [x] [Haze over everything](../../03-done/rendering/p4-ft-j134a-haze-over-everything.md)
 - [x] [Light shafts in fog](../../03-done/rendering/p4-ft-j134b-light-shafts-in-fog.md)
 - [x] [Fog placed by artists](../../03-done/rendering/p4-ft-j134c-fog-placed-by-artists.md)

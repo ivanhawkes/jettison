@@ -20,7 +20,7 @@ For the games after Manifest (the user's, 2026-12-27). Of the rest none is place
 look, and these cards hold what is known so that nothing built before then stands in the way ([the
 rules](../../../rendering.md#what-a-new-effect-keeps-to)). The first leaves are the rooms' [pot
 plants](../../03-done/rendering/p4-ft-j133e-pot-plants.md), and haze is
-[J134a](../../01-to-do/rendering/p4-ft-j134a-haze-over-everything.md)'s.
+[J134a](../../03-done/rendering/p4-ft-j134a-haze-over-everything.md)'s.
 
 Terrain comes first. Plants need ground to stand on, and water a shore. Its steps follow [a
 design](../../../terrain.md), and the first is next (the user's, 2026-12-27). The user has asked for painting, roads

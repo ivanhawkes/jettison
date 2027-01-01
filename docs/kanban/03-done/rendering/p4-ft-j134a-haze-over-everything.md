@@ -4,7 +4,7 @@ description: 'One haze for surfaces, glass, sprites and rays'
 date: '2026-12-27'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2027-01-01'
     due: null
     dependencies: null
     references:
@@ -59,14 +59,10 @@ took the same time to a hundredth of a millisecond, roughly.
 **What it costs** is nearly all the blending's memory: a program that only writes a constant took 0.123 ms on the RTX 5060 Ti at 1440p, and this one 0.124 (a rough trial).
 
 **Timed** (2027-01-01, [how and what](../../../rendering.md#haze)): the pass is 0.123 ms on the 5060 Ti and 0.063 on the 5070 Ti in `haze.yaml`, 0.081 and 0.045 in `tower.yaml`. **The mark of 0.1 ms is missed** on the 5060 Ti
-where every pixel is hazed, by 0.023. `two-rooms` with no haze runs no haze pass: shown by the benchmark's list of passes, not by a build of the commit before.
+where every pixel is hazed, by 0.023, and the user accepted 0.123 (2027-01-01), as nearly all of it is the blending's memory. `two-rooms` with no haze runs no haze pass: shown by the benchmark's list of passes, not by a build of the commit before.
 
 **In a mirror** the crates fade as they do outside it. Glass and smoke are in no mirror, as before, since a ray meets neither.
 
-## What remains
-
-- **The user's word on the mark:** 0.123 ms against 0.1 on the RTX 5060 Ti, nearly all of it the blending's memory.
-
-**Done when** a row of crates, panes and smoke running into haze fades evenly, and so does its reflection; a tower in
+**It was done when** a row of crates, panes and smoke running into haze fades evenly, and so does its reflection; a tower in
 a planet's air is hazed as the ground at its foot is; a scene with no haze is the same to the byte and costs nothing;
 and the cost is measured.
