@@ -3374,11 +3374,13 @@ void Renderer::UpdateEnvironment(
 	// A replaced scene is rebaked even when its sky is the same, so a reload proves the whole path:
 	// a scene of another place loads another sky anyway. Otherwise the bodies are rebaked as they
 	// move, but no more than every sixteen frames: easing the camera to another body turns the whole
-	// sky, and a bake waits for the queue.
+	// sky, and a bake waits for the queue. A cut does not wait, or its mirrors would show the last
+	// shot's sky.
 	// With no sky the bake is black, whatever the sun and the bodies do.
 	constexpr std::uint64_t kFramesBetweenBakes = 16;
-	const bool moved =
-	    sky && CaptureMoved(m_bakedLight, light) && m_frameNumber >= m_bakedFrame + kFramesBetweenBakes;
+	const bool due =
+	    (m_pView->frameCut && !m_pView->lastCut) || m_frameNumber >= m_bakedFrame + kFramesBetweenBakes;
+	const bool moved = sky && due && CaptureMoved(m_bakedLight, light);
 	if (!sceneReplaced && sky == m_bakedSky && !moved && !m_environmentStale)
 		return;
 	m_pEnvironment->Bake(pSky, light);
@@ -3696,6 +3698,7 @@ void Renderer::PlanHistory(FrameUBO &constants, const CameraView &camera, double
 
 void Renderer::NoteCut(ViewState &view)
 {
+	view.lastCut = view.frameCut;
 	if (!view.lastView || view.lastView->entity != view.camera)
 	{
 		view.lastStep.reset();

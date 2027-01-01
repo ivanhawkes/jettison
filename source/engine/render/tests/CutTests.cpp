@@ -198,6 +198,72 @@ TEST_CASE("Cuts: a shot's first frames are near what it settles to")
 }
 
 
+TEST_CASE("Cuts: a mirror by a planet shows it where it is, however lately the sky's light was baked")
+{
+	Stage stage{StageOptions(), Stage::kLoaded};
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	registry.destroy(stage.box);
+	stage.Put(
+	    "base/materials/mirror.material.yaml",
+	    "version: 1\nprogram: mesh\nparameters:\n  - {name: baseColor, value: [0.9, 0.9, 0.9, 1]}\n"
+	    "  - {name: metallicRoughness, value: [1, 0.2, 0, 0]}\n");
+	registry.emplace<Scene::SkyComponent>(registry.create());
+	const entt::entity sun = registry.create();
+	registry.emplace<Scene::SunComponent>(sun).lux = 130'000.0f;
+	registry.emplace<Scene::WorldTransformComponent>(sun).matrix = RoomsStage::At({0.0, 0.0, 1.5e11});
+
+	// The planet between two places over it: under the one, and over the other.
+	constexpr double kRadius = 6.371e6;
+	const entt::entity planet = registry.create();
+	auto &globe = registry.emplace<Scene::MeshComponent>(planet);
+	globe.shape = Scene::Shape::Sphere;
+	globe.color = {0.2f, 0.3f, 0.5f};
+	registry.emplace<Scene::BodyComponent>(planet).name = "planet";
+	registry.emplace<Scene::WorldTransformComponent>(planet).matrix =
+	    glm::scale(glm::dmat4{1.0}, glm::dvec3{kRadius});
+	constexpr double kFrom = kRadius + 4.0e5;
+	const auto look = [&](const glm::dvec3 &place)
+	{ registry.get<Scene::CameraComponent>(stage.camera).position = place; };
+	constexpr double kTurned = 0.05;
+	const glm::dvec3 above{0.0, kFrom, 0.0};
+	const glm::dvec3 along{kFrom * std::sin(kTurned), kFrom * std::cos(kTurned), 0.0};
+	const glm::dvec3 below{0.0, -kFrom, 0.0};
+	for (const glm::dvec3 &place : {above, along, below})
+	{
+		const entt::entity ball = registry.create();
+		auto &mesh = registry.emplace<Scene::MeshComponent>(ball);
+		mesh.shape = Scene::Shape::Sphere;
+		mesh.material = "materials/mirror.material.yaml";
+		registry.emplace<Scene::WorldTransformComponent>(ball).matrix =
+		    RoomsStage::At(place - glm::dvec3{0.0, 0.0, 4.0});
+	}
+	look(along);
+	stage.Frames(Stage::kSettled);
+
+	// A shot of two frames, whose own first baked the sky's light.
+	look(above);
+	stage.Frames(2);
+	look(below);
+	constexpr std::array<FromSettled, Stage::kAfterCut.size()> kMost{
+	    {{0.3, 800}, {0.2, 400}, {0.15, 120}, {0.08, 30}}};
+	const std::array<FromSettled, Stage::kAfterCut.size()> after = stage.AfterCut();
+	for (std::size_t shot = 0; shot < after.size(); ++shot)
+	{
+		CAPTURE(Stage::kAfterCut[shot]);
+		CHECK(after[shot].mean <= kMost[shot].mean);
+		CHECK(after[shot].wrong <= kMost[shot].wrong);
+	}
+
+	// Cut in every frame, as a camera flown at thousands of metres a second is, it waits its turn.
+	look(above);
+	stage.Frames(1);
+	look(below);
+	CHECK(stage.AfterCut().front().wrong > 10'000);
+}
+
+
 TEST_CASE("Cuts: what fades in over a shot is whole in the next, and no sooner without a cut")
 {
 	Stage stage{StageOptions(), Stage::kLoaded};

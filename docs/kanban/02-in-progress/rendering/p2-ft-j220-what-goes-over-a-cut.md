@@ -101,7 +101,15 @@ Each history was broken on purpose, to be read where it was on the screen whatev
 2. **Fades after a cut** (mended in part): what was fading as the cut came, or changes level by it, is whole at once. What is still read after the cut comes some three frames late and then fades over 0.3 s, as was agreed, and that is what the rocks and
    the rooms show: they measure the same as before, to the last digit. On lavapipe at 480 x 270, the eighth frame of the rocks is 4.69 levels off, and 0.20 with no fades; of the corridor to its door 1.05, and 0.55. To have it whole too is a look, a step in
    detail at the third frame in place of a third of a second of dither: to be decided.
-3. **The environment's cube** by a planet, up to 16 frames old: to be measured.
+3. **The environment's cube** by a planet (mended): a cut bakes it at once, where it waited up to 16 frames from the last bake. That wait was met only where the sky had been baked in the quarter of a second before the cut, as on
+   a flight or after a short shot. A ball of rough metal, 400 km over a planet on the one side and then on the other, then showed the planet on the wrong side of it for up to 14 frames. Lavapipe, 640 x 360, levels of 255 off and pixels more than 24 off:
+
+   | | 1st | 2nd | 4th | 8th |
+   | --- | --- | --- | --- | --- |
+   | As it was | 6.12, 22930 | 6.07, 22673 | 6.02, 22464 | 5.99, 22379 |
+   | Baked at the cut | 0.21, 522 | 0.14, 278 | 0.10, 60 | 0.05, 9 |
+
+   The bake takes 1.1 to 1.9 ms of the cut's frame, over the station in low orbit at 2560 x 1440 on the RTX 5070 Ti, which was paid some frames later before. A frame with no cut has none.
 4. **Clothes' cut** does not know a leap, and **far echoes** do not know a cut of under 30 m: small.
 
 **Done when** the test of step 3 is in the render suite with a bound for each history, and each fault above is mended, or decided on by the user.

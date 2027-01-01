@@ -614,7 +614,7 @@ A feature with a history adds what shows it to those rooms, or measures its own 
 | A level of detail that changes, a draw, meshlets or a texture coming in | Whole at once: every fade under way is done at the cut (`Renderer::NoteCut`) | Yes: it is the shot before's distance that chose the old level | A test |
 | **Finer meshlets, levels and textures not in yet** | **Come as they are read, and then fade in over 0.3 s each** | **Coming late cannot be helped where the cut was not foreseen; that each then fades is meant, so that nothing pops** | Measured |
 | A draw first drawn after its scene is shown | Fades in; whole where a cut's own frame is its first, or comes upon it as it fades | Yes | A test |
-| **The environment's cube, with the bodies in it** | **Kept up to 16 frames, for a bake waits for the queue** | **No, for a cut to another place by a planet** | Read |
+| The environment's cube, with the bodies in it | [Baked again](rendering.md#the-environment) in the cut's own frame where what it shows has moved; else no more than every 16 frames, in a row of cuts too, as a camera flown very fast is | Yes | Measured, and a test |
 | The canopy's shade, terrain's clusters, structures for rays | Made again about the new place, the clusters as they are read; ground [foreseen](terrain.md) is in | Yes, but for a cut nobody foresaw | Read |
 | Plants, the wind | A function of the time and the place | Yes | Read |
 | Water's waves, and its swell with the rings it is drawn by | A function of the time and the eye's place | Yes | Measured: four frames after a leap of 3 m, one of 2 km and a turn in place are what a fresh start draws, to the byte |

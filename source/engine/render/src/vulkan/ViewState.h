@@ -515,6 +515,9 @@ struct ViewState
 	std::optional<CameraStep> lastStep;
 	bool lastImages{false};
 
+	// Whether the frame before was a cut too: a camera that goes as fast as one is cut in each.
+	bool lastCut{false};
+
 	// Whether this frame is the first of a shot (Renderer::NoteCut).
 	bool frameCut{false};
 

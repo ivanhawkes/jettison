@@ -1147,7 +1147,8 @@ left out, since it would light nothing. The capture is of where the camera is, s
 when what lights it moves by about a texel (`CaptureMoved`): a body's or the sun's direction by a
 hundredth of a radian, a body's size by 2%, or a body come or gone; or when what it reads changes
 where it stands, the sun's irradiance or size, or a body's colour, air or rings. It is baked at most
-every 16 frames, since a bake waits for the queue. With no sky the bake is black, and is not made
+every 16 frames, since a bake waits for the queue; but at [a cut](rendering-effects.md#what-goes-over-a-cut) at once,
+however lately it was, or a mirror would show the last shot's sky. With no sky the bake is black, and is not made
 again for the sun or the bodies.
 
 ### Atmospheres and rings
