@@ -22,15 +22,20 @@ void main()
 	ivec2 pixel = ivec2(gl_FragCoord.xy);
 	float depth = texelFetch(sceneDepth, pixel, 0).r;
 	vec3 way = ViewDirection(fragUv);
+	float distance = kHazeFarthest;
+	if (depth > 0.0)
+		distance = ViewDepthOfReversed(depth, frame.clusterDepth.x) / -(mat3(frame.view) * way).z;
+
+	// Under water, not where the surface is drawn over all of it (water_beneath.frag).
+	if (kWater && ThroughSurface(frame.underwater, way, distance))
+		discard;
 	Veil veil;
 	if (depth <= 0.0)
 		veil = VeilOfSky(vec3(0.0), way);
 	else
 	{
 		float object = float(uint(texelFetch(objectIds, pixel, 0).r) & kObjectDraw);
-		float ahead = -(mat3(frame.view) * way).z;
-		veil = VeilAlong(
-		    vec3(0.0), way, ViewDepthOfReversed(depth, frame.clusterDepth.x) / ahead, object);
+		veil = VeilAlong(vec3(0.0), way, distance, object);
 	}
 	// What it leaves as it is, a planet and the sky about it say, is not blended, which is nearly all the pass costs.
 	if (veil.through == vec3(1.0))

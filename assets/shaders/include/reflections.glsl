@@ -424,6 +424,19 @@ vec3 HitLit(vec3 origin, vec3 direction, RayHit hit, float breadth, out vec3 glo
 	}
 	vec3 toViewer = -direction;
 	normal = FacingNormal(normalize(normal), toViewer);
+#ifdef MATT_HITS
+	// Where it is seen too dimly to tell more: as a matt surface, by the sky and the sun, with no lamps.
+	backThrough = drawnThrough;
+	vec3 onIt = SurroundingIrradiance(SurroundingsAt(at, normal, normal, normal, false), normal, 0.0) * orm.r;
+	float sunFalls = dot(normal, frame.sunDirection.xyz) * frame.sunDirection.w;
+	if (sunFalls > 0.0)
+	{
+		vec3 start = at + face * (max(bulge, 0.0) + length(at) * frame.environment.z);
+		float lit = LightReaching(start, frame.sunDirection.xyz, kNoEnd, kHitLightInstances) * SunPastHills(at);
+		onIt += frame.sunColorLux.rgb * (frame.sunColorLux.a * sunFalls * lit / kPi);
+	}
+	return surface.baseColor * onIt;
+#else
 	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
 	vec2 scaleBias = textureLod(brdfLut, vec2(nDotV, surface.roughness), 0.0).rg;
 	Lobes lobes = NoLobes();
@@ -449,6 +462,7 @@ vec3 HitLit(vec3 origin, vec3 direction, RayHit hit, float breadth, out vec3 glo
 	    frame.sunDirection.w != 0.0 && (dot(normal, toSun) > 0.0 || behind), at + face * lift, radiance);
 	backThrough = drawnThrough;
 	return radiance;
+#endif
 }
 
 // All of it. The glow is seen to past the rest, with nothing of the hit still held: in among it, the loop cost these rays a thirtieth more.

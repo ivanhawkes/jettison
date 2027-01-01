@@ -3556,6 +3556,10 @@ void Renderer::WriteFrame(
 		WriteInstances(frame, draws);
 	}
 
+	// A glass in the water shows what is behind it with no surface between.
+	if (m_pView->opaqueCopyLeveled)
+		constants.underwater.deep.a = 0.0f;
+
 	constants.glossy.x = static_cast<float>(m_pView->jitterIndex % Glsl::kGlossyTurns);
 	if (m_pView->frameGlossy)
 	{
@@ -5053,8 +5057,10 @@ void Renderer::WriteInstances(ViewFrame &frame, const std::vector<SceneDrawComma
 	glm::vec4 area{viewport, 0.0f, 0.0f};
 	const auto count = [&](const MaterialBinding &material, const DrawBatch &batch)
 	{
+		// From beneath they are for what it mirrors alone.
 		m_pView->frameLaidRays = m_pView->frameLaidRays ||
-		                         (!m_fineWater && VkPipeline{material.laidPipeline} != VK_NULL_HANDLE);
+		                         (!m_fineWater && VkPipeline{material.laidPipeline} != VK_NULL_HANDLE &&
+		                          (!m_pView->frameUnderwater || m_pView->frameRayReflections));
 		if (!material.refractive)
 			return;
 		m_pView->frameRefraction = true;
@@ -7674,6 +7680,10 @@ void Renderer::RecordLaidTent(const ViewFrame &frame, VkCommandBuffer commandBuf
 	const glm::ivec2 size = glm::min((glm::ivec2{area.z, area.w} + 1) / 2, most) - least;
 	if (!m_pView->frameLaidRays || !m_pView->frameRayShadows || size.x <= 0 || size.y <= 0)
 		return;
+
+	// From beneath the rays go by the waves drawn alone, and need no mean.
+	if (m_pView->frameUnderwater)
+		return;
 	const Targets &targets = m_pView->targets;
 	FullscreenPass pass;
 	pass.target = down ? targets.bloom[0].view : targets.lensCircles.view;
@@ -7701,10 +7711,12 @@ void Renderer::RecordOverlaid(
 		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
 		{
 			const std::uint32_t primitiveIndex = lod.firstPrimitive + index;
-			const MaterialBinding material =
+			MaterialBinding material =
 			    batch.key.material != nullptr
 			        ? *static_cast<const MaterialBinding *>(batch.key.material)
 			        : m_pMaterials->Ensure(model, model.MaterialPrimitive(primitiveIndex));
+			if (material.waves && m_pView->frameUnderwater)
+				material.SeenFromBeneath();
 			if (VkPipeline{material.*pipeline} == VK_NULL_HANDLE)
 				continue;
 			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, material.*pipeline);
@@ -7729,9 +7741,6 @@ void Renderer::RecordOverlaid(
 bool Renderer::RecordSwell(
     VkCommandBuffer commandBuffer, const DrawBatch &batch, const MaterialBinding &material) const
 {
-	// Its surface is made to be seen from above, and is not drawn for a camera in the water.
-	if (m_pView->frameUnderwater)
-		return true;
 	const Model &model = *batch.key.model;
 	const glm::vec3 least = model.m_bounds.center - model.m_halfSize;
 	const glm::vec3 most = model.m_bounds.center + model.m_halfSize;
@@ -7741,6 +7750,14 @@ bool Renderer::RecordSwell(
 	    most.y};
 	vkCmdPushConstants(
 	    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(WaterPushConstants), &pushConstants);
+
+	// A camera in the water sees the back of its top.
+	const bool beneath = m_pView->frameUnderwater;
+	const VkFrontFace turned = FrontFace(batch.key) == VK_FRONT_FACE_CLOCKWISE
+	                               ? VK_FRONT_FACE_COUNTER_CLOCKWISE
+	                               : VK_FRONT_FACE_CLOCKWISE;
+	if (!material.swell && beneath)
+		vkCmdSetFrontFace(commandBuffer, turned);
 	if (!material.swell)
 		return false;
 
@@ -7748,7 +7765,8 @@ bool Renderer::RecordSwell(
 	const VkDeviceSize offset = 0;
 	vkCmdBindVertexBuffers(commandBuffer, 0, 1, &m_pSwellRings->m_vertexBuffer.handle, &offset);
 	vkCmdBindIndexBuffer(commandBuffer, m_pSwellRings->m_indexBuffer.handle, 0, VK_INDEX_TYPE_UINT32);
-	vkCmdSetFrontFace(commandBuffer, VK_FRONT_FACE_COUNTER_CLOCKWISE);
+	vkCmdSetFrontFace(
+	    commandBuffer, beneath ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
 	vkCmdDrawIndexed(
 	    commandBuffer, m_pSwellRings->m_primitives.front().indexCount, batch.instanceCount, 0, 0,
 	    batch.firstInstance);
@@ -8313,9 +8331,11 @@ void Renderer::RecordMeshBatch(
 	for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
 	{
 		const std::uint32_t primitiveIndex = lod.firstPrimitive + index;
-		const MaterialBinding material =
+		MaterialBinding material =
 		    pNamed != nullptr ? *pNamed
 		                      : m_pMaterials->Ensure(model, model.MaterialPrimitive(primitiveIndex));
+		if (material.waves && m_pView->frameUnderwater)
+			material.SeenFromBeneath();
 		if (batch.key.primitives != BatchPrimitives::All &&
 		    !material.DrawnIn(batch.key.primitives == BatchPrimitives::Transparent))
 			continue;

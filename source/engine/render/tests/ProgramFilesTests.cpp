@@ -338,7 +338,10 @@ TEST_CASE(
 		CAPTURE(name);
 		const Geometry::ProgramDefinition program =
 		    Geometry::ReadProgram(Core::ReadTextFile(shaders / (name + ".program.yaml")), name);
-		const std::string stage = Core::ReadTextFile(shaders / (name + ".frag"));
+
+		// Water's are its surface's, seen from over it and from beneath.
+		const std::string stage = Core::ReadTextFile(
+		    shaders / (name == "water" ? "include/water_surface.glsl" : name + ".frag"));
 		const auto indexOf = [](const auto &items,
 		                        std::string_view wanted) -> std::optional<std::size_t>
 		{

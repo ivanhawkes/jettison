@@ -129,6 +129,10 @@ void Renderer::PlanUnderwater(FrameUBO &constants, const std::vector<SceneDrawCo
 			continue;
 		constants.underwater = water;
 		m_pView->frameUnderwater = true;
+
+		// One that fades in has holes yet.
+		if (m_pView->drawFades[draw] < 1.0f)
+			constants.underwater.deep.a = 0.0f;
 	}
 }
 

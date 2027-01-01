@@ -94,6 +94,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/temporal_depths.comp
 	shaders/unlit.frag
 	shaders/water.frag
+	shaders/water_beneath.frag
 	shaders/water_waves.comp
 )
 jettison_compile_shader_variant(jettison_assets
@@ -116,6 +117,17 @@ jettison_compile_shader_variant(jettison_assets
 # Water, which reads where it is on it (docs/rendering.md, "Water").
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/water.vert DEFINES WATER)
+# And its surface from beneath, whose rays start on it and need nothing handed on.
+foreach(program IN ITEMS water_beneath water_beneath_rays water_beneath_traced water_beneath_laid)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/mesh.vert OUTPUT shaders/${program}.vert DEFINES WATER)
+endforeach()
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/water_beneath.frag OUTPUT shaders/water_beneath_rays.frag DEFINES RAY_QUERY)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/water_beneath.frag OUTPUT shaders/water_beneath_traced.frag DEFINES TRACES_HALF RAY_QUERY)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/water_beneath.frag OUTPUT shaders/water_beneath_laid.frag DEFINES READS_HALF)
 # The sun's shadow pass: the mesh vertex stage alone, into a cascade.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/shadow_depth.vert DEFINES SHADOW_DEPTH)

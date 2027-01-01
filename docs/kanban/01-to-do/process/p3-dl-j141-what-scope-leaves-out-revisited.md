@@ -29,7 +29,7 @@ thing out, only to build it later. The rendering rows were changed that day
 | --- | --- | --- |
 | Ragdoll | In, after [joints](../../03-done/simulation/p2-ft-j143-joints-between-bodies.md) | Jolt has the constraints; a fall need not be the same on every machine if only the picture has it |
 | Crowds of animated characters | In | A few dozen at most today; a station's concourse wants hundreds |
-| Wind and water as forces | In, with [water](../rendering/p6-ft-j136e-water.md) | They act on the simulation, so they have to be the same on every machine |
+| Wind and water as forces | In, with [water](../../02-in-progress/rendering/p6-ft-j136e-water.md) | They act on the simulation, so they have to be the same on every machine |
 | Root motion | Reframed | Animation still may not move the simulation; the cook could take the motion out of a clip for the controller to follow |
 | VR | Out for now | Two views at a high rate change every budget; worth it only for a game made for it |
 | Deferred shading, virtual shadow maps, ozz-animation | Out | Each has something better in its place already |

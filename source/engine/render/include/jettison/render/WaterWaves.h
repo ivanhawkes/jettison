@@ -64,10 +64,9 @@ struct WaterLook
 	glm::vec4 swell{0.0f};
 };
 
-// The water a camera at the origin is in, of one whose mesh has these bounds and stands there; stops.a
-// is 0 where it is over the water or beside it. The swell is where it has got to by the wind's moment.
-// A mesh as thin as a sheet has water under it all the way down, and one thicker than a quarter of a
-// metre has it to its own bottom.
+// The water a camera at the origin is in, of one whose mesh has these bounds and stands there: stops.a
+// is 0 for one over it, beside it or under its bottom. The swell is where it has got to by the wind's
+// moment.
 GpuUnderwater PackUnderwater(
     const WaterLook &look, const glm::mat4 &toRender, const glm::vec3 &least, const glm::vec3 &most,
     float moment);

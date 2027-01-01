@@ -1111,7 +1111,7 @@ TEST_CASE("Haze: water adds and lets through what many small steps of it do")
 }
 
 
-TEST_CASE("Haze: a camera in water sees all that is drawn through it, and the haze from its top on")
+TEST_CASE("Haze: a camera in water sees all that is drawn through it")
 {
 	HazeStage stage;
 	if (!stage.pRenderer)
@@ -1131,8 +1131,8 @@ TEST_CASE("Haze: a camera in water sees all that is drawn through it, and the ha
 	constexpr float kLux = 3000.0f;
 	stage.Sun({0.0, 1.0, 0.0}, kLux);
 	const WaterLook look{.volume = {0.3f, 0.72f, 0.68f, 3.0f}, .deep = {0.1f, 0.3f, 0.2f, 0.0f}};
-	const glm::dvec3 middle{0.0, 1.2, 0.0};
-	const glm::dvec3 sides{60.0, 0.01, 60.0};
+	const glm::dvec3 middle{0.0, -8.79, 0.0};
+	const glm::dvec3 sides{60.0, 10.0, 60.0};
 	const entt::entity lake = stage.Box(
 	    middle, sides,
 	    stage.Material(
@@ -1174,19 +1174,159 @@ TEST_CASE("Haze: a camera in water sees all that is drawn through it, and the ha
 	    HazeStage::LightAt(wet, column(-1.0), kRow),
 	    (pane.through * 200.0f + (pane.light + behind.light + behind.through * 300.0f) * 0.5f) /
 	        1000.0f);
-	for (const std::uint32_t row : {10u, 60u, 350u})
-	{
-		CAPTURE(row);
-		CheckNear(HazeStage::LightAt(wet, 320, row), veiled(320, row, 1.0e8).light / 1000.0f);
-	}
+
+	// And the water with no end, below them.
+	CheckNear(HazeStage::LightAt(wet, 320, 350), veiled(320, 350, 1.0e8).light / 1000.0f);
 
 	// Over the water there is the haze alone, as there is with no water.
 	entt::registry &registry = stage.scene.Registry();
-	registry.get<Scene::WorldTransformComponent>(lake).matrix[3].y = -30.0;
+	registry.get<Scene::WorldTransformComponent>(lake).matrix[3].y = -40.0;
 	stage.Frames(Stage::kLoaded);
 	stage.Restart();
 	const TextureData over = stage.Shot();
 	const HazeSample dry = HazeAlong(haze, {}, {0.0f, 0.0f, -1.0f}, 19.99f);
 	CheckNear(
 	    HazeStage::LightAt(over, column(0.0), kRow), (dry.light + dry.through * 300.0f) / 1000.0f);
+}
+
+
+TEST_CASE(
+    "Haze: in water it lies past the surface's edge and behind a glass, and nowhere the surface hides")
+{
+	HazeStage stage;
+	if (!stage.pRenderer)
+		return;
+	const glm::dvec3 eye{0.0, 0.0, Stage::kCameraDistance};
+	constexpr float kLux = 3000.0f;
+	stage.Sun({0.0, 1.0, 0.0}, kLux);
+
+	// A lake that ends five metres ahead of an eye half a metre under it, and a wall past that.
+	const glm::dvec3 middle{0.0, -4.5, 13.0};
+	const glm::dvec3 sides{10.0, 5.0, 10.0};
+	stage.Box(
+	    middle, sides,
+	    stage.Material(
+	        "lake", "water\nparameters:\n  - {name: volume, value: [0.3, 0.72, 0.68, 3]}\n"
+	                "  - {name: waves, value: [3, 0, 25, 0]}\n"
+	                "  - {name: deep, value: [0.1, 0.3, 0.2, 0]}\n"));
+	stage.Box({0.0, 0.0, -2.0}, {14.0, 9.0, 0.01}, stage.Glow("wall", 300));
+	stage.Frames(Stage::kLoaded);
+	stage.Restart();
+	const TextureData open = stage.Shot();
+	const WaterLook look{.volume = {0.3f, 0.72f, 0.68f, 3.0f}, .deep = {0.1f, 0.3f, 0.2f, 0.0f}};
+	const GpuUnderwater water = PackUnderwater(
+	    look, glm::scale(At(middle - eye), sides), glm::vec3{-1.0f}, glm::vec3{1.0f}, 0.0f);
+	const auto wall = [&](std::uint32_t row)
+	{
+		const glm::dvec3 along = HazeStage::WayOf(320, row);
+		const WaterSample veil = WaterAlong(
+		    water, {}, glm::normalize(along), float(glm::length(along) * 9.99),
+		    glm::vec3{kLux / std::numbers::pi_v<float>});
+		return (veil.veil.light + veil.veil.through * 300.0f) / 1000.0f;
+	};
+
+	// The surface is from a slope of a tenth up, and the level is before the wall from one of a
+	// twentieth.
+	constexpr std::uint32_t kUnderEdge = 140;
+	constexpr std::uint32_t kInSurface = 60;
+	REQUIRE(HazeStage::WayOf(320, kUnderEdge).y * 9.99 > 0.5);
+	REQUIRE(HazeStage::WayOf(320, kUnderEdge).y * 5.0 < 0.5);
+	CheckNear(HazeStage::LightAt(open, 320, kUnderEdge), wall(kUnderEdge));
+
+	// A clear glass before the surface shows what is past it as it was.
+	stage.Box(
+	    {0.0, 0.2, 7.0}, {0.05, 0.3, 0.001},
+	    stage.Material(
+	        "glass", "mesh\nparameters:\n  - {name: baseColor, value: [1, 1, 1, 1]}\n"
+	                 "  - {name: transmission, value: [1, 0, 0, 0]}\n"));
+	stage.Frames(Stage::kLoaded);
+	stage.Restart();
+	const TextureData glazed = stage.Shot();
+	const glm::vec3 shown = HazeStage::LightAt(glazed, 320, kInSurface);
+	const glm::vec3 behind = 255.0f * glm::convertLinearToSRGB(wall(kInSurface));
+	const glm::vec3 bare = 255.0f * glm::convertLinearToSRGB(glm::vec3{0.3f});
+	CAPTURE(shown.r);
+	CAPTURE(behind.r);
+	CHECK(std::abs(shown.r - behind.r) < 0.3f * std::abs(bare.r - behind.r));
+}
+
+
+TEST_CASE(
+    "Haze: from in still water the world is in a window overhead, and past its edge what is below is "
+    "mirrored")
+{
+	PathSettings paths{.rayShadows = true, .rayOcclusion = false, .rayReflections = true};
+	bool rays = true;
+	bool fine = false;
+	SUBCASE("everyday")
+	{
+	}
+	SUBCASE("at its best")
+	{
+		fine = true;
+	}
+	SUBCASE("with no rays")
+	{
+		rays = false;
+		paths = {.rayShadows = false, .rayOcclusion = false, .rayReflections = false};
+	}
+	HazeStage stage{paths};
+	if (!stage.pRenderer)
+		return;
+	if (rays && !stage.pRenderer->Paths().rayReflections.enabled)
+	{
+		MESSAGE("Not run: " << stage.pRenderer->Paths().rayReflections.why);
+		return;
+	}
+	stage.pRenderer->SetFineWater(fine);
+
+	// Water that stops no light and sends none back, between a bright ceiling far over it and a dimmer
+	// floor.
+	constexpr float kCeiling = 300.0f;
+	constexpr float kFloor = 150.0f;
+	stage.Box(
+	    {0.0, 0.0, Stage::kCameraDistance}, {200.0, 1.0, 200.0},
+	    stage.Material(
+	        "still", "water\nparameters:\n  - {name: waves, value: [3, 0, 25, 0]}\n"
+	                 "  - {name: volume, value: [1, 1, 1, 100]}\n"
+	                 "  - {name: deep, value: [0, 0, 0, 0]}\n"));
+	stage.Box({0.0, 3.0, 0.0}, {4000.0, 0.1, 4000.0}, stage.Glow("ceiling", int(kCeiling)));
+	stage.Box({0.0, -2.0, 0.0}, {4000.0, 0.1, 4000.0}, stage.Glow("floor", int(kFloor)));
+	constexpr float kPitch = std::numbers::pi_v<float> / 4.0f;
+	stage.scene.Registry().get<Scene::CameraComponent>(stage.camera).rotation.x = kPitch;
+	stage.Frames(Stage::kLoaded);
+	stage.Restart();
+	const TextureData frame = stage.Shot();
+
+	// By Snell's law, and Schlick's for how much is mirrored, about the way out. One ray is traced, the
+	// way that shows the most, and the other shows the water's own colour and the sky, which are black.
+	constexpr double kIor = 1.333;
+	constexpr double kFacing = 0.02;
+	int window = 0;
+	int mirror = 0;
+	for (const std::uint32_t column : {80u, 320u, 600u})
+		for (std::uint32_t row = 4; row < frame.height; row += 8)
+		{
+			const glm::dvec3 way = glm::normalize(
+			    glm::dmat3{glm::rotate(glm::dmat4{1.0}, double{kPitch}, glm::dvec3{1.0, 0.0, 0.0})} *
+			    HazeStage::WayOf(column, row));
+			const double squared = 1.0 - kIor * kIor * (1.0 - way.y * way.y);
+
+			// But for the window's edge itself, where a pixel has both; and with no rays all of the
+			// window whose way out goes by under the frame.
+			const bool sees = squared > 0.0;
+			if (std::abs(squared) < 0.04 || (!rays && sees && squared < 0.45))
+				continue;
+			const double mirrors =
+			    sees ? kFacing + (1.0 - kFacing) * std::pow(1.0 - std::sqrt(squared), 5.0) : 1.0;
+			const double light =
+			    sees ? kCeiling * kIor * kIor * (1.0 - mirrors) : (rays ? double{kFloor} : 0.0);
+			CAPTURE(column);
+			CAPTURE(row);
+			CheckNear(
+			    HazeStage::LightAt(frame, column, row), glm::vec3{static_cast<float>(light / 1000.0)});
+			++(sees ? window : mirror);
+		}
+	CHECK(window > (rays ? 25 : 6));
+	CHECK(mirror > 30);
 }

@@ -37,6 +37,9 @@ constexpr const char *kDefaultProgram = "mesh";
 // A refractive program's parameter of this name is water's waves (docs/rendering.md, "Water").
 constexpr std::string_view kWavesParameter = "waves";
 constexpr std::string_view kSwellParameter = "swell";
+
+// What draws water's surface for a camera in it, whatever program does from above.
+constexpr const char *kBeneathProgram = "water_beneath";
 constexpr std::string_view kVolumeParameter = "volume";
 constexpr std::string_view kDeepParameter = "deep";
 
@@ -726,7 +729,19 @@ MaterialCache::Binding MaterialCache::Pipelines(
 			traced.secondColorFormat = traced.colorFormat;
 			binding.tracedPipeline =
 			    ask({name + kTracedVariantSuffix, traced, m_rayLayout, variants, false, mirrors});
+			if (binding.waves)
+			{
+				const std::string beneath = kBeneathProgram;
+				binding.rayBeneathPipeline =
+				    ask({beneath + kRayVariantSuffix, state, m_rayLayout, variants, false, mirrors});
+				binding.laidBeneathPipeline =
+				    ask({beneath + kLaidVariantSuffix, state, m_sceneLayout, variants});
+				binding.tracedBeneathPipeline = ask(
+				    {beneath + kTracedVariantSuffix, traced, m_rayLayout, variants, false, mirrors});
+			}
 		}
+		if (binding.waves)
+			binding.beneathPipeline = ask({kBeneathProgram, state, m_sceneLayout, variants});
 		return binding;
 	}
 

@@ -71,10 +71,16 @@ struct GpuUnderwater
 	// xyz: the way up, w: how deep the camera is, in metres.
 	alignas(16) glm::vec4 depth{0.0f};
 
-	// rgb: the colour of water too deep to see the bed of.
+	// rgb: the colour of water too deep to see the bed of, a: how far over the camera all of its
+	// surface lies under, in metres, and 0 where what lies past it may be seen without it.
 	alignas(16) glm::vec4 deep{0.0f};
+
+	// The two sides of its surface, xyz: how many half sides a metre each way is along each, w: the
+	// camera's place.
+	alignas(16) glm::vec4 across{0.0f};
+	alignas(16) glm::vec4 along{0.0f};
 };
-static_assert(sizeof(GpuUnderwater) == 48);
+static_assert(sizeof(GpuUnderwater) == 80);
 
 // The most volumes of fog a frame shows, fog.glsl's kMostFogs: those in view, then the nearest.
 inline constexpr std::size_t kMostFogs = 16;
@@ -200,7 +206,7 @@ struct FrameUBO
 	alignas(16) std::array<glm::vec4, 2> farHills{};
 	alignas(16) GpuUnderwater underwater{};
 };
-static_assert(sizeof(FrameUBO) == 4688);
+static_assert(sizeof(FrameUBO) == 4720);
 static_assert(offsetof(FrameUBO, underwater) == 4640);
 static_assert(offsetof(FrameUBO, farHills) == 4608);
 static_assert(offsetof(FrameUBO, projection) == 64);

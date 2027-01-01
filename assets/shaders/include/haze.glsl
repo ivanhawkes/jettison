@@ -123,8 +123,13 @@ struct Underwater
 	vec4 stops;
 	// xyz: the way up, w: how deep the camera is, in metres.
 	vec4 depth;
-	// rgb: the colour of water too deep to see the bed of, as a matt surface's.
+	// rgb: the colour of water too deep to see the bed of, as a matt surface's; a: how far over the camera all of its
+	// surface lies under, the swell's crests too, in metres, and 0 where what lies past it may be seen without it.
 	vec4 deep;
+
+	// The two sides of its surface, xyz: how many half sides a metre each way is along each, w: the camera's place.
+	vec4 across;
+	vec4 along;
 };
 
 // How much brighter water with no end is seen along the level just under its surface than straight down: it is lit from
@@ -140,6 +145,21 @@ float WayInWater(Underwater water, vec3 from, vec3 way, float distance)
 	if (deep < 0.0f)
 		return 0.0f;
 	return rises * distance > deep ? deep / rises : distance;
+}
+
+// How much less a way is taken to rise than it does, by its sine, for the water's surface to be over it still a pixel on.
+const float kSurfaceSlack = 0.002f;
+
+// Whether a way from a camera in the water goes through its surface before so many metres: what lies there is seen in the
+// surface alone, which is drawn over it.
+bool ThroughSurface(Underwater water, vec3 way, float distance)
+{
+	float rises = dot(vec3(water.depth), way) - kSurfaceSlack;
+	if (water.deep.w <= 0.0f || rises * distance <= water.deep.w)
+		return false;
+	vec3 at = way * (water.deep.w / rises);
+	return abs(dot(vec3(water.across), at) + water.across.w) < 1.0f &&
+	       abs(dot(vec3(water.along), at) + water.along.w) < 1.0f;
 }
 
 // What so many metres of water add and let through, under a light that would leave a white matt surface at the water's

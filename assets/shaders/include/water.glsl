@@ -42,6 +42,13 @@ vec2 WaterScaleBias(float facing)
 	return vec2(1.0f - grazing, grazing);
 }
 
+// How much of a view from inside water its surface mirrors, by the cosine the view leaves it at, which is nought where it does
+// not leave: past the angle whose way out lies along the surface it mirrors all of it.
+float WaterMirrorsInside(float leaving)
+{
+	return kWaterF0 + (1.0f - kWaterF0) * pow(1.0f - clamp(leaving, 0.0f, 1.0f), 5.0f);
+}
+
 // How far the water's rays lean to the waves that turn from the eye, as a slope that way: those reflect the most, and the
 // lowest things, which came out too pale with every wave alike (2026-12-31). It is where the middle of the waves'
 // slopes moves to when each counts by its Fresnel term, by the cosine the surface is seen at and the slopes' mean square.

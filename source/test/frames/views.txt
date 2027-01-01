@@ -483,6 +483,8 @@ lake --scene $CONTENT/scene/lake.yaml --after-frames 20
 lake-rays --scene $CONTENT/scene/lake.yaml --ray-shadows --ray-reflections --after-frames 20 --run orbit|0.6|0.35|9|post-2
 # And with a ray at each pixel.
 lake-fine-rays --scene $CONTENT/scene/lake.yaml --ray-shadows --ray-reflections --fine-water --after-frames 20 --run orbit|0.6|0.35|9|post-2
+# From in it, by rays: the world above in the surface's window, and the posts and the bed mirrored past that.
+lake-under --scene $CONTENT/scene/lake.yaml --ray-shadows --ray-reflections --after-frames 20 --run orbit|3.6|-0.45|3.2|post-2
 # And under panes of red and blue glass that stand in it (scene/lake-stained.yaml): the glitter and the bed take their colour, at both levels.
 lake-stained --scene $CONTENT/scene/lake-stained.yaml --ray-shadows --ray-reflections --after-frames 20 --run orbit|0.55|0.5|8|post-1
 lake-stained-fine --scene $CONTENT/scene/lake-stained.yaml --ray-shadows --ray-reflections --fine-water --after-frames 20 --run orbit|0.55|0.5|8|post-1

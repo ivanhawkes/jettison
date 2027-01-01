@@ -44,10 +44,6 @@ constexpr double kGravity = 9.81;
 constexpr float kLeastLeft = 1.0e-4f;
 constexpr float kLeastLeftAfter = 1.0e-3f;
 
-// The thickest a water's mesh is, in metres, to be the sheet over water whose bed is what lies under
-// it; one any thicker is the water itself, down to its bottom.
-constexpr float kThickestSheet = 0.25f;
-
 constexpr glm::length_t kLastTile = kWaterTiles - 1;
 
 // Which of the draws the waves are.
@@ -128,8 +124,7 @@ GpuUnderwater PackUnderwater(
 		return {};
 	const glm::vec3 at = glm::inverse(axes) * -glm::vec3{toRender[3]};
 	const float tall = glm::length(axes[1]);
-	if (at.x < least.x || at.x > most.x || at.z < least.z || at.z > most.z ||
-	    ((most.y - least.y) * tall > kThickestSheet && at.y < least.y))
+	if (at.x < least.x || at.x > most.x || at.z < least.z || at.z > most.z || at.y < least.y)
 		return {};
 
 	// The swell as the vertices have it over the camera (mesh.vert's SwellPositions).
@@ -151,10 +146,20 @@ GpuUnderwater PackUnderwater(
 	// How deep it is taken from the water at rest, or the whole picture would go lighter and darker
 	// with each wave that comes over.
 	const glm::vec3 left = glm::clamp(glm::vec3{look.volume}, kLeastLeft, 1.0f);
+	const float surface = std::max(deep, 0.0f);
+
+	// shortcut: its surface is taken to fill its mesh's bounds, so past the corner of a round one what
+	// is seen would have no haze; upgrade with the mesh's own outline where such water is seen from
+	// inside.
+	const glm::mat3 rows = glm::transpose(glm::inverse(axes));
+	const glm::vec3 half = 0.5f * (most - least);
+	const glm::vec3 off = (at - 0.5f * (most + least)) / half;
 	return {
 	    .stops = glm::vec4{-glm::log(left) / std::max(look.volume.a, kLeastLeftAfter), 1.0f},
-	    .depth = glm::vec4{axes[1] / tall, std::max(deep, 0.0f)},
-	    .deep = look.deep};
+	    .depth = glm::vec4{axes[1] / tall, surface},
+	    .deep = glm::vec4{glm::vec3{look.deep}, surface + SwellRises(look.swell.x)},
+	    .across = glm::vec4{rows[0] / half.x, off.x},
+	    .along = glm::vec4{rows[2] / half.z, off.z}};
 }
 
 

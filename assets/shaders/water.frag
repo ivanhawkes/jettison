@@ -26,6 +26,7 @@
 #include "water.glsl"
 #include "lighting.glsl"
 #include "post.glsl"
+#include "water_surface.glsl"
 #ifdef LENS_LAYER
 #include "lens_layer.glsl"
 #endif
@@ -38,21 +39,6 @@
 //
 // Everyday its rays are traced at half the size (docs/rendering.md, "Water"): built with TRACED_ALONE this traces them, and with
 // TRACED_LAID draws the surface with what they met.
-
-// The parameters' places in water.program.yaml.
-const uint kWaves = 0u;
-const uint kSurface = 1u;
-const uint kVolume = 2u;
-const uint kDeep = 3u;
-const uint kShore = 4u;
-const uint kReflectionRoughness = 5u;
-const uint kSwell = 6u;
-
-// Whether it has a swell, its program's one variant (Geometry::ProgramVariant).
-layout(constant_id = 0) const uint kVariants = 0u;
-
-// The least the longest wave may be, in metres.
-const float kLeastWave = 0.01;
 
 // How far off what has no surface behind it is taken to be, in metres.
 const float kNoBed = 1.0e5;
@@ -93,24 +79,8 @@ const float kNearerShare = 0.01;
 // The least a wave's mirrored view goes up, of a unit: one that went down would show the bed as if it were the sky.
 const float kLeastUp = 0.02;
 
-// How many of the breaths of wind that ruffle the water go across a gust: a whole number, or they would jump as the wind's
-// field comes round. And how weak one is where the water is as calm as it gets, the strongest being as far from the whole.
-const float kBreathsAcross = 3.0;
-const float kStillBreath = 0.2;
-
-// How much of the way from one pixel shaded to the next a pixel of the frame is, and how many of those are on a side of the square whose rays share
-// out the finer waves' slopes, which what they meet is averaged over.
-#ifdef TRACED_ALONE
-const float kOfPixels = 0.5;
-const int kScatterSide = 4;
-#else
-const float kOfPixels = 1.0;
-const int kScatterSide = 2;
-#endif
-
 layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
 layout(set = 0, binding = 22) uniform sampler2D sceneDepth;
-layout(set = 0, binding = 53) uniform sampler2DArray waterTiles;
 #ifdef TRACED_LAID
 layout(set = 0, binding = 51) uniform sampler2D laidMirrors;
 layout(set = 0, binding = 52) uniform sampler2D laidShade;
@@ -119,11 +89,6 @@ layout(set = 0, binding = 52) uniform sampler2D laidShade;
 const float kLeastLaid = 0.001;
 #endif
 
-layout(location = 2) in vec3 fragNormal;
-layout(location = 3) in vec3 fragRenderPosition;
-layout(location = 4) in vec3 fragWaterPlace;
-layout(location = 5) in vec3 fragSwell;
-layout(location = 16) flat in vec4 fragSwellRounds[4];
 layout(location = 14) flat in vec2 fragFade;
 #ifdef RAY_QUERY
 layout(location = 1) in vec2 fragRayLeave;
@@ -164,47 +129,6 @@ float DeepAt(vec3 place, vec3 up, vec3 toViewer)
 	return dot(above, level) > -kNearerShare * deep ? deep : 0.0;
 }
 
-// xy: how steep the waves make the surface along x and z at a place on it, the mean over so many pixels, z: the mean square
-// slope of the waves that loses. By the material's waves.
-vec3 WavesBy(float pixels, vec4 waves)
-{
-	vec2 place = fragWaterPlace.xz;
-	vec2 across = pixels * kOfPixels * dFdx(place);
-	vec2 down = pixels * kOfPixels * dFdy(place);
-	vec3 sum = vec3(0.0);
-	for (uint tile = 0u; tile < kWaterTiles; ++tile)
-	{
-		vec2 tileWay = WaterTileWay(tile, radians(waves.z));
-		float size = kWaterTileSizes[tile] * max(waves.x, kLeastWave);
-		vec3 read = textureGrad(
-		    waterTiles, vec3(WaterIntoTile(tileWay, place) / size, waves.w * float(kWaterTiles) + float(tile)),
-		    WaterIntoTile(tileWay, across) / size, WaterIntoTile(tileWay, down) / size).xyz;
-		sum += vec3(WaterOutOfTile(tileWay, read.xy), max(read.z - dot(read.xy, read.xy), 0.0));
-	}
-	return sum * vec3(waves.yy, waves.y * waves.y);
-}
-
-// The same of the swell under them, which the vertices have the slope of where they are near enough to draw all of it.
-vec3 SwellBy(float pixels)
-{
-	vec4 swell = MaterialParameter(kSwell);
-	float longest = SwellLongest(swell);
-	float cell = fragSwell.z / longest;
-	vec3 sum = vec3(0.0);
-	if (cell > kSwellWhole)
-	{
-		vec2 way = SwellWay(swell);
-		vec2 along = WaterIntoTile(way, fragWaterPlace.xz) / longest;
-		vec2 across = pixels * kOfPixels * dFdx(along);
-		vec2 down = pixels * kOfPixels * dFdy(along);
-		for (uint four = 0u; four < kSwellFours; ++four)
-			sum += SwellLeft(four, fragSwellRounds[four], along, across, down, cell);
-		sum = vec3(-WaterOutOfTile(way, sum.xy), sum.z);
-	}
-	float steep = swell.x / longest;
-	return vec3(fragSwell.xy, 0.0) + sum * vec3(steep, steep, steep * steep);
-}
-
 // The normal of the surface where it is so steep, which mirrors no less than the least way up.
 vec3 Mirrors(vec3 up, vec3 toViewer, vec2 slope)
 {
@@ -233,12 +157,7 @@ void main()
 #endif
 	vec3 up = normalize(fragNormal);
 	vec3 toViewer = normalize(-fragRenderPosition);
-	vec4 waves = MaterialParameter(kWaves);
-	// Rougher where a breath of wind is and calmer between, as cat's paws are: rough alike all over, its crests made an even
-	// pattern.
-	float breath = GustAt(kBreathsAcross * fragRenderPosition.xz, kBreathsAcross * frame.wind.moment);
-	float breeze = MaterialParameter(kSurface).y;
-	waves.y *= mix(1.0 - breeze, 1.0 + breeze, smoothstep(kStillBreath, 1.0 - kStillBreath, breath));
+	vec4 waves = WavesHere();
 	vec3 drawn = WavesBy(kWaterDrawnBy, waves);
 	vec3 swell = kVariants != 0u ? SwellBy(kWaterDrawnBy) : vec3(0.0);
 	if (kVariants != 0u)

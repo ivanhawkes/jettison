@@ -302,8 +302,7 @@ TEST_CASE("Water: a swell's pixels light by just what its vertices, far apart, l
 }
 
 
-TEST_CASE(
-    "Water: a camera is in it from just under its surface, the swell's too, to its bed or its bottom")
+TEST_CASE("Water: a camera is in it from just under its surface, the swell's too, to its bottom")
 {
 	const Render::WaterLook flat{
 	    .volume = {0.3f, 0.72f, 0.68f, 3.0f}, .deep = {0.1f, 0.3f, 0.2f, 0.0f}};
@@ -316,23 +315,38 @@ TEST_CASE(
 		return Render::PackUnderwater(
 		    look, glm::scale(world, {40.0f, thick, 30.0f}), glm::vec3{-1.0f}, glm::vec3{1.0f}, moment);
 	};
-	const Jettison::Render::GpuUnderwater water = inIt(flat, {5.0f, 0.5f, 0.0f}, 0.01f, 0.0f);
+	const Jettison::Render::GpuUnderwater water = inIt(flat, {5.0f, 0.5f, 0.0f}, 1.0f, 0.0f);
 	CHECK(water.stops.a == 1.0f);
 	CHECK(water.depth.w == doctest::Approx(1.5));
 	CHECK(glm::distance(glm::vec3{water.depth}, {0.0f, 1.0f, 0.0f}) < 1e-6f);
 	CHECK(std::exp(-3.0f * water.stops.r) == doctest::Approx(0.3));
-	CHECK(inIt(flat, {5.0f, 2.001f, 0.0f}, 0.01f, 0.0f).stops.a == 0.0f);
-	CHECK(inIt(flat, {5.0f, 1.999f, 0.0f}, 0.01f, 0.0f).stops.a == 1.0f);
-	CHECK(inIt(flat, {57.0f, 0.5f, 0.0f}, 0.01f, 0.0f).stops.a == 0.0f);
+	CHECK(inIt(flat, {5.0f, 2.001f, 0.0f}, 1.0f, 0.0f).stops.a == 0.0f);
+	CHECK(inIt(flat, {5.0f, 1.999f, 0.0f}, 1.0f, 0.0f).stops.a == 1.0f);
+	CHECK(inIt(flat, {57.0f, 0.5f, 0.0f}, 1.0f, 0.0f).stops.a == 0.0f);
 
-	// A sheet has water all the way down, and a tank to its own bottom.
-	CHECK(inIt(flat, {5.0f, -80.0f, 0.0f}, 0.01f, 0.0f).stops.a == 1.0f);
+	// Its surface lies under so much over the camera, and goes so far to each side of it, here ten
+	// metres from its middle towards one.
+	CHECK(water.deep.a == doctest::Approx(1.5));
+	const glm::vec3 across{std::cos(0.4f), 0.0f, -std::sin(0.4f)};
+	const glm::vec3 along{std::sin(0.4f), 0.0f, std::cos(0.4f)};
+	const Jettison::Render::GpuUnderwater aside =
+	    inIt(flat, glm::vec3{5.0f, 0.5f, 0.0f} + 10.0f * across, 1.0f, 0.0f);
+	const auto over = [](const glm::vec4 &side, const glm::vec3 &at)
+	{ return double{glm::dot(glm::vec3{side}, at) + side.w}; };
+	CHECK(over(aside.across, 30.0f * across + 7.0f * along) == doctest::Approx(1.0));
+	CHECK(over(aside.across, -50.0f * across) == doctest::Approx(-1.0));
+	CHECK(over(aside.along, 30.0f * along + 7.0f * across) == doctest::Approx(1.0));
+
+	// Down to its bottom and no further: under a lake is a tunnel, say.
 	CHECK(inIt(flat, {5.0f, 0.1f, 0.0f}, 1.0f, 0.0f).stops.a == 1.0f);
 	CHECK(inIt(flat, {5.0f, -0.1f, 0.0f}, 1.0f, 0.0f).stops.a == 0.0f);
 
 	// Under a crest it is in the water though over its level, and in a trough out of it though under.
 	Render::WaterLook swelling = flat;
 	swelling.swell = kSwell;
+	CHECK(
+	    inIt(swelling, {5.0f, 0.5f, 0.0f}, 1.0f, 0.0f).deep.a ==
+	    doctest::Approx(1.5f + Render::SwellRises(kSwell.x)));
 	int crests = 0;
 	int troughs = 0;
 	for (const float moment : {0.0f, 0.13f, 0.31f, 0.47f, 0.62f, 0.8f, 0.93f})
@@ -340,9 +354,9 @@ TEST_CASE(
 		CAPTURE(moment);
 		const float height = Glsl::SwellAt({0.0f, 0.0f}, 0.0f, kSwell, moment).x;
 		(height > 0.0f ? crests : troughs) += 1;
-		CHECK(inIt(swelling, {5.0f, 2.0f + height - 0.002f, 0.0f}, 0.01f, moment).stops.a == 1.0f);
-		CHECK(inIt(swelling, {5.0f, 2.0f + height + 0.002f, 0.0f}, 0.01f, moment).stops.a == 0.0f);
-		CHECK(inIt(swelling, {5.0f, 0.5f, 0.0f}, 0.01f, moment).depth.w == doctest::Approx(1.5));
+		CHECK(inIt(swelling, {5.0f, 2.0f + height - 0.002f, 0.0f}, 1.0f, moment).stops.a == 1.0f);
+		CHECK(inIt(swelling, {5.0f, 2.0f + height + 0.002f, 0.0f}, 1.0f, moment).stops.a == 0.0f);
+		CHECK(inIt(swelling, {5.0f, 0.5f, 0.0f}, 1.0f, moment).depth.w == doctest::Approx(1.5));
 	}
 	CHECK(crests > 0);
 	CHECK(troughs > 0);
@@ -517,7 +531,7 @@ TEST_CASE(
 
 	// Down to a metre under the water.
 	constexpr double kUnder = 3.0;
-	Place(registry, {0.0, -2.0, 0.0}, {2.0 * kFar, 0.01, 2.0 * kFar}, "materials/lake.material.yaml");
+	Place(registry, {0.0, -3.0, 0.0}, {2.0 * kFar, 1.01, 2.0 * kFar}, "materials/lake.material.yaml");
 	Place(registry, {0.0, -4.0, 0.0}, {2.0 * kFar, 0.1, 2.0 * kFar}, "materials/bed.material.yaml");
 
 	// Posts to be seen in it, and through it, from each place.
@@ -569,4 +583,142 @@ TEST_CASE(
 		stage.Frames(15);
 		CHECK(Render::Difference(after[0], stage.Shot(kStep)) > 0);
 	}
+}
+
+
+TEST_CASE("Water: what a wave shows leaves no line where its edge was")
+{
+	// From in it, where it shows rods under a bright ceiling, which the waves bend into lines thinner
+	// than a pixel.
+	Render::Stage stage{Render::StageOptions(), 1};
+	if (!stage.pRenderer)
+		return;
+	stage.pRenderer->SetFadeInSeconds(0.0f);
+	stage.Put(
+	    "base/materials/waves.material.yaml",
+	    "version: 1\nprogram: water\nparameters:\n  - {name: waves, value: [3, 0.15, 25, 0]}\n"
+	    "  - {name: volume, value: [1, 1, 1, 100]}\n  - {name: deep, value: [0, 0, 0, 0]}\n");
+	stage.Put(
+	    "base/materials/ceiling.material.yaml",
+	    "version: 1\nprogram: unlit\nparameters:\n  - {name: color, value: [1, 1, 1, 300]}\n");
+	entt::registry &registry = stage.scene.Registry();
+	registry.destroy(stage.box);
+	Place(registry, {0.0, 0.5, 0.0}, {200.0, 1.0, 200.0}, "materials/waves.material.yaml");
+	Place(registry, {0.0, 4.0, 0.0}, {4000.0, 0.1, 4000.0}, "materials/ceiling.material.yaml");
+	stage.Put(
+	    "base/materials/rod.material.yaml",
+	    "version: 1\nprogram: unlit\nparameters:\n  - {name: color, value: [0, 0, 0, 1]}\n");
+	for (double across = -6.0; across <= 6.0; across += 1.0)
+		Place(registry, {across, 3.0, 0.0}, {0.02, 0.02, 40.0}, "materials/rod.material.yaml");
+	registry.get<Jettison::Scene::CameraComponent>(stage.camera).rotation.x =
+	    std::numbers::pi_v<float> / 4.0f;
+	stage.Frames(Render::Stage::kLoaded);
+
+	// The same moment with a whole turn of the jitter behind it, and with nothing.
+	constexpr double kStep = 1.0 / 60.0;
+	constexpr int kTurn = 8;
+	constexpr double kMoment = 5.0;
+	stage.seconds = kMoment - kTurn * kStep;
+	stage.Restart();
+	stage.Frames(kTurn - 1, kStep);
+	const Render::TextureData after = stage.Shot(kStep);
+	stage.seconds = kMoment;
+	stage.Restart();
+	const Render::TextureData alone = stage.Shot(0.0);
+
+	// Where nothing is to be seen about a pixel in the second, there is nothing in the first.
+	constexpr int kReach = 2;
+	constexpr int kAlike = 12;
+	constexpr int kSeen = 25;
+	int lines = 0;
+	int edges = 0;
+	for (int y = kReach; y < static_cast<int>(alone.height) - kReach; ++y)
+		for (int x = kReach; x < static_cast<int>(alone.width) - kReach; ++x)
+		{
+			const auto shown = [&](const Render::TextureData &frame, int across, int down)
+			{
+				return Render::Channel(
+				    frame, static_cast<std::uint32_t>(across), static_cast<std::uint32_t>(down), 1);
+			};
+			int least = 255;
+			int most = 0;
+			for (int down = y - kReach; down <= y + kReach; ++down)
+				for (int across = x - kReach; across <= x + kReach; ++across)
+				{
+					least = std::min(least, shown(alone, across, down));
+					most = std::max(most, shown(alone, across, down));
+				}
+			edges += most - least > 100 ? 1 : 0;
+			const int now = shown(after, x, y);
+			lines += most - least < kAlike && (now < least - kSeen || now > most + kSeen) ? 1 : 0;
+		}
+	CAPTURE(edges);
+	CAPTURE(lines);
+	CHECK(edges > 2000);
+	CHECK(lines < 5);
+}
+
+
+TEST_CASE("Water: its surface is whole from under a crest, for an eye over the water's own level")
+{
+	namespace Scene = Jettison::Scene;
+	Render::Stage stage{Render::StageOptions(), 1};
+	if (!stage.pRenderer)
+		return;
+	stage.pRenderer->SetFadeInSeconds(0.0f);
+	stage.pRenderer->SetDebugView(Render::DebugView::Linear);
+
+	// Murky water, which mirrors nothing but its own light.
+	stage.Put(
+	    "base/materials/murky.material.yaml",
+	    "version: 1\nprogram: water\nparameters:\n  - {name: waves, value: [3, 0, 25, 0]}\n"
+	    "  - {name: volume, value: [0.05, 0.05, 0.05, 1]}\n  - {name: deep, value: [0.5, 0.5, 0.5, "
+	    "0]}\n"
+	    "  - {name: swell, value: [1.5, 25, 65, 0]}\n");
+	entt::registry &registry = stage.scene.Registry();
+	registry.destroy(stage.box);
+	const entt::entity sun = registry.create();
+	registry.emplace<Scene::SunComponent>(sun).lux = 3000.0f;
+	registry.emplace<Scene::WorldTransformComponent>(sun).matrix =
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{0.0, 1.5e11, 0.0});
+
+	// As a crest comes over the eye, which is a tenth of a metre over the water at rest.
+	constexpr double kOver = 0.1;
+	constexpr double kHalfDeep = 5.0;
+	const entt::entity lake = Place(
+	    registry, {0.0, -kOver - kHalfDeep, 0.0}, {200.0, kHalfDeep, 200.0},
+	    "materials/murky.material.yaml");
+
+	// A hair off level, or a software device's sums come out at the level to the bit.
+	auto &world = registry.get<Scene::WorldTransformComponent>(lake).matrix;
+	world = glm::rotate(glm::dmat4{1.0}, 1.0e-4, {1.0, 0.0, 1.0}) * world;
+	const glm::vec2 eye{0.0f, static_cast<float>(Render::Stage::kCameraDistance)};
+	const auto stands = [&](double seconds)
+	{
+		const auto moment = static_cast<float>(std::fmod(seconds / double{Glsl::kSwellTurn}, 1.0));
+		return Glsl::SwellAt(eye, 0.0f, {1.5f, 25.0f, 65.0f, 0.0f}, moment).x;
+	};
+	while (stands(stage.seconds) < 0.5f)
+		stage.seconds += 0.1;
+	stage.Frames(Render::Stage::kLoaded, 0.0);
+	stage.Restart();
+	const Render::TextureData frame = stage.Shot(0.0);
+
+	// No pixel of the surface is dark beside one that is not.
+	int specks = 0;
+	int lit = 0;
+	for (std::uint32_t y = 1; y < frame.height / 2 - 20; ++y)
+		for (std::uint32_t x = 1; x + 1 < frame.width; ++x)
+		{
+			const int beside =
+			    std::min(Render::Channel(frame, x - 1, y, 1), Render::Channel(frame, x + 1, y, 1));
+			const int most =
+			    std::max(Render::Channel(frame, x - 1, y, 1), Render::Channel(frame, x + 1, y, 1));
+			const int here = Render::Channel(frame, x, y, 1);
+			lit += here > 50 ? 1 : 0;
+			specks += here < beside - 20 || here > most + 20 ? 1 : 0;
+		}
+	CAPTURE(lit);
+	CHECK(lit > 50000);
+	CHECK(specks == 0);
 }

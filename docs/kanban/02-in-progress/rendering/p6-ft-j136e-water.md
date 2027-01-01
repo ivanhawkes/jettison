@@ -50,6 +50,27 @@ sun and at noon. It costs 0.03 ms more from the shore on the RTX 5060 Ti and not
 water. Tested: the closed form against sums; that a wall, a board, a pane and the sky are seen through it and through the haze over it; when a camera is in it, by a swell's crests and troughs too; and the first four frames after a cut into the
 water and out of it.
 
+**The surface from beneath** (2027-01-01), the second step ([how](../../../rendering.md#under-water)): a bright window overhead with the world above in it, and past its edge what is below, mirrored, by one ray a pixel. Tested: where the window ends, how bright it is and what is mirrored, on still
+water, everyday, at its best and without rays; that no wave leaves a line where its edge was; that it is whole from under a crest; and where the haze lies past a lake's edge and behind a glass. Each fails without what it tests. Found on the way and mended:
+
+- **The rings and dots** in the window were temporal anti-aliasing's: it holds a thing thinner than a pixel for eight frames, and held each wave's edge where it had been. Water keeps four frames, and now nothing on it is held ([how](../../../rendering-effects.md#temporal-anti-aliasing)). From above it is the same mend, and hardly seen.
+- **White water** in a scene with no sun, and **speckle** over all of the surface from an eye under a crest.
+
+## The view from below, and its mark
+
+The mark was 0.25 ms on the RTX 5060 Ti at 1440p for haze and surface together, and is now 0.65 (the user's, 2027-01-01: "rays are good"). It takes 0.41 looking level and 0.61 looking up (2027-01-01, medians of five, other work beside them), from 0.49 and 0.76 for the same picture. What was saved: the haze is not laid where the surface is drawn over it, 0.04 and 0.09; and a
+way that stays in the water no longer looks up the sky, 0.03 and 0.04.
+
+What is left is the rays, 0.20 and 0.29, and the surface, 0.13 and 0.29, of which the waves take 0.06 and 0.11 and a plain sheet 0.04 and 0.07. So what could still be had costs something that is seen. The user was shown these and kept the first:
+
+| Everyday | Level | Up | What is lost |
+| --- | --- | --- | --- |
+| A ray for one pixel in four, as it is | 0.41 | 0.61 | Nothing beside a ray a pixel but a little sharpness in the far mirrored posts |
+| Mirrored from the screen, a trial | about 0.33 | about 0.36 | The mirror goes dark towards the frame's sides and by the far edge; looking up, mirrored posts break off and the banks past the frame are gone |
+| No rays, as a card without them has it | 0.23 | 0.34 | No mirrored bed or posts: a dark ceiling, and posts that end at it |
+
+At its best, a ray a pixel, it is 0.73 and 1.13. Everyday's rays there too would save 0.32 and 0.52 for next to nothing seen. The pictures were left in `build/show/2027-01-01-water-from-below`.
+
 ## The budget
 
 At 1440p on the RTX 5060 Ti, with water over the whole view: 0.5 ms for the everyday level and 1.5 ms for the full one; and from the shore, 0.6 and 1.2. **Neither level meets them:** 1.07 and 1.70 over the whole view, and 0.77 and
@@ -77,8 +98,14 @@ On the RTX 5060 Ti with that (2026-12-31): everyday 0.68 from the shore and 0.91
   and fades out over its last centimetres of depth, or by heights at half a metre.
 - **In what else sees it:** no ray hits the water, so a mirror shows the bed without it.
 - **Where the bed is not on the screen,** weed on it shows what plain ground hid (found by J222, 2027-01-01): below the frame's edge the picture's last row is drawn out in upright stripes, which the ripples bend to marbling, and behind a near rock the weed ends in a straight upright edge ([J222](../../03-done/rendering/p2-ft-j222-plants-by-the-water.md)).
-- **From below,** in this order: the surface from beneath, with the world above in a bright circle overhead and the bed mirrored round it; the waterline across the lens as the eye goes in; and the sun's moving pattern on the bed. Until then one
-  looks out of the water as if it had no surface. Its light is not shaded by anything, so a lake in a cave glows; the grid of [light shafts](../../../rendering.md#light-shafts) would mend that, with beams, at its own cost.
+- **From below:**
+  1. **The waterline** across the lens as the eye goes in; until then the picture changes at once. For some half a second in a slow dive, while the eye is within centimetres of the surface, the near plane cuts it: the sky shows in a band along the top, and for a frame dry sand along the
+     bottom. And from under a crest, with the eye over the water's own level, what stands between that level and the crest shows without haze, as a bright piece of a post.
+  2. **The sun's moving pattern** on the bed.
+  3. **Without rays** a post ends at the surface and the mirror is dark. The trial above, from the screen, would mend most of that looking level.
+- **Dry places lower than a lake.** What is under a lake's box is dry; a cellar, a tunnel or a boat's hold inside the box and under its level is not. The terrain's relief is no help: its squares are 16 m. The mesh's own triangles would say it, but a model's are freed once
+  they are on the GPU. A box that says "no water here" would do for all three, and could cut the surface too.
+- **Nothing shades the light in the water,** so a lake in a cave glows; the grid of [light shafts](../../../rendering.md#light-shafts) would mend that, with beams, at its own cost.
 - **Floating** is the simulation's, which is the same on every machine: it needs waves worked out there, not read back
   from the GPU. [Scope](../../../scope.md#physics) has water and wind out as forces, and the game that floats a boat
   settles that.

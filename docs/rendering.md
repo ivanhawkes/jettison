@@ -3386,7 +3386,7 @@ copy of the opaque surfaces and their depth. Its surface is seen from above; wha
   whose material has none stays flat whatever they say.
 - **The swell's sheet** is not the mesh, whose bounds alone are used, but six square rings of cells about the eye (`SwellRings`, `SwellPlace`), each ring's cells twice as broad as the last's: the first's are the power of two metres nearest to
   a 25th of the longest wave. They stand on the water by whole cells, so a vertex stays where it is as the eye moves, and a ring's cells go over to the next's before its edge, so nothing pops and no gap opens. A wave too short for the
-  cells is left out of the vertices and lights the pixels instead. The sheet writes no depth: its triangles are in order from the furthest in, so a crest is drawn over what it hides. Nothing of it is drawn for a camera [in the water](#under-water).
+  cells is left out of the vertices and lights the pixels instead. The sheet writes no depth: its triangles are in order from the furthest in, so a crest is drawn over what it hides. A camera [in the water](#under-water) sees its back.
 - **It is a variant of the program**, built apart, so flat water is the same to the byte and costs what it did. It remembers nothing of a frame before: where the water was then is worked out from the time, for the motion.
 - **Its author's controls** are the material's. `waves` has the ripples' spacing, the longest wave's length in metres; their strength, how steep they are altogether, as a root mean square slope; and the way they go. `surface`'s second number is
   the breeze. A wider spacing makes broad calm crests, and more strength shows more of the bed and spreads the sun's glitter, which dims it. To find them by eye, the console's `render.ripples <strength> <spacing>`, or the Renderer panel's two
@@ -3432,22 +3432,36 @@ Of the first, the copy of the opaque surfaces is 0.02, the waves' tiles 0.04, th
 and 0.77 at its best, while all of the frame was still copied, with its smaller levels, for 0.15 of each. What is not in view is known by a ball round the whole
 mesh, and the copy is made for any lake that may be, so a large one is better in several pieces.
 
-The `lake`, `lake-rays` and `lake-fine-rays` reference views draw `scene/lake.yaml`, with a swell of 0.4 m, `lake-stained` and `lake-stained-fine` the same lake with panes of [coloured glass](#coloured-shadows) standing in it, and the sequence `lake` goes over it. `ground-lake` is the ground sample's, flat and [on real ground](sample-game.md#the-lake). What it has still to do is in [J136e](kanban/01-to-do/rendering/p6-ft-j136e-water.md).
+The `lake`, `lake-rays` and `lake-fine-rays` reference views draw `scene/lake.yaml`, with a swell of 0.4 m, `lake-under` the same from in it, `lake-stained` and `lake-stained-fine` the same lake with panes of [coloured glass](#coloured-shadows) standing in it, and the sequence `lake` goes over it. `ground-lake` is the ground sample's, flat and [on real ground](sample-game.md#the-lake). What it has still to do is in [J136e](kanban/02-in-progress/rendering/p6-ft-j136e-water.md).
 
 #### Under water
 
 To a camera in it, water is a haze (J136e): `VeilAlong` ([Haze](#haze)) lays it over all that is seen through it, the opaque surfaces, the sky, glass, particles and what a ray meets, up to where the way leaves the water, and the scene's
 haze and air from there on.
 
-- **Whether a camera is in it** is worked out on the CPU for each view and frame (`PackUnderwater`): over the mesh by its bounds, and under its top, or under the swell where that has one. A mesh no thicker than 0.25 m is a sheet with water
-  all the way down under it; one thicker is a tank, with water to its own bottom. So a cave or a lower valley under a lake's sheet is in the water: give such a lake a mesh as deep as it is.
+- **Whether a camera is in it** is worked out on the CPU for each view and frame (`PackUnderwater`): inside the box of the mesh's bounds, down to its bottom, and under its top, or under the swell where that has one. So a lake's mesh is a box as deep as the
+  lake, and a tunnel under it is dry. A cellar or a tunnel beside a lake, lower than its level and inside its box, counts as in the water: make such a lake of smaller boxes.
 - **Its colours are the lake's own**: `volume` says how much of the light is left by distance, and `deep` what the water sends back. It is in closed form (`haze.glsl`'s `WaterVeil`, checked against sums over 100,000 steps): the light has come down
   through the water to each place, so it goes darker and bluer with depth, and the red goes first from what is far. Straight down into deep water it is as bright from inside as from over it. The light is the sun's and the sky's,
   with nothing before them: a lake in a cave is lit as one outside.
 - **How deep the camera is** is taken from the water at rest. By the swell overhead the whole picture would go lighter and darker with each wave.
-- **Going in and out,** it is all there in the first frame: nothing of it is kept, and its code is compiled in from the first material that is water. The surface itself is drawn by a program without that code, so
-  from over the water the frame is the one it was, to the byte. Until the surface is drawn from beneath, one looks out through it as if it were not there, and the picture changes at once as the eye passes it.
-- **What it costs** at 2560 x 1440: 0.055 ms on the RTX 5070 Ti, as any haze, and nothing from over the water (2027-01-01).
+- **Going in and out,** it is all there in the first frame: nothing of it is kept, and its code is compiled in from the first material that is water. What draws the surface from above is a program without that code, so
+  from over the water the frame is the one it was. The picture changes at once as the eye passes the surface.
+- **Where the surface is seen, it is not laid** (`ThroughSurface`): the surface is drawn over all that lies past it, and blending is nearly all that the haze costs. That is known from the sides of the mesh's top and the highest the swell rises. It is laid
+  there all the same in a frame where a glass is in view, which shows what is behind it without the surface, or where the water fades in. The surface is taken to fill its mesh's bounds, so round water seen from in it would show its corners without haze.
+- **The surface from beneath** (`water_beneath.frag`) is the back of the mesh's top, or of the swell's rings. The world above is bent into a round window overhead, brighter by the square of the
+  water's index of refraction, and the surface mirrors what is below past the window's edge. One ray a pixel goes the way that shows the most, everyday at half the size, and what it meets is shaded as a matt surface (`MATT_HITS`); the other way shows the sky, or the water's own colour.
+  A way starts at least a millimetre to its own side of the water's level (`kOffLevel`): at the level itself rounding said whether it was in the water, and an eye under a crest saw speckle.
+- **Without rays** the window is read from the frame, with the environment's cube past its edges, and the mirror is the water's own colour, so a post ends at the surface.
+- **Far posts are mirrored in specks.** Each wave shows such a post whole, as a ring thinner than a pixel; a frame with sixteen rays a pixel has the same rings, unbroken.
+- **What it costs** at 2560 x 1440 on the RTX 5060 Ti, in milliseconds (2027-01-01, medians of five, other work beside them), where the mark is 0.65 for haze and surface together:
+
+| From in the water | Haze | Rays | Surface | Together | At its best |
+| --- | --- | --- | --- | --- | --- |
+| Looking level | 0.09 | 0.20 | 0.13 | 0.41 | 0.73 |
+| Looking up, the surface over nearly all of the frame | 0.03 | 0.29 | 0.29 | 0.61 | 1.13 |
+
+The waves' tiles, 0.06, are besides, as from above. Why the mark is not lower is in [J136e](kanban/02-in-progress/rendering/p6-ft-j136e-water.md#the-view-from-below-and-its-mark).
 
 ### Cameras
 

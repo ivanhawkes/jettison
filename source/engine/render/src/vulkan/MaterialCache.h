@@ -174,6 +174,23 @@ struct MaterialBinding
 	PipelineRef tracedPipeline;
 	PipelineRef laidPipeline;
 
+	// The four above that draw it, of water, as its surface is seen from beneath; empty for others.
+	PipelineRef beneathPipeline;
+	PipelineRef rayBeneathPipeline;
+	PipelineRef tracedBeneathPipeline;
+	PipelineRef laidBeneathPipeline;
+
+	// Those four in place of the ones from above, for a camera in water. It is not in the depth that
+	// blurs by.
+	void SeenFromBeneath()
+	{
+		pipeline = beneathPipeline;
+		rayPipeline = rayBeneathPipeline;
+		tracedPipeline = tracedBeneathPipeline;
+		laidPipeline = laidBeneathPipeline;
+		lensPipeline = {};
+	}
+
 	// Whether the opaque pass and the cascades, or the transparent pass, draw something of it.
 	bool DrawnIn(bool transparentPass) const
 	{
