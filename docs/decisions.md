@@ -2094,6 +2094,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   - **By the mixer, not by a feed of ours**, since miniaudio begins a sound within a block at the sample it is told, and such a sound is then as any other: placed, ringing, ranked and at rest. Music is a feed because it is bent all along; a tick is only begun.
   - **Let be in the last 50 ms**, longer than the longest block a sound server asks for. The mix thread reads the time as it comes to it, and one moved later as it began would stop and begin again.
   - **An argument of `Play` and `PlayFlat`**, not parts of a tune as [MIDI output](ui.md#midi-output) has. A game that has a part gives its next second each frame, as the sound lab's metronome does in twenty lines.
+- **Sound with little delay comes first, in the engine and in every game on it** (the user's, 2027-01-01): "as wide a support for audio as possible, but without making sacrifices for the musicians who need really low latency input and output e.g. a DAW". So a DAW on the same machine is what its delay, in and out, is measured beside. JACK is that path on Linux, and Windows is to have one as good. Every other way in or out is for players who do not need it, and may cause it no grief: it shares no lock, buffer, thread or device
+  with it, does not change the server's block, and never takes its place without the game being told. A change to the sound is held to that by test: no block dropped, and the delay as it was. [Everyday microphones](kanban/01-to-do/audio-and-animation/p3-ft-j232-everyday-microphones.md)
 - **JACK is a small client of our own, one for sound out and in, and is met only when it is asked for by name** (2026-12-30, J207). Read in the sources of miniaudio 0.11.26 and PipeWire 1.6.12, and tried
   against a server of our own with a dummy card. [By JACK](audio.md#by-jack)
   - **Not miniaudio's JACK.** It has one device, the default, and joins every port in order, so an input cannot be chosen; and it begins its duplex two blocks ahead, though JACK gives both sides in one call. Ours is fewer than twenty
@@ -2521,6 +2523,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   queries reports 1.4 on a current driver, and it makes scalar block layout and push descriptors
   required. Devices whose drivers stop at 1.3 (GCN 1 and 2, Mesa before 25.0) can no longer run the
   engine. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
+- **No dependency under the GPL** (the user's, 2027-01-01): it would have the engine and every game on it take its licence. Where a library is offered under the GPL or another, as [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) is, it is taken under the other, and that is written down. [Coding standards](coding-standards.md#dependencies)
 - **No dependency under a licence that forbids open-source use** (2026-11-25). NVIDIA's RTX SDKs
   licence (NRD, RTXDI, RTXGI, RTXMG) forbids use that would put the SDK under an open-source licence,
   and FidelityFX 2 ships as binaries only; FidelityFX v1.1.4's MIT shader sources are the denoisers'

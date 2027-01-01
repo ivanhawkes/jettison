@@ -296,6 +296,7 @@ How: [audio](audio.md).
 | Where the music was as a note was struck | In | [One clock](audio.md#the-time-of-a-note) for both, and a tempo that may change under it ([J207](kanban/02-in-progress/audio-and-animation/p1-ft-j207-instruments-by-jack-and-midi.md)) |
 | Sounds at a set time | In | A tick or a count-in, given ahead by a time or a place in the music and heard to the sample ([audio](audio.md#sounds-at-a-set-time)); a sequencer of them is a game's (J207) |
 | Recorded music at another tempo | In | [By a clock](audio.md#music-by-a-clock), the game's or other gear's, its pitch going with its speed, or kept by [a game's own stretcher](audio.md#a-games-own-stretcher): the engine has none (J207) |
+| Microphones on any sound card, to speak into | In | To be built ([J232](kanban/01-to-do/audio-and-animation/p3-ft-j232-everyday-microphones.md)) |
 | Instruments and microphones, live | In | [By JACK](audio.md#live-input), on Linux: judged as they came, and heard with a game's effects in the block they came in. The effects are the game's (J207) |
 | Sounds for cues | In | A game maps events, clips' events and any cue of its own to sounds as data |
 

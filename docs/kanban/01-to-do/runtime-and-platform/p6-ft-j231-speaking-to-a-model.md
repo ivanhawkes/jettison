@@ -6,7 +6,8 @@ author: Ivan Hawkes
 params:
     completionDate: null
     due: null
-    dependencies: null
+    dependencies:
+        - p3-ft-j232-everyday-microphones
     references:
         - p2-ft-j212-games-driven-by-an-ai-model
 ---
@@ -32,7 +33,7 @@ What is *asked for* in those words ("open the settings and turn the music down")
 ## What remains
 
 - **A key held to speak,** and a mark on the screen all the while it listens. Never listening by itself.
-- **The microphone** where there is no JACK: [live input](../../../audio.md#live-input) is JACK's alone, and the players of most games have none. At 16 kHz, one channel, as WAV.
+- **The microphone** by [everyday microphones](../audio-and-animation/p3-ft-j232-everyday-microphones.md), which comes before this. At 16 kHz, one channel, as WAV.
 - **The helper sends it** and gives the text back, in the player's language if they say which; a limit to its length, and its cost counted with the chat's.
 - **The sound is the player's:** it goes to the address they gave and nowhere else, is in no file, log or crash report, and is let go once the text is back. They are told before the first time if that address is not their own machine.
 - **Never sent by itself** at first: the words wait in the field, as names and terms come out wrong. A list of the game's own terms can go along as a hint.
