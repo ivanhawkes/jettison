@@ -4,7 +4,7 @@ description: 'Fog lit and shadowed by the sun and lamps'
 date: '2026-12-27'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2027-01-01'
     due: null
     dependencies:
         - p4-ft-j134a-haze-over-everything
@@ -34,11 +34,9 @@ A room flown on by a hundred metres each frame keeps its picture within 4.
 
 **With it off** a haze with an albedo is the one without to the bit, and fourteen reference views, `haze` and `tower` among them, came out as they were.
 
-## What remains
+**Timed** (2027-01-01): both levels at 1440p on both GPUs, [the table](../../../rendering.md#light-shafts). The mark of 1 ms for the everyday level on the RTX 5060 Ti is met: 0.58 to 0.86 ms of the whole frame.
+The lounge's haze was not kept from the first table, so its box is a new one.
 
-- **The timings on a quiet machine**, both levels at 1440p on both GPUs. Those in the table were taken beside other work, before
-  J135b and J201 were in the tree.
-
-**Done when** the sun through the lounge's window and a spot through a grille show shafts that a passing figure
+**Done when** (met) the sun through the lounge's window and a spot through a grille show shafts that a passing figure
 breaks; a lamp swung through fog leaves no trail a viewer would notice; smoke and glass stand in it with no seam; both
 levels are measured; and with it off the frame is J134a's to the byte.

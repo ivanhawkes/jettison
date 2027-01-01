@@ -102,7 +102,7 @@ needed, as a crown is a cloud and not a wall. Against the others:
 
 f's upkeep is from a trial that read the buffer at scattered places, 14.5 million a millisecond: a pass over the cells, by 32 ways of some 20 steps, is 9 ms, and it takes three or four.
 
-**One volume for wood, fog and caves?** For the first two, yes. Fog needs the light at places in the air, which is what a cell holds, and [light shafts](kanban/01-to-do/rendering/p4-ft-j134b-light-shafts-in-fog.md) under
+**One volume for wood, fog and caves?** For the first two, yes. Fog needs the light at places in the air, which is what a cell holds, and [light shafts](kanban/03-done/rendering/p4-ft-j134b-light-shafts-in-fog.md) under
 trees want just this for their shade. A cave can be in it as cells that nothing passes, coarsely: the sample's is some 13 m across in thick rock, and 2 m cells would darken it inwards from its mouth.
 A room cannot: walls are thinner than a cell. So rooms keep [probes](kanban/03-done/rendering/p4-ft-j135a-rooms-lit-by-probes.md), and one function asks whichever holds a place.
 

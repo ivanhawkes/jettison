@@ -1248,14 +1248,16 @@ that on: `--light-shafts` or `render.lightShafts`, off by default (J134b, `Shaft
 - **Its views.** The window's, and each of its two halves, have a grid. A [camera's picture](#views) on a screen has none, which would cost as much for a few pixels.
 - **Off, no cost.** The programs are made and the code compiled in at the first haze to light with the setting on. Off, the frame is the haze's alone to the byte.
 
-**What it costs** the whole frame at 2560 × 1440, roughly, beside other work (2026-12-29, milliseconds of the GPU, the pass's own in brackets; the rest is mostly the mirrors' and the opaque surfaces' look into the grid).
-The mark was 1 ms for the everyday level on the RTX 5060 Ti. The grid takes 35 MiB on that level and 158 on the high.
+**What it costs** the whole frame at 2560 × 1440, milliseconds of the GPU with `--light-shafts` on less off, the pass `light-shafts`'s own in brackets; the rest is mostly the mirrors' and the opaque surfaces' look into the grid.
+Taken with `--benchmark 300`, two runs of each, within 2%, the other lanes frozen and no other build running (2027-01-01, commit 1c86abdb, Release, Ryzen 9 3900X, NVIDIA 620.85.02). The mark was 1 ms for the everyday level on the RTX 5060 Ti, and it is met. The grid takes 35 MiB on that level and 158 on the high.
 
 | | 5060 Ti, on | high | 5070 Ti, on | high |
 | --- | --- | --- | --- | --- |
-| A room with the sun and a floodlight, over a mirror (`scene/shafts.yaml`) | 0.5 (0.23) | 1.4 (0.97) | 0.3 (0.12) | 0.7 (0.49) |
-| Open haze over a mirror (`scene/haze.yaml` with an albedo) | 0.5 (0.22) | 1.4 (0.95) | 0.3 (0.11) | 0.7 (0.47) |
-| The lounge, the haze in its box | 0.8 (0.34) | 2.0 (1.38) | 0.5 (0.17) | 1.0 (0.66) |
+| A room with the sun and a floodlight, over a mirror (`scene/shafts.yaml`) | 0.62 (0.27) | 1.71 (1.29) | 0.32 (0.13) | 0.80 (0.52) |
+| Open haze over a mirror (`scene/haze.yaml` with an albedo of 0.92) | 0.58 (0.25) | 1.65 (1.26) | 0.32 (0.13) | 0.84 (0.57) |
+| The lounge, a haze of 0.02 in a box about it (`two-rooms`, `sequence two-rooms 14`) | 0.86 (0.32) | 1.80 (1.39) | 0.43 (0.18) | 1.02 (0.65) |
+
+The lounge's whole frame, some 14 ms, repeats to 0.2 ms, so its differences are the loosest; the pass's own figures repeat to 0.015.
 
 What it does not do: the haze takes none of the light on its way to a cell, so a thick one is as bright deep inside as at its edge. A haze with no box leaks by up to a cell past a thin wall. What
 is narrower than a cell, 16 pixels at 1440p on the everyday level and 11 on the high, blurs. Lamps shine no further into the haze than their range. The light that bounces in a room does not light it, nor do glowing surfaces.
