@@ -55,4 +55,4 @@ player turns it on.
 - [ ] [Water](../../01-to-do/rendering/p6-ft-j136e-water.md)
 
 [Biomes](p2-ep-j223-biomes.md) have an epic of their own.
-- [ ] [Plants by the water](../../02-in-progress/rendering/p2-ft-j222-plants-by-the-water.md)
+- [x] [Plants by the water](../../03-done/rendering/p2-ft-j222-plants-by-the-water.md)

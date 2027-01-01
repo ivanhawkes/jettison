@@ -4,7 +4,7 @@ description: 'Reeds, weed, dead ground, and a shore to bathe at'
 date: '2027-01-01'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2027-01-01'
     due: null
     dependencies: null
     references:
@@ -41,20 +41,14 @@ fresh lake, a marsh cut by the ring, 0, the ground laid, the refusals and the wa
 
 **What it costs in memory,** by the images' sizes with all their levels in: sand 12 MiB, the pool's pictures and the lake's wet edge 8.3, the dead earth none, as it is the dirt's images; the nine new models some 90 KB on disk. In time, as rough figures, [the sample](../../../sample-game.md#the-lake) has the reeds'; the long grass's new shapes are 0.03 ms.
 
-## What is left
+**Approved by the user** (2027-01-01) from `build/show/2027-01-01-plants-by-the-water-second-take`, and the reference views recorded: fifteen of the ground sample's sixteen, all but `ground-course`, each the same to the pixel as they were shown. `ground-lake` and `ground-bridge` moved by the lake, `ground-truck` by a boulder on
+its far shore, `ground-cover` and `ground-tunnel` by the dead ground round the pool too, and the rest by the long grass and by two tiles whose meshes are cut anew. `ground` moved by 3 steps of 255 at most, in its lower part.
 
-1. **The user's look** at `build/show/2027-01-01-plants-by-the-water-second-take`: the shore, the pool, a way into the water, and the long grass, which is all over the hills.
-2. **The reference views,** to be recorded once they have (`scripts/capture.sh --references --update` with the names): fourteen of the ground sample's sixteen, all but `ground` and `ground-course`; each beside what it would be in the pictures' `reference-views`.
-   - `ground-lake` and `ground-bridge` by the lake, its plants and the sand.
-   - `ground-truck`, by a sum of 12, by one of the lake's boulders, 134 m off on the far shore, seen over the dip's near edge: the lake is there from the start now.
-   - `ground-cover` and `ground-tunnel` also by the dead ground round the pool, a strip some 60 and 190 m off.
-   - `ground-hill`, `-track`, `-road`, `-grass`, `-cave`, `-wood`, `-steps` and `-ramp` by nothing in them at first, by 1 to 2,732: a tile's mesh is simplified as a whole, so ground changed in the dip and at the pool cuts all of those two tiles' triangles anew. With the old heights and all else new they
-     were the same to the byte. The long grass has moved them, and `ground-cliff`, since.
-3. **Timings on a quiet machine,** RTX 5070 Ti and 5060 Ti, Release, 2560 by 1440, `--ray-shadows --ray-reflections --benchmark 400`: `sequence lake`, `pool`, `grass-eye` and `grass-cover`, with `--plants off` and on, and `lake` with the reeds' `distance` at 90 and 150.
+Quiet timings of the lake, the pool and the long grass go to [the sample](../../../sample-game.md#the-lake) as they are taken; those there now are rough.
 
 **Two faults seen in the pictures are the water's,** and on [its card](../../01-to-do/rendering/p6-ft-j136e-water.md). With the ripples off, the marbling in the weed from low over the water is upright stripes: the bed there is below the picture's edge, whose last row is drawn out. And the weed's straight edges over the near rock go
 when the camera moves aside: the rock hides the bed from the search on the screen. The faint lines by the rock in the barren pool were not looked into.
 
 [A tree that smothers what grows beneath it](../../01-to-do/rendering/p2-ft-j223c-plants-that-smother-others.md) can use the ring's falling off, and [biomes](../../01-to-do/rendering/p2-ft-j223a-biomes-on-the-ground.md) make the limit of kinds a tile's.
 
-**Done when** what is left is built, and the user has approved the shore, the pool and a way into the water from pictures.
+**Done when** it is built, and the user has approved the shore, the pool and a way into the water from pictures.
