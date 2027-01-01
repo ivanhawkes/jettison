@@ -66,7 +66,6 @@
 #include <jettison/render/IRenderer.h>
 #include <jettison/render/Overlay.h>
 #include <jettison/render/SceneView.h>
-#include <jettison/render/Temporal.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Decals.h>
@@ -1427,7 +1426,7 @@ void Application::RegisterFrameSystems()
 		     const Render::CameraView view = Render::ActiveCameraView(registry);
 		     const Scene::GarmentView seen{
 		         view.position, std::tan(view.verticalFov / 2.0),
-		         !m_clothesSeen || Render::PictureCut(*m_clothesSeen, view, deltaTime),
+		         !m_clothesSeen || Render::ViewCut(m_clothesStep, *m_clothesSeen, view, deltaTime),
 		         !m_display || m_display->ClothesMove()};
 		     m_clothesSeen = view;
 		     m_sceneUpdateSystem->UpdateGarments(

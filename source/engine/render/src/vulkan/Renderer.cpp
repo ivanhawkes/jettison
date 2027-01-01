@@ -3705,15 +3705,7 @@ void Renderer::NoteCut(ViewState &view)
 		view.frameCut = view.lastView.has_value();
 		return;
 	}
-	const CameraView &last = view.lastView->camera;
-	view.frameCut = PictureCut(last, view.cameraView, view.seconds);
-	if (view.seconds <= 0.0)
-		return;
-	const CameraStep step = StepBetween(last, view.cameraView, view.seconds);
-	view.frameCut = view.frameCut || (view.lastStep && CameraLeapt(*view.lastStep, step));
-
-	// What a cut moved it by is no speed to hold the next frame to.
-	view.lastStep = view.frameCut ? std::nullopt : std::optional{step};
+	view.frameCut = ViewCut(view.lastStep, view.lastView->camera, view.cameraView, view.seconds);
 }
 
 

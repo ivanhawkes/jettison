@@ -966,7 +966,7 @@ has it than it is free to go; and out of the body, whose rods move with it from 
 and does not pass it.
 
 **Two levels, by how large the wearer is** (the frame system `scene.clothes`, `Scene::SceneUpdateSystem::UpdateGarments`). Whoever stands to a tenth of the view's height, 27 m off at 40 degrees, has the cloth stepped; under 0.08 it is as the skin has it, at the
-cost of skinning alone. It comes from the one to the other over half a second, vertex by vertex, or at once where the picture cuts. Size goes by distance and not by whether they are in view, as shadows and mirrors show those who are not. **A cut finds clothes hung:** one of those
+cost of skinning alone. It comes from the one to the other over half a second, vertex by vertex, or at once where the picture [cuts](rendering-effects.md#what-a-cut-is). Size goes by distance and not by whether they are in view, as shadows and mirrors show those who are not. **A cut finds clothes hung:** one of those
 who are small is stepped each frame, in turn, and it is run once the camera is placed, so the first frame of a shot is right. All of it is off, and everyone's as the skin has it, by the player's setting [`render.clothes`](app-shell.md#display-settings), as the console's `setting render.clothes false`.
 
 **The body is kept out all over the cloth, not at its vertices alone.** A rod (`Animation::Rod`) is a limb, narrower at one end, or a box, or between the two, so
@@ -1067,7 +1067,13 @@ A garment is first put on from the shape it was cut in, the body moved from ther
 the skin has it, a leg already through the cloth stays through it: 7 cm deep for as long as he ran. A wearer who goes from one frame to the
 next at over 15 m/s, turns at over 20 radians a second or comes to another speed by over 5 m/s, as a [proxy](glossary.md#proxy)'s jumps are told, was put there: for that frame the garment goes along as it hangs and goes on as fast as it went. So it does
 through a frame of over 0.1 s, the time past which is not stepped through, and a pause leaves it to the bit. Before that a snap turn put a leg 10 cm through a coat and pulled an edge to 25 times its length, a hop of 20 cm blew it out like a
-gale, and a stall of 0.4 s at a run threw its hem half a metre. A clip that starts elsewhere needs nothing: no leg comes through, from any of the figure's to any other.
+gale, and a stall of 0.4 s at a run threw its hem half a metre.
+
+**Set down elsewhere**, by a cut or a respawn, a wearer has the garment along as it hangs, and by the next frame it is known how they go there. As before, as a runner through a door does, and nothing was felt. Otherwise, by over 1 m/s (`kSetDownSpeed`), it is put on anew: a coat that
+streamed behind them would swing on past one who stands. Carried at 8 m/s and set down to stand, a coat's hem was up to 67 cm from how it hangs, and off it for over a second; it is within 8 cm from the second frame. One far off, whose cloth waits its turn to be stepped, has it
+taken along too, where a step of 1.5 m aside was felt as a run and swung it 27 cm in the shot that cut to them.
+
+A clip that starts elsewhere needs nothing: no leg comes through, from any of the figure's to any other.
 
 **Drawn** it is skinned like any mesh. Each simulated vertex is one more joint after the skin's own, and the mesh's free vertices
 are bound to theirs alone, so the depth, the shadows, the rays and the motion vectors have it with no pass of its own. A draw of one

@@ -1065,10 +1065,11 @@ void SceneUpdateSystem::UpdateGarments(
 			if (const RoomBox *pRoom = RoomAbout(rooms, world * glm::dvec4{0.0, kWornUp, 0.0, 1.0}))
 				if (const auto was = m_roomsWere.find(pRoom->entity); was != m_roomsWere.end())
 					if (const glm::dmat4 &now = worlds.get(pRoom->entity).matrix; now != was->second)
-						worn.world = now * glm::inverse(was->second) * worn.world;
+						for (glm::dmat4 *pStood : {&worn.world, &worn.stood})
+							*pStood = now * glm::inverse(was->second) * *pStood;
 			if (!stepped)
 			{
-				Animation::SkinGarments(*pRig, frameTime, skeletons.get(entity), worn);
+				Animation::SkinGarments(*pRig, world, frameTime, skeletons.get(entity), worn);
 				continue;
 			}
 			cloths.clear();

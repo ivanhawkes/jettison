@@ -621,7 +621,7 @@ A feature with a history adds what shows it to those rooms, or measures its own 
 | [Water the camera is in](rendering.md#under-water), whose haze lies over all it sees | Nothing is kept: made of this frame | Yes | Measured: four frames after a cut into it, and four after one out of it, are what a fresh start draws, to the byte |
 | Screens in the world | Kept, and drawn at once when seen and out of date; one that a camera draws goes by its own rate | Yes; a camera's picture may be one of its frames old | Read |
 | Particles, ribbons and debris | Go on, seen or not | Yes; one that fell unseen fell through what the screen does not show | Read |
-| Clothes | A sequence's cut, or one of `PictureCut`'s, chooses at once who has them worked out | Yes, but it does not know a leap of a few metres (`CameraLeapt`) | Read |
+| Clothes | Any cut, a leap of a metre too, chooses at once who has them worked out (`ViewCut`, the history's own rule). Those of someone [set down elsewhere](characters.md#clothes) go along as they hang, and are put on anew by the next frame if they stand there or go otherwise | Yes, but that someone who was carried or fell has them streaming still in the one frame they are put there | Measured, and a test |
 | A camera's springs, a chase or an orbit | Kept by the rig, which goes on under the sequence | Yes | Read |
 | Sound: rooms, first reflections, Doppler | The old place's ring dies away in 50 ms; reflections fade and come up; the new speed's shift at once | Yes | Read; the audio suite tests a step |
 | Sound: far echoes | Forgotten past 30 m; nearer, asked again over half a second | For a cut of under 30 m through a wall, no | Read |

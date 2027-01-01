@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include <jettison/render/Camera.h>
 
@@ -81,6 +82,12 @@ inline constexpr double kLeap = 1.0;
 // PictureCut, which knows no speed it had. Measured both in the system and from the frame's origin, as
 // CameraJumped is.
 bool CameraLeapt(const CameraStep &last, const CameraStep &now);
+
+// Whether a view was cut from one frame to the next, by PictureCut or by a leap from how it was going
+// (CameraLeapt). step is how it last went, none before there are two frames of it, and is left as how
+// it goes now: none after a cut, as what that moved it by is no speed to hold the next frame to.
+bool ViewCut(
+    std::optional<CameraStep> &step, const CameraView &last, const CameraView &now, double seconds);
 
 // Whether the camera jumped between two frames, measured both in the system and from the frame's
 // origin, so neither a fast platform it rides nor another platform taken as the origin is a jump.

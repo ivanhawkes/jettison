@@ -31,6 +31,10 @@ constexpr double kFastest = 15.0;
 constexpr double kFastestTurn = 20.0;
 constexpr double kJumpSpeed = 5.0;
 
+// How much faster or slower one put somewhere else goes there, in metres a second, for the garments to
+// be put on anew. Of less they swing as little as when one stops walking.
+constexpr double kSetDownSpeed = 1.0;
+
 // The longest a frame is taken for, in seconds: what is over it is not stepped through.
 constexpr float kLongest = 0.1f;
 
@@ -634,7 +638,9 @@ GarmentState Dress(
 // How a point of the model's space on the frame before is seen from this one's, as the wearer moved.
 // One put somewhere else, or turned about, in a frame, or whose frame is longer than is stepped
 // through, goes on as fast as before and takes the garments along as they hang: for that frame alone,
-// or one who starts so fast would never feel it.
+// or one who starts so fast would never feel it. Who started goes on so; who by the next frame goes
+// neither so nor as before was set down there, and has the garments put on anew, or a coat that
+// streamed behind a runner would swing on past one who stands.
 glm::mat4 Carried(GarmentsComponent &worn, const glm::dmat4 &now, float seconds, float step)
 {
 	const glm::dmat4 before = std::exchange(worn.world, now);
@@ -645,16 +651,32 @@ glm::mat4 Carried(GarmentsComponent &worn, const glm::dmat4 &now, float seconds,
 	const double scale = glm::length(glm::dvec3{now[1]});
 	const glm::dquat turn = glm::normalize(glm::quat_cast(glm::dmat3{back}));
 	const double turned = 2.0 * std::acos(std::min(std::abs(turn.w), 1.0));
+	const auto changed = [&](const glm::dvec3 &from) { return scale * glm::distance(speed, from); };
 	const bool jumped = scale * glm::length(speed) > kFastest || turned > kFastestTurn * seconds ||
-	                    (!worn.jumped && scale * glm::distance(speed, worn.speed) > kJumpSpeed);
-	worn.jumped = jumped;
+	                    (!worn.jumped && changed(worn.speed) > kJumpSpeed);
+	const std::optional<glm::dvec3> last =
+	    std::exchange(worn.jumped, jumped ? std::optional{speed} : std::nullopt);
 	if (!jumped)
+	{
+		if (last && changed(*last) > kJumpSpeed && changed(worn.speed) > kSetDownSpeed)
+			worn.garments.assign(worn.garments.size(), {});
 		worn.speed = speed;
+	}
 	if (before == now && !jumped)
 		return glm::mat4{1.0f};
 	return jumped || step < seconds
 	           ? glm::mat4{glm::translate(glm::dmat4{1.0}, -double{step} * worn.speed)}
 	           : glm::mat4{back};
+}
+
+
+// Garments that wait to be stepped go along with a wearer put somewhere else: spread over the wait, the
+// way there would pass for a speed they went at.
+void TakeAlong(GarmentsComponent &worn, const glm::dmat4 &now, float seconds)
+{
+	const glm::dmat4 last = std::exchange(worn.stood, now);
+	if (worn.waited > 0.0f && glm::distance(now[3], last[3]) > kFastest * seconds)
+		worn.world = now * glm::inverse(last) * worn.world;
 }
 } // namespace
 
@@ -670,6 +692,7 @@ void StepGarments(
 		worn.world = world;
 		worn.speed = {};
 	}
+	TakeAlong(worn, world, seconds);
 	const float step = std::min(seconds, kLongest);
 	const glm::mat4 carried = Carried(worn, world, seconds + std::exchange(worn.waited, 0.0f), step);
 	const glm::dmat3 toModel = glm::inverse(glm::dmat3{world});
@@ -738,8 +761,11 @@ void StepGarments(
 }
 
 
-void SkinGarments(const Rig &rig, float seconds, SkeletonComponent &skeleton, GarmentsComponent &worn)
+void SkinGarments(
+    const Rig &rig, const glm::dmat4 &world, float seconds, SkeletonComponent &skeleton,
+    GarmentsComponent &worn)
 {
+	TakeAlong(worn, world, seconds);
 	worn.waited += seconds;
 	std::vector<glm::mat4> matrices;
 	for (const RigGarment &garment : rig.garments)

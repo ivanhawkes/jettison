@@ -120,6 +120,19 @@ bool CameraLeapt(const CameraStep &last, const CameraStep &now)
 }
 
 
+bool ViewCut(
+    std::optional<CameraStep> &step, const CameraView &last, const CameraView &now, double seconds)
+{
+	bool cut = PictureCut(last, now, seconds);
+	if (seconds <= 0.0)
+		return cut;
+	const CameraStep went = StepBetween(last, now, seconds);
+	cut = cut || (step && CameraLeapt(*step, went));
+	step = cut ? std::nullopt : std::optional{went};
+	return cut;
+}
+
+
 bool CameraJumped(const CameraView &last, const CameraView &now)
 {
 	return MovedBetween(last, now) > kCutDistance;

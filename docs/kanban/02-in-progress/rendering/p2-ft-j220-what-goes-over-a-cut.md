@@ -110,6 +110,19 @@ Each history was broken on purpose, to be read where it was on the screen whatev
    | Baked at the cut | 0.21, 522 | 0.14, 278 | 0.10, 60 | 0.05, 9 |
 
    The bake takes 1.1 to 1.9 ms of the cut's frame, over the station in low orbit at 2560 x 1440 on the RTX 5070 Ti, which was paid some frames later before. A frame with no cut has none.
-4. **Clothes' cut** does not know a leap, and **far echoes** do not know a cut of under 30 m: small.
+4. **Clothes** (mended). A cut by a leap of 1 to 8 m was not known, so a coat came from the skin's shape to the cloth's over half a second of the new shot; they now cut by the history's own rule (`ViewCut`). And cloth flew after whoever was set down elsewhere. How far a
+   coat's furthest vertex is from how it hangs settled, in metres, the wearer stood still after a leap of 10 m, the worst over the first 1.5 s:
+
+   | Before the leap | As it was | Now, in the leap's frame | After it |
+   | --- | --- | --- | --- |
+   | Standing | 0.03 | 0.01 | 0.03 |
+   | Running at 3.5 m/s | 0.50 | 0.32 | 0.29, as the clip fades to standing |
+   | Carried at 8 m/s | 0.67 | 0.25 | 0.08 |
+   | Carried at 14 m/s | 0.67 | 0.47 | 0.08 |
+   | Falling at 14 m/s | 0.66 | 0.66 | 0.08 |
+   | Standing far off, stepped every 20 frames, 1.5 m aside | 0.27 | under 0.05 | under 0.05 |
+
+   Left: the leap's own frame, as how they go after it is known by the next; and a hop of under 8 cm in a frame, which cannot be told from a start and swings a coat 0.26 m.
+5. **Far echoes** do not know a cut of under 30 m: small.
 
 **Done when** the test of step 3 is in the render suite with a bound for each history, and each fault above is mended, or decided on by the user.

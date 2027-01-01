@@ -304,6 +304,16 @@ TEST_CASE("Temporal: a camera leaps where it is put, not where it speeds up, sta
 	// Three metres to the other side of a door, stood still or at a run.
 	CHECK(leapt(0.0, 3.0 / kSeconds, kSeconds, none));
 	CHECK(leapt(6.0, -3.0 / kSeconds, kSeconds, none));
+
+	// A view is cut by it in the frame it leaps, and not in those it stands or goes on in.
+	std::optional<CameraStep> step;
+	CameraView now = last;
+	CHECK_FALSE(ViewCut(step, last, now, kSeconds));
+	now.position.x += 3.0;
+	CHECK_FALSE(PictureCut(last, now, kSeconds));
+	CHECK(ViewCut(step, last, now, kSeconds));
+	CHECK_FALSE(ViewCut(step, now, now, kSeconds));
+	CHECK_FALSE(ViewCut(step, now, now, kSeconds));
 }
 
 

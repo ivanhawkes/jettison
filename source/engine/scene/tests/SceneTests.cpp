@@ -2091,6 +2091,9 @@ entities:
   - id: farther
     transform: {translation: [0, 0, -120]}
     mesh: {model: models/rounded-in-coat.glb}
+  - id: cabin
+    transform: {translation: [0, 1, -120], scale: [2, 1, 2]}
+    room: {sound: any}
 )");
 	entt::registry &registry = scene.Registry();
 	const SceneUpdateSystem update{&resources};
@@ -2175,6 +2178,23 @@ entities:
 	view.moving = false;
 	comes("near", 0.0f);
 	CHECK(apart(drawn("near"), skinned) < 0.001f);
+
+	// A cut to one in a cabin that goes at 20 m/s, faster than a wearer does of themselves, finds the
+	// coat hung too.
+	view.moving = true;
+	view.from.z = -2000.0;
+	for (int step = 0; step < 60; ++step)
+	{
+		for (const char *pWho : {"farther", "cabin"})
+			registry.get<TransformComponent>(Find(registry, pWho)).translation.x += 20.0 * kFrame;
+		frame(kFrame);
+	}
+	CHECK(share("farther") == 0.0f);
+	view.from = {20.0, 0.0, -115.0};
+	view.cut = true;
+	frame(kFrame);
+	CHECK(share("farther") == 1.0f);
+	CHECK(apart(drawn("farther"), hung) < 0.01f);
 }
 
 

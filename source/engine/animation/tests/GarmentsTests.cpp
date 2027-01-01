@@ -322,6 +322,74 @@ TEST_CASE("Garments: a coat comes to rest, and skinned alone is far into the leg
 }
 
 
+TEST_CASE("Garments: a coat hangs on one who is set down somewhere else, and does not fly after them")
+{
+	constexpr int kSettles = 300;
+	constexpr int kLooked = 30;
+	const glm::dvec4 elsewhere{10.0, 0.0, 3.0, 0.0};
+	Wearer standing{.rig = RoundedRig()};
+	standing.Go("Idle", kSettles, 0.0);
+	const std::vector<glm::vec3> hung = standing.Drawn();
+	const auto furthest = [&](Wearer &wearer)
+	{
+		float most = 0.0f;
+		for (int frame = 0; frame < kLooked; ++frame)
+		{
+			wearer.Frame();
+			most = std::max(most, Moved(hung, wearer.Drawn()));
+		}
+		return most;
+	};
+
+	// Carried along at 8 m/s, and set down to stand: as they streamed for the frame they are put there,
+	// whose speed after nobody knows yet.
+	const auto carried = []
+	{
+		Wearer wearer{.rig = RoundedRig()};
+		for (const double speed : {2.0, 4.0, 6.0})
+			wearer.Go("Idle", 20, speed);
+		wearer.Go("Idle", 60, 8.0);
+		return wearer;
+	};
+	Wearer down = carried();
+	down.world[3] += elsewhere;
+	down.Frame();
+	CHECK(furthest(down) < 0.1f);
+
+	// Who stops there swings on.
+	Wearer stopped = carried();
+	stopped.Frame();
+	CHECK(furthest(stopped) > 0.4f);
+
+	// A runner who runs on there has the coat as if they had not been put anywhere.
+	Wearer runner{.rig = RoundedRig()};
+	runner.Go("Run", 90, 3.5);
+	Wearer other = runner;
+	other.world[3] += elsewhere;
+	runner.Go("Run", kLooked, 3.5);
+	other.Go("Run", kLooked, 3.5);
+	CHECK(Moved(runner.Drawn(), other.Drawn()) < 1e-3f);
+
+	// One far off, whose coat was stepped but now and then, set down a step aside while it waited.
+	Wearer far = standing;
+	const auto waits = [&]
+	{
+		PoseRig(far.rig, &far.player, nullptr, nullptr, nullptr, kFrame, far.skeleton);
+		SkinGarments(far.rig, far.world, kFrame, far.skeleton, far.worn);
+	};
+	for (int frame = 0; frame < 20; ++frame)
+	{
+		if (frame == 10)
+			far.world[3].x += 1.5;
+		waits();
+	}
+	CHECK(furthest(far) < 0.05f);
+	waits();
+	far.world[3].x += 1.5;
+	CHECK(furthest(far) < 0.05f);
+}
+
+
 TEST_CASE("Garments: a coat hangs in folds, and is not crumpled by a sharp turn")
 {
 	Wearer wearer{.rig = RoundedRig()};

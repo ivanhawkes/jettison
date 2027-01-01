@@ -2393,6 +2393,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   alone, which grew with the speed and not its square and blew silk as little as leather. [Clothes](characters.md#clothes)
 - **Clothes have two levels, by their wearer's size in the view** (2026-12-31, J204c), and are stepped after the camera is placed. Rejected: with the pose, before it, which has a cut's first frame wrong; hanging them anew at a
   cut, which shows them fall; and the level of detail the renderer drew, which is a frame late likewise. [Clothes](characters.md#clothes)
+- **Clothes are put on anew only on someone set down elsewhere who does not go on as they went** (2027-01-02, J220), which the frame after tells. Rejected: taking the old speed off the cloth alone, after which a coat still fell for a third of a second from
+  where a run or a fall had it, up to 66 cm; and putting it on anew at every leap, which had the coat of a runner through a door 33 cm off for half a second. [Clothes](characters.md#clothes)
 - **A room carries the air in it** (2026-12-31, J204c): the boxes that say how a place sounds say where the wind of its own way is not felt. Rejected: a guess by how fast someone goes, which cannot tell a
   cabin from a cart; and going by the entity they are under, which cannot either. [Clothes](characters.md#clothes)
 - **A fold is held by how far its edge is out of line, not by the length across it** (2026-12-31, J204c), which hardly changes while the fold is shallow and left a coat crumpled after a turn. Rejected

@@ -42,6 +42,7 @@
 #include <jettison/render/DebugDraw.h>
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/RayTracing.h>
+#include <jettison/render/Temporal.h>
 #include <jettison/scene/SceneSystems.h>
 #include <jettison/script/ScriptHost.h>
 #include <jettison/sim/DefinitionRegistry.h>
@@ -750,6 +751,7 @@ class Application final : private Shell
 
 	// What the clothes were last seen from, for whether the picture cut.
 	std::optional<Render::CameraView> m_clothesSeen;
+	std::optional<Render::CameraStep> m_clothesStep;
 
 	// What happens, for whatever answers: the scene's tags are sent to it too, so it outlives the
 	// scene.
