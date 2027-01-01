@@ -181,8 +181,11 @@ void main()
 
 	// Of light laid over a surface, the movement is not its own, unless it was written.
 	bool laid = !overlaid && MostlyLaid(drawn[4].a, drawn[4].rgb);
+	// Nor is what is thin on a surface that keeps fewer frames than the phases' turn, a wave's or a screen's drawn anew: its
+	// look has changed by the next frame, and held it would stay as a line where the wave's edge was.
+	bool fleeting = laid || (motion.w > 0.0 && motion.w < float(kTemporalPhases));
 	bool together = all(lessThan(mostMotion - leastMotion, vec2(kTogetherMotion)));
-	bool thin = together && !laid && IsThin(
+	bool thin = together && !fleeting && IsThin(
 	                                      lumas[0], lumas[1], lumas[2], lumas[3], lumas[4], lumas[5], lumas[6],
 	                                      lumas[7], lumas[8], most.x - least.x);
 	float hold = thin ? 1.0 : 0.0;
@@ -206,8 +209,8 @@ void main()
 		for (int index = 0; index < kMostGone && held > 0.0; ++index)
 			if (all(greaterThan(at, gone[index].xy)) && all(lessThan(at, gone[index].zw)))
 				held = 0.0;
-		// Nor one that light is laid over now.
-		if (!thin && !laid && held > 0.0)
+		// Nor one that light is laid over now, or whose surface changes.
+		if (!thin && !fleeting && held > 0.0)
 		{
 			hold = held;
 			painted = HistoryPainted(before.a);

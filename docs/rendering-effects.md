@@ -561,7 +561,7 @@ is `render/Temporal.h`.
   which is never finer than a pixel, so a shadow that has moved on leaves no specks. Nothing is held where the last
   frame drew what this one does not draw at all, hidden or removed (`GpuMotions::gone`: the bounds on the screen of
   the eight largest, each its own, so that debris going in two corners does not end the hold of a strut between
-  them; the rest go over a turn of the jitter), nor where light is now laid over it: the line of a rim seen before a flame came would stay in it as dark dots. A screen's surface keeps one frame of history in a frame that draws it again, so
+  them; the rest go over a turn of the jitter), nor on a surface that keeps fewer frames than that turn, whose look has changed by the next: held, a wave's edge left rings and dots a pixel wide where it had been. Nor where light is now laid over it: the line of a rim seen before a flame came would stay in it as dark dots. A screen's surface keeps one frame of history in a frame that draws it again, so
   a reading changes at once, and [water](rendering.md#water) keeps four.
 - **What a mirror shows** moves as its image does and not as its surface: where the
   [rays](rendering.md#reflections-by-rays) trace a reflection and the surface shows more of it than of its own
