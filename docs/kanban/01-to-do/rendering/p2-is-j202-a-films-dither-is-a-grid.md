@@ -47,8 +47,10 @@ dithers, but from the 10 bits the colour is changed by way of; the grid is as ab
 It is not quite as smooth as with the grid, and far nearer that than what J175 mended: with the contrast blown up 14 times it has no steps, but a few blocks show faintly. Before the encoder the two are alike (0.166 and 0.171, 0.035 both): x264 smooths off more of what is scattered. More of its rate to what is
 flat, 1.5 for 1.3, makes the sky smoother than it ever was at 8 bits, and every film larger: a second of `moves` is 5.0 MB for 3.5. So it is left as it is, unless the user sees the blocks.
 
+**Since 2027-01-02** ([J234](p0-ft-j234-recordings-kept-as-masters.md)) a recording is 10-bit HEVC, with no way down to 8 and so no dither but the engine's own: what the last row was for H.264. The change that made the grid is gone, and its test with it.
+
 ## What remains
 
-- **The user's eye,** on a film's plain walls and on that sky.
+- **The user's eye,** on a film's plain walls and on that sky, in a new recording.
 
 **Done when** the user finds a film's plain walls clean and that sky is as smooth as it was.

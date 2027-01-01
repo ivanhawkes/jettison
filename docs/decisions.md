@@ -2559,13 +2559,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A recording draws a picture again until it is whole, and gives what it draws raw to a pipe** (2026-12-27, J159). The
   other way, a wait of so many frames after a change, guesses. What only the graphics card knows a picture lacked is learnt before the picture is
   written and not as it is drawn, so the card is kept busy, and a stretch with one is made again with a wait for each (2026-12-29, J197). The encoder is a program of its own, which the script runs, so the engine holds none. Best guesses, open
-  to change: five seconds drawn and unwritten before a recording's first picture (`kLeadSeconds`), x264 at a quality of
-  16. [Recording](recording.md)
+  to change: five seconds drawn and unwritten before a recording's first picture (`kLeadSeconds`).
+  [Recording](recording.md)
 
-- **A video has 8 bits a channel, its colour changed by way of 10 and dithered down** (2026-12-29, J175). The steps in a slow sky came of the change of
-  colour, which rounded an already dithered picture again without a dither. Tried and not kept: pictures of 10 bits from the engine, which made the video no
-  smoother and take a pass, 66 MiB and a format more; x264's `-tune grain`, which leaves more steps; High 10 as the default, which Windows' own decoder does not
-  read, so it is `--bits 10`. A best guess, open to change: x264's `-aq-strength` at 1.3. [Recording](recording.md#8-bits-or-10)
+- **A recording is a master: 10-bit HEVC by the graphics card, at the smallest size that is over a floor of likeness** (the user's, 2027-01-01, J234, over H.264 at one quality made smaller afterwards, which was two compressions). The floor is 45 dB over all and
+  43 at the worst picture: at 42 a film like YouTube's loses 1.5 dB more than it would of perfect pictures, at 45 0.7, at 48 0.4 for twice the size. No one quality does for all, so each film's is found, against a lossless copy that is there only meanwhile.
+  What cannot play it is not catered for. Its colour is of a quarter of the pixels (4:2:0): whole colour (4:4:4) adds 3 to 11%, is much nearer only on small coloured letters and thin lines, and is not to be told apart there enlarged three times. A whole picture every half second, so that films are cut and joined with the least drawn again. [Recording](recording.md#each-films-own-quality)
+
+- **Recordings are at 2560 x 1440 and finished films at 3840 x 2160, all at 60 pictures a second** (the user's, 2027-01-01, J234). Films of a game played, and shots that show the engine off, are recorded at 3840 x 2160 too. Sixty is what players take for the least a game should run at.
+
+- **A recording's pictures stay as the engine gives them, 8 bits a channel and dithered** (2026-12-29, J175). Tried and not kept: pictures of 10 bits from the engine, which made the video no
+  smoother and take a pass, 66 MiB and a format more. The steps in a slow sky came of the change of colour, which rounded a dithered picture again; at 10 bits it does not. [Recording](recording.md#each-films-own-quality)
 
 - **A recording asks for the pages of meshes ahead of its view, by a tenth of their distance** (2026-12-29, J197). By the camera's own
   speed was no better and more to keep. A best guess, open to change (`kRecordedPagesAhead`). [Streaming

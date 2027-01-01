@@ -1,7 +1,8 @@
 # Recording a run as video
 
 A run written out as it is drawn, at any size and of any length, its picture and its sound in step: a trailer, a
-developer's video, a bug report. It is not made in real time: it may be slow, and is never wrong.
+developer's video, a bug report. It is not made in real time: it may be slow, and is never wrong. What comes of it is a master: good enough to
+be cut into films, used again in others and kept, and no larger than its own pictures need.
 
 ## Making a video
 
@@ -10,21 +11,21 @@ scripts/record-video.py moves.mp4 --to 10 -- \
     build/clang-debug/source/samples/ground/ground --run "sequence moves"
 ```
 
-This is ten seconds of the ground sample at 3840 x 2160 and 60 pictures a second. What follows `--` is the program and
+This is ten seconds of the ground sample at 2560 x 1440 and 60 pictures a second. What follows `--` is the program and
 its own arguments ([the command line](app-shell.md#the-command-line)): its content, console lines at their times, its
 settings.
 
 | Option | Meaning, and the default |
 | --- | --- |
 | `--from`, `--to` | The run's times it begins and ends at, in seconds: 0, and the end is asked for |
-| `--size` | 3840x2160, whatever the monitor |
+| `--size` | 2560x1440, whatever the monitor. Films of a game played, and shots that show the engine off, are at 3840x2160 |
 | `--rate` | 60 pictures a second; a ratio too, as 60000/1001 |
 | `--samples`, `--shutter` | Frames drawn for each picture, which is [their mean](#many-drawn-for-each-written), over this share of its time: 1 and 0.5 |
 | `--best` | [Every costly setting at its best](#at-its-best) |
 | `--gpu` | A graphics card to draw on, by part of its name; again for each |
 | `--stretch`, `--lead` | The seconds each engine makes at a time, 30, and draws unwritten before them, 5 |
-| `--bits` | A channel's: 8, which opens in the most places, or [10](#8-bits-or-10) |
-| `--quality`, `--preset` | x264's `-crf`, 16, and its preset, `medium` |
+| `--quality` | [Found for each film](#each-films-own-quality); a number, 1 to 51, is used as it is, and lower is better and larger |
+| `--keep-lossless` | Leaves [the lossless copy](#in-stretches), off |
 
 A preview is one frame a picture. The video itself is `--best --samples 16`, on every card there is:
 
@@ -34,39 +35,53 @@ scripts/record-video.py film.mp4 --to 600 --best --samples 16 --gpu 5070 --gpu 5
 ```
 
 It says first what it will draw: ten minutes at 60 a second is 36,000 pictures, or 576,000 frames at 16 each, near five hours on
-one card if each takes 30 ms.
+one card if each takes 30 ms. And it says what the disk needs for the lossless copy, and stops there if that is not free.
 
-The encoder is `ffmpeg`, a program of its own: the engine neither holds nor links one. The settings are those YouTube
-recommends for an upload ([its help](https://support.google.com/youtube/answer/1722171), read 2026-12-27): H.264 High
-with two B-frames in closed groups of half a second, 4:2:0 in BT.709, AAC-LC at 48 kHz and 384 kbit/s, in an MP4 with
-its index first and no edit list. It sets no limit on the bit rate, so the quality is held and the rate follows. With no edit list
-to say that AAC's first 1,024 samples are the encoder's own, as many are taken from the sound's start, and what follows is in
+The encoder is `ffmpeg`, a program of its own: the engine neither holds nor links one. It writes 10-bit HEVC by the graphics card, an NVIDIA one, and no other kind;
+what will not play that is not catered for, and YouTube makes its own films of whatever it is given. The sound is AAC-LC at 48 kHz and 384 kbit/s, in an MP4 with
+its index first and no edit list. With no edit list to say that AAC's first 1,024 samples are the encoder's own, as many are taken from the sound's start, and what follows is in
 step.
 
-The video is written under another name and takes its own once it is whole: the engines and the encoders ended well, and it
-has every picture asked for. A run that failed leaves none.
+The video is written under another name and takes its own once it is whole: the engines and the encoders ended well, it
+has every picture asked for, and it was read back and compared with them. A run that failed leaves none.
 
-### 8 bits or 10
+**It says how it was made:** the command, and the commits of the repositories of the script and of the program as its first stretch was begun, with `-dirty` where something was not
+committed. `ffprobe -show_entries format_tags=comment <film>` tells it, so that a film can be made again, larger or otherwise. The command has the paths it was given.
 
-The engine's pictures are dithered as they are rounded to 8 bits ([the frame](rendering.md#the-frame)), so what lies between two
-levels is in them. The change of colour to 4:2:0 rounds again, and ffmpeg dithers that only where it comes down from more bits: straight from 8 to 8
-it put the steps back. It goes by 10 bits, therefore, and is dithered on the way down, by zscale, which scatters what it rounds off: swscale's own dither is a grid of 8 by 8 fixed to the screen, seen on plain walls ([J202](kanban/01-to-do/rendering/p2-is-j202-a-films-dither-is-a-grid.md)). x264 then smooths off some of the dither, less with more of its
-rate given to what is flat (`-aq-strength` 1.3).
+### Each film's own quality
 
-`--bits 10` leaves out the way down, and encodes H.264 High 10 from the same pictures: a file a quarter smaller, or in a sky less than half as large, and about as smooth or smoother.
-It opens in fewer places. Windows' own H.264 decoder has [no profile past High](https://learn.microsoft.com/en-us/windows/win32/medfound/h-264-video-decoder), and players
-and editors built on ffmpeg read it. YouTube takes it but [recommends HEVC, VP9 or AV1](https://support.google.com/youtube/answer/7126552) for 10 bits, and High for a video of ordinary range
-(both read 2026-12-29). So 8 is the default. The measurements are on [J175's card](kanban/03-done/rendering/p4-ft-j175-the-last-rounding-dithered.md).
+No one quality suits all: a room with fog in it passed at 28, water at 25 and a forest at 19, where the forest took 35 times the fog's room. So the video is made at one after another
+(`masters.QUALITIES`), the smallest first, until it is like enough to the engine's own pictures: **45 dB over all, and 43 at the worst picture**, by XPSNR of the
+brightness (`masters.FLOOR`, [chosen by measurement](kanban/01-to-do/rendering/p0-ft-j234-recordings-kept-as-masters.md#the-floor-of-a-master)). One that passes at none is not made, and the lossless
+copy stays. In a video of several stretches the one hardest to compress is tried first by itself, which spares the whole the qualities that cannot do. A quality given by hand is used whatever comes of it; the script tells
+what did.
+
+What does this is `scripts/masters.py`, used by the devlog's `film/cut` and `film/shrink` too, so a film cut of recordings is encoded as they are.
+
+- **10 bits:** the engine's pictures are dithered as they are rounded to 8 bits ([the frame](rendering.md#the-frame)), so what lies between two levels is in them, and the
+  change of colour would round that off at 8. At 10 there is no way down, no second dither, and a sky is as smooth in a smaller file ([J175](kanban/03-done/rendering/p4-ft-j175-the-last-rounding-dithered.md)).
+- **A quarter of the colour (4:2:0):** whole colour (4:4:4) was measured and not taken. At the same quality it adds 3 to 9% to a forest and to water, whose colour it mends by 2.7 dB at the most, and up to 11% to coloured letters and thin red lines, whose red is 8 to 18 dB nearer and which
+  were still not to be told apart enlarged three times. Words are drawn at a finished film's full size besides.
+- **A whole picture every half second:** a film is cut at any picture, and only what lies between a cut and the next whole picture is [compressed again](#cutting). One every two
+  seconds takes a quarter less of a forest and a twentieth of water; every tenth of a second, near three times the forest.
+
+### Cutting
+
+Films are cut by `film/cut` in the devlog's repository. Where a scene shows a recording as it is, at the film's size and rate, its pictures are copied to the bit, from one whole picture to another,
+and only the few at either end are drawn again. Recordings are made at 2560 x 1440, which a finished film of 3840 x 2160 enlarges, with its words and graphics drawn at the full size.
 
 ### In stretches
 
 The sound is mixed first, in one run for the whole video that draws nothing. Then the pictures are made in stretches,
 each by a run of its own, and each card takes the next as it finishes one, so a faster card does more and no picture
 is shared between two. A stretch ends at a cut where there is one within half its length: the run that mixes the sound logs those the
-camera makes. The stretches are joined as they are, with the sound.
+camera makes.
 
-They are kept in `<out>.parts` until the video is made. A video that was stopped, or failed, goes on with those it lacks
-when the same command is given again. The folder is bound to the command and to the program's file, and another's are
+Each is kept as the engine drew it, to the bit, compressed by the graphics card that drew it (HEVC without loss, in red, green and blue), and the video is made from them, with the sound: one compression, of perfect pictures.
+At 2560 x 1440 and 60 pictures a second the copy takes 5.2 GB a minute of a forest, 5.9 of water and half a gigabyte of a room with fog, for as long as the recording is made. A try at one quality takes some 0.06 s a picture there, half to encode it and half to compare it.
+
+They are kept in `<out>.parts` until the video is made, then removed. A video that was stopped, or failed, goes on with those it lacks
+when the same command is given again, and with `--keep-lossless` they stay after it: the same command, at another `--quality` say, makes the video from them with nothing drawn. The folder is bound to the command and to the program's file, and another's are
 refused rather than mixed in or thrown away; content that has changed is not noticed, so delete the folder then.
 
 Each run goes from the world's start, undrawn until its lead, so a stretch far into a long video takes the time its simulation
@@ -160,4 +175,4 @@ samples a picture (2026-12-27): the budgets are limits, taken only as content ne
 ## Source
 
 `source/engine/app/src/Recorder.h` and `.cpp`; `source/engine/render/src/vulkan/RendererRecording.cpp`;
-`scripts/record-video.py`. Tests: `RecorderTests.cpp`, `RecordingTests.cpp`, `scripts/test_record_video.py`.
+`scripts/record-video.py` and `scripts/masters.py`. Tests: `RecorderTests.cpp`, `RecordingTests.cpp`, `scripts/test_record_video.py`.

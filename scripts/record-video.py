@@ -5,9 +5,10 @@
 
 What follows -- is the program and its own arguments: its content, its console lines, its settings. The
 engine draws offscreen, each picture a fixed step of time, and gives them raw down a pipe to ffmpeg, which it
-waits for. The video is made in stretches, each by an engine of its own on whichever graphics card is free, which
-are kept beside it (<out>.parts) until all are there: a run that was stopped goes on with those it lacks. Then they
-are joined with the sound, which is mixed once for all of it. The video takes its name only once it is whole.
+waits for. They are first kept as they are, to the bit, in stretches, each by an engine of its own on whichever graphics
+card is free, beside the video (<out>.parts): a run that was stopped goes on with those it lacks. From them the video is
+made once, by the smallest size that stays like them (masters.py), with the sound, which is mixed once for all of
+it. It takes its name only once it is read back and compared, and the stretches go.
 """
 
 import argparse
@@ -16,6 +17,7 @@ import json
 import os
 import queue
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -23,29 +25,19 @@ import sys
 import threading
 import time
 
-# YouTube's recommended upload settings (support.google.com/youtube/answer/1722171, read 2026-12-27): H.264
-# High, two B-frames, a closed group of pictures of half a second, 4:2:0, BT.709; AAC-LC at 48 kHz and 384 kbit/s in
-# stereo; in an MP4 with its index first and no edit list. It asks for no limit on the bit rate, so the
-# quality is held and the rate follows.
-B_FRAMES = 2
+import masters
+from masters import Failed
+
+# AAC-LC at 48 kHz in stereo, in an MP4 with its index first and no edit list, as YouTube recommends for an upload
+# (support.google.com/youtube/answer/1722171, read 2026-12-27).
 SOUND_BIT_RATE = "384k"
 
 # What AAC's encoder puts before the sound, which a player drops by the edit list there is none of: as much is
 # taken from the sound's start in its place, so that what follows is in step.
 AAC_PRIMING_FRAMES = 1024
 
-# Of x264's scale: nothing to be seen lost, before YouTube encodes it again.
-QUALITY = 16
-
-# The change of colour goes by 10 bits. ffmpeg dithers what it brings down to 8 from more, and not what comes to it at 8:
-# straight to 8 the picture's own dither is rounded off again, which is steps in a slow gradient, of colour most of all.
-# The way down scatters what it rounds off: swscale's own is a grid fixed to the screen, seen on whatever is plain.
-CHANGE_COLOUR = ("scale=threads=8:in_range=full:out_range=limited:out_color_matrix=bt709:"
-                 "flags=accurate_rnd+full_chroma_int,format=yuv420p10le,")
-TO_BITS = {8: "zscale=dither=error_diffusion,format=yuv420p,", 10: ""}
-
-# For x264. At 8 bits what is flat and slow gets more of the rate than by default, 1, or its dither is smoothed off.
-ENCODING = {8: ["-profile:v", "high", "-aq-strength", "1.3"], 10: ["-profile:v", "high10"]}
+# What the disk needs is reckoned by: the stretches took 0.45 at the most, of water, 0.40 of a forest and 0.04 of a room with fog.
+BYTES_A_PIXEL = 0.7
 
 # Near what a frame takes at 3840 x 2160 with every costly setting on: what the cost said first is reckoned by.
 FRAME_SECONDS = 0.03
@@ -55,32 +47,14 @@ CUT = re.compile(r"Cut at ([0-9.]+) s")
 LATE = re.compile(r"found wanting late: (sample \d+ of picture \d+)")
 
 
-class Failed(Exception):
-    """Why there is no video."""
-
-
 class FoundLate(Failed):
     """A stretch to be made again with every sample waited for."""
 
 
-def pictures_command(size, rate, bits, quality, preset, out):
-    group = max(1, round(rate / 2))
+def pictures_command(size, rate, out):
     return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
             "-f", "rawvideo", "-pixel_format", "bgr0", "-video_size", size, "-framerate", str(rate), "-i", "pipe:0",
-            "-vf", (CHANGE_COLOUR + TO_BITS[bits] +
-                    "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"),
-            "-c:v", "libx264", *ENCODING[bits], "-preset", preset, "-crf", str(quality), "-bf", str(B_FRAMES),
-            "-g", str(group), "-flags", "+cgop",
-            "-movflags", "+negative_cts_offsets", "-use_editlist", "0", "-f", "mp4", out]
-
-
-def join_command(stretches, sound, out):
-    return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", stretches,
-            "-i", sound,
-            "-map", "0:v", "-map", "1:a", "-c:v", "copy",
-            "-af", f"atrim=start_sample={AAC_PRIMING_FRAMES},asetpts=N/SR/TB",
-            "-c:a", "aac", "-b:a", SOUND_BIT_RATE,
-            "-movflags", "+faststart+negative_cts_offsets", "-use_editlist", "0", "-f", "mp4", out]
+            *masters.LOSSLESS, "-f", "mp4", out]
 
 
 class Making:
@@ -120,13 +94,13 @@ def said_last(log):
         return "".join(said.readlines()[-5:])
 
 
-def record_pictures(making, engine, encoder, log, environment):
+def record_pictures(making, engine, encoder, log, environment, card):
     """The engine's pictures through the encoder. Both have to end well: the pictures of a run that failed make a
     video that looks whole."""
     read_end, write_end = os.pipe()
     with open(log, "wb") as said:
         try:
-            encoding = making.start(encoder, stdin=read_end)
+            encoding = making.start(encoder, stdin=read_end, env=masters.card_environment(card))
         except Failed:
             os.close(write_end)
             raise
@@ -205,24 +179,52 @@ def plan_of(arguments):
         "program": arguments.program, "built": [built.st_size, built.st_mtime_ns],
         "from": str(arguments.start), "to": str(arguments.end), "size": arguments.size, "rate": str(arguments.rate),
         "samples": arguments.samples, "shutter": arguments.shutter, "lead": arguments.lead, "best": arguments.best,
-        "stretch": arguments.stretch, "bits": arguments.bits, "quality": arguments.quality, "preset": arguments.preset}
+        "stretch": arguments.stretch}
+
+
+def commit_of(folder):
+    told = subprocess.run(["git", "-C", folder, "describe", "--always", "--dirty", "--abbrev=40", "--exclude=*"],
+                          capture_output=True, text=True, check=False)
+    return told.stdout.strip() if told.returncode == 0 else "no commit"
+
+
+def commits_of(program):
+    """What was checked out when the first stretch was begun: this script's repository, and the program's."""
+    places = [os.path.dirname(os.path.abspath(path)) for path in (__file__, shutil.which(program))]
+    return ", ".join(dict.fromkeys(commit_of(place) for place in places))
 
 
 def open_parts(parts, plan):
+    """The folder of this video's stretches, and the commits they are made at."""
     os.makedirs(parts, exist_ok=True)
     path = os.path.join(parts, "plan.json")
     if os.path.exists(path):
         with open(path, encoding="utf-8") as file:
             kept = json.load(file)
+        commits = kept.pop("commits")
         if kept != plan:
             other = ", ".join(key for key in plan if kept.get(key) != plan[key])
             raise Failed(f"{parts} holds stretches of another video, by its {other}: delete it, or make that one")
-        return
+        return commits
     if os.listdir(parts):
         raise Failed(f"{parts} is not one of this script's")
+    commits = commits_of(plan["program"][0])
     with open(path + ".part", "w", encoding="utf-8") as file:
-        json.dump(plan, file, indent=1)
+        json.dump({**plan, "commits": commits}, file, indent=1)
     os.replace(path + ".part", path)
+    return commits
+
+
+def check_disk(arguments, parts, pictures):
+    """Before anything is drawn: whether there is room for the stretches that are not there yet."""
+    width, height = map(int, arguments.size.split("x"))
+    there = sum(entry.stat().st_size for entry in os.scandir(parts) if entry.name.endswith(".mp4"))
+    need = max(0, pictures * width * height * BYTES_A_PIXEL - there)
+    free = shutil.disk_usage(parts).free
+    told = f"{need / 1e9:.1f} GB at the most for the lossless copy, of {free / 1e9:.1f} GB free"
+    if need > free:
+        raise Failed(f"the disk is too full: {told}")
+    print(told, flush=True)
 
 
 def hours(seconds):
@@ -258,16 +260,15 @@ def draw(arguments, parts, stretches, making):
             engine = [*arguments.program, *engine_flags(arguments, first / rate, last / rate, card),
                       "--record-samples", str(arguments.samples), "--record-shutter", str(arguments.shutter),
                       "--record-lead", str(arguments.lead)]
-            encoder = pictures_command(
-                arguments.size, rate, arguments.bits, arguments.quality, arguments.preset, unfinished)
+            encoder = pictures_command(arguments.size, rate, unfinished)
             log = os.path.join(parts, f"engine-{number}.log")
             try:
                 try:
-                    record_pictures(making, engine, encoder, log, environment)
+                    record_pictures(making, engine, encoder, log, environment, card)
                 except FoundLate as late:
                     again.append(index)
                     print(f"pictures {first} to {last} are made again, slower: {late} lacked part of a mesh", flush=True)
-                    record_pictures(making, engine + ["--record-careful"], encoder, log, environment)
+                    record_pictures(making, engine + ["--record-careful"], encoder, log, environment, card)
                 check_pictures(unfinished, last - first)
                 os.replace(unfinished, names[index])
             except (Failed, OSError) as failure:
@@ -300,6 +301,38 @@ def engine_flags(arguments, start, end, card):
             *(["--gpu", card] if card else [])]
 
 
+def compress(arguments, names, sound, comment, out):
+    """The video out of its stretches, compressed once, and how like them it is. Told is at which quality."""
+    rate = arguments.rate
+    environment = masters.card_environment(arguments.gpu[0] if arguments.gpu else "")
+    listed = os.path.join(os.path.dirname(names[0]), "stretches.txt")
+    with open(listed, "w", encoding="utf-8") as file:
+        file.writelines(f"file '{os.path.basename(name)}'\n" for name in names)
+
+    def trying(original, *more):
+        def encode(quality):
+            masters.ffmpeg(*original, *more, "-vf", f"{masters.CHANGE_COLOUR},settb=1/({rate}),setpts=N",
+                           "-fps_mode", "passthrough", *masters.encoding(quality, masters.group_of(rate)),
+                           "-movflags", "+faststart+negative_cts_offsets", "-use_editlist", "0", "-f", "mp4", out,
+                           environment=environment)
+        return encode, lambda: masters.likeness(out, original, masters.CHANGE_COLOUR)
+
+    encode, compare = trying(
+        ["-f", "concat", "-safe", "0", "-i", listed], "-i", sound, "-map", "0:v", "-map", "1:a",
+        "-af", f"atrim=start_sample={AAC_PRIMING_FRAMES},asetpts=N/SR/TB", "-c:a", "aac", "-b:a", SOUND_BIT_RATE,
+        "-metadata", f"comment={comment}")
+    if arguments.quality is not None:
+        encode(arguments.quality)
+        return arguments.quality, compare()
+    qualities = masters.QUALITIES
+    if len(names) > 1:
+        # A quality at which the stretch that is hardest to compress has a picture under the floor is not for the whole.
+        hardest = max(names, key=lambda name: os.path.getsize(name) / pictures_in(name))
+        first, _ = masters.smallest(*trying(["-i", hardest]), masters.Likeness(0, masters.FLOOR.worst))
+        qualities = qualities[qualities.index(first):]
+    return masters.smallest(encode, compare, qualities=qualities)
+
+
 def make(arguments, making):
     rate = arguments.rate
     parts = arguments.out + ".parts"
@@ -307,7 +340,8 @@ def make(arguments, making):
     frames = (last - first) * arguments.samples
     print(f"{last - first} pictures of {arguments.size}, {frames} frames to draw: near "
           f"{hours(frames * FRAME_SECONDS)} on one card at {FRAME_SECONDS * 1000:.0f} ms each", flush=True)
-    open_parts(parts, plan_of(arguments))
+    commits = open_parts(parts, plan_of(arguments))
+    check_disk(arguments, parts, last - first)
     sound = os.path.join(parts, "sound.wav")
     log = os.path.join(parts, "sound.log")
     if not os.path.exists(sound):
@@ -317,21 +351,21 @@ def make(arguments, making):
         cuts = [round(float(at) * float(rate)) for at in CUT.findall(said.read())]
     names = draw(
         arguments, parts, stretches_of(first, last, max(1, round(arguments.stretch * rate)), cuts), making)
-    listed = os.path.join(parts, "stretches.txt")
-    with open(listed, "w", encoding="utf-8") as file:
-        file.writelines(f"file '{os.path.basename(name)}'\n" for name in names)
     unfinished = arguments.out + ".part"
     try:
-        joining = making.start(join_command(listed, sound, unfinished), stdin=subprocess.DEVNULL)
-        if making.wait(joining) != 0:
-            raise Failed("joining the pictures and the sound failed")
+        quality, like = compress(
+            arguments, names, sound, f"{shlex.join(['scripts/record-video.py', *arguments.words])}\nCommit: {commits}",
+            unfinished)
         check_pictures(unfinished, last - first)
         os.replace(unfinished, arguments.out)
     finally:
         if os.path.exists(unfinished):
             os.remove(unfinished)
-    shutil.rmtree(parts)
-    print(f"{arguments.out}: {last - first} pictures of {arguments.size}, {rate} a second")
+    if not arguments.keep_lossless:
+        shutil.rmtree(parts)
+    print(f"{arguments.out}: {last - first} pictures of {arguments.size}, {rate} a second, "
+          f"{os.path.getsize(arguments.out) / 1e6:.1f} MB at quality {quality}: {like.overall:.1f} dB, "
+          f"its worst picture {like.worst:.1f}")
 
 
 def rate_of(text):
@@ -370,7 +404,7 @@ def parse(argv):
     parser.add_argument("out", help="the video, an .mp4")
     parser.add_argument("--from", dest="start", type=seconds, default="0", help="the run's time it begins at")
     parser.add_argument("--to", dest="end", type=seconds, required=True, help="the run's time it ends at")
-    parser.add_argument("--size", type=size_of, default="3840x2160", help="its size in pixels")
+    parser.add_argument("--size", type=size_of, default="2560x1440", help="its size in pixels")
     parser.add_argument("--rate", type=rate_of, default="60", help="its pictures a second, or a ratio: 60000/1001")
     parser.add_argument("--samples", type=int, default=1, help="frames drawn for each picture, their mean: 16, say")
     parser.add_argument("--shutter", type=float, default=0.5, help="the share of a picture's time they are spread over")
@@ -378,12 +412,13 @@ def parse(argv):
     parser.add_argument("--gpu", action="append", help="part of a graphics card's name; again for each to use")
     parser.add_argument("--stretch", type=float, default=30, help="the seconds each engine makes at a time, or near")
     parser.add_argument("--lead", type=float, default=5, help="the seconds each draws, unwritten, before them")
-    parser.add_argument("--bits", type=int, choices=sorted(ENCODING), default=8,
-                        help="a channel's: 8 opens in the most places; 10 is smaller and as smooth where it opens")
-    parser.add_argument("--quality", type=int, default=QUALITY, help="x264's -crf: lower is better and larger")
-    parser.add_argument("--preset", default="medium", help="x264's preset: how long it takes over the size")
+    parser.add_argument("--quality", type=int, choices=range(1, 52), metavar="1..51",
+                        help="NVENC's -cq, lower is better and larger, in place of the first that is over the floor")
+    parser.add_argument("--keep-lossless", action="store_true",
+                        help="leave the lossless stretches, in <out>.parts: the same command makes the video of them again")
     parser.add_argument("program", nargs="+", help="after --, the engine program and its arguments")
     arguments = parser.parse_args(argv)
+    arguments.words = argv
     if arguments.end <= arguments.start:
         parser.error("--to is after --from")
     if arguments.samples < 1 or arguments.stretch <= 0 or not 0 < arguments.shutter <= 1 or arguments.lead < 0:

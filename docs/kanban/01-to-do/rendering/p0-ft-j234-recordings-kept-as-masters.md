@@ -48,10 +48,35 @@ A recording is made once, from perfect pictures, at the smallest size that keeps
 
 The films of H.264 that there are would often grow at 45, and gain nothing. Of the qualities, 45 took 16 for water, 19 for forest and a tunnel, 22 for mist, rooms and a dark hall, and 25 for small text: none alone would do.
 
-## To settle first, by measuring
+## Settled by measuring
 
-- **Whole colour (4:4:4) or a quarter of it (4:2:0),** which blurs small coloured text and red edges. Whether the cutting tool and the card's decoder take it, and what it adds.
-- **A whole picture every half second,** not every two as now, so that little is drawn again at a cut. Measured at quality 22, ten seconds at 1440p: forest from the air 11.9 MB with one every two seconds, 16.0 every half, 43.7 every tenth; water 48.7, 50.9 and 62.4. So a half.
+**A quarter of the colour (4:2:0),** on 2027-01-02. XPSNR in dB against whole colour from the lossless copy, by the card's 10-bit HEVC at 2560 x 1440, 300 to 360 pictures each. The card's encoder and decoder and ffmpeg take both.
+
+| | Quality | MB, 4:2:0 and 4:4:4 | Blue (U) | Red (V) |
+| --- | --- | --- | --- | --- |
+| A forest | 19 | 26.7, 28.8 | 43.7, 45.7 | 47.4, 47.4 |
+| A room with fog | 25 | 1.08, 1.16 | 49.3, 50.1 | 49.9, 47.9 |
+| A lake | 25 | 7.6, 7.9 | 45.9, 46.1 | 47.5, 47.1 |
+| A terminal's letters | 22 | 6.2, 6.3 | 50.6, 57.5 | 46.2, 59.8 |
+| Thin red lines | 19 | 17.5, 19.1 | 56.7, 59.3 | 44.5, 57.0 |
+| Typed notes | 22 | 0.63, 0.64 | 61.0, 69.4 | 61.0, 49.4 |
+
+The gain is in small coloured letters and lines, and there the two were not to be told apart enlarged three times. The engine's own pictures gain little. So nothing speaks clearly against 4:2:0. Whole colour came out lower in brightness, by up to 2 dB
+in the recordings and far more in the notes (49 for 70), which was not looked into.
+
+**A whole picture every half second,** not every two as before, so that little is drawn again at a cut. Measured at quality 22, ten seconds at 1440p: forest from the air 11.9 MB with one every two seconds, 16.0 every half, 43.7 every tenth; water 48.7, 50.9 and 62.4. So a half.
+
+## Built
+
+**The recorder** (2027-01-02): 1 to 4 above, in `scripts/record-video.py` and `scripts/masters.py`, as [it records](../../../recording.md#each-films-own-quality). Five seconds each at 2560 x 1440:
+
+| | The lossless copy | The film | Quality | Over all, worst |
+| --- | --- | --- | --- | --- |
+| A forest from 30 m up (`sequence wood-edge`) | 437 MB | 26.8 MB | 19 | 47.9, 43.2 |
+| A room with fog (`scene/fog.yaml`) | 42 MB | 0.8 MB | 28 | 46.6, 45.7 |
+| A lake (`scene/lake.yaml`) | 494 MB | 7.6 MB | 25 | 45.0, 44.1 |
+
+Six seconds of the forest in three stretches, stopped by a signal after the first and begun again, are the same film to the byte as made at one go.
 
 **Done when** a recording of a forest and one of a fog come out at qualities of their own, over the floor, from one compression; a run that is stopped and begun again gives the same film; `the-coat` is made at 4K with its words drawn at that size, and looked at beside itself at 1440p; a film cut from plain clips at their own size has their pictures to the bit; and the lossless copy is gone after it.
 

@@ -21,7 +21,7 @@ frame was rounded to 8 bits a channel as it was. The output pass [dithers](../..
 ## What it was
 
 The encoder was only the lesser part. The engine's pictures were smooth; ffmpeg's change of colour to 4:2:0, from 8 bits to 8, rounded them again with no dither, which put steps back at any quality.
-`record-video.py` now [goes by 10 bits](../../../recording.md#8-bits-or-10), from which ffmpeg dithers down to 8, and gives what is flat more of x264's rate. The engine is as it was, so its raw pictures are the same bytes;
+`record-video.py` now [goes by 10 bits](../../../recording.md#each-films-own-quality), from which ffmpeg dithers down to 8, and gives what is flat more of x264's rate. The engine is as it was, so its raw pictures are the same bytes;
 the videos are not, and cannot be.
 
 ## Measured
