@@ -9,6 +9,8 @@ The first priority is to let a fixed-step frame finish when a returning screen h
 
 ### 1. [bug] [high] A returning screen can stall each fixed-step frame for ten seconds
 
+**Fixed 2027-01-01:** the frame keeps the last picture once the one due has been passed over.
+
 - **Where:** `source/engine/video/src/Film.cpp:651-676,721-731,1106-1124` (`Run`, `WantsMore`, `Step`,
   `Film::Update`) and `source/engine/video/src/Films.cpp:128-131` (`Films::Update`).
 - **Now:** After skipping unseen pictures the decoder needs a key picture. If that is more than a

@@ -10,6 +10,8 @@ whose arrival frame has gone can load and stop physics after arrival.
 
 ### 16. [bug] [high] A trip on a carrier created during play can fail to load in a fresh world
 
+**Fixed 2027-01-01:** while a save loads, physics answers by the frames the save makes.
+
 - **Where:** `source/engine/transit/src/Passage.cpp:158-166,216-228` and
   `source/engine/transit/src/Portal.cpp:85-93,166-172` (load checks and `Missing`),
   `source/engine/sim/src/SimWorld.cpp:493-501,517-518` (`Load`) and
@@ -28,6 +30,8 @@ whose arrival frame has gone can load and stop physics after arrival.
 - **Effort:** medium, across physics, simulation load checks, transit and both fixtures.
 
 ### 17. [resilience] [high] A missing arrival local frame stops physics after a successful load
+
+**Fixed 2027-01-01:** such a trip is refused, as it begins and as a save loads.
 
 - **Where:** `source/engine/transit/src/Passage.cpp:164-172,219-220,294` (`Attach`, `Missing`, `Place`),
   `source/engine/transit/src/Portal.cpp:54-58,91-100,171` (`ComeOut`, `Attach`, `Missing`) and
