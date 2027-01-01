@@ -48,5 +48,5 @@ One garment, from the file Blender wrote to the walking figure in the frame, to 
   the geometry suite has the coat the same before and after the cook, and each refusal.
 - **What was there is as it was:** no world hash moved, and of the reference views eight with skinned models differ by 0. The rest
   were not run.
-- **Not measured:** what it costs on a quiet machine ([J204d](../../01-to-do/characters/p0-ft-j204d-cloth-what-it-costs.md)). What it does not do
+- **Not measured:** what it costs on a quiet machine ([J204d](p0-ft-j204d-cloth-what-it-costs.md)). What it does not do
   yet is listed [with the design](../../../characters.md#clothes).

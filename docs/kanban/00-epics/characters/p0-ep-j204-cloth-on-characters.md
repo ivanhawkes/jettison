@@ -31,7 +31,7 @@ The user asked for it (2026-12-29). A person's clothes are skinned to the bones 
 - [x] [One coat the whole way](../../03-done/characters/p0-ft-j204a-one-coat-the-whole-way.md)
 - [x] [Garments brought in by Blender](../../03-done/characters/p0-ft-j204b-garments-brought-in-by-blender.md)
 - [x] [Cloth: layers, wind and two levels](../../03-done/characters/p0-ft-j204c-cloth-layers-wind-and-two-levels.md)
-- [ ] [Cloth: what it costs](../../01-to-do/characters/p0-ft-j204d-cloth-what-it-costs.md)
+- [x] [Cloth: what it costs](../../03-done/characters/p0-ft-j204d-cloth-what-it-costs.md)
 
 The finished mesh that follows the simulated one is the second card's and not the third's: the way in makes a simulated mesh of any garment, and with nothing to follow it, that could be neither shown nor tested.
 

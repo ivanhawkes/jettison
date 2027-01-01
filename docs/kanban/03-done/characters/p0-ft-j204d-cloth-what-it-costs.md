@@ -4,7 +4,7 @@ description: 'One close up, twenty about, and none'
 date: '2026-12-30'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2027-01-01'
     due: null
     dependencies:
         - p0-ft-j204c-cloth-layers-wind-and-two-levels

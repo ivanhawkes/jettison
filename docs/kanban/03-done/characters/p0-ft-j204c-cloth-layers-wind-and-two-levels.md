@@ -36,7 +36,7 @@ In [decisions](../../../decisions.md): one kind of rod, arms over a coat, the ai
 
 ## What was measured
 
-All of it beside other work, so times are rough. The clean ones are [J204d](../../01-to-do/characters/p0-ft-j204d-cloth-what-it-costs.md)'s.
+All of it beside other work, so times are rough. The clean ones are [J204d](p0-ft-j204d-cloth-what-it-costs.md)'s.
 
 - The fine coat went from 0.75 to 1.3 ms a frame of one core. A wind adds about 0.4 ms. To dress one seated takes 13 ms, where 8 was aimed at.
 - A snap turn had put a leg 10 cm through and pulled an edge to 25 times its length: now 0, and as long as standing still. A stall of 0.4 s at a run had thrown the hem 49 cm: now 6.

@@ -26,6 +26,6 @@ The user closed the coats on 2026-12-31: "that's good enough for a strong wind a
 - **Silk goes over a forearm** in a wind of 8 m/s, up to 5.5 cm of it, and an edge there is pulled to three times its length.
 - **A hand in the skirt:** in a sharp turn with no wind a forearm is up to 1.8 cm in silk, and a shin shows up to 5 mm through it.
 - **The user's own cloak,** black with red clouds of our own drawing, wide sleeves, a red lining and a stiff collar, as a test garment. A mesh's mark names one cloth, so the collar is a mesh of its own, held by the bones where it meets the cloak.
-- **Clean timings** are taken ([J204d](p0-ft-j204d-cloth-what-it-costs.md)).
+- **Clean timings** are taken ([J204d](../../03-done/characters/p0-ft-j204d-cloth-what-it-costs.md)).
 
 **Done when** what the artists ask for is seen and tested, and an outfit of two layers walks, runs, turns and sits with neither through the other where it shows.
