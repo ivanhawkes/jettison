@@ -62,6 +62,13 @@ void jettison_store(const char *key, uint32_t key_size, const void *data, uint32
 JETTISON_IMPORT("load")
 int32_t jettison_load(const char *key, uint32_t key_size, void *buffer, uint32_t capacity);
 
+/* Granted by "settings", for a handler: the same as jettison_store and jettison_load, but kept for the
+ * player, apart from every save, and shared by this mod's scripts alone. */
+JETTISON_IMPORT("setting_store")
+void jettison_setting_store(const char *key, uint32_t key_size, const void *data, uint32_t size);
+JETTISON_IMPORT("setting_load")
+int32_t jettison_setting_load(const char *key, uint32_t key_size, void *buffer, uint32_t capacity);
+
 /* Granted by "time", for a handler: presentation's seconds since the run began, the same all through a
  * frame, and the step the newest snapshot is after. */
 JETTISON_IMPORT("time_seconds") double jettison_time_seconds(void);

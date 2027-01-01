@@ -68,6 +68,10 @@ class Settings
 	Input::JoystickMap m_joysticks;
 };
 
+// Keeps a file that did not read beside itself, as <file>.unread, before it is written over; nothing
+// for one that is gone. Throws std::runtime_error naming both when it cannot.
+void KeepUnread(const std::filesystem::path &file);
+
 // The console's "bind <context> <action> [bindings...]": with bindings, in FormatBindings' text
 // (Key.W/Key.S, y:GamepadAxis.LeftY*-1~0.15; several arguments are several bindings), rebinds the
 // action; without, says what it is bound to. Returns what the console prints, and whether the

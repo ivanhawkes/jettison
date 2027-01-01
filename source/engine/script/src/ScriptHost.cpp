@@ -200,6 +200,16 @@ std::int32_t LoadNative(
     std::uint32_t capacity);
 
 
+void SettingStoreNative(
+    wasm_exec_env_t environment, const char *pKey, std::uint32_t keySize, const std::byte *pData,
+    std::uint32_t size);
+
+
+std::int32_t SettingLoadNative(
+    wasm_exec_env_t environment, const char *pKey, std::uint32_t keySize, std::byte *pBuffer,
+    std::uint32_t capacity);
+
+
 double TimeSecondsNative(wasm_exec_env_t environment);
 
 
@@ -329,6 +339,8 @@ class Runtime
 	          {kInputImport, reinterpret_cast<void *>(&InputNative), "(*~)F", nullptr},
 	          {kStoreImport, reinterpret_cast<void *>(&StoreNative), "(*~*~)", nullptr},
 	          {kLoadImport, reinterpret_cast<void *>(&LoadNative), "(*~*~)i", nullptr},
+	          {kSettingStoreImport, reinterpret_cast<void *>(&SettingStoreNative), "(*~*~)", nullptr},
+	          {kSettingLoadImport, reinterpret_cast<void *>(&SettingLoadNative), "(*~*~)i", nullptr},
 	          {kTimeSecondsImport, reinterpret_cast<void *>(&TimeSecondsNative), "()F", nullptr},
 	          {kTimeStepImport, reinterpret_cast<void *>(&TimeStepNative), "()I", nullptr},
 	          {kTimerStartImport, reinterpret_cast<void *>(&TimerStartNative), "(*~Fi)", nullptr},
@@ -346,7 +358,7 @@ class Runtime
 	int m_users{0};
 
 	// WAMR keeps these pointers: the arrays live as long as the process.
-	std::array<NativeSymbol, 14> m_fixed;
+	std::array<NativeSymbol, 16> m_fixed;
 	std::map<std::string_view, std::unique_ptr<Typed>, std::less<>> m_typed;
 };
 
@@ -539,6 +551,10 @@ struct ScriptHost::Impl
 
 	// Every script's keys, loaded or not.
 	ScriptStore store;
+
+	// The player's, by the mods' mounts, mounted or not.
+	ScriptStore settings;
+	std::uint64_t settingsRevision{0};
 	Bindings bindings;
 
 
@@ -773,6 +789,67 @@ std::optional<std::string> BadKey(std::string_view key)
 }
 
 
+// What came of keeping a value: why not, empty where it was kept, and whether what is kept changed.
+struct Kept
+{
+	std::string refused;
+	bool changed{false};
+};
+
+
+// Keeps the bytes under the key among the owner's, or takes the key away for none, within what the host
+// lets a script keep.
+Kept Keep(
+    ScriptStore &store, std::string_view owner, std::string_view key, std::span<const std::byte> value,
+    const HostLimits &limits)
+{
+	if (const auto bad = BadKey(key))
+		return {*bad};
+	const auto owned = store.find(owner);
+	const ScriptKeys none;
+	const ScriptKeys &keys = owned != store.end() ? owned->second : none;
+	const auto found = keys.find(key);
+	if (value.empty())
+	{
+		if (found == keys.end())
+			return {};
+		owned->second.erase(found);
+		return {.refused = {}, .changed = true};
+	}
+	if (found == keys.end() && keys.size() >= limits.storeKeys)
+		return {std::format("'{}' would be a key past its {}", key, limits.storeKeys)};
+	const std::size_t kept =
+	    StoredBytes(keys) - (found == keys.end() ? 0 : key.size() + found->second.size());
+	if (kept + key.size() + value.size() > limits.storeBytes)
+		return {std::format(
+		    "{} bytes under '{}' would keep {} bytes, past its {}", value.size(), key,
+		    kept + key.size() + value.size(), limits.storeBytes)};
+	if (found != keys.end() && std::ranges::equal(found->second, value))
+		return {};
+	store[std::string{owner}].insert_or_assign(
+	    std::string{key}, std::vector<std::byte>{value.begin(), value.end()});
+	return {.refused = {}, .changed = true};
+}
+
+
+// Copies what the owner keeps under the key into the buffer, as much as fits: how many bytes are kept,
+// or -1 for none.
+std::int32_t CopyKept(
+    const ScriptStore &store, std::string_view owner, std::string_view key, std::span<std::byte> buffer)
+{
+	const auto keys = store.find(owner);
+	if (keys == store.end())
+		return -1;
+	const auto found = keys->second.find(key);
+	if (found == keys->second.end())
+		return -1;
+	const std::vector<std::byte> &value = found->second;
+	if (const std::size_t count = std::min(value.size(), buffer.size()); count > 0)
+		std::memcpy(buffer.data(), value.data(), count);
+	return static_cast<std::int32_t>(value.size());
+}
+
+
 void StoreNative(
     wasm_exec_env_t environment, const char *pKey, std::uint32_t keySize, const std::byte *pData,
     std::uint32_t size)
@@ -785,34 +862,10 @@ void StoreNative(
 	// An input reads only its option's inputs, so its answer is theirs alone.
 	if (pScript->pGame != nullptr)
 		return Refuse(environment, *pScript, std::format("stored '{}' while answering an input", key));
-	if (const auto bad = BadKey(key))
-		return Refuse(environment, *pScript, std::format("store: {}", *bad));
-	ScriptKeys &keys = pScript->pHost->store[pScript->name];
-	const auto found = keys.find(key);
-	if (size == 0)
-	{
-		if (found != keys.end())
-			keys.erase(found);
-		return;
-	}
-	const HostLimits &limits = pScript->pHost->Limits();
-	if (found == keys.end() && keys.size() >= limits.storeKeys)
-		return Refuse(
-		    environment, *pScript,
-		    std::format("store: '{}' would be a key past its {}", key, limits.storeKeys));
-	const std::size_t kept =
-	    StoredBytes(keys) - (found == keys.end() ? 0 : key.size() + found->second.size());
-	if (kept + key.size() + size > limits.storeBytes)
-		return Refuse(
-		    environment, *pScript,
-		    std::format(
-		        "store: {} bytes under '{}' would keep {} bytes, past its {}", size, key,
-		        kept + key.size() + size, limits.storeBytes));
-	std::vector<std::byte> value{pData, pData + size};
-	if (found != keys.end())
-		found->second = std::move(value);
-	else
-		keys.emplace(std::string{key}, std::move(value));
+	const Kept kept =
+	    Keep(pScript->pHost->store, pScript->name, key, {pData, size}, pScript->pHost->Limits());
+	if (!kept.refused.empty())
+		Refuse(environment, *pScript, std::format("{}: {}", kStoreImport, kept.refused));
 }
 
 
@@ -829,17 +882,7 @@ std::int32_t LoadNative(
 		Refuse(environment, *pScript, std::format("loaded '{}' while answering an input", key));
 		return -1;
 	}
-	const ScriptStore &store = pScript->pHost->store;
-	const auto keys = store.find(pScript->name);
-	if (keys == store.end())
-		return -1;
-	const auto found = keys->second.find(key);
-	if (found == keys->second.end())
-		return -1;
-	const std::vector<std::byte> &value = found->second;
-	if (const std::size_t count = std::min<std::size_t>(value.size(), capacity); count > 0)
-		std::memcpy(pBuffer, value.data(), count);
-	return static_cast<std::int32_t>(value.size());
+	return CopyKept(pScript->pHost->store, pScript->name, key, {pBuffer, capacity});
 }
 
 
@@ -907,6 +950,41 @@ HostScript *HandlerCalling(wasm_exec_env_t environment, std::string_view import)
 		return pScript;
 	Refuse(environment, *pScript, std::format("{} while answering an input", import));
 	return nullptr;
+}
+
+
+// The mod a script speaks for: the mount its module was read from, by its name.
+std::string_view MountOf(const HostScript &script)
+{
+	return script.pHost->host.MountOf(script.moduleInfo->mount);
+}
+
+
+void SettingStoreNative(
+    wasm_exec_env_t environment, const char *pKey, std::uint32_t keySize, const std::byte *pData,
+    std::uint32_t size)
+{
+	HostScript *pScript = HandlerCalling(environment, kSettingStoreImport);
+	if (pScript == nullptr)
+		return;
+	auto &host = *pScript->pHost;
+	const Kept kept =
+	    Keep(host.settings, MountOf(*pScript), Text(pKey, keySize), {pData, size}, host.Limits());
+	if (!kept.refused.empty())
+		return Refuse(environment, *pScript, std::format("{}: {}", kSettingStoreImport, kept.refused));
+	host.settingsRevision += kept.changed ? 1 : 0;
+}
+
+
+std::int32_t SettingLoadNative(
+    wasm_exec_env_t environment, const char *pKey, std::uint32_t keySize, std::byte *pBuffer,
+    std::uint32_t capacity)
+{
+	const HostScript *pScript = HandlerCalling(environment, kSettingLoadImport);
+	if (pScript == nullptr)
+		return -1;
+	return CopyKept(
+	    pScript->pHost->settings, MountOf(*pScript), Text(pKey, keySize), {pBuffer, capacity});
 }
 
 
@@ -992,9 +1070,7 @@ void OnScreens(wasm_exec_env_t environment, std::string_view import, bool utf8, 
 	}
 	try
 	{
-		std::forward<Act>(act)(
-		    *pScreens,
-		    ScreenOwner{pScript->name, pScript->pHost->host.MountOf(pScript->moduleInfo->mount)});
+		std::forward<Act>(act)(*pScreens, ScreenOwner{pScript->name, MountOf(*pScript)});
 	}
 	catch (const std::exception &error)
 	{
@@ -1362,6 +1438,12 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 			allowed.emplace(kLoadImport);
 			continue;
 		}
+		if (capability == kSettingsCapability)
+		{
+			allowed.emplace(kSettingStoreImport);
+			allowed.emplace(kSettingLoadImport);
+			continue;
+		}
 		if (capability == kTimeCapability)
 		{
 			for (const char *pImport :
@@ -1394,7 +1476,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 		if (!capability.starts_with(kSendPrefix))
 			throw fail(
 			    std::format(
-			        "'{}' is not a capability: log, store, time, ui, send:<command> or "
+			        "'{}' is not a capability: log, store, settings, time, ui, send:<command> or "
 			        "read:<component>",
 			        capability));
 		const entt::meta_type type =
@@ -1998,6 +2080,24 @@ const ScriptStore &ScriptHost::Store() const
 }
 
 
+const ScriptStore &ScriptHost::Settings() const
+{
+	return m_pImpl->settings;
+}
+
+
+std::uint64_t ScriptHost::SettingsRevision() const
+{
+	return m_pImpl->settingsRevision;
+}
+
+
+void ScriptHost::SetSettings(ScriptStore settings)
+{
+	m_pImpl->settings = std::move(settings);
+}
+
+
 void ScriptHost::SetStore(ScriptStore store)
 {
 	m_pImpl->store = std::move(store);
@@ -2014,9 +2114,11 @@ void ScriptHost::SetStore(ScriptStore store)
 }
 
 
-std::vector<std::byte> WriteStore(const ScriptStore &store)
+namespace
 {
-	Serialise::BinaryWriter writer{kStoreSection};
+std::vector<std::byte> WriteKeys(const ScriptStore &store, std::string_view format)
+{
+	Serialise::BinaryWriter writer{format};
 	writer.WriteUnsigned(store.size(), 4);
 	for (const auto &[script, keys] : store)
 	{
@@ -2032,9 +2134,9 @@ std::vector<std::byte> WriteStore(const ScriptStore &store)
 }
 
 
-ScriptStore ReadStore(std::span<const std::byte> bytes)
+ScriptStore ReadKeys(std::span<const std::byte> bytes, std::string_view format)
 {
-	Serialise::BinaryReader reader{bytes, kStoreSection, {kStoreVersion}};
+	Serialise::BinaryReader reader{bytes, format, {kStoreVersion}};
 	ScriptStore store;
 
 	// A script is at least its name and its count; a key at least its two counts.
@@ -2045,7 +2147,7 @@ ScriptStore ReadStore(std::span<const std::byte> bytes)
 	{
 		const std::string_view script = reader.ReadName();
 		if (script.empty() || store.contains(script))
-			reader.Fail(std::format("the store holds script '{}' twice, or with no name", script));
+			reader.Fail(std::format("it holds the keys of '{}' twice, or of no name", script));
 		ScriptKeys &keys = store[std::string{script}];
 		const auto count = static_cast<std::uint32_t>(reader.ReadUnsigned(4));
 		if (count > reader.Remaining() / 8)
@@ -2055,16 +2157,41 @@ ScriptStore ReadStore(std::span<const std::byte> bytes)
 			const std::vector<std::byte> keyBytes = reader.ReadBytes();
 			std::string key{Core::AsText(keyBytes)};
 			if (const auto bad = BadKey(key))
-				reader.Fail(std::format("script '{}' keeps {}", script, *bad));
+				reader.Fail(std::format("'{}' keeps {}", script, *bad));
 			std::vector<std::byte> value = reader.ReadBytes();
 			if (value.empty())
-				reader.Fail(std::format("script '{}' keeps no bytes under '{}'", script, key));
+				reader.Fail(std::format("'{}' keeps no bytes under '{}'", script, key));
 			if (!keys.emplace(std::move(key), std::move(value)).second)
-				reader.Fail(std::format("script '{}' keeps a key twice", script));
+				reader.Fail(std::format("'{}' keeps a key twice", script));
 		}
 	}
 	reader.End();
 	return store;
+}
+} // namespace
+
+
+std::vector<std::byte> WriteStore(const ScriptStore &store)
+{
+	return WriteKeys(store, kStoreSection);
+}
+
+
+ScriptStore ReadStore(std::span<const std::byte> bytes)
+{
+	return ReadKeys(bytes, kStoreSection);
+}
+
+
+std::vector<std::byte> WriteSettings(const ScriptStore &settings)
+{
+	return WriteKeys(settings, kSettingsFormat);
+}
+
+
+ScriptStore ReadSettings(std::span<const std::byte> bytes)
+{
+	return ReadKeys(bytes, kSettingsFormat);
 }
 
 

@@ -27,7 +27,7 @@ mod's grants or fuel with a [patch](glossary.md#patch)
 | `module` | none | The `.wasm`'s virtual path, read through the VFS, usually from the same mod |
 | `fuel` | 100,000 | The interpreter's instructions one call may run before it traps |
 | `memoryPages` | 16 | The most the module's memory may grow to, in 64 KiB pages |
-| `capabilities` | none | What the module may import: `log`, `store`, `time`, `ui`, `send:<Command>`, `read:<Component>` |
+| `capabilities` | none | What the module may import: `log`, `store`, `settings`, `time`, `ui`, `send:<Command>`, `read:<Component>` |
 | `events` | none | Handlers: `{event: <registered name>, function: <export>}` |
 | `inputs` | none | Inputs it answers: `{input: <name>, function: <export>}` |
 
@@ -86,6 +86,7 @@ the definition:
 | `log` | `log` | A line in the game's log, under the script's name |
 | `store` | `store`, `load` | Keep bytes under a key, and read them back (below) |
 | `send:<Command>` | `send:<Command>` | Put a command of that registered type into the world's queue |
+| `settings` | `setting_store`, `setting_load` | Keep bytes for the player, in no save ([below](#what-a-mod-keeps-for-the-player)) |
 | `time` | `time_seconds`, `time_step`, `timer_start`, `timer_stop` | Read the time, and be called after a while or every so often ([below](#time-and-timers)) |
 | `ui` | `ui_open`, `ui_close`, `ui_text`, `ui_number`, `ui_flag`, `ui_rows` | Open a document of the script's own mod, and set what it shows ([below](#a-screen-of-the-mods-own)) |
 | `read:<Component>` | `read:<Component>` | Read an entity's copy of a component from the newest snapshot (below) |
@@ -152,6 +153,7 @@ queued, recorded and replayed as the player's own are. So, by the kind of call:
 | `log` | Yes | Yes |
 | Commands, components, `store` and `load`, screens | Yes, as granted | No: it traps |
 | The time and timers (`time`) | Yes, as granted | No: it traps |
+| What is kept for the player (`settings`) | Yes, as granted | No: it traps |
 
 A script may have both kinds, and its inputs still learn nothing of what its handlers do: an input call has an instance of
 its own, fresh from the module.
@@ -171,6 +173,20 @@ its own [format version](glossary.md#format-version) ([the save
 game](persistence.md#the-save-game)). They are not in the world's state, its hash or a replay, since
 handlers run outside the step. The host keeps a script's keys whether it is loaded or not, so a
 script left out of one run finds them in the next.
+
+### What a mod keeps for the player
+
+A meter's colours and a lesson's best score are the player's, whichever game is loaded. A script granted `settings` keeps them by
+`setting_store` and `setting_load`, which work as `store` and `load` do, under the same limits. They differ in three ways:
+
+- **They are in no save,** and loading one changes none of them. They are in `mod-settings.bin`, beside the player's
+  `settings.yaml` ([the user's directories](app-shell.md#the-users-directories)).
+- **They are the mod's,** by its name, and its scripts share them and the limits. No other mod reaches them.
+- **They stay** when the mod is taken out or switched off, for when it comes back. One renamed starts with none, and what the old
+  name kept stays under it.
+
+The shell writes the file whole and durably, so a crash leaves the one before it: at once for the first change, then every five
+seconds at the most while a script goes on changing them, and as the run ends. A server has no player, and keeps them for the run alone.
 
 ### Time and timers
 
@@ -233,7 +249,7 @@ since players build on what they are given and a grant taken back takes their mo
 | `fuel` | 10,000,000 | The most fuel a definition may ask for, per call |
 | `memoryPages` | 256 (16 MiB) | The most pages a definition may ask for |
 | `storeBytes` | 64 KiB | A script's keys and their bytes together |
-| `storeKeys` | 256 | How many keys a script may keep; a key is 1 to 64 bytes |
+| `storeKeys` | 256 | How many keys a script may keep; a key is 1 to 64 bytes. Both hold again for what a mod keeps for the player |
 | `documents` | 4 | Documents a script may have open at once |
 | `values`, `rows` | 64, 256 | Names a script may set, a list's columns each one, and rows in a list |
 | `textBytes` | 64 KiB | All the text a script's documents show together |
@@ -641,6 +657,7 @@ The settled choices are in [decisions](decisions.md#scripts).
 | `source/engine/script/include/jettison/script/ScriptHost.h` | `ScriptHost`, `HostLimits`, `ScriptStore`, `ScriptStatus`, `ScriptError` |
 | `source/engine/script/include/jettison/script/Screens.h` | `Screens`, what shows the scripts' documents, and the `Screen.` events |
 | `source/engine/app/src/ModScreens.h` | The scripts' screens joined to the game UI |
+| `source/engine/app/src/ModSettings.h` | The file of what mods keep for the player |
 | `source/engine/script/include/jettison/script/ScriptEvents.h` | `Script.Ready`, `Time.Due` |
 | `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction` |
 | `source/external/wamr/fuel-left.patch` | The change to WAMR that hands back the fuel a call left |

@@ -514,7 +514,8 @@ share `jettison`, so controls changed in the ground sample or `render_test` neve
 `settings.yaml` holds the bindings, the joysticks' names, the buses' and the rooms' volumes, where the HUD's [panels](ui.md#panels-on-the-hud) stand, the language, the
 palette, the [log levels](runtime.md#logging) (`log.level`) and the
 [display settings](#display-settings), and whatever the game keeps beside them: `Shell::UserSettings` reads and sets it, under a
-name of the game's own, and `Shell::SaveSettings` writes it ([settings apart from saves](persistence.md#settings-apart-from-saves)); saves are
+name of the game's own, and `Shell::SaveSettings` writes it ([settings apart from saves](persistence.md#settings-apart-from-saves)). `mod-settings.bin` beside it holds
+what [mods keep for the player](scripts.md#what-a-mod-keeps-for-the-player). Saves are
 written and read as [saving in the shell](persistence.md#saving-in-the-shell) describes.
 
 ### Display settings

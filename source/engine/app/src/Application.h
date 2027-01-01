@@ -59,6 +59,7 @@
 #include "GlfwInput.h"
 #include "HudPanels.h"
 #include "ModScreens.h"
+#include "ModSettings.h"
 #include "PadMotors.h"
 #include "Recorder.h"
 #include "Saves.h"
@@ -782,6 +783,9 @@ class Application final : private Shell
 	static constexpr std::uint64_t kSimSeed = 0;
 	std::optional<Reflect::RegistrationClosed> m_registrationClosed;
 	std::unique_ptr<Host::Session> m_pSession;
+
+	// What the session's scripts keep for the player.
+	std::optional<ModSettings> m_modSettings;
 	std::optional<Sim::Stepper> m_simStepper;
 
 	// A world the game shows in place of the session's (Shell::Show), or null, and how it steps.

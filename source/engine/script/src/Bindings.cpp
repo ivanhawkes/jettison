@@ -629,6 +629,13 @@ void jettison_store(const char *key, uint32_t key_size, const void *data, uint32
 JETTISON_IMPORT("load")
 int32_t jettison_load(const char *key, uint32_t key_size, void *buffer, uint32_t capacity);
 
+/* Granted by "settings", for a handler: the same as jettison_store and jettison_load, but kept for the
+ * player, apart from every save, and shared by this mod's scripts alone. */
+JETTISON_IMPORT("setting_store")
+void jettison_setting_store(const char *key, uint32_t key_size, const void *data, uint32_t size);
+JETTISON_IMPORT("setting_load")
+int32_t jettison_setting_load(const char *key, uint32_t key_size, void *buffer, uint32_t capacity);
+
 /* Granted by "time", for a handler: presentation's seconds since the run began, the same all through a
  * frame, and the step the newest snapshot is after. */
 JETTISON_IMPORT("time_seconds") double jettison_time_seconds(void);
@@ -918,8 +925,14 @@ constexpr std::string_view kRustScreenImports =
     pub fn jettison_ui_rows(list: *const u8, size: u32, count: u32);
 )";
 
-constexpr std::string_view kRustTimeImports =
-    R"(    /// Granted by "time", for a handler: see time_seconds and the rest below.
+// The Rust bindings' settings and time, likewise.
+constexpr std::string_view kRustEverydayImports =
+    R"(    /// Granted by "settings", for a handler: see setting_store and setting_load below.
+    #[link_name = "setting_store"]
+    pub fn jettison_setting_store(key: *const u8, key_size: u32, data: *const u8, size: u32);
+    #[link_name = "setting_load"]
+    pub fn jettison_setting_load(key: *const u8, key_size: u32, buffer: *mut u8, capacity: u32) -> i32;
+    /// Granted by "time", for a handler: see time_seconds and the rest below.
     #[link_name = "time_seconds"]
     pub fn jettison_time_seconds() -> f64;
     #[link_name = "time_step"]
@@ -930,7 +943,20 @@ constexpr std::string_view kRustTimeImports =
     pub fn jettison_timer_stop(name: *const u8, size: u32);
 )";
 
-constexpr std::string_view kRustTimeFunctions = R"(
+constexpr std::string_view kRustEverydayFunctions = R"(
+/// Granted by "settings", for a handler: the same as store and load, but kept for the player, apart from
+/// every save, and shared by this mod's scripts alone.
+pub fn setting_store(key: &str, data: &[u8]) {
+    let (key_size, size) = (key.len() as u32, data.len() as u32);
+    unsafe { jettison_setting_store(key.as_ptr(), key_size, data.as_ptr(), size) }
+}
+
+pub fn setting_load(key: &str, buffer: &mut [u8]) -> Option<usize> {
+    let (key_size, capacity) = (key.len() as u32, buffer.len() as u32);
+    let kept = unsafe { jettison_setting_load(key.as_ptr(), key_size, buffer.as_mut_ptr(), capacity) };
+    if kept < 0 { None } else { Some(kept as usize) }
+}
+
 /// Granted by "time", for a handler: presentation's seconds since the run began, the same all through a
 /// frame.
 pub fn time_seconds() -> f64 {
@@ -1105,7 +1131,7 @@ std::string RustModule(
 	        "    #[link_name = \"load\"]\n"
 	        "    pub fn jettison_load(key: *const u8, key_size: u32, buffer: *mut u8, capacity: u32) "
 	        "-> i32;\n";
-	text += kRustTimeImports;
+	text += kRustEverydayImports;
 	text += kRustScreenImports;
 	for (const TypeLayout *pLayout : sent)
 		text += std::format(
@@ -1137,7 +1163,7 @@ std::string RustModule(
 	    "u32)\n"
 	    "    };\n"
 	    "    if kept < 0 { None } else { Some(kept as usize) }\n}\n";
-	text += kRustTimeFunctions;
+	text += kRustEverydayFunctions;
 	text += kRustScreenFunctions;
 	for (const TypeLayout *pLayout : sent)
 		text += std::format(

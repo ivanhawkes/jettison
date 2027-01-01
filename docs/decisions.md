@@ -639,6 +639,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   timer several times overdue is heard once, or a long frame would be followed by a longer one. Every script hears `Script.Ready`, with no
   grant: `Screen.Ready` is only for one that has screens, and a timer has to be started by something.
   [Scripts](scripts.md#time-and-timers)
+- **What a mod keeps for the player is the mod's, in a file beside the settings** (2027-01-01, J225). By the mod and not the script, so a mod may split
+  or rename its scripts. One file for every mod, in the save's own encoding of keys. Turned down: `settings.yaml`, which a player edits by hand and
+  sends to others, and which these bytes would fill; and a file a mod, whose name would have to be made safe for a path. Nothing of a mod that
+  is gone is erased, since taking a mod out is often for an evening. It is written every five seconds at the most, as a durable
+  write stops the frame it is in. [Scripts](scripts.md#what-a-mod-keeps-for-the-player)
 
 ## Networking
 

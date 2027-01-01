@@ -2013,6 +2013,7 @@ void Application::InitResources()
 		options.refused = [this](const Serialise::FormatError &fault) { m_told(fault.what()); };
 	m_pSession = std::make_unique<Host::Session>(
 	    std::move(options), std::make_unique<ShellComposition>(std::move(m_pWorldGame)));
+	m_modSettings.emplace(m_userPaths.config / kModSettingsFile, Scripts());
 	FollowWorld();
 	if (m_pGame->StepsBesideFrame())
 	{
@@ -2630,6 +2631,7 @@ void Application::UpdateGameUi(const entt::registry &registry, double deltaTime)
 	const double presentationTime = std::chrono::duration<double>(m_frameStart - m_loopStart).count();
 	PollArranging(deltaTime);
 	m_pModScreens->Deliver(presentationTime);
+	m_modSettings->Update(presentationTime);
 	m_pPanels->Update();
 	m_pUi->Update(presentationTime);
 }
@@ -4318,6 +4320,8 @@ void Application::Shutdown() noexcept
 	{
 		// The window's callbacks go before the window does.
 		m_glfwInput.Detach();
+		if (m_modSettings)
+			m_modSettings->Write();
 
 		// First of what is felt or heard, so nothing shakes through the rest.
 		m_padMotors.reset();

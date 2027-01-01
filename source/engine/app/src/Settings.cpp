@@ -72,27 +72,29 @@ void Settings::Load(Input::InputSystem &input)
 void Settings::Save(const Input::InputSystem &input)
 {
 	if (m_unread)
-	{
-		std::filesystem::path aside = m_file;
-		aside += ".unread";
-		std::error_code error;
-		if (std::filesystem::exists(m_file, error))
-		{
-			std::filesystem::copy_file(
-			    m_file, aside, std::filesystem::copy_options::overwrite_existing, error);
-			if (error)
-				throw std::runtime_error{std::format(
-				    "{} did not read, and could not be kept aside as {}: {}", m_file.string(),
-				    aside.string(), error.message())};
-			Core::Log(
-			    Core::Severity::Warning, kSettings, "The settings that did not read are kept as {}",
-			    aside.string());
-		}
-		m_unread = false;
-	}
+		KeepUnread(m_file);
+	m_unread = false;
 	input.SaveBindings(m_config);
 	m_joysticks.Save(m_config);
 	m_config.Save(m_file);
+}
+
+
+void KeepUnread(const std::filesystem::path &file)
+{
+	std::filesystem::path aside = file;
+	aside += ".unread";
+	std::error_code error;
+	if (!std::filesystem::exists(file, error))
+		return;
+	std::filesystem::copy_file(file, aside, std::filesystem::copy_options::overwrite_existing, error);
+	if (error)
+		throw std::runtime_error{std::format(
+		    "{} did not read, and could not be kept aside as {}: {}", file.string(), aside.string(),
+		    error.message())};
+	Core::Log(
+	    Core::Severity::Warning, kSettings, "The settings that did not read are kept as {}",
+	    aside.string());
 }
 
 

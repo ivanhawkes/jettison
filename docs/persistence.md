@@ -303,7 +303,8 @@ player's joysticks were bound as ([bindings as settings](ui.md#bindings-as-setti
 whole and durably each time the player changes a setting. If the file did not read at start-up, the
 first write keeps it beside the new one as `settings.yaml.unread`, so a mistake in an edit by hand
 is not lost. The player's mod list, `mods.yaml`, lives beside it ([files, packs and
-mods](files-and-mods.md)).
+mods](files-and-mods.md)), and so does `mod-settings.bin`, [what the mods keep for the
+player](scripts.md#what-a-mod-keeps-for-the-player), written in the same way.
 
 ## How it works
 

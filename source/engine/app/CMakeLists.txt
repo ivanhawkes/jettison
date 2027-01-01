@@ -64,6 +64,8 @@ jettison_add_module(app
 		src/HudPanels.h
 		src/ModScreens.cpp
 		src/ModScreens.h
+		src/ModSettings.cpp
+		src/ModSettings.h
 		src/Mounts.cpp
 		src/Obstruction.cpp
 		src/PadMotors.cpp
@@ -97,6 +99,7 @@ jettison_add_module(app
 		tests/GlfwInputTests.cpp
 		tests/HudPanelsTests.cpp
 		tests/ModScreensTests.cpp
+		tests/ModSettingsTests.cpp
 		tests/MountsTests.cpp
 		tests/PadMotorsTests.cpp
 		tests/PanelModTests.cpp
@@ -130,6 +133,7 @@ if(TARGET jettison_app_tests)
 	endforeach()
 	target_include_directories(jettison_app_tests PRIVATE "${script_tests}")
 	target_compile_definitions(jettison_app_tests PRIVATE
+		JETTISON_SCRIPT_TEST_MODULES="${PROJECT_BINARY_DIR}/source/engine/script/test-scripts"
 		JETTISON_TEST_MODS_DIR="${test_mods}"
 		JETTISON_TEST_MOD_SCRIPTS="${CMAKE_CURRENT_BINARY_DIR}/test-mods")
 	# The reasons' words are checked for every module's reasons.

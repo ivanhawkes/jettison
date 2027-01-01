@@ -2,19 +2,24 @@
 #include "TestTypes.h"
 
 #include <jettison/script/ScriptHost.h>
+#include <jettison/serialise/Archive.h>
 #include <jettison/sim/Events.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/test/LogCapture.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace Jettison;
@@ -22,6 +27,7 @@ using namespace Jettison;
 namespace
 {
 constexpr std::array<const char *, 2> kTimeModules{"time.wasm", "time_rs.wasm"};
+constexpr std::array<const char *, 2> kSettingModules{"settings.wasm", "settings_rs.wasm"};
 
 
 Vfs::FileSystem Modules()
@@ -47,6 +53,16 @@ Script::ScriptDefinition TimeDefinition(const char *module)
 	definition.events = {{"Script.Ready", "on_begun"}, {"Time.Due", "on_due"}};
 	for (const char *input : {"clock", "counts", "starts", "stops"})
 		definition.inputs.push_back({input, input});
+	return definition;
+}
+
+
+Script::ScriptDefinition Settings(const char *module)
+{
+	Script::ScriptDefinition definition;
+	definition.module = module;
+	definition.capabilities = {"settings"};
+	definition.inputs = {{"keeps", "keeps"}, {"reads", "reads"}};
 	return definition;
 }
 
@@ -216,5 +232,106 @@ TEST_CASE("Script: the step a handler reads is its snapshot's, and no input may 
 	ungranted.capabilities.clear();
 	CHECK_THROWS_WITH_AS(
 	    host.Load("time", ungranted), doctest::Contains("which it is not granted"),
+	    Script::ScriptError);
+}
+
+
+TEST_CASE("Script: what a mod keeps for the player is its scripts' alone, and is in no save")
+{
+	// Two mods of the one module, and a second script of the first's.
+	Vfs::FileSystem files;
+	const Test::Scratch scratch{"script-settings"};
+	for (const char *mod : {"one", "two"})
+	{
+		std::filesystem::create_directories(scratch.Path(mod));
+		for (const char *module : kSettingModules)
+			std::filesystem::copy_file(
+			    std::filesystem::path{JETTISON_SCRIPT_TEST_MODULES} / module,
+			    scratch.Path(mod) / (std::string{mod} + module));
+		files.AddMount({std::string{"mod:"} + mod, scratch.Path(mod), false});
+	}
+	for (const char *module : kSettingModules)
+	{
+		CAPTURE(module);
+		Script::ScriptHost host{files};
+		const auto load = [&](const char *name, const std::string &path)
+		{
+			Script::ScriptDefinition definition = Settings(path.c_str());
+			definition.inputs.clear();
+			host.Load(name, definition);
+		};
+		load("a", std::string{"one"} + module);
+		load("b", std::string{"one"} + module);
+		load("other", std::string{"two"} + module);
+		CHECK(host.SettingsRevision() == 0);
+		CHECK(Ask(host, "a", "kept") == -1);
+		CHECK(host.Call("a", "keep", std::array{7}));
+		CHECK(Ask(host, "a", "kept") == 7);
+		CHECK(Ask(host, "b", "kept") == 7);
+		CHECK(Ask(host, "other", "kept") == -1);
+		CHECK(host.SettingsRevision() == 1);
+
+		// The same again is no change, so nothing is written for it.
+		CHECK(host.Call("b", "keep", std::array{7}));
+		CHECK(host.SettingsRevision() == 1);
+
+		// A game loaded changes none of it, and no save holds it.
+		CHECK(host.Store().empty());
+		host.SetStore({});
+		CHECK(Ask(host, "a", "kept") == 7);
+
+		// Nor does a mod unloaded, whose file is read by a later run.
+		host.Unload("a");
+		host.Unload("b");
+		const std::vector<std::byte> bytes = Script::WriteSettings(host.Settings());
+		CHECK(Script::ReadSettings(bytes) == host.Settings());
+		CHECK_THROWS_AS((void)Script::ReadStore(bytes), Serialise::FormatError);
+		Script::ScriptHost again{files};
+		again.SetSettings(Script::ReadSettings(bytes));
+		again.Load("a", Settings((std::string{"one"} + module).c_str()));
+		CHECK(Ask(again, "a", "kept") == 7);
+		CHECK(again.Call("a", "drop", {}));
+		CHECK(Ask(again, "a", "kept") == -1);
+		CHECK(again.SettingsRevision() == 1);
+	}
+}
+
+
+TEST_CASE("Script: a mod is refused more of the player's settings than it may keep, and its inputs any")
+{
+	const Vfs::FileSystem files = Modules();
+	Script::HostLimits limits;
+	limits.storeKeys = 3;
+	limits.storeBytes = 1024;
+	for (const char *module : kSettingModules)
+	{
+		CAPTURE(module);
+		Script::ScriptHost host{files, limits};
+		host.Load("meter", Settings(module));
+		const Said said;
+		CHECK(host.Call("meter", "hoard", std::array{3, 10}));
+		const Script::ScriptStore before = host.Settings();
+		CHECK_FALSE(host.Call("meter", "hoard", std::array{4, 10}));
+		CHECK(said.Contains(
+		    "Script 'meter': hoard trapped: setting_store: 'k3' would be a key past its 3"));
+		CHECK_FALSE(host.Call("meter", "hoard", std::array{1, 1020}));
+		CHECK(
+		    said.Contains("setting_store: 1020 bytes under 'k0' would keep 1046 bytes, past its 1024"));
+		CHECK_FALSE(host.Call("meter", "unnamed", {}));
+		CHECK(said.Contains("setting_store: an empty key"));
+		CHECK(host.Settings() == before);
+		for (const auto &[input, import] :
+		     {std::pair{"keeps", "setting_store"}, std::pair{"reads", "setting_load"}})
+		{
+			CHECK(host.Input(input, [](std::string_view) { return 0.0; }) == 0.0);
+			CHECK(said.Contains(std::format("{} trapped: {} while answering an input", input, import)));
+		}
+		CHECK(host.Settings() == before);
+	}
+	Script::ScriptHost host{files};
+	Script::ScriptDefinition ungranted = Settings(kSettingModules[0]);
+	ungranted.capabilities = {"store"};
+	CHECK_THROWS_WITH_AS(
+	    host.Load("meter", ungranted), doctest::Contains("which it is not granted"),
 	    Script::ScriptError);
 }

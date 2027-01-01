@@ -65,7 +65,8 @@ struct HostLimits
 	std::uint32_t memoryPages{256};
 
 	// What a script may keep by key (ScriptStore): its keys and their bytes together, and how many
-	// keys, so no mod grows every save. A key is 1 to kMaxKeyBytes bytes.
+	// keys, so no mod grows every save. A mod's scripts together may keep as much for the player. A key
+	// is 1 to kMaxKeyBytes bytes.
 	std::uint32_t storeBytes{64 * 1024};
 	std::uint32_t storeKeys{256};
 
@@ -110,6 +111,14 @@ std::vector<std::byte> WriteStore(const ScriptStore &store);
 // Throws FormatError for data that does not fit, a key that is empty or too long among it, and
 // FormatVersionError for another version.
 ScriptStore ReadStore(std::span<const std::byte> bytes);
+
+// What the mods keep for the player (ScriptHost::Settings), as a file of its own: the same, by mount,
+// of the format kSettingsFormat.
+inline constexpr std::string_view kSettingsFormat = "Script.Settings";
+
+std::vector<std::byte> WriteSettings(const ScriptStore &settings);
+
+ScriptStore ReadSettings(std::span<const std::byte> bytes);
 
 // A script that does not load: a module that does not parse, an import not granted, an export
 // missing or of the wrong signature, a grant of a command nothing applies. Names the script.
@@ -276,6 +285,17 @@ class ScriptHost
 	// loaded game's and nothing of the game before it: it reads its keys again. A script whose
 	// instance cannot be made is stopped, as after a trap.
 	void SetStore(ScriptStore store);
+
+	// What the scripts granted "settings" keep for the player and not in a save, by the name of the
+	// mod's mount and then by key: a mod's scripts share theirs. One not mounted this run keeps its
+	// own. What has the player's directory sets them once, before the scripts are first called, and
+	// writes them when the revision has moved, as one is changed; without that, as on a server, they
+	// last the run.
+	const ScriptStore &Settings() const;
+
+	std::uint64_t SettingsRevision() const;
+
+	void SetSettings(ScriptStore settings);
 
 	// The scripts loaded, in name order.
 	std::vector<ScriptStatus> Scripts() const;
