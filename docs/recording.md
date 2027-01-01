@@ -52,7 +52,7 @@ committed. `ffprobe -show_entries format_tags=comment <film>` tells it, so that 
 
 No one quality suits all: a room with fog in it passed at 28, water at 25 and a forest at 19, where the forest took 35 times the fog's room. So the video is made at one after another
 (`masters.QUALITIES`), the smallest first, until it is like enough to the engine's own pictures: **45 dB over all, and 43 at the worst picture**, by XPSNR of the
-brightness (`masters.FLOOR`, [chosen by measurement](kanban/01-to-do/rendering/p0-ft-j234-recordings-kept-as-masters.md#the-floor-of-a-master)). One that passes at none is not made, and the lossless
+brightness (`masters.FLOOR`, [chosen by measurement](kanban/03-done/rendering/p0-ft-j234-recordings-kept-as-masters.md#the-floor-of-a-master)). One that passes at none is not made, and the lossless
 copy stays. In a video of several stretches the one hardest to compress is tried first by itself, which spares the whole the qualities that cannot do. A quality given by hand is used whatever comes of it; the script tells
 what did.
 

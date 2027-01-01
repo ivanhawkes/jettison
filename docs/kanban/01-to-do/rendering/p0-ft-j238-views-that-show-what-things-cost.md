@@ -51,7 +51,7 @@ The user's (2027-01-01): with so many views, a box of the dev tools to turn them
 
 3. **The worst first:** a list in the dev tools of what is in the scene by texture memory, triangles, draws and the size of its acceleration structure, with the scene's totals against its marks; a line chosen lights the thing up. A picture says where; this says what to mend first.
 
-The third was suggested with the two, and the user took it (2027-01-01). **It comes after [J234](p0-ft-j234-recordings-kept-as-masters.md)** (their word).
+The third was suggested with the two, and the user took it (2027-01-01). **It comes after [J234](../../03-done/rendering/p0-ft-j234-recordings-kept-as-masters.md)** (their word).
 
 ## The rest, on cards of their own
 

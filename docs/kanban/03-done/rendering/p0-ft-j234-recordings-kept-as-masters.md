@@ -4,7 +4,7 @@ description: 'Each as small as its own pictures allow'
 date: '2027-01-01'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2027-01-02'
     due: null
     dependencies: null
     references:
@@ -15,9 +15,9 @@ A recording is made once, from perfect pictures, at the smallest size that keeps
 
 <!--more-->
 
-## What remains
+## What was asked for
 
-`scripts/record-video.py` writes H.264 at one quality for all, and `film/shrink` in the devlog's repository then makes it HEVC: compressed twice. In its place, as [it records](../../../recording.md):
+`scripts/record-video.py` wrote H.264 at one quality for all, and `film/shrink` in the devlog's repository then made it HEVC: compressed twice. In its place, as [it records](../../../recording.md):
 
 1. **A lossless copy for the time being,** compressed by the graphics card, from the engine's own pictures, in as many bits as they come in. That it takes disk for a while is accepted (the user's). What is free is looked at first, and the recorder says what it will need.
 2. **Each film's own quality,** found by trying: the smallest first, then better, each compared with the lossless copy over all and at its worst picture. What does not pass at the last goes on lower, and is never written under the floor. What `film/shrink` does already is used again, in one place for both.
@@ -27,7 +27,7 @@ A recording is made once, from perfect pictures, at the smallest size that keeps
 5. **Cutting without compressing again** (the user's): `film/cut`, in the devlog's repository, copies a scene that shows its clip as it is, from one whole picture to another, and draws again only the few pictures between those and the cut, at either end: less than half a second each. So every cut is where it was wanted. A scene whose
    pictures change (a zoom, another speed, words or captions on it, a wipe, another size or rate) is drawn whole, by the same settings.
    Tried on 2027-01-01 by ffmpeg's `concat`: three pieces of two films, each cut inside a group at both ends, 290 pictures with none lost and even times. The 180 copied were the same to the bit; the 110 drawn, at quality 16, were 51 to 55 dB from the film. A piece merely copied to inside a group lost three pictures at its end, so the
-   end is drawn too. Players other than ffmpeg are still to be tried.
+   end is drawn too.
 6. **Made again from what is written** (the user's): a film's `film.yaml` and `script.md`, in git, are its edit list; no EDL files are written (the user's, 2027-01-01). `film/cut` learns the size and the kind of file to write, which are fixed in it now, at 1920x1080 and H.264, and in the two films' own graphics.
    **The engine's footage is at 2560x1440 and a finished film at 3840x2160** (the user's, 2027-01-01): clips are enlarged, and words, captions, graphics and the terminal are drawn at the full size; drafts stay at 1920x1080. **The rate is an option too, and 60 pictures a second for all,** clips and finished films alike: it is what players take for the least that a game should run at (the user's). Drafts stay at 30, to be quick. **Gameplay films and the shots that show the engine off,** which the user will ask for by name, are recorded and finished at 3840x2160
    (the user's). So a devlog copies no clip, and what 5 saves is for gameplay films and for joining clips to keep. And each recording carries in itself the command and the commit it was made by, so that a clip, too, can be made again, larger or
@@ -78,6 +78,17 @@ in the recordings and far more in the notes (49 for 70), which was not looked in
 
 Six seconds of the forest in three stretches, stopped by a signal after the first and begun again, are the same film to the byte as made at one go.
 
-**Done when** a recording of a forest and one of a fog come out at qualities of their own, over the floor, from one compression; a run that is stopped and begun again gives the same film; `the-coat` is made at 4K with its words drawn at that size, and looked at beside itself at 1440p; a film cut from plain clips at their own size has their pictures to the bit; and the lossless copy is gone after it.
+**The films** (2027-01-02): 5 and 6, in the devlog's repository, with what it shares with the recorder taken from `scripts/masters.py`.
+
+- **`film/cut`** takes a size, a rate and a quality, and draws words, graphics and the terminal at the full size; at 1920 x 1080 every scene of the two films is as it was. Each scene of a final has a quality of its own, as a recording has. One with film grain put on it is at 25 whatever comes of it:
+  at 3840 x 2160 eighteen seconds of it were 141 MB at 25 and still at 37.6 dB, as each grain counts against it.
+- **`the-coat`,** 146 s, from the H.264 clips there are at 2560 x 1440 and 1080: 351 MB at 3840 x 2160, made in 14 minutes, with every scene but the grain's at 28; 193 MB at 2560 x 1440, in 8, at 25 and 28. Side by side at twelve moments the two are laid out alike; letters and lines are finer in the larger, and the grain is whole there and partly smoothed off in the smaller.
+- **A film cut from plain clips,** two of the recordings above at their own size in three scenes that begin and end inside a group: 408 pictures with none lost and even times, 360 of them the clips' own to the bit, and the 48 by the cuts drawn again.
+
+## What was not tried
+
+Players other than ffmpeg, on the joined films; and the loss after YouTube itself.
+
+**Done when,** and so it is: a recording of a forest and one of a fog come out at qualities of their own, over the floor, from one compression; a run that is stopped and begun again gives the same film; `the-coat` is made at 4K with its words drawn at that size, and looked at beside itself at 1440p; a film cut from plain clips at their own size has their pictures to the bit; and the lossless copy is gone after it.
 
 **Feature doc:** [recording](../../../recording.md).
