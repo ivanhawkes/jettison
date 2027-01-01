@@ -39,6 +39,8 @@ jettison_add_module(ui
 		src/RmlInterfaces.h
 		src/Rules.cpp
 		src/Rules.h
+		src/Shapes.cpp
+		src/Shapes.h
 		src/StringTable.cpp
 		src/Subtitles.cpp
 		src/SubtitleText.cpp
@@ -56,6 +58,7 @@ jettison_add_module(ui
 		tests/PanelTests.cpp
 		tests/PublishedTests.cpp
 		tests/RuleTests.cpp
+		tests/ShapeTests.cpp
 		tests/ScreenTests.cpp
 		tests/StringTableTests.cpp
 		tests/SubtitlesTests.cpp

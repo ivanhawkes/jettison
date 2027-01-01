@@ -77,3 +77,50 @@ The mod 'wings', ui/wings/wings.rml, line 14, data-rule-low: the rule is left ou
 ```
 
 A document has 500 rules at work at the most, a row's counted for each row; the rest are left out.
+
+### Several states by several rules
+
+Each rule gives a class of its own, so an element may have two at once, and of two that set the same property **the one later in the stylesheet wins**. Write them from the mildest to the worst. A bar that is green and half there, orange at 60% or
+under, and red and whole under 30%:
+
+```xml
+<progress class="bar" direction="top" data-attr-value="health.share"
+	data-rule-hurt="health.share <= 0.6; until: health.share > 0.63"
+	data-rule-low="health.share < 0.3; until: health.share > 0.33"/>
+```
+
+```css
+.bar      { image-color: #a6e3a1; opacity: 0.5; }
+.bar.hurt { image-color: #fab387; opacity: 0.8; }
+.bar.low  { image-color: #f38ba8; opacity: 1; }    /* later, so it wins while both are on */
+```
+
+An icon's looks are the same thing over the fields of its row: `data-rule-unpaid="energy.now < ability.cost"`, `data-rule-waiting="ability.charges.now == 0"`, `data-rule-working="ability.working"`.
+
+### A whole group at once
+
+`data-rule-shown` or a class on the element round a group is for all in it: `data-rule-shown="fighting && player.role == 'driver'"`. To have a display faint at rest and strong in a fight, give its `body` an `opacity` and a class that changes it.
+A group that is not shown is not laid out or drawn. Its rules still go by what they are told, at the same small cost as if it were there, so that it is right the moment it is back.
+
+## Bars, sweeps and arcs
+
+None of these asks for a picture, and the first takes any.
+
+| To have | Write |
+| --- | --- |
+| **A picture that fills,** by its alpha, in any of four directions | `<progress direction="top" data-attr-value="health.share"/>` with `fill-image: wing.png` and its size. `direction` is where it grows to: `top`, `right`, `bottom` or `left` |
+| Its colour | `image-color`, which multiplies the picture: draw it white. A rule's class changes it |
+| Its empty part | The same again before it, `value="1"`, in a dark `image-color` |
+| The same in a mirror | `transform: scaleX(-1)` on the element, or on one round several |
+| **A bar along an arc** | The class `ring`, a border's width and colour, and `data-style-mask-image="health.share \| arc(215, 325)"` |
+| **Any element cut to an arc** | The same `arc`, on whatever it is. `arc(from, to, x, y)` puts the centre elsewhere, in percent of the element |
+| **A wait that sweeps** round an icon | In it, `<div class="over" data-style-decorator="ability.wait.share \| sweep('#000000b0')"/>`, the colour being the shade's |
+| A picture cut to a circle | `border-radius` of half its size and `overflow: hidden`, with the picture an `img` in it |
+| **Elements along an arc** | In a `<div class="hub">`, each `position: absolute`, with `data-style-transform="i \| along(6, 225, 315, 270)"`: the `i`th of six, from one angle to the other, 270 dp out |
+| **A list that changes its layout** | The class `members`, a row a member, and `data-rule-cells="members.size > 5"`, which wraps them in a block of the element's width |
+| A glow | `box-shadow: #f9e2af 0 0 10dp 3dp` round a box, `filter: drop-shadow(#a6e3a1 0 0 12px)` round a picture |
+
+- **Angles** are in degrees clockwise from the top: 90 is the right, 270 the left. `arc` fills from the first to the second, so `arc(145, 35)` goes up the right side, and `arc(0, 360)` is a whole ring.
+- **The classes** `ring`, `over`, `hub`, `members` and `cells` are in the engine's `/ui/hud.rcss`, a few lines each with no colours of their own: link it, or write your own.
+- **`i`** is a row's place: `data-for="ability, i : abilities"`. To have half a list at each side: `i < 6 ? (i | along(6, 225, 315, 270)) : (i - 6 | along(6, 135, 45, 270))`.
+- **What costs.** A `mask-image` and a `filter` are each drawn in a layer of the screen's size, so a few are fine and one on each of forty rows is not. A `progress` with a picture, a sweep, a transform and a cut by `overflow` need none.

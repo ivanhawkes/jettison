@@ -367,9 +367,13 @@ TEST_CASE(
 		    rule / 2, rule % 2 == 0 ? "health" : "dash");
 		without += "<p>x</p>\n";
 	}
-	for (const bool rules : {false, true})
+	for (const std::string_view shown : {"no rules", "rules", "rules in a hidden group"})
 	{
-		Fixture fixture{rules ? with : without};
+		const bool hidden = shown.ends_with("group");
+		Fixture fixture{
+		    hidden             ? "<div data-rule-shown=\"fighting\">" + with + "</div>"
+		    : shown == "rules" ? with
+		                       : without};
 		const auto time = [&](auto before)
 		{
 			constexpr int kFrames = 2000;
@@ -394,7 +398,7 @@ TEST_CASE(
 		fixture.published.Changed("dash");
 		const double waits = time([&](int frame) { fixture.ui->SetGameTime(frame); });
 		MESSAGE(
-		    std::string{rules ? "a hundred rules" : "the same with none"}, ": at rest ", rest,
-		    " us a frame, fifty told of a change ", told, ", fifty by a wait that runs ", waits);
+		    std::string{shown}, ": at rest ", rest, " us a frame, fifty told of a change ", told,
+		    ", fifty by a wait that runs ", waits);
 	}
 }

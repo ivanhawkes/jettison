@@ -1,0 +1,32 @@
+/* The few boxes a display over the game is made of, for a mod or a game: docs/hud-mods.md shows each in
+   use. They have no colours and no sizes, so that whoever uses one gives it their own. */
+
+/* A ring, of the element's size and its border's width and colour. Masked by arc(), it is a curved bar.
+   Wider than it is high, or under a transform, it is an oval. */
+.ring {
+	box-sizing: border-box;
+	border-radius: 2000dp;
+}
+
+/* Over the whole of the element it is in, which is positioned: a sweep, a second ring, a count. */
+.over {
+	position: absolute;
+	left: 0;
+	top: 0;
+	right: 0;
+	bottom: 0;
+}
+
+/* A point in the middle of the element it is in, which is positioned. What is in it is set out round
+   that point by along(). */
+.hub {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 0;
+	height: 0;
+}
+
+/* A list, a row a member, and the same as a block of cells while it has the class too: set by a rule. */
+.members { display: flex; flex-direction: column; flex-wrap: nowrap; }
+.members.cells { flex-direction: row; flex-wrap: wrap; align-content: flex-start; }

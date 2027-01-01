@@ -736,11 +736,16 @@ An element's `data-rule-<class>` gives it the class while an expression is so, b
 too. They are data views of RmlUi's (`ui/src/Rules.h`), and the expressions are RmlUi's own.
 
 - **Looked at when told.** A rule is worked out again as a value it names is told of (`Changed`), while a wait it reads runs, and while its least time holds it; at no other time. A hundred rules at rest cost nothing that could be measured, and one
-  that is told 0.4 µs, so a hundred told in one frame 40 µs (2027-01-02, a Debug build on a busy machine; `jettison_ui_tests -tc='Rules benchmark*' --no-skip`).
+  that is told 0.4 µs, so a hundred told in one frame 40 µs, shown or in a group that is hidden (2027-01-02, a Debug build on a busy machine; `jettison_ui_tests -tc='Rules benchmark*' --no-skip`).
 - **How one stands is kept by its document, its text and the `id` of the row it is about,** not by its element. It so outlives a row's move and the document read again, for a language or as it is saved.
 - **Checked as the document loads,** each name and field by its type, whether or not the row is there. One refused is told of by `UiSystem::RefusedRules`, and the screen of the mods has it.
 - **`UiSystem::SetSounds`** says what plays their sounds. The shell plays them on the `ui` bus, each once a frame however many rows turned.
 - **500 a document** (`kMaxRules`) bounds what a list of rules repeated by another can cost a frame.
+
+#### Pieces for a display
+
+Every document has three functions of the engine's (`ui/src/Shapes.cpp`), `arc`, `sweep` and `along`, which make a share or a place in a list into the text of a `mask-image`, a `decorator` and a `transform`; and `ui/hud.rcss` has a few boxes to use them on
+([how](hud-mods.md#bars-sweeps-and-arcs)). They add no pass: a ring and its mask, a gradient and a transform are drawn already. What an arc is of is the author's, so a ring, a picture or a list may all be cut by one.
 
 The model `mods` is the same for [what mods publish for each other](scripts.md#what-a-library-tells-and-publishes), and may be read before there is anything in it.
 
@@ -1322,10 +1327,10 @@ to be is in [history](history.md).
 - Rumble, in `app`: `app/Rumble.h` (`Shake`, `Rumble`), `src/PadMotors.h`. Tests: `RumbleTests.cpp`, `PadMotorsTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
   `ui/DataModel.h`, `ui/Published.h` (what a game publishes for mods), `ui/Amount.h` (a value with its bounds, and a wait), `ui/PanelPlace.h` (where a panel stands), `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),
-  `ui/SubtitleText.h` (cutting a line, reading a film's); `src/KeyElement.cpp` (the `<key>` element), `src/Rules.h` (the rules in a document),
+  `ui/SubtitleText.h` (cutting a line, reading a film's); `src/KeyElement.cpp` (the `<key>` element), `src/Rules.h` (the rules in a document), `src/Shapes.h` (arcs and sweeps),
   `src/RmlInterfaces.cpp` (RmlUi's file, system and
   render interfaces over the VFS, the log and the overlay). Tests: `UiTests.cpp`,
-  `ScreenTests.cpp`, `ModUiTests.cpp`, `PanelTests.cpp`, `PublishedTests.cpp`, `RuleTests.cpp`, `InputNamesTests.cpp`, `StringTableTests.cpp`, `SubtitlesTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
+  `ScreenTests.cpp`, `ModUiTests.cpp`, `PanelTests.cpp`, `PublishedTests.cpp`, `RuleTests.cpp`, `ShapeTests.cpp`, `InputNamesTests.cpp`, `StringTableTests.cpp`, `SubtitlesTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
   the disk and read again, and the debugger, among them); `UiTests.cpp` writes a font of its own
   for a game's fallback face, generated, so it carries no one's licence.
 - Module `console` (`source/engine/console`), in the CPU engine: `console/Console.h`. Tests:
@@ -1343,5 +1348,5 @@ to be is in [history](history.md).
   `source/engine/app/src/ModsScreen.h` (the screen of the player's mods),
   `source/engine/app/src/Saves.h`
   (the saves screen's data), `source/engine/app/src/SubtitlesScreen.h` (the subtitles').
-- Assets: `assets/ui` (`base.rcss`, `saves.rml`, `saves.rcss`, `arrange.rml`, `arrange.rcss`, `mods.rml`, `mods.rcss`, `window-waits.rml`), `assets/strings/en`,
+- Assets: `assets/ui` (`base.rcss`, `hud.rcss`, `saves.rml`, `saves.rcss`, `arrange.rml`, `arrange.rcss`, `mods.rml`, `mods.rcss`, `window-waits.rml`), `assets/strings/en`,
   `assets/strings/de`, `assets/strings/fr`, `assets/strings/ja`.

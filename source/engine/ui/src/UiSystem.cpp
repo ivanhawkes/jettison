@@ -26,6 +26,7 @@
 #include <jettison/vfs/FileSystem.h>
 
 #include "DocumentElements.h"
+#include "Shapes.h"
 #include "UiLog.h"
 #include "UiState.h"
 
@@ -371,6 +372,8 @@ UiSystem::UiSystem(
 		g_live = false;
 		throw std::runtime_error("UiSystem: RmlUi did not make its contexts");
 	}
+	Detail::AddShapes(*m_pState->frame.pContext);
+	Detail::AddShapes(*m_pState->behind.pContext);
 }
 
 
@@ -459,6 +462,7 @@ Scene::ScreenHandle UiSystem::CreateScreen(int width, int height)
 	    Rml::CreateContext(std::format("screen {}", index), {width, height}, &surface.render);
 	if (surface.pContext == nullptr)
 		throw std::runtime_error("UiSystem: RmlUi did not make a screen's context");
+	Detail::AddShapes(*surface.pContext);
 	if (!m_pState->theme.empty())
 		surface.pContext->ActivateTheme(m_pState->theme, true);
 	surface.dirty = true;
@@ -688,6 +692,7 @@ ModHandle UiSystem::AddMod(ModFiles mod)
 		    Rml::CreateContext(context + name, frame.GetDimensions(), &pSurface->render);
 		if (pSurface->pContext == nullptr)
 			throw std::runtime_error("UiSystem: RmlUi did not make a mod's context");
+		Detail::AddShapes(*pSurface->pContext);
 		pSurface->pContext->SetDensityIndependentPixelRatio(frame.GetDensityIndependentPixelRatio());
 		if (!m_pState->theme.empty())
 			pSurface->pContext->ActivateTheme(m_pState->theme, true);
