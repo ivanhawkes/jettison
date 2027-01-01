@@ -34,4 +34,13 @@ struct ActionPressed
 
 	bool operator==(const ActionPressed &) const = default;
 };
+
+// No event: a shape for what one mod hands another where the game has none that fits, a list of texts
+// and numbers. "Script.Values".
+struct ScriptValues
+{
+	std::vector<ScreenArgument> values;
+
+	bool operator==(const ScriptValues &) const = default;
+};
 } // namespace Jettison::Script

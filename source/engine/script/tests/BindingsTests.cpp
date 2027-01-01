@@ -222,6 +222,7 @@ TEST_CASE(
 	const std::array types{
 	    entt::resolve<Ping>(),
 	    entt::resolve<Script::ScriptReady>(),
+	    entt::resolve<Script::ScriptValues>(),
 	    entt::resolve<Script::TimerDue>(),
 	    entt::resolve<Script::ActionPressed>(),
 	    entt::resolve<Script::ScreenReady>(),

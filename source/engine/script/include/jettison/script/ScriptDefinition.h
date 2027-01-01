@@ -40,6 +40,24 @@ struct InputFunction
 	bool operator==(const InputFunction &) const = default;
 };
 
+// A function other mods' scripts may call, each as it is granted "call:<mod>/<name>" (docs/scripts.md,
+// "Functions for other mods"). Registered as "Script.FunctionOffer".
+struct FunctionOffer
+{
+	// Letters, digits and underscores.
+	std::string name;
+
+	// The export: const <answers> *function(const <takes> *value, const jettison_string *caller), or
+	// void for one that answers nothing. The caller is the mod's name (ModName).
+	std::string function;
+
+	// The registered names of types scripts see, empty for nothing.
+	std::string takes;
+	std::string answers;
+
+	bool operator==(const FunctionOffer &) const = default;
+};
+
 // Registered as "Script.ScriptDefinition", every field Saved.
 struct ScriptDefinition
 {
@@ -55,8 +73,9 @@ struct ScriptDefinition
 	std::uint32_t memoryPages{16};
 
 	// What the module may ask of the host beyond its inputs' (docs/scripts.md, "Imports are
-	// capabilities"): "log", "store", "settings", "time", "actions", "ui", and "send:", "read:" or
-	// "find:" with the registered name of the command or the component.
+	// capabilities"): "log", "store", "settings", "time", "actions", "ui", "send:", "read:" or "find:"
+	// with the registered name of the command or the component, and "call:" with a function of another
+	// mod's, "tally/add".
 	std::vector<std::string> capabilities;
 	std::vector<EventHandler> events;
 	std::vector<InputFunction> inputs;
@@ -65,8 +84,15 @@ struct ScriptDefinition
 	// it, and heard as ActionPressed.
 	std::vector<std::string> actions;
 
+	// What other mods may have of it: what is not listed is not to be had.
+	std::vector<FunctionOffer> offers;
+
 	bool operator==(const ScriptDefinition &) const = default;
 };
+
+// The name other mods know a mod by, from its mount's: "tally" for "mod:tally", and a game's content by
+// its mount's own.
+std::string_view ModName(std::string_view mount);
 
 inline constexpr std::uint32_t kScriptVersion = 1;
 inline constexpr std::string_view kScriptDirectory = "defs/scripts";
@@ -105,6 +131,9 @@ inline constexpr char kScreenTextImport[] = "ui_text";
 inline constexpr char kScreenNumberImport[] = "ui_number";
 inline constexpr char kScreenFlagImport[] = "ui_flag";
 inline constexpr char kScreenRowsImport[] = "ui_rows";
+
+// What a capability, and the import it grants, has before the function of another mod's.
+inline constexpr std::string_view kCallPrefix = "call:";
 
 // Registers the types with Reflect, once however often it is called.
 void RegisterTypes();

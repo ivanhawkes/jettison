@@ -37,10 +37,13 @@ std::uint32_t AlignUp(std::uint64_t value, std::uint32_t align)
 }
 
 
+// Of a type's registered name, or of a mod's or a function's.
 std::string CName(std::string_view registered)
 {
 	std::string name{registered};
-	std::ranges::replace(name, '.', '_');
+	std::ranges::replace_if(
+	    name, [](char c)
+	    { return !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')); }, '_');
 	return name;
 }
 
@@ -1022,13 +1025,52 @@ pub fn ui_rows(list: &str, count: u32) {
 }
 )";
 
-// The bytes of the layouts' section, each line with its newline.
-std::size_t LayoutBytes(std::span<const TypeLayout *const> layouts)
+// The layouts' section in C, which only assembly makes for wasm32.
+std::string SectionInC(std::span<const std::string> lines)
 {
-	std::size_t size = 0;
+	std::string text = std::format(
+	    R"(__asm__(".section .custom_section.{},\"\",@\n")"
+	    "\n",
+	    kLayoutsSection);
+	for (const std::string &line : lines)
+		text += std::format(
+		    R"(        "\t.ascii \"{}\\n\"\n")"
+		    "\n",
+		    line);
+	return text + R"(        "\t.text\n");)"
+	              "\n";
+}
+
+
+std::string SectionInRust(std::span<const std::string> lines)
+{
+	std::size_t bytes = 0;
+	for (const std::string &line : lines)
+		bytes += line.size() + 1;
+	std::string text = std::format(
+	    "#[used]\n#[unsafe(link_section = \"{}\")]\nstatic JETTISON_LAYOUTS: [u8; {}] = *b\"\\\n",
+	    kLayoutsSection, bytes);
+	for (const std::string &line : lines)
+		text += std::format("    {}\\n\\\n", line);
+	return text + "\";\n";
+}
+
+
+std::vector<std::string> LayoutLines(std::span<const TypeLayout *const> layouts)
+{
+	std::vector<std::string> lines;
 	for (const TypeLayout *pLayout : layouts)
-		size += LayoutLine(*pLayout).size() + 1;
-	return size;
+		lines.push_back(LayoutLine(*pLayout));
+	return lines;
+}
+
+
+std::vector<std::string> OfferLines(std::string_view mod, std::span<const OfferLayout> offers)
+{
+	std::vector<std::string> lines;
+	for (const OfferLayout &offer : offers)
+		lines.push_back(OfferLine(CallImport(mod, offer.name), offer));
+	return lines;
 }
 } // namespace
 
@@ -1090,22 +1132,12 @@ std::string Header(
 		    ReadImport(pLayout->type), pLayout->cName, FindImport(pLayout->type));
 	if (declared.empty())
 		return text;
-	text += std::format(
+	text +=
 	    "/* The layout of each type above, which the host checks a module's against as it loads: one\n"
 	    " * built against other bindings is refused for a type it uses whose layout has changed. A "
 	    "custom\n"
-	    " * section, which only assembly makes for wasm32. */\n"
-	    R"(__asm__(".section .custom_section.{},\"\",@\n")"
-	    "\n",
-	    kLayoutsSection);
-	for (const TypeLayout *pLayout : declared)
-		text += std::format(
-		    R"(        "\t.ascii \"{}\\n\"\n")"
-		    "\n",
-		    LayoutLine(*pLayout));
-	text += R"(        "\t.text\n");)"
-	        "\n";
-	return text;
+	    " * section, which only assembly makes for wasm32. */\n";
+	return text + SectionInC(LayoutLines(declared));
 }
 
 
@@ -1216,15 +1248,117 @@ std::string RustModule(
 		    Lifetime(Borrows(*pLayout), "<'a>"));
 	if (declared.empty())
 		return text;
-	text += std::format(
+	text +=
 	    "\n/// The layout of each type above, which the host checks a module's against as it loads: "
 	    "one\n"
-	    "/// built against other bindings is refused for a type it uses whose layout has changed.\n"
-	    "#[used]\n#[unsafe(link_section = \"{}\")]\nstatic JETTISON_LAYOUTS: [u8; {}] = *b\"\\\n",
-	    kLayoutsSection, LayoutBytes(declared));
-	for (const TypeLayout *pLayout : declared)
-		text += std::format("    {}\\n\\\n", LayoutLine(*pLayout));
-	text += "\";\n";
-	return text;
+	    "/// built against other bindings is refused for a type it uses whose layout has changed.\n";
+	return text + SectionInRust(LayoutLines(declared));
+}
+
+
+std::string CallImport(std::string_view mod, std::string_view name)
+{
+	return std::format("{}{}/{}", kCallPrefix, mod, name);
+}
+
+
+std::string OfferLine(std::string_view import, const OfferLayout &offer)
+{
+	std::string shapes;
+	for (const TypeLayout *pShape : {offer.pTakes, offer.pAnswers})
+		shapes += (pShape != nullptr ? LayoutLine(*pShape) : std::string{}) + '\n';
+	return std::format("{} {:016x}", import, Core::Fnv1a64(shapes));
+}
+
+
+std::string LibraryHeader(std::string_view mod, std::span<const OfferLayout> offers)
+{
+	std::string text = std::format(
+	    "/* What the mod {0} offers other mods' scripts, generated from its definitions\n"
+	    " * (Script::LibraryHeader) beside jettison_script.h, by the same game. Each function is "
+	    "granted by\n"
+	    " * the capability over it, and is for a handler. What it gives back is the handler's until "
+	    "it\n"
+	    " * returns. A mod that is off, that was stopped, that traps or that is at work already gives\n"
+	    " * none. */\n"
+	    "#pragma once\n\n#include \"jettison_script.h\"\n\n",
+	    mod);
+	for (const OfferLayout &offer : offers)
+	{
+		const std::string import = CallImport(mod, offer.name);
+		const std::string answers = offer.pAnswers != nullptr
+		                                ? std::format("const {} *", offer.pAnswers->cName)
+		                                : std::string{"int32_t "};
+		const std::string takes = offer.pTakes != nullptr
+		                              ? std::format("const {} *value", offer.pTakes->cName)
+		                              : std::string{"const void *none"};
+		text += std::format(
+		    "/* \"{}\"{}{} */\nJETTISON_IMPORT(\"{}\")\n{}jettison_call_{}_{}({});\n\n", import,
+		    offer.pTakes != nullptr ? "" : ": it takes nothing, so give it null.",
+		    offer.pAnswers != nullptr ? "" : ": 1 once it is done, and 0 where it could not be.",
+		    import, answers, CName(mod), CName(offer.name), takes);
+	}
+	text +=
+	    "/* The shapes of each, which the host checks as it loads what was built against them. */\n";
+	return text + SectionInC(OfferLines(mod, offers));
+}
+
+
+std::string LibraryRustModule(std::string_view mod, std::span<const OfferLayout> offers)
+{
+	std::string imports;
+	std::string functions;
+	for (const OfferLayout &offer : offers)
+	{
+		const std::string import = CallImport(mod, offer.name);
+		const std::string name = std::format("call_{}_{}", CName(mod), CName(offer.name));
+		const auto typed = [](const TypeLayout &layout, std::string_view lifetime)
+		{ return std::format("{}{}", layout.cName, Lifetime(Borrows(layout), lifetime)); };
+		imports += std::format(
+		    "    #[link_name = \"{}\"]\n    fn jettison_{}({}) -> {};\n", import, name,
+		    offer.pTakes != nullptr ? std::format("value: *const {}", typed(*offer.pTakes, "<'_>"))
+		                            : std::string{"none: *const u8"},
+		    offer.pAnswers != nullptr ? std::format("*const {}", typed(*offer.pAnswers, "<'static>"))
+		                              : std::string{"i32"});
+		const std::string value = offer.pTakes != nullptr
+		                              ? std::format("value: &{}", typed(*offer.pTakes, "<'_>"))
+		                              : std::string{};
+		const std::string_view given = offer.pTakes != nullptr ? "value" : "core::ptr::null()";
+		if (offer.pAnswers == nullptr)
+			functions += std::format(
+			    "\n/// Granted by \"{0}\", for a handler: true once it is done, and false where it "
+			    "could "
+			    "not be.\n"
+			    "pub fn {1}({2}) -> bool {{\n    unsafe {{ jettison_{1}({3}) != 0 }}\n}}\n",
+			    import, name, value, given);
+		else
+		{
+			const bool borrows = Borrows(*offer.pAnswers);
+			functions += std::format(
+			    "\n/// Granted by \"{0}\", for a handler: what it answers, given to f, whose answer is "
+			    "returned.\n"
+			    "/// None where it gives none.\n"
+			    "pub fn {1}<R>({2}{3}f: impl {4}FnOnce(&{5}{6}) -> R) -> Option<R> {{\n"
+			    "    unsafe {{ jettison_{1}({7}).as_ref() }}.map(f)\n}}\n",
+			    import, name, value, value.empty() ? "" : ", ", Lifetime(borrows, "for<'a> "),
+			    Lifetime(borrows, "'a "), typed(*offer.pAnswers, "<'a>"), given);
+		}
+	}
+	std::string text = std::format(
+	    "//! What the mod {} offers other mods' scripts, generated from its definitions\n"
+	    "//! (Script::LibraryRustModule) beside jettison_script.rs, by the same game, which the crate "
+	    "takes "
+	    "in\n"
+	    "//! at its root as `mod jettison`. A mod that is off, that was stopped, that traps or that is "
+	    "at "
+	    "work\n"
+	    "//! already gives none.\n"
+	    "#![allow(non_snake_case, dead_code)]\n\nuse crate::jettison::*;\n\n",
+	    mod);
+	text += "#[link(wasm_import_module = \"jettison\")]\nunsafe extern \"C\" {\n" + imports + "}\n";
+	text += functions;
+	text +=
+	    "\n/// The shapes of each, which the host checks as it loads what was built against them.\n";
+	return text + SectionInRust(OfferLines(mod, offers));
 }
 } // namespace Jettison::Script

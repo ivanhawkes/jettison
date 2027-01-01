@@ -179,6 +179,14 @@ typedef struct Script_Ready
 } Script_Ready;
 _Static_assert(sizeof(Script_Ready) == 1, "Script.Ready is laid out as the host lays it out");
 
+/* Script.Values */
+typedef struct Script_Values
+{
+	jettison_array_Screen_Argument values;
+} Script_Values;
+_Static_assert(sizeof(Script_Values) == 8, "Script.Values is laid out as the host lays it out");
+_Static_assert(offsetof(Script_Values, values) == 0, "Script.Values.values");
+
 /* Test.Hold */
 typedef struct Test_Hold
 {
@@ -364,6 +372,7 @@ __asm__(".section .custom_section.jettison_layouts,\"\",@\n"
         "\t.ascii \"Screen.Ready a071eec22e8bf34f\\n\"\n"
         "\t.ascii \"Screen.Typed 73356e698c10f7f3\\n\"\n"
         "\t.ascii \"Script.Ready 124959d335a33e84\\n\"\n"
+        "\t.ascii \"Script.Values 821f5a15ddcb8e95\\n\"\n"
         "\t.ascii \"Test.Hold f76533c0b959c634\\n\"\n"
         "\t.ascii \"Test.Ping d872d931b586c16b\\n\"\n"
         "\t.ascii \"Test.Pong 8cbf7cf4ae90bf3b\\n\"\n"

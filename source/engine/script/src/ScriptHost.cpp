@@ -195,6 +195,9 @@ std::uint32_t FindNative(
     wasm_exec_env_t environment, std::uint32_t after, std::uint32_t offset, std::uint32_t capacity);
 
 
+std::uint32_t CallNative(wasm_exec_env_t environment, std::uint32_t offset);
+
+
 void StoreNative(
     wasm_exec_env_t environment, const char *pKey, std::uint32_t keySize, const std::byte *pData,
     std::uint32_t size);
@@ -320,8 +323,17 @@ class Runtime
 		EnsureTyped(FindImport(type), type, reinterpret_cast<void *>(&FindNative), "(iii)i");
 	}
 
+
+	// The call native for a function of another mod's, by its import: the value's offset in, the
+	// answer's out. The shapes are the host's to know, as another host's mod of that name may have
+	// others.
+	void EnsureCall(const std::string &import)
+	{
+		EnsureTyped(import, {}, reinterpret_cast<void *>(&CallNative), "(i)i");
+	}
+
   private:
-	// A native for one type, which it is given as its attachment.
+	// A native for one type, or for an import of no one type, which it is given as its attachment.
 	struct Typed
 	{
 		entt::meta_type type;
@@ -338,7 +350,8 @@ class Runtime
 		auto pTyped = std::make_unique<Typed>();
 		pTyped->type = type;
 		pTyped->name = std::move(name);
-		pTyped->symbol = NativeSymbol{pTyped->name.c_str(), pFunction, pSignature, &pTyped->type};
+		void *pAttachment = type ? static_cast<void *>(&pTyped->type) : &pTyped->name;
+		pTyped->symbol = NativeSymbol{pTyped->name.c_str(), pFunction, pSignature, pAttachment};
 		if (!wasm_runtime_register_natives(kHostModule, &pTyped->symbol, 1))
 			throw std::runtime_error{std::format("Script: '{}' could not be registered", pTyped->name)};
 		const std::string_view key = pTyped->name;
@@ -425,19 +438,21 @@ class Watchdog
 
 
 	// A call that returned past its deadline is stopped all the same. The call it was made from, if
-	// its own deadline has passed, is stopped before it resumes, so it cannot go on with what this one
-	// answered.
+	// its own deadline has passed or that of any call around it, is stopped or cut short before it
+	// resumes, so it cannot go on with what this one answered.
 	Ending Disarm()
 	{
 		const std::scoped_lock lock{m_mutex};
 		const auto now = std::chrono::steady_clock::now();
 		const Watched call = m_calls.back();
 		m_calls.pop_back();
-		if (!m_calls.empty() && (m_calls.back().fired || now >= m_calls.back().deadline))
-		{
-			m_calls.back().fired = true;
-			wasm_runtime_terminate(m_calls.back().instance);
-		}
+		for (Watched &around : m_calls)
+			if (around.fired || now >= around.deadline)
+			{
+				around.fired = true;
+				m_calls.back().cut = &around != &m_calls.back();
+				wasm_runtime_terminate(m_calls.back().instance);
+			}
 		if (call.fired || now >= call.deadline)
 			return Ending::Stopped;
 		return call.cut ? Ending::Cut : Ending::Returned;
@@ -507,6 +522,7 @@ bool HasSignature(
 
 
 constexpr std::array<wasm_valkind_t, 1> kOneI32{WASM_I32};
+constexpr std::array<wasm_valkind_t, 2> kTwoI32{WASM_I32, WASM_I32};
 constexpr std::array<wasm_valkind_t, 1> kOneF64{WASM_F64};
 
 
@@ -553,6 +569,21 @@ struct Instance
 	}
 };
 
+// What a script offers other mods, with the export that does it.
+struct Offered
+{
+	OfferLayout layout;
+	std::string function;
+};
+
+// A function of another mod's, by its import, and what meets it now (ScriptHost::Impl::Wire).
+struct Need
+{
+	std::string import;
+	ScriptHost::Script *pLibrary{nullptr};
+	const Offered *pOffer{nullptr};
+};
+
 struct ScriptHost::Impl
 {
 	ScriptHost &host;
@@ -579,6 +610,18 @@ struct ScriptHost::Impl
 
 	// ReloadChanged is loading, and says so itself.
 	bool reloading{false};
+
+	// LoadAll is, and looks at what each calls on once all are loaded.
+	bool gathering{false};
+
+	// The scripts whose calls are running, the innermost last, and the first of them that the innermost
+	// acts for: one the host calls by itself meanwhile acts for none.
+	std::vector<Script *> working;
+	std::size_t actingFrom{0};
+
+
+	// Whether the player keeps the type from the mod of any script the call running is for.
+	bool WithholdsNow(const entt::meta_type &type, std::set<entt::id_type> Withheld::*way) const;
 
 	// Every script's keys, loaded or not.
 	ScriptStore store;
@@ -616,6 +659,40 @@ struct ScriptHost::Impl
 	std::uint32_t Find(
 	    const entt::meta_type &type, entt::entity after, std::uint32_t offset, std::uint32_t capacity,
 	    wasm_exec_env_t environment) const;
+
+
+	// Calls a function of another mod's for the script that is calling, as its import names it: the
+	// answer's offset in that script's heap, or 1 for none to give; 0 where it could not be.
+	std::uint32_t CallOffer(
+	    const std::string &import, std::uint32_t offset, wasm_exec_env_t environment);
+
+
+	// What meets the script's need among those loaded that it may reach, null for nothing.
+	void Meet(const Script &script, Need &need) const;
+
+	// Whether the script's module carries the shapes of what meets the need. One with no layouts does,
+	// as for the types.
+	static bool BuiltAgainst(const Script &script, const Need &need);
+
+
+	// Every script's needs met anew, as scripts come and go.
+	void Wire();
+
+
+	// Why the script cannot go on with the mods it calls on as they are loaded now, if it cannot.
+	std::optional<ScriptError> Misfit(const Script &script) const;
+
+
+	// The value at the offset in the instance's memory. Throws BindingError, naming what it is, for
+	// none, one that does not read and one larger than a script may hand another.
+	entt::meta_any Take(
+	    const TypeLayout &layout, wasm_module_inst_t instance, std::uint32_t offset,
+	    std::string_view what) const;
+
+
+	// Calls a handler with the object in the script's heap, and makes its instance again after a trap.
+	void Hand(
+	    Script &script, const std::string &function, const TypeLayout &layout, const void *pObject);
 
 
 	void Remove(decltype(scripts)::iterator script);
@@ -681,6 +758,13 @@ struct ScriptHost::Script
 		const TypeLayout *pLayout{nullptr};
 	};
 	std::vector<Handler> handlers;
+
+	std::vector<Offered> offers;
+	std::vector<Need> needs;
+
+	// Its module's layouts' section, and what it has been told once that it goes without.
+	std::optional<std::string> layouts;
+	std::set<std::string> told;
 
 	// While it answers an input: the game's inputs for the option, which its input import reads.
 	const Inputs *pGame{nullptr};
@@ -1003,6 +1087,25 @@ std::uint32_t FindNative(
 	try
 	{
 		return pScript->pHost->Find(*pType, entt::entity{after}, offset, capacity, environment);
+	}
+	catch (const std::exception &error)
+	{
+		Refuse(environment, *pScript, error.what());
+		return 0;
+	}
+}
+
+
+std::uint32_t CallNative(wasm_exec_env_t environment, std::uint32_t offset)
+{
+	const auto &import =
+	    *static_cast<const std::string *>(wasm_runtime_get_function_attachment(environment));
+	HostScript *pScript = HandlerCalling(environment, import);
+	if (pScript == nullptr)
+		return 0;
+	try
+	{
+		return pScript->pHost->CallOffer(import, offset, environment);
 	}
 	catch (const std::exception &error)
 	{
@@ -1406,8 +1509,18 @@ std::unique_ptr<Instance> Instantiate(
 }
 
 
+// Frees what the script's reads copied into its heap, those from the index on.
+void FreeReads(HostScript &script, const Instance &instance, std::size_t from = 0)
+{
+	for (std::size_t index = from; index < script.reads.size(); ++index)
+		wasm_runtime_module_free(instance.instance, script.reads[index]);
+	script.reads.resize(from);
+}
+
+
 // Runs a call under the script's fuel and the host's time limit. The arguments are WAMR's cells, and
-// hold the results after.
+// hold the results after. What a call that returned read is the caller's to free, as its answer may be
+// among it; one that did not has its own freed here, and an outer call's left.
 bool Run(
     HostScript &script, Instance &instance, Watchdog &watchdog, std::chrono::milliseconds limit,
     std::string_view function, std::span<std::uint32_t> cells, std::uint32_t argumentCells)
@@ -1421,20 +1534,19 @@ bool Run(
 	const std::uint32_t fuel = std::min<std::uint32_t>(script.definition.fuel, INT32_MAX);
 	wasm_runtime_set_instruction_count_limit(instance.environment, static_cast<int>(fuel));
 	watchdog.Arm(instance.instance, limit);
+	std::vector<HostScript *> &working = script.pHost->working;
+	working.push_back(&script);
 	const bool returned =
 	    wasm_runtime_call_wasm(instance.environment, pFunction, argumentCells, cells.data());
+	working.pop_back();
 	const Watchdog::Ending ending = watchdog.Disarm();
 	++script.status.calls;
-
-	// This call's reads alone: a call made from inside another leaves the outer one's.
-	for (std::size_t index = reads; index < script.reads.size(); ++index)
-		wasm_runtime_module_free(instance.instance, script.reads[index]);
-	script.reads.resize(reads);
 	const int left = wasm_runtime_get_instruction_count_left(instance.environment);
 	script.status.lastFuel = fuel - static_cast<std::uint32_t>(std::max(left, 0));
 	script.status.mostFuel = std::max(script.status.mostFuel, script.status.lastFuel);
 	if (returned && ending == Watchdog::Ending::Returned)
 		return true;
+	FreeReads(script, instance, reads);
 
 	// A call stopped or cut short as it returned is not answered; what the watchdog set would otherwise
 	// end the next call.
@@ -1498,6 +1610,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 	// command it is granted.
 	std::set<std::string, std::less<>> allowed;
 	std::vector<const TypeLayout *> used;
+	std::vector<Need> needs;
 	bool shows = false;
 	bool presses = false;
 	for (const std::string &capability : definition.capabilities)
@@ -1540,6 +1653,21 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 				allowed.emplace(pImport);
 			continue;
 		}
+		if (capability.starts_with(kCallPrefix))
+		{
+			const std::string_view wanted = std::string_view{capability}.substr(kCallPrefix.size());
+			const std::size_t slash = wanted.find('/');
+			if (slash == 0 || slash == std::string_view::npos || slash + 1 == wanted.size())
+				throw fail(
+				    std::format(
+				        "'{}' is not the name of a function of another mod's: call:<mod>/<function>",
+				        capability));
+			if (!allowed.insert(capability).second)
+				throw fail(std::format("it is granted '{}' twice", capability));
+			Runtime::Get().EnsureCall(capability);
+			needs.push_back({capability});
+			continue;
+		}
 		const bool finds = capability.starts_with(kFindPrefix);
 		if (finds || capability.starts_with(kReadPrefix))
 		{
@@ -1569,7 +1697,8 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 			throw fail(
 			    std::format(
 			        "'{}' is not a capability: log, store, settings, time, actions, ui, "
-			        "send:<command>, read:<component> or find:<component>",
+			        "send:<command>, read:<component>, find:<component> or "
+			        "call:<mod>/<function>",
 			        capability));
 		const std::string_view command = std::string_view{capability}.substr(kSendPrefix.size());
 		const entt::meta_type type = Reflect::Resolve(command);
@@ -1595,6 +1724,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 	pScript->reach = reach;
 	pScript->status.name = pScript->name;
 	pScript->shows = shows;
+	pScript->needs = std::move(needs);
 
 	for (const EventHandler &handler : definition.events)
 	{
@@ -1642,16 +1772,51 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 		if (!actions.insert(action).second)
 			throw fail(std::format("it declares the action '{}' twice", action));
 	}
+	for (const FunctionOffer &offer : definition.offers)
+	{
+		if (!Core::Config::IsKeySegment(offer.name) || offer.name.size() > kMaxKeyBytes)
+			throw fail(
+			    std::format(
+			        "what it offers as '{}' is not a name of 1 to {} letters, digits and underscores",
+			        offer.name, kMaxKeyBytes));
+		const auto shaped = [&](const std::string &name) -> const TypeLayout *
+		{
+			if (name.empty())
+				return nullptr;
+			const entt::meta_type type = Reflect::Resolve(name);
+			if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
+				throw fail(
+				    std::format(
+				        "it offers '{}' with a '{}', a type this game does not give scripts",
+				        offer.name, name));
+			used.push_back(&m_pImpl->bindings.Layout(type));
+			return used.back();
+		};
+		pScript->offers.push_back(
+		    {{offer.name, shaped(offer.takes), shaped(offer.answers)}, offer.function});
+	}
 	pScript->moduleInfo = m_fileSystem.Find(definition.module);
 	const std::optional<std::vector<std::byte>> bytes = m_fileSystem.Read(definition.module);
 	if (!bytes || !pScript->moduleInfo)
 		throw fail(std::format("there is no module at '{}'", definition.module));
 	pScript->status.mod = MountOf(pScript->moduleInfo->mount);
+	for (auto offer = pScript->offers.begin(); offer != pScript->offers.end(); ++offer)
+	{
+		const auto same = [&](const Offered &other) { return other.layout.name == offer->layout.name; };
+		if (std::any_of(pScript->offers.begin(), offer, same))
+			throw fail(std::format("it offers '{}' twice", offer->layout.name));
+		for (const auto &[other, pOther] : m_pImpl->scripts)
+			if (other != name && ModName(pOther->status.mod) == ModName(pScript->status.mod) &&
+			    std::ranges::any_of(pOther->offers, same))
+				throw fail(
+				    std::format(
+				        "its mod's script '{}' offers '{}' already", other, offer->layout.name));
+	}
 	pScript->bytes.resize(bytes->size());
 	std::ranges::transform(
 	    *bytes, pScript->bytes.begin(),
 	    [](std::byte byte) { return std::to_integer<std::uint8_t>(byte); });
-	const ModuleSections sections = ReadSections(pScript->bytes, name, definition.module);
+	ModuleSections sections = ReadSections(pScript->bytes, name, definition.module);
 	std::array<char, 256> error{};
 	pScript->module = wasm_runtime_load(
 	    pScript->bytes.data(), static_cast<std::uint32_t>(pScript->bytes.size()), error.data(),
@@ -1740,6 +1905,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 				        pLayout->name));
 		}
 
+	pScript->layouts = std::move(sections.layouts);
 	pScript->pHandlers = Instantiate(*pScript, pScript->module);
 	for (const Script::Handler &handler : pScript->handlers)
 	{
@@ -1761,6 +1927,29 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 			        "its input '{}' is not exported as double {}(void)", input.function,
 			        input.function));
 	}
+	for (const Offered &offer : pScript->offers)
+	{
+		wasm_function_inst_t pFunction =
+		    wasm_runtime_lookup_function(pScript->pHandlers->instance, offer.function.c_str());
+		const TypeLayout *pTakes = offer.layout.pTakes;
+		const TypeLayout *pAnswers = offer.layout.pAnswers;
+		const std::span<const wasm_valkind_t> results = pAnswers != nullptr
+		                                                    ? std::span<const wasm_valkind_t>{kOneI32}
+		                                                    : std::span<const wasm_valkind_t>{};
+		if (pFunction == nullptr ||
+		    !HasSignature(pFunction, pScript->pHandlers->instance, kTwoI32, results))
+			throw fail(
+			    std::format(
+			        "what it offers as '{}' is not exported as {}{}(const {} *, const jettison_string "
+			        "*)",
+			        offer.layout.name,
+			        pAnswers != nullptr ? std::format("const {} *", pAnswers->cName)
+			                            : std::string{"void "},
+			        offer.function, pTakes != nullptr ? pTakes->cName : std::string{"void"}));
+	}
+	if (!m_pImpl->gathering)
+		if (const std::optional<ScriptError> misfit = m_pImpl->Misfit(*pScript))
+			throw ScriptError{*misfit};
 	if (!m_pImpl->pWatchdog)
 		m_pImpl->pWatchdog = std::make_unique<Watchdog>();
 
@@ -1775,6 +1964,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 	Script &loaded = *m_pImpl->scripts.emplace(std::string{name}, std::move(pScript)).first->second;
 	for (const InputFunction &input : loaded.definition.inputs)
 		m_pImpl->answers.emplace(input.input, &loaded);
+	m_pImpl->Wire();
 	// ReloadChanged says its own.
 	if (!m_pImpl->reloading)
 		Core::Log(
@@ -1799,6 +1989,20 @@ std::size_t ScriptHost::LoadAll(
 	for (const std::string &name : gone)
 		Unload(name);
 	std::erase_if(m_pImpl->left, [reach](const auto &each) { return each.first.second == reach; });
+	const auto leaveOut = [&](const std::string &name, const std::exception &error)
+	{
+		Core::Log(Core::Severity::Error, kScript, "{}; it is left out", error.what());
+		const auto *pError = dynamic_cast<const ScriptError *>(&error);
+		const std::span<const Sim::DefinitionSource> sources =
+		    definitions.Sources<ScriptDefinition>(name);
+		m_pImpl->left.insert_or_assign(
+		    std::pair{name, reach},
+		    ScriptRefusal{
+		        name, sources.empty() ? std::string{} : std::string{MountOf(sources.front().mount)},
+		        pError != nullptr ? pError->WhatLacks() : Lack::None,
+		        pError != nullptr ? pError->Lacking() : std::string{}, error.what()});
+	};
+	m_pImpl->gathering = true;
 	for (const std::string &name : names)
 	{
 		try
@@ -1823,17 +2027,26 @@ std::size_t ScriptHost::LoadAll(
 		}
 		catch (const std::exception &error)
 		{
-			Core::Log(Core::Severity::Error, kScript, "{}; it is left out", error.what());
-			const auto *pError = dynamic_cast<const ScriptError *>(&error);
-			const std::span<const Sim::DefinitionSource> sources =
-			    definitions.Sources<ScriptDefinition>(name);
-			m_pImpl->left.insert_or_assign(
-			    std::pair{name, reach},
-			    ScriptRefusal{
-			        name, sources.empty() ? std::string{} : std::string{MountOf(sources.front().mount)},
-			        pError != nullptr ? pError->WhatLacks() : Lack::None,
-			        pError != nullptr ? pError->Lacking() : std::string{}, error.what()});
+			leaveOut(name, error);
 		}
+	}
+	m_pImpl->gathering = false;
+
+	// Whatever order they loaded in; and from the first again after each, as another may call on it.
+	for (auto each = m_pImpl->scripts.begin(); each != m_pImpl->scripts.end();)
+	{
+		const std::optional<ScriptError> misfit =
+		    each->second->reach == reach ? m_pImpl->Misfit(*each->second) : std::nullopt;
+		if (!misfit)
+		{
+			++each;
+			continue;
+		}
+		const std::string name = each->first;
+		leaveOut(name, *misfit);
+		Unload(name);
+		--loaded;
+		each = m_pImpl->scripts.begin();
 	}
 	return loaded;
 }
@@ -1987,6 +2200,7 @@ void ScriptHost::Impl::Remove(decltype(scripts)::iterator script)
 {
 	std::erase_if(answers, [&](const auto &entry) { return entry.second == script->second.get(); });
 	scripts.erase(script);
+	Wire();
 }
 
 
@@ -2053,6 +2267,15 @@ bool ScriptHost::Impl::Withholds(
 }
 
 
+bool ScriptHost::Impl::WithholdsNow(
+    const entt::meta_type &type, std::set<entt::id_type> Withheld::*way) const
+{
+	return std::any_of(
+	    working.begin() + static_cast<std::ptrdiff_t>(actingFrom), working.end(),
+	    [&](const Script *pScript) { return Withholds(*pScript, type, way); });
+}
+
+
 void ScriptHost::Impl::Give(Script &script, const Sim::SimEvent &event, bool &asked)
 {
 	const entt::meta_type type = event.event.type();
@@ -2065,34 +2288,275 @@ void ScriptHost::Impl::Give(Script &script, const Sim::SimEvent &event, bool &as
 		if (!std::exchange(asked, true))
 			host.m_calling = host.m_sender ? host.m_sender(event) : std::nullopt;
 
-		// A trap made the instance again; the handlers' instance is whatever it is now.
-		Instance &instance = *script.pHandlers;
-		const std::uint32_t size = bindings.SizeOf(*handler.pLayout, ObjectOf(event.event));
-		void *pNative = nullptr;
-		const std::uint64_t offset = wasm_runtime_module_malloc(instance.instance, size, &pNative);
-		if (offset == 0)
-		{
-			const std::string trap =
-			    std::format("no room in its heap for a {} of {} bytes", type.name(), size);
-			RecordTrap(script, trap, trap);
-			continue;
-		}
-		bindings.Write(
-		    *handler.pLayout, ObjectOf(event.event), instance.Memory(),
-		    static_cast<std::uint32_t>(offset));
-		std::array<std::uint32_t, 1> cells{static_cast<std::uint32_t>(offset)};
-		if (Run(script, instance, *pWatchdog, host.m_limits.time, handler.function, cells, 1))
-		{
-			wasm_runtime_module_free(instance.instance, offset);
-			continue;
-		}
-
-		// A trap leaves the shadow stack where it was and the heap as it was: the handlers start
-		// again from the module, and what they had kept is lost.
-		Lose(script);
-		if (!script.status.stopped)
-			Remake(script);
+		Hand(script, handler.function, *handler.pLayout, ObjectOf(event.event));
 	}
+}
+
+
+namespace
+{
+// Writes the object into the instance's heap: its offset, or 0 for no room.
+std::uint32_t Place(
+    const Bindings &bindings, wasm_module_inst_t instance, const TypeLayout &layout,
+    const void *pObject)
+{
+	void *pNative = nullptr;
+	const auto offset = static_cast<std::uint32_t>(
+	    wasm_runtime_module_malloc(instance, bindings.SizeOf(layout, pObject), &pNative));
+	if (offset != 0)
+		bindings.Write(layout, pObject, MemoryOf(wasm_runtime_get_default_memory(instance)), offset);
+	return offset;
+}
+
+
+// The same for a text, as a jettison_string and its bytes.
+std::uint32_t PlaceText(wasm_module_inst_t instance, std::string_view text)
+{
+	std::array<std::uint32_t, 2> string{0, static_cast<std::uint32_t>(text.size())};
+	void *pNative = nullptr;
+	const auto offset = static_cast<std::uint32_t>(
+	    wasm_runtime_module_malloc(instance, sizeof(string) + text.size(), &pNative));
+	if (offset == 0)
+		return 0;
+	string[0] = offset + static_cast<std::uint32_t>(sizeof(string));
+	std::memcpy(pNative, string.data(), sizeof(string));
+	std::memcpy(static_cast<std::byte *>(pNative) + sizeof(string), text.data(), text.size());
+	return offset;
+}
+} // namespace
+
+
+void ScriptHost::Impl::Hand(
+    Script &script, const std::string &function, const TypeLayout &layout, const void *pObject)
+{
+	// A trap made the instance again; the handlers' instance is whatever it is now.
+	Instance &instance = *script.pHandlers;
+	const std::uint32_t offset = Place(bindings, instance.instance, layout, pObject);
+	if (offset == 0)
+	{
+		const std::string trap = std::format(
+		    "no room in its heap for a {} of {} bytes", layout.name, bindings.SizeOf(layout, pObject));
+		RecordTrap(script, trap, trap);
+		return;
+	}
+	std::array<std::uint32_t, 1> cells{offset};
+	if (Run(script, instance, *pWatchdog, host.m_limits.time, function, cells, 1))
+	{
+		FreeReads(script, instance);
+		wasm_runtime_module_free(instance.instance, offset);
+		return;
+	}
+
+	// A trap leaves the shadow stack where it was and the heap as it was: the handlers start
+	// again from the module, and what they had kept is lost.
+	Lose(script);
+	if (!script.status.stopped)
+		Remake(script);
+}
+
+
+void ScriptHost::Impl::Meet(const Script &script, Need &need) const
+{
+	need.pLibrary = nullptr;
+	need.pOffer = nullptr;
+	for (const auto &[name, pLibrary] : scripts)
+	{
+		// One of the world's may not lean on what a server and the other players do not have.
+		if (name == script.name || (script.reach == Reach::World && pLibrary->reach != Reach::World))
+			continue;
+		for (const Offered &offer : pLibrary->offers)
+			if (CallImport(ModName(pLibrary->status.mod), offer.layout.name) == need.import)
+			{
+				need.pLibrary = pLibrary.get();
+				need.pOffer = &offer;
+				return;
+			}
+	}
+}
+
+
+bool ScriptHost::Impl::BuiltAgainst(const Script &script, const Need &need)
+{
+	if (!script.layouts)
+		return true;
+	const std::string expected = OfferLine(need.import, need.pOffer->layout);
+	return std::ranges::any_of(
+	    std::views::split(*script.layouts, '\n'),
+	    [&](const auto &line) { return std::string_view{line.begin(), line.end()} == expected; });
+}
+
+
+void ScriptHost::Impl::Wire()
+{
+	for (const auto &[name, pScript] : scripts)
+		for (Need &need : pScript->needs)
+		{
+			Meet(*pScript, need);
+
+			// Made anew with other shapes under a script that stays: what either handed would be
+			// misread.
+			if (need.pOffer != nullptr && !BuiltAgainst(*pScript, need))
+				need.pLibrary = nullptr;
+		}
+}
+
+
+std::optional<ScriptError> ScriptHost::Impl::Misfit(const Script &script) const
+{
+	for (const Need &wanted : script.needs)
+	{
+		Need need = wanted;
+		Meet(script, need);
+		const std::string_view function = std::string_view{need.import}.substr(kCallPrefix.size());
+		const std::string_view mod = function.substr(0, function.find('/'));
+		const auto fail = [&](Lack lack, std::string_view what)
+		{
+			return ScriptError{
+			    std::format("Script '{}': it needs '{}', {}", script.name, need.import, what), lack,
+			    std::string{lack == Lack::None ? std::string_view{} : function}};
+		};
+		if (need.pOffer == nullptr)
+		{
+			const bool there = std::ranges::any_of(
+			    scripts,
+			    [&](const auto &each)
+			    {
+				    return ModName(each.second->status.mod) == mod && each.first != script.name &&
+				           (script.reach == Reach::Screen || each.second->reach == Reach::World);
+			    });
+			if (there)
+				return fail(Lack::Function, "which that mod does not offer");
+			continue;
+		}
+		if (!BuiltAgainst(script, need))
+			return fail(
+			    Lack::None,
+			    "and its module was not built against what that mod offers now: rebuild it against the "
+			    "bindings this build writes while that mod is loaded (script_bindings)");
+	}
+	return std::nullopt;
+}
+
+
+entt::meta_any ScriptHost::Impl::Take(
+    const TypeLayout &layout, wasm_module_inst_t instance, std::uint32_t offset,
+    std::string_view what) const
+{
+	wasm_memory_inst_t memory = wasm_runtime_get_default_memory(instance);
+	if (memory == nullptr || offset == 0)
+		throw BindingError{std::format("{}: no '{}' was given", what, layout.name)};
+	entt::meta_any value = layout.type.construct();
+	bindings.Read(layout, MemoryOf(memory), offset, ObjectOf(value));
+	if (const std::uint32_t size = bindings.SizeOf(layout, ObjectOf(value));
+	    size > Limits().handedBytes)
+		throw BindingError{std::format(
+		    "{}: a '{}' of {} bytes, past the {} one script may hand another", what, layout.name, size,
+		    Limits().handedBytes)};
+	return value;
+}
+
+
+std::uint32_t ScriptHost::Impl::CallOffer(
+    const std::string &import, std::uint32_t offset, wasm_exec_env_t environment)
+{
+	Script &caller = *CallingScript(environment);
+	wasm_module_inst_t asking = wasm_runtime_get_module_inst(environment);
+	const Need &need = *std::ranges::find(caller.needs, import, &Need::import);
+
+	// A mod may live without another, so it is given none, and the log says why once.
+	const auto without = [&](const std::string &why) -> std::uint32_t
+	{
+		if (caller.told.insert(import + why).second)
+			Core::Log(
+			    Core::Severity::Warning, kScript, "Script '{}' calls '{}' in vain: {}", caller.name,
+			    import, why);
+		return 0;
+	};
+	if (need.pLibrary == nullptr)
+		return without("no mod loaded offers it in the shapes it was built against");
+	Script &library = *need.pLibrary;
+	const Offered &offer = *need.pOffer;
+	const auto stopped = [&]
+	{ return std::format("the script '{}' was stopped: {}", library.name, library.status.lastTrap); };
+	if (library.status.stopped)
+		return without(stopped());
+	if (std::ranges::find(working, &library) != working.end())
+		return without(std::format("the script '{}' is at work already", library.name));
+	if (working.size() > Limits().calls)
+		return without(std::format("calls go {} deep at the most", Limits().calls));
+	entt::meta_any value;
+	if (offer.layout.pTakes != nullptr)
+		value = Take(*offer.layout.pTakes, asking, offset, import);
+
+	// One that has not begun does so first, for itself and not for its caller.
+	if (!std::exchange(library.begun, true))
+	{
+		const std::optional<Sim::Controller> calling = host.m_calling;
+		const std::size_t acting = std::exchange(actingFrom, working.size());
+		host.Tell(library.name, ScriptReady{});
+		actingFrom = acting;
+		host.m_calling = calling;
+		if (library.status.stopped)
+			return without(stopped());
+	}
+
+	Instance &instance = *library.pHandlers;
+	const std::uint32_t argument =
+	    value ? Place(bindings, instance.instance, *offer.layout.pTakes, ObjectOf(value)) : 0;
+	const std::uint32_t by = PlaceText(instance.instance, ModName(caller.status.mod));
+	const auto release = [&]
+	{
+		FreeReads(library, instance);
+		wasm_runtime_module_free(instance.instance, argument);
+		wasm_runtime_module_free(instance.instance, by);
+	};
+	if (by == 0 || (value && argument == 0))
+	{
+		release();
+		return without(std::format("the script '{}' has no room in its heap", library.name));
+	}
+	std::array<std::uint32_t, 2> cells{argument, by};
+
+	// Its caller's deadline is the one that counts, and always passes before this.
+	const bool returned =
+	    Run(library, instance, *pWatchdog, 2 * host.m_limits.time, offer.function, cells, 2);
+
+	// It ran on fuel of its own, so that a caller with little left cannot have it trap midway and lose
+	// what it keeps for others; and the caller pays for it, and traps as it goes on if it cannot.
+	const int remaining = wasm_runtime_get_instruction_count_left(environment);
+	wasm_runtime_set_instruction_count_limit(
+	    environment, std::max(remaining - static_cast<int>(library.status.lastFuel), 0));
+	if (!returned)
+	{
+		Lose(library);
+		if (!library.status.stopped)
+			Remake(library);
+		return without(std::format("the script '{}' trapped", library.name));
+	}
+	if (offer.layout.pAnswers == nullptr)
+	{
+		release();
+		return 1;
+	}
+	entt::meta_any answer;
+	try
+	{
+		if (cells[0] != 0)
+			answer = Take(*offer.layout.pAnswers, instance.instance, cells[0], offer.layout.name);
+	}
+	catch (const BindingError &error)
+	{
+		RecordTrap(library, error.what(), error.what());
+	}
+	release();
+	if (!answer || Withholds(caller, answer.type(), &Withheld::seen))
+		return 0;
+	const std::uint32_t given = Place(bindings, asking, *offer.layout.pAnswers, ObjectOf(answer));
+	if (given == 0)
+		throw BindingError{std::format(
+		    "{}: no room in its heap for the '{}' it is answered", import, answer.type().name())};
+	caller.reads.push_back(given);
+	return given;
 }
 
 
@@ -2193,6 +2657,7 @@ std::optional<std::vector<std::int32_t>> ScriptHost::Call(
 			m_pImpl->Remake(script);
 		return std::nullopt;
 	}
+	FreeReads(script, instance);
 	std::vector<std::int32_t> returned(results);
 	std::ranges::transform(
 	    cells.begin(), cells.begin() + results, returned.begin(),
@@ -2206,7 +2671,7 @@ void ScriptHost::Impl::Send(
 {
 	if (host.m_pWorld == nullptr)
 		throw std::logic_error{std::format("sent a '{}' with no world to send it to", type.name())};
-	if (Withholds(*CallingScript(environment), type, &Withheld::sent))
+	if (WithholdsNow(type, &Withheld::sent))
 		return;
 	const TypeLayout &layout = bindings.Layout(type);
 	wasm_memory_inst_t memory =
@@ -2225,8 +2690,7 @@ void ScriptHost::Impl::Send(
 std::uint32_t ScriptHost::Impl::Read(
     const entt::meta_type &type, entt::entity entity, wasm_exec_env_t environment)
 {
-	if (host.m_pSnapshot == nullptr || host.m_pWorld == nullptr ||
-	    Withholds(*CallingScript(environment), type, &Withheld::seen))
+	if (host.m_pSnapshot == nullptr || host.m_pWorld == nullptr || WithholdsNow(type, &Withheld::seen))
 		return 0;
 	const void *pComponent = host.m_pWorld->FindShown(*host.m_pSnapshot, type.info().hash(), entity);
 	if (pComponent == nullptr)
@@ -2234,16 +2698,13 @@ std::uint32_t ScriptHost::Impl::Read(
 	HostScript &script = *CallingScript(environment);
 	wasm_module_inst_t instance = wasm_runtime_get_module_inst(environment);
 	const TypeLayout &layout = bindings.Layout(type);
-	const std::uint32_t size = bindings.SizeOf(layout, pComponent);
-	void *pNative = nullptr;
-	const std::uint64_t offset = wasm_runtime_module_malloc(instance, size, &pNative);
+	const std::uint32_t offset = Place(bindings, instance, layout, pComponent);
 	if (offset == 0)
-		throw BindingError{
-		    std::format("Script: no room in its heap for a '{}' of {} bytes", type.name(), size)};
+		throw BindingError{std::format(
+		    "Script: no room in its heap for a '{}' of {} bytes", type.name(),
+		    bindings.SizeOf(layout, pComponent))};
 	script.reads.push_back(offset);
-	const std::span<std::byte> bytes = MemoryOf(wasm_runtime_get_default_memory(instance));
-	bindings.Write(layout, pComponent, bytes, static_cast<std::uint32_t>(offset));
-	return static_cast<std::uint32_t>(offset);
+	return offset;
 }
 
 
@@ -2259,8 +2720,7 @@ std::uint32_t ScriptHost::Impl::Find(
 		throw BindingError{std::format(
 		    "{}: an array of {} entities at {} is not within its memory", FindImport(type), capacity,
 		    offset)};
-	if (host.m_pSnapshot == nullptr || host.m_pWorld == nullptr ||
-	    Withholds(*CallingScript(environment), type, &Withheld::seen))
+	if (host.m_pSnapshot == nullptr || host.m_pWorld == nullptr || WithholdsNow(type, &Withheld::seen))
 		return 0;
 	std::vector<entt::entity> found(std::min(capacity, Limits().found));
 	const std::size_t count =
@@ -2416,6 +2876,33 @@ std::vector<ScriptAction> ScriptHost::Actions() const
 		for (const std::string &action : pScript->definition.actions)
 			actions.push_back({std::string{MountOf(pScript->moduleInfo->mount)}, name, action});
 	return actions;
+}
+
+
+std::vector<ScriptOffer> ScriptHost::Offers() const
+{
+	const auto named = [](const TypeLayout *pLayout)
+	{ return pLayout != nullptr ? pLayout->name : std::string{}; };
+	std::vector<ScriptOffer> offers;
+	for (const auto &[name, pScript] : m_pImpl->scripts)
+		for (const Offered &offer : pScript->offers)
+			offers.push_back(
+			    {std::string{ModName(pScript->status.mod)}, name, offer.layout.name,
+			     named(offer.layout.pTakes), named(offer.layout.pAnswers)});
+	return offers;
+}
+
+
+std::vector<LibraryBindings> ScriptHost::WriteLibraries() const
+{
+	std::map<std::string, std::vector<OfferLayout>> mods;
+	for (const auto &[name, pScript] : m_pImpl->scripts)
+		for (const Offered &offer : pScript->offers)
+			mods[std::string{ModName(pScript->status.mod)}].push_back(offer.layout);
+	std::vector<LibraryBindings> libraries;
+	for (const auto &[mod, offers] : mods)
+		libraries.push_back({mod, LibraryHeader(mod, offers), LibraryRustModule(mod, offers)});
+	return libraries;
 }
 
 

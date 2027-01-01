@@ -38,10 +38,26 @@ index 81efb8f..5dfa1e6 100644
   * Dump runtime memory consumption, including:
   *     Exec env memory consumption
 diff --git a/core/iwasm/interpreter/wasm_interp_fast.c b/core/iwasm/interpreter/wasm_interp_fast.c
-index 1c744f9..771ca71 100644
+index 1c744f9..f703361 100644
 --- a/core/iwasm/interpreter/wasm_interp_fast.c
 +++ b/core/iwasm/interpreter/wasm_interp_fast.c
-@@ -7787,9 +7787,15 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+@@ -7673,6 +7673,15 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+             else
+ #endif
+             {
++#if WASM_ENABLE_INSTRUCTION_METERING != 0
++                /* Jettison: the fuel left, which the native may take from. */
++                if (exec_env)
++                    exec_env->instructions_to_execute = instructions_left;
++#endif
+                 wasm_interp_call_func_native(module, exec_env, cur_func,
+                                              prev_frame);
++#if WASM_ENABLE_INSTRUCTION_METERING != 0
++                if (exec_env)
++                    instructions_left = exec_env->instructions_to_execute;
++#endif
+             }
+@@ -7787,9 +7796,15 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
          FREE_FRAME(exec_env, frame);
          wasm_exec_env_set_cur_frame(exec_env, (WASMRuntimeFrame *)prev_frame);
  
@@ -58,7 +74,7 @@ index 1c744f9..771ca71 100644
  
          RECOVER_CONTEXT(prev_frame);
  #if WASM_ENABLE_GC != 0
-@@ -7815,6 +7821,11 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
+@@ -7815,6 +7830,11 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
  
      got_exception:
          SYNC_ALL_TO_FRAME();

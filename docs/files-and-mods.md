@@ -207,7 +207,7 @@ The list is not reordered to satisfy `requires`; the reason says which mod is mi
 
 Why a mod is not loaded is one answer, whoever asks (`App::Mods::Judge`): a kind (`App::ModWhy`), the names it is about and a line for the log. Its words are in the string tables, `mods.why`, in every language the
 engine has. What a mod requires and lacks is told by name: another that is not here, is off, comes after it or is itself not loaded, or two that require each other. A mod may also be loaded but for a part: a script that
-needs a command, a component or an event the game does not give (`ScriptHost::Refused`), one that was stopped, a panel refused.
+needs a command, a component or an event the game does not give, or a function that [another mod](scripts.md#mods-that-serve-other-mods) does not (`ScriptHost::Refused`), one that was stopped, a panel refused.
 
 What a mod is, is found from its files, never declared. It is *live*, and may come and go as the game runs, if it holds only `ui/` and `strings/`, and no picture of its is at the path of another's, since a picture is read once.
 What it asks for is its scripts' capabilities, events and inputs, its panels, whether it changes the game's own screens, and whether it holds content (`FoundMod::asks`).

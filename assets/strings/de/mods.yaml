@@ -21,6 +21,7 @@ mods:
     needs_command: 'Ihr Skript {0} fehlt: Es braucht den Befehl {1}, den dieses Spiel nicht hat.'
     needs_component: 'Ihr Skript {0} fehlt: Es muss {1} sehen, was dieses Spiel nicht zeigt.'
     needs_event: 'Ihr Skript {0} fehlt: Es muss von {1} hören, was dieses Spiel nicht meldet.'
+    needs_function: 'Ihr Skript {0} fehlt: Es braucht {1}, was jene Mod nicht anbietet.'
     script_refused: 'Ihr Skript {0} fehlt: {1}'
     script_stopped: 'Ihr Skript {0} wurde angehalten: {1}'
     panel_refused: 'Ihre Anzeige {0} fehlt: {1}'
@@ -36,6 +37,7 @@ mods:
     read: 'liest {0}'
     find: 'findet alles, was {0} hat'
     hear: 'hört von {0}'
+    call: 'nutzt von anderen Mods {0}'
     answer: 'rechnet {0} für die Entscheidungen des Spiels aus'
   # The screen itself (ui/mods.rml).
   screen:

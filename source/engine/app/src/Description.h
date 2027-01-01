@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/script/ScriptHost.h>
+
 namespace Jettison::Sim
 {
 class DefinitionRegistry;
@@ -41,6 +43,9 @@ struct DescribedRun
 	// What the game publishes for mods to show.
 	const Ui::Published &published;
 
+	// What the mods' scripts offer each other.
+	std::vector<Script::ScriptOffer> offers;
+
 	// The console's commands, each with its help.
 	std::vector<std::string> commands;
 };
@@ -52,6 +57,9 @@ std::string DescribeRun(const DescribedRun &run);
 
 // The values, each by its name, its type and what it is, and a class's fields under it.
 std::string DescribePublished(const Ui::Published &published);
+
+// The capability that asks for it, and its shapes' names: "call:tally/add, which takes Script.Values".
+std::string DescribeOffer(const Script::ScriptOffer &offer);
 
 // Tells everything wrong with the files of those kinds: each scene, with the groups it places and the
 // files it names, and the text of each other. A scene's file on disk, where one is given, is in place

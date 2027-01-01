@@ -1,8 +1,10 @@
+#include "Description.h"
 #include "HudPanels.h"
 #include "ModActions.h"
 #include "ModScreens.h"
 #include "Mods.h"
 #include "Settings.h"
+#include "TestTypes.h"
 
 #include <doctest/doctest.h>
 
@@ -21,7 +23,11 @@
 #include <jettison/core/File.h>
 #include <jettison/host/Session.h>
 #include <jettison/input/ShellActions.h>
+#include <jettison/script/ScriptDefinition.h>
 #include <jettison/script/ScriptHost.h>
+#include <jettison/sim/DefinitionRegistry.h>
+#include <jettison/sim/SimWorld.h>
+#include <jettison/sim/Snapshot.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/ui/StringTable.h>
@@ -291,6 +297,67 @@ TEST_CASE("Mods: one is loaded, but for a script that needs what the game has no
 	CHECK(line.lacks[1].names == Names{"reads", "Trade.Purse"});
 	CHECK(line.lacks[2].why == ModWhy::NeedsCommand);
 	CHECK(line.lacks[2].names == Names{"sends", "Trade.Bid"});
+}
+
+
+TEST_CASE("Mods: a script that calls for what another mod does not offer is left out, by its name")
+{
+	ScriptTest::RegisterTypes();
+	const Player player;
+	const auto module = [&](const char *mod, const char *from)
+	{
+		std::filesystem::copy_file(
+		    std::filesystem::path{JETTISON_SCRIPT_TEST_MODULES} / std::format("{}.wasm", from),
+		    player.scratch.Path(std::format("user/mods/{0}/ui/scripts/{0}.wasm", mod)));
+	};
+	const std::string offers =
+	    "capabilities: [\"send:Test.Pong\", \"read:Test.Hold\", \"call:user/back\"]\n"
+	    "offers:\n"
+	    "  - {name: add, function: add, takes: Script.Values}\n"
+	    "  - {name: bid, function: bid, takes: Test.Ping}\n"
+	    "  - {name: hold, function: hold, takes: Test.Ping, answers: Test.Hold}\n"
+	    "  - {name: round, function: come_round, answers: Script.Values}\n";
+	player.Put("tally", "side: client\n");
+	player.PutScript("tally", "tally", offers);
+	module("tally", "library");
+	player.Put("shopper", "side: client\n");
+	player.PutScript("shopper", "shopper", "capabilities: [\"call:tally/add\", \"call:tally/all\"]\n");
+	module("shopper", "caller");
+	const Start start{player};
+	CHECK(start.mods.Find("shopper")->asks == Names{"call:tally/add", "call:tally/all"});
+	Sim::SimWorld world{1.0, 1};
+	world.ShowInSnapshots<ScriptTest::Hold>();
+	world.RegisterCommand<ScriptTest::Pong>([](Sim::SimWorld &, const ScriptTest::Pong &) {});
+	Script::ScriptHost scripts{start.files};
+	scripts.SendCommandsTo(world, Sim::Controller{});
+	scripts.ReadFrom(Sim::Capture(world));
+	Sim::DefinitionRegistry definitions{start.files};
+	Script::LoadDefinitions(definitions, Script::kScreenScriptDirectory);
+	CHECK(scripts.LoadAll(definitions, {}, Script::Reach::Screen) == 1);
+	const std::vector<Script::ScriptOffer> offered = scripts.Offers();
+	REQUIRE(offered.size() == 4);
+	CHECK(App::DescribeOffer(offered[0]) == "call:tally/add, which takes Script.Values");
+	CHECK(
+	    App::DescribeOffer(offered[2]) ==
+	    "call:tally/hold, which takes Test.Ping and answers Test.Hold");
+	CHECK(App::DescribeOffer(offered[3]) == "call:tally/round, which answers Script.Values");
+
+	// The caller's module imports more than its definition asks for, which is another reason.
+	REQUIRE(start.Line("shopper", &scripts).lacks.size() == 1);
+	CHECK(start.Line("shopper", &scripts).lacks[0].why == ModWhy::ScriptRefused);
+	player.PutScript(
+	    "shopper", "shopper",
+	    "capabilities: [\"call:tally/add\", \"call:tally/all\", \"call:tally/bid\", "
+	    "\"call:tally/hold\", "
+	    "\"call:tally/odd\", \"call:tally/round\"]\n");
+	Sim::DefinitionRegistry later{start.files};
+	Script::LoadDefinitions(later, Script::kScreenScriptDirectory);
+	CHECK(scripts.LoadAll(later, {}, Script::Reach::Screen) == 1);
+	const App::ModStatus line = start.Line("shopper", &scripts);
+	CHECK(line.loaded);
+	REQUIRE(line.lacks.size() == 1);
+	CHECK(line.lacks[0].why == ModWhy::NeedsFunction);
+	CHECK(line.lacks[0].names == Names{"shopper", "tally/all"});
 }
 
 

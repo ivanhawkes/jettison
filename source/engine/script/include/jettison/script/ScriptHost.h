@@ -87,6 +87,14 @@ struct HostLimits
 	// Actions a script may declare: as many as a player would find keys for.
 	std::uint32_t actions{16};
 
+	// What one mod's script hands another's, a value with its text and its lists: half of the heap the
+	// host copies it into, so that one always fits beside the caller's name.
+	std::uint32_t handedBytes{32 * 1024};
+
+	// How deep the calls of one mod to another go within one handler: a few services over one another,
+	// and no more of the program's own stack than that.
+	std::uint32_t calls{8};
+
 	// A call's wall time. Fuel bounds what a script does; this bounds what fuel cannot see (a
 	// machine stalled, a definition with fuel enough for seconds), well past what the most fuel
 	// takes in a sanitised Debug build.
@@ -133,11 +141,14 @@ enum class Lack : std::uint8_t
 	Command,
 	Component,
 	Event,
+
+	// Another mod's, which has others and not that one.
+	Function,
 };
 
 // A script that does not load: a module that does not parse, an import not granted, an export
 // missing or of the wrong signature, a command, a component or an event it needs that the game does not
-// have. Names the script.
+// have, or a function that the other mod has not. Names the script.
 class ScriptError : public std::runtime_error
 {
   public:
@@ -151,7 +162,7 @@ class ScriptError : public std::runtime_error
 		return m_lack;
 	}
 
-	// The registered name of the type it needs.
+	// The registered name of the type it needs, or the function, "tally/add".
 	const std::string &Lacking() const
 	{
 		return m_lacking;
@@ -206,6 +217,26 @@ struct ScriptAction
 	std::string mod;
 	std::string script;
 	std::string name;
+};
+
+// A function a loaded script offers, and the name others know its mod by. The shapes are registered
+// names, empty for nothing.
+struct ScriptOffer
+{
+	std::string mod;
+	std::string script;
+	std::string name;
+	std::string takes;
+	std::string answers;
+};
+
+// What a mod's loaded scripts offer, for what calls on it to be built against: "tally.h" and
+// "tally.rs", beside WriteHeader's and WriteRustModule's.
+struct LibraryBindings
+{
+	std::string mod;
+	std::string header;
+	std::string rust;
 };
 
 class ScriptHost
@@ -293,7 +324,9 @@ class ScriptHost
 	// read and parsed, every import checked against what it is granted, every handler's and input's
 	// export against its signature, and an instance made. Throws ScriptError naming the script and
 	// what does not fit, and then nothing of it is kept. A name already loaded is replaced,
-	// but for one of the other reach, which is refused.
+	// but for one of the other reach, which is refused. So is one that calls on a function of a mod
+	// that is loaded and has not got it, or has it in other shapes than the module was built against;
+	// one whose mod is not loaded is called on in vain until it is.
 	void Load(std::string_view name, const ScriptDefinition &definition, Reach reach = Reach::World);
 
 	// Every script the registry defines, in name order. One that does not load is logged and left
@@ -373,6 +406,9 @@ class ScriptHost
 	// The actions the loaded scripts declare, in the scripts' name order.
 	std::vector<ScriptAction> Actions() const;
 
+	// What they offer other mods, likewise.
+	std::vector<ScriptOffer> Offers() const;
+
 	std::size_t LoadedModules() const;
 
 	// The bindings for script authors over every class Reflect marks Script, with a send import for
@@ -381,6 +417,9 @@ class ScriptHost
 	std::string WriteHeader();
 
 	std::string WriteRustModule();
+
+	// In the mods' name order.
+	std::vector<LibraryBindings> WriteLibraries() const;
 
 	struct Script;
 

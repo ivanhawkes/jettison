@@ -925,6 +925,7 @@ std::vector<ModReason> ScriptLacks(const Script::ScriptHost &scripts, std::strin
 			case Script::Lack::Command: needs(ModWhy::NeedsCommand); break;
 			case Script::Lack::Component: needs(ModWhy::NeedsComponent); break;
 			case Script::Lack::Event: needs(ModWhy::NeedsEvent); break;
+			case Script::Lack::Function: needs(ModWhy::NeedsFunction); break;
 			case Script::Lack::None:
 				lacks.push_back(
 				    Reason(ModWhy::ScriptRefused, {refused.script, refused.message}, refused.message));

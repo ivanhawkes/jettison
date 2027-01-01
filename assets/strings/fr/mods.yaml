@@ -21,6 +21,7 @@ mods:
     needs_command: 'Son script {0} est laissé de côté : il lui faut la commande {1}, que ce jeu n’a pas.'
     needs_component: 'Son script {0} est laissé de côté : il doit voir {1}, que ce jeu ne montre pas.'
     needs_event: 'Son script {0} est laissé de côté : il doit entendre {1}, que ce jeu ne signale pas.'
+    needs_function: 'Son script {0} est laissé de côté : il lui faut {1}, que ce mod n’offre pas.'
     script_refused: 'Son script {0} est laissé de côté : {1}'
     script_stopped: 'Son script {0} a été arrêté : {1}'
     panel_refused: 'Son panneau {0} est laissé de côté : {1}'
@@ -36,6 +37,7 @@ mods:
     read: 'lit {0}'
     find: 'trouve tout ce qui a {0}'
     hear: 'entend {0}'
+    call: 'fait appel à d’autres mods pour {0}'
     answer: 'calcule {0} pour les décisions du jeu'
   # The screen itself (ui/mods.rml).
   screen:

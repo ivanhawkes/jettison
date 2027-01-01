@@ -22,6 +22,7 @@ mods:
     needs_command: 'Its script {0} is left out: it needs the command {1}, which is not in this game.'
     needs_component: 'Its script {0} is left out: it needs to see {1}, which this game does not show.'
     needs_event: 'Its script {0} is left out: it needs to hear of {1}, which this game does not tell.'
+    needs_function: 'Its script {0} is left out: it needs {1}, which that mod does not offer.'
     script_refused: 'Its script {0} is left out: {1}'
     script_stopped: 'Its script {0} was stopped: {1}'
     panel_refused: 'Its panel {0} is left out: {1}'
@@ -38,6 +39,7 @@ mods:
     read: 'reads {0}'
     find: 'finds all that have {0}'
     hear: 'hears of {0}'
+    call: 'calls on other mods for {0}'
     answer: 'works out {0} for the game’s decisions'
   # The screen itself (ui/mods.rml).
   screen:

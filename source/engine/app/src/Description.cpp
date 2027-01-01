@@ -8,6 +8,7 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -204,6 +205,41 @@ std::string DescribePublished(const Ui::Published &published)
 }
 
 
+std::string DescribeOffer(const Script::ScriptOffer &offer)
+{
+	std::string text = std::format("{}{}/{}", Script::kCallPrefix, offer.mod, offer.name);
+	if (!offer.takes.empty())
+		text += ", which takes " + offer.takes;
+	if (!offer.answers.empty())
+		text += std::format(
+		    "{} {}", offer.takes.empty() ? ", which answers" : " and answers", offer.answers);
+	return text;
+}
+
+
+namespace
+{
+// Each mod's, and under them the shapes they are of.
+std::string DescribeOffers(std::span<const Script::ScriptOffer> offers)
+{
+	std::string text;
+	std::set<std::string> shapes;
+	for (const Script::ScriptOffer &offer : offers)
+	{
+		text += std::format("  {}\n", DescribeOffer(offer));
+		shapes.insert({offer.takes, offer.answers});
+	}
+	shapes.erase(std::string{});
+	for (const std::string &shape : shapes)
+	{
+		std::vector<entt::meta_type> within;
+		text += std::format("  {}\n", PublishedText(Reflect::Resolve(shape), "    ", within));
+	}
+	return text;
+}
+} // namespace
+
+
 std::string DescribeRun(const DescribedRun &run)
 {
 	std::string text = std::format(
@@ -268,6 +304,10 @@ std::string DescribeRun(const DescribedRun &run)
 	    "none\n\n",
 	    Ui::kPublishedModel);
 	text += DescribePublished(run.published);
+
+	text += "\nWhat the mods loaded offer each other's scripts, each granted by the name before its "
+	        "shapes\n\n";
+	text += DescribeOffers(run.offers);
 
 	text += "\nThe console's lines\n\n";
 	for (const std::string &command : run.commands)

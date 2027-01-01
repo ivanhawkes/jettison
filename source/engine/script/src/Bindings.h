@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/script/ScriptDefinition.h>
+
 namespace Jettison::Script
 {
 // What a script sees of the game's types is generated from the reflection tables
@@ -173,6 +175,28 @@ std::string Header(
 std::string RustModule(
     Bindings &bindings, std::span<const entt::meta_type> types,
     std::span<const entt::meta_type> commands, std::span<const entt::meta_type> reads = {});
+
+// A function a mod offers others: its shapes, null for nothing.
+struct OfferLayout
+{
+	std::string name;
+	const TypeLayout *pTakes{nullptr};
+	const TypeLayout *pAnswers{nullptr};
+};
+
+// The import another mod's script calls it by, and the capability that grants it: "call:tally/add".
+std::string CallImport(std::string_view mod, std::string_view name);
+
+// The function's line in the layouts' section of what is built against its mod's bindings, before its
+// newline: its import, and an identifier that changes with either shape.
+std::string OfferLine(std::string_view import, const OfferLayout &offer);
+
+// What a script of another mod's is built against beside Header's or RustModule's text: an import for
+// each function the mod offers, a safe function over each in Rust, and their lines of the layouts'
+// section.
+std::string LibraryHeader(std::string_view mod, std::span<const OfferLayout> offers);
+
+std::string LibraryRustModule(std::string_view mod, std::span<const OfferLayout> offers);
 
 // The object a meta_any holds: what the layouts read and write through. The mutable one is for an
 // any that owns its object or refers to it mutably, as a value the host constructs does.

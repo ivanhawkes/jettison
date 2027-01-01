@@ -87,7 +87,7 @@ there too, for what only a screen needs.
 Such a script may have every capability, and may not answer an [input](#two-kinds-of-call-handlers-and-inputs), which is inside the step: the definition is refused, naming the script and the input. So is one that has the name of a script
 under `defs/scripts/`, which keeps it. A command it sends goes into the world its client runs, as one from a script of both sides does there, and a server hears only what the game sends it.
 
-What a definition needs and the game does not have, a command, a component or an event, leaves the script out as it loads with a reason that names it: `it needs the event 'Dock.Landed', which this game does not give scripts`.
+What a definition needs and is not there, a command, a component or an event of the game's or a function of another mod's, leaves the script out as it loads with a reason that names it: `it needs the event 'Dock.Landed', which this game does not give scripts`.
 
 ### Imports are capabilities
 
@@ -105,6 +105,7 @@ the definition:
 | `ui` | `ui_open`, `ui_close`, `ui_text`, `ui_number`, `ui_flag`, `ui_rows` | Open a document of the script's own mod, and set what it shows ([below](#a-screen-of-the-mods-own)) |
 | `read:<Component>` | `read:<Component>` | Read an entity's copy of a component from the newest snapshot (below) |
 | `find:<Component>` | `find:<Component>` | Which entities have a component in the newest snapshot (below) |
+| `call:<mod>/<function>` | `call:<mod>/<function>` | Call a function that another mod offers ([below](#mods-that-serve-other-mods)) |
 | (answering inputs) | `input` | Ask the game for one of the option's other inputs |
 
 The `input` import is allowed when the definition lists inputs. A module that imports anything
@@ -181,7 +182,7 @@ queued, recorded and replayed as the player's own are. So, by the kind of call:
 | --- | --- | --- |
 | The option's other inputs (`input`) | No: it traps | Yes |
 | `log` | Yes | Yes |
-| Commands, components read and found, `store` and `load`, screens | Yes, as granted | No: it traps |
+| Commands, components read and found, `store` and `load`, screens, other mods' functions | Yes, as granted | No: it traps |
 | The time and timers (`time`) | Yes, as granted | No: it traps |
 | What is kept for the player (`settings`) | Yes, as granted | No: it traps |
 
@@ -295,6 +296,44 @@ check asks that a press came first: **what a mod may do for the player is the ga
 components it marks for scripts, and a game that wants its players to play by scripts grants more. Settle it early,
 since players build on what they are given and a grant taken back takes their mods with it.
 
+### Mods that serve other mods
+
+A mod may be a library: what it does is done for other mods, as one that keeps a list they all show. It lists in its definition what it offers, each
+by a name, the export that does it, what that takes and what it answers, either of which may be left out:
+
+```yaml
+version: 1
+module: ui/scripts/tally.wasm
+offers:
+  - {name: add, function: on_add, takes: Script.Values}
+  - {name: all, function: on_all, answers: Script.Values}
+```
+
+Another mod's script asks for each by a grant, `capabilities: ["call:tally/add", "call:tally/all"]`, and calls it as it calls the host.
+`script_bindings` writes a header and a Rust module by the name of each mod loaded that offers something, `tally.h` and `tally.rs`:
+
+```c
+const Script_Values *all = jettison_call_tally_all(0);  /* null where there is none */
+```
+
+- **What is handed over is a registered type marked for [scripts](#what-a-script-sees-is-generated-from-reflection)**, the game's or the engine's, and never one of the
+  mod's own making. `Script.Values`, a list of texts with numbers, is there for what none fits. The bytes are copied from one script's
+  memory to the other's through the same checks as what a script gives the host, so neither sees the other's memory.
+- **The export** is `void on_add(const Script_Values *value, const jettison_string *caller)`, or returns a pointer to its answer. It is told which mod calls.
+  Its answer is read as it returns, and is the caller's until the caller's own handler returns.
+- **A library acts by its own grants.** Its caller needs none of them, and a command it sends is from the same [sender](#who-a-scripts-commands-are-from).
+  But what the player [holds a mod to](files-and-mods.md#how-far-a-mod-may-go) holds for what it has others do: a command of an area lowered for any script of the chain at
+  work is not sent, and what such a script may not see is not answered to it. Only the call itself is followed: what a library does later, at an event of its own, is its own doing.
+- **Calls may fail.** One gives null, or false, where the library is off or was stopped, traps, answers nothing, or is at work already: no call comes back into a script that has
+  not returned. Each reason is logged once. So a mod that can do without another goes on without it, and one that cannot says so in `requires`.
+- **A function that is not there** while the mod is, or that has other shapes than the caller's module was built against, leaves the caller out as it loads, by name.
+  The order that scripts load in does not count.
+- **The caller pays.** A library's call runs on the fuel of its own definition, so a caller with little left never has it trap midway and lose what it keeps for others, and what it used is taken from the caller's.
+  The time is the caller's too: a caller that runs past the limit with a library at work is the one stopped.
+- **The world's scripts may not call on a script [of the client's alone](#a-script-of-the-clients-alone)**, which a server does not have. The other way round is allowed.
+
+Two scripts of one mod may offer different functions, and not the same one. The console's `scripts` and a program's `--describe` list what is offered and its shapes.
+
 ### Limits: fuel, memory and time
 
 `Script::HostLimits` holds the host's ceilings, which no definition may exceed.
@@ -311,6 +350,8 @@ since players build on what they are given and a grant taken back takes their mo
 | `found` | 256 | Entities one find gives |
 | `textBytes` | 64 KiB | All the text a script's documents show together |
 | `timers` | 8 | Timers a script may have running at once |
+| `handedBytes` | 32 KiB | What one script may hand another in one call, either way |
+| `calls` | 8 | How deep calls from one script into another may go |
 | `time` | 250 ms | A call's wall time, the host's alone |
 
 Fuel is WAMR's instruction metering, counted the same on every run, so a call out of fuel traps at
@@ -322,7 +363,8 @@ The fuel each call used is counted: `ScriptStatus`'s `lastFuel`, and `mostFuel`,
 one call has used, which the console's `scripts` command prints beside the calls and traps, so a
 modder can set a definition's fuel from what its calls take. A call out of fuel used all of it.
 WAMR's interpreter keeps what is left to itself, so the engine's build patches it to hand the
-count back as a call ends (`source/external/wamr/fuel-left.patch`).
+count back as a call ends, and to take a smaller one while a script waits for an import, which is how a caller pays for
+[the library it calls](#mods-that-serve-other-mods) (`source/external/wamr/fuel-left.patch`).
 
 Memory bounds are checked in software. WAMR's hardware checks would reserve 8 GiB of address space
 an instance and install a SIGSEGV handler of their own, beneath the sanitisers and the engine's
@@ -715,12 +757,12 @@ The shell's console has two commands for script authors:
 
 | Command | What it does |
 | --- | --- |
-| `script_bindings <directory>` | Writes `jettison_script.h` and `jettison_script.rs` for this build's types |
+| `script_bindings <directory>` | Writes `jettison_script.h` and `jettison_script.rs` for this build's types, and `<mod>.h` and `<mod>.rs` for each mod loaded that [offers others something](#mods-that-serve-other-mods) |
 | `mod_screens [close \| take \| return \| press <script> <name> [value...]]` | Lists the documents the scripts have open; closes the front window, gives it the keyboard or gives that back; or presses something for a script to hear |
 | `<mod> [<action> [value...]]` | Lists the [keys of that mod's own](#keys-of-the-mods-own), or does what one does |
 | `mods [on <name> [needs] \| off <name> \| up <name> \| down <name> \| all off \| all back]` | Lists the player's mods, and turns them [on and off](files-and-mods.md#on-and-off) |
 | `panels [arrange \| done \| move <panel> <across> <down> \| size <panel> <width> <height> \| hide <panel> \| show <panel> \| reset <panel>]` | Lists the HUD's [panels](ui.md#panels-on-the-hud), or arranges them, across and down from 0 to 1; what changes is kept in the settings |
-| `scripts` | Lists each loaded script: its calls, its traps, the fuel its last call and its dearest used, whether it is stopped, and its last trap |
+| `scripts` | Lists each loaded script: its calls, its traps, the fuel its last call and its dearest used, whether it is stopped, and its last trap; and what each offers other mods |
 
 Write the bindings from the build a mod targets, and build the mod's scripts against them
 ([the guide](guide.md#build-the-script-if-there-is-one)).
@@ -744,10 +786,10 @@ The settled choices are in [decisions](decisions.md#scripts).
 | `source/engine/app/src/ModScreens.h` | The scripts' screens joined to the game UI |
 | `source/engine/app/src/ModActions.h` | The mods' keys and console commands |
 | `source/engine/app/src/ModSettings.h` | The file of what mods keep for the player |
-| `source/engine/script/include/jettison/script/ScriptEvents.h` | `Script.Ready`, `Time.Due`, `Action.Pressed` |
-| `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction` |
-| `source/external/wamr/fuel-left.patch` | The change to WAMR that hands back the fuel a call left |
-| `source/engine/script/src/Bindings.h` | The layouts, `Header` and `RustModule`, private to the module: the host's `WriteHeader` and `WriteRustModule` generate the bindings |
+| `source/engine/script/include/jettison/script/ScriptEvents.h` | `Script.Ready`, `Time.Due`, `Action.Pressed`, `Script.Values` |
+| `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction`, `FunctionOffer` |
+| `source/external/wamr/fuel-left.patch` | The change to WAMR that hands back the fuel a call left, and lets an import take some |
+| `source/engine/script/src/Bindings.h` | The layouts, `Header`, `RustModule`, `LibraryHeader` and `LibraryRustModule`, private to the module: the host's `WriteHeader`, `WriteRustModule` and `WriteLibraries` generate the bindings |
 | `source/engine/script/tests/` | The suite, its types (`TestTypes.h`) and its C and Rust modules (`scripts/`) |
 | `source/external/wamr/CMakeLists.txt` | WAMR's build options, and why each |
 | `source/CMakeLists.txt` | `jettison_add_script` |

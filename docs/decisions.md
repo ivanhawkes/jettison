@@ -681,6 +681,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A find answers by pages, from an entity on** (2027-01-01, J225). The answer is in the script's own array and never longer than it, so the
   host makes no room in the script's memory for a world of any size; the order is the identifiers', which the snapshot has already. Turned down: an
   event for each thing with the component as it comes and goes, which a script that wants it once pays for all the time. [Scripts](scripts.md#reading-the-world)
+- **A mod that serves others is called by the host, in the game's own shapes** (2027-01-01, J233). A call is a grant by the name of the mod and the function, and
+  what it hands over is a type reflection knows, so the bindings, the console and `--describe` list it and one that does not fit is found as it loads. Turned down: plain
+  bytes with a number, as in World of Warcraft's shared tables and libraries, where a mismatch is found by a player; shapes that a mod declares for itself, which would want a second
+  reflection whose layouts no build checks, where `Script.Values` will do for what no type fits; and sharing memory, which would end what keeps one mod from another.
+  [Scripts](scripts.md#mods-that-serve-other-mods)
+- **A library runs on its own fuel, and its caller pays** (2027-01-01, J233). On the caller's alone, one with little left would have the library trap midway and lose what it keeps for every other
+  mod; on its own alone, a mod would get more fuel by calling. So a caller may overdraw by one call at the most. The time limit is the caller's, as it is the caller that the host called.
+  [Scripts](scripts.md#mods-that-serve-other-mods)
+- **What a mod is held to holds for what it has others do** (2027-01-01, J233). The rule is that of the least allowed script of the chain at work, so a mod that may only look sends no command
+  through a library. It ends with the call: to follow a library's own later doings back to who asked would need each value it keeps to carry its askers. [Scripts](scripts.md#mods-that-serve-other-mods)
 - **A mod's console command has the mod's own name** (2027-01-01, J225), as it is what the player knows the mod by. One the program has already is never taken.
   [Scripts](scripts.md#keys-of-the-mods-own)
 

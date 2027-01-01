@@ -12,6 +12,7 @@
 
 #include <jettison/app/PanelDefinition.h>
 #include <jettison/script/Screens.h>
+#include <jettison/script/ScriptDefinition.h>
 #include <jettison/script/ScriptEvents.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/ui/ValueModel.h>
@@ -32,8 +33,7 @@ namespace Jettison::App
 {
 class HudPanels;
 
-// A mod's name as the player knows it, from its mount's: "copper" for "mod:copper".
-std::string_view ModName(std::string_view mount);
+using Script::ModName;
 
 // The values after a press from the console, as a document's own. Throws std::invalid_argument for more
 // than a press has.

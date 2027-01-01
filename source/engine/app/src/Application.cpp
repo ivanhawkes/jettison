@@ -509,8 +509,8 @@ Application::Application(
 	    [](Console::Console &, std::span<const std::string> arguments) { Crash(arguments); });
 	m_console.RegisterCommand(
 	    "scripts",
-	    "Says which mods' scripts are loaded, how often each was called, the fuel its calls used, and "
-	    "how it trapped",
+	    "Says which mods' scripts are loaded, how often each was called, the fuel its calls used, "
+	    "how it trapped, and what they offer other mods' scripts",
 	    [this](Console::Console &console, std::span<const std::string>)
 	    {
 		    const std::vector<Script::ScriptStatus> scripts = Scripts().Scripts();
@@ -523,6 +523,9 @@ Application::Application(
 			            script.name, script.calls, script.traps, script.lastFuel, script.mostFuel,
 			            script.stopped ? ", stopped" : "",
 			            script.lastTrap.empty() ? "" : std::format(" (last: {})", script.lastTrap)));
+		    for (const Script::ScriptOffer &offer : Scripts().Offers())
+			    console.Print(
+			        std::format("{} offers other mods {}", offer.script, DescribeOffer(offer)));
 	    });
 	m_console.RegisterCommand(
 	    "mod_screens",
@@ -576,17 +579,23 @@ Application::Application(
 	m_console.RegisterCommand(
 	    "script_bindings",
 	    "Writes the bindings a mod's scripts are built against, from this build's types, into a "
-	    "directory: jettison_script.h for C and jettison_script.rs for Rust: script_bindings "
-	    "<directory>",
+	    "directory: jettison_script.h for C and jettison_script.rs for Rust, and the same by the name "
+	    "of each mod loaded that offers others something: script_bindings <directory>",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    if (arguments.size() != 1)
 			    throw std::invalid_argument{"takes the directory to write into"};
 		    const std::filesystem::path directory{arguments[0]};
 		    std::filesystem::create_directories(directory);
-		    for (const auto &[name, text] :
-		         {std::pair{"jettison_script.h", Scripts().WriteHeader()},
-		          std::pair{"jettison_script.rs", Scripts().WriteRustModule()}})
+		    std::vector<std::pair<std::string, std::string>> files{
+		        {"jettison_script.h", Scripts().WriteHeader()},
+		        {"jettison_script.rs", Scripts().WriteRustModule()}};
+		    for (Script::LibraryBindings &library : Scripts().WriteLibraries())
+		    {
+			    files.emplace_back(library.mod + ".h", std::move(library.header));
+			    files.emplace_back(library.mod + ".rs", std::move(library.rust));
+		    }
+		    for (const auto &[name, text] : files)
 		    {
 			    std::ofstream file{directory / name, std::ios::binary};
 			    file << text;
@@ -596,7 +605,10 @@ Application::Application(
 		    }
 		    console.Print(
 		        std::format(
-		            "Wrote jettison_script.h and jettison_script.rs into {}", directory.string()));
+		            "Wrote {} into {}",
+		            Core::Join(
+		                files, ", ", [](const auto &file) { return std::string_view{file.first}; }),
+		            directory.string()));
 	    });
 
 	m_console.RegisterCommand(
@@ -1831,7 +1843,7 @@ void Application::DescribeContent()
 	// The run's output, which the log on stderr is kept out of.
 	std::cout << DescribeRun(
 	    {m_windowTitle, m_pGame->DefaultScene(), m_pSession->Definitions(), presentation,
-	     m_pSession->World(), m_published, std::move(commands)});
+	     m_pSession->World(), m_published, Scripts().Offers(), std::move(commands)});
 }
 
 

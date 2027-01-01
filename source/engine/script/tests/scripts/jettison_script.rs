@@ -162,6 +162,15 @@ pub struct Script_Ready {
 }
 const _: () = assert!(size_of::<Script_Ready>() == 1);
 
+/// Script.Values
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Script_Values<'a> {
+    pub values: jettison_array_Screen_Argument<'a>,
+}
+const _: () = assert!(size_of::<Script_Values>() == 8);
+const _: () = assert!(offset_of!(Script_Values, values) == 0);
+
 /// Test.Hold
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -544,13 +553,14 @@ pub fn find_Test_Hold(after: jettison_entity, buffer: &mut [jettison_entity]) ->
 /// built against other bindings is refused for a type it uses whose layout has changed.
 #[used]
 #[unsafe(link_section = "jettison_layouts")]
-static JETTISON_LAYOUTS: [u8; 292] = *b"\
+static JETTISON_LAYOUTS: [u8; 323] = *b"\
     Action.Pressed 963ee347b93cd994\n\
     Screen.Closed 99471096f38206fd\n\
     Screen.Pressed 45177724424aaee9\n\
     Screen.Ready a071eec22e8bf34f\n\
     Screen.Typed 73356e698c10f7f3\n\
     Script.Ready 124959d335a33e84\n\
+    Script.Values 821f5a15ddcb8e95\n\
     Test.Hold f76533c0b959c634\n\
     Test.Ping d872d931b586c16b\n\
     Test.Pong 8cbf7cf4ae90bf3b\n\

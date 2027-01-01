@@ -30,7 +30,7 @@ Two patches mend no fault, and go when upstream has the like:
 
 | Library and patch | What it adds | What fails without it |
 | --- | --- | --- |
-| WAMR 2.4.5, `fuel-left` | The fuel a call left can be read | `script` does not build |
+| WAMR 2.4.5, `fuel-left` | The fuel a call left can be read, and an import can take some | `script` does not build |
 | miniaudio 0.11.26, `miniaudio-gains` | A gain for each of two channels as fast as one for both: 0.14 µs for 10 ms, not 0.54 | `audio` in Release: "Gains benchmark", skipped unless asked for |
 
 ### When a pin moves

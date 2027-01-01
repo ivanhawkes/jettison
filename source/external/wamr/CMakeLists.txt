@@ -30,7 +30,8 @@
 #  - One change to WAMR's source, fuel-left.patch, applied by its fetch (../CMakeLists.txt): the fast
 #    interpreter keeps the fuel left in a local and never reports it, so the patch writes it back to
 #    the call's environment as the call ends, and wasm_runtime_get_instruction_count_left reads it,
-#    for the fuel a call used (the console's scripts command).
+#    for the fuel a call used (the console's scripts command). It does the same around each import, so
+#    that one which calls another script takes that call's fuel from its caller's.
 
 set(WAMR_ROOT_DIR "${wamr_SOURCE_DIR}")
 set(WAMR_BUILD_PLATFORM linux)

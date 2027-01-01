@@ -302,7 +302,7 @@ frame are all written of it. Lines due on one frame run in the order given.
 
 `ground --describe` prints, for an agent or an editor that writes a game's files, all that they need to know: how a file is
 written, how to try one, the mounts, each kind of file and definition with where it is found and the names there are,
-the models, the simulation's components, what the game publishes for mods' documents, the console's lines, and every type with its fields, their types, [limits](persistence.md#reflection)
+the models, the simulation's components, what the game publishes for mods' documents, what the mods loaded offer each other, the console's lines, and every type with its fields, their types, [limits](persistence.md#reflection)
 and defaults. The game's own are among the engine's. It is made from the registrations as it is asked for
 (`app/src/Description.cpp`), so it is never out of date and there is no document of it.
 
@@ -499,7 +499,7 @@ dot, as `ui.press` has. The shell's own:
 | `bodies [on or off]` | Draws the physics bodies as Jolt has their shapes, as the Scene panel's Physics bodies does ([physics](physics.md#seeing-the-bodies)) |
 | `navigation [on or off]` | Draws where walkers may go, light where their ground ends and dark between its polygons, with links in yellow and the walkers' ways in white ([AI](ai.md#navigation-meshes)) |
 | `scripts` | Lists the loaded scripts, their calls, traps and fuel ([scripts](scripts.md)) |
-| `script_bindings <directory>` | Writes the C and Rust bindings for this build's types |
+| `script_bindings <directory>` | Writes the C and Rust bindings for this build's types, and for what the mods loaded offer each other |
 | `log [severity]`, `log <category> <severity or off>` | Says the log levels, or sets the general one or a category's, `off` giving it back to the general one; for the run, not kept ([logging](runtime.md#logging)) |
 | `slow_frame [milliseconds]` | Sets how long a frame takes before it says in the log what took it, or says it; for the run, 50 by default. The lines are at debug in `frames` ([slow frames](runtime.md#slow-frames)) |
 | `crash fault, assert or exception` | Ends the run as a defect would, to see the crash report |

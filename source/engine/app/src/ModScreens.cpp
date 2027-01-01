@@ -32,14 +32,6 @@ Script::ScreenArgument ToArgument(const Ui::PressedValue &value)
 } // namespace
 
 
-std::string_view ModName(std::string_view mount)
-{
-	if (mount.starts_with(Host::kModMountPrefix))
-		mount.remove_prefix(Host::kModMountPrefix.size());
-	return mount;
-}
-
-
 std::vector<Script::ScreenArgument> PressedValues(std::span<const std::string> values)
 {
 	if (values.size() > Ui::kMaxPressedValues)

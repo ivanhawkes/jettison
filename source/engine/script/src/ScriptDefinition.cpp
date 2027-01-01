@@ -27,6 +27,11 @@ void RegisterTypes()
 		RegisterType<InputFunction>("Script.InputFunction")
 		    .Field<&InputFunction::input>("input", kDefined)
 		    .Field<&InputFunction::function>("function", kDefined);
+		RegisterType<FunctionOffer>("Script.FunctionOffer")
+		    .Field<&FunctionOffer::name>("name", kDefined)
+		    .Field<&FunctionOffer::function>("function", kDefined)
+		    .Field<&FunctionOffer::takes>("takes", kDefined)
+		    .Field<&FunctionOffer::answers>("answers", kDefined);
 		RegisterType<ScriptDefinition>("Script.ScriptDefinition")
 		    .Field<&ScriptDefinition::module>("module", kDefined)
 		    .Field<&ScriptDefinition::fuel>("fuel", kDefined)
@@ -34,13 +39,16 @@ void RegisterTypes()
 		    .Field<&ScriptDefinition::capabilities>("capabilities", kDefined)
 		    .Field<&ScriptDefinition::events>("events", kDefined)
 		    .Field<&ScriptDefinition::inputs>("inputs", kDefined)
-		    .Field<&ScriptDefinition::actions>("actions", kDefined);
+		    .Field<&ScriptDefinition::actions>("actions", kDefined)
+		    .Field<&ScriptDefinition::offers>("offers", kDefined);
 		RegisterType<ScriptReady>("Script.Ready", Attribute::Script);
 		RegisterType<TimerDue>("Time.Due", Attribute::Script).Field<&TimerDue::name>("name");
 		RegisterType<ScreenReady>("Screen.Ready", Attribute::Script);
 		RegisterType<ScreenArgument>("Screen.Argument")
 		    .Field<&ScreenArgument::text>("text")
 		    .Field<&ScreenArgument::number>("number");
+		RegisterType<ScriptValues>("Script.Values", Attribute::Script)
+		    .Field<&ScriptValues::values>("values");
 		RegisterType<ActionPressed>("Action.Pressed", Attribute::Script)
 		    .Field<&ActionPressed::name>("name")
 		    .Field<&ActionPressed::arguments>("arguments");
@@ -60,6 +68,12 @@ void RegisterTypes()
 		return true;
 	}();
 	(void)registered;
+}
+
+
+std::string_view ModName(std::string_view mount)
+{
+	return mount.substr(mount.find(':') + 1);
 }
 
 

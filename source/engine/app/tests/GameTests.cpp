@@ -1568,7 +1568,7 @@ TEST_CASE(
 	      "\nGeometry.MaterialDefinition\n", "\n  screenshot: ", "\nPhysics.Body\n",
 	      "\n  defs/crates/<name>.yaml, of type Seam.Crate, version 1: tin\n",
 	      "\nSeam.Crate\n  label: string\n  mass: float, above 0 = 20\n", "\n  Seam.Stowed\n",
-	      "\nSeam.Stowed\n  slot: int32_t = 0\n"})
+	      "\nSeam.Stowed\n  slot: int32_t = 0\n", "\nWhat the mods loaded offer each other's scripts"})
 	{
 		CAPTURE(told);
 		CHECK(Test::Contains(text, told));

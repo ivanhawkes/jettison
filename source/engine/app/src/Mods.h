@@ -78,19 +78,35 @@ enum class ModWhy : std::uint8_t
 	NeedsCommand,
 	NeedsComponent,
 	NeedsEvent,
+	NeedsFunction,
 	ScriptRefused,
 	ScriptStopped,
 	PanelRefused,
 };
 
-inline constexpr std::array<std::string_view, 22> kModWhyKeys{
-    "off",          "missing",        "unreadable",
-    "newer_engine", "client_world",   "reserved_name",
-    "bad_key",      "other_key",      "broke_start",
-    "needs_absent", "needs_off",      "needs_after",
-    "needs_failed", "needs_each",     "loads_later",
-    "goes_later",   "needs_command",  "needs_component",
-    "needs_event",  "script_refused", "script_stopped",
+inline constexpr std::array<std::string_view, 23> kModWhyKeys{
+    "off",
+    "missing",
+    "unreadable",
+    "newer_engine",
+    "client_world",
+    "reserved_name",
+    "bad_key",
+    "other_key",
+    "broke_start",
+    "needs_absent",
+    "needs_off",
+    "needs_after",
+    "needs_failed",
+    "needs_each",
+    "loads_later",
+    "goes_later",
+    "needs_command",
+    "needs_component",
+    "needs_event",
+    "needs_function",
+    "script_refused",
+    "script_stopped",
     "panel_refused"};
 static_assert(static_cast<std::size_t>(ModWhy::PanelRefused) + 1 == kModWhyKeys.size());
 
