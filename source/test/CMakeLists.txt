@@ -86,6 +86,9 @@ if(JETTISON_BUILD_TESTS)
 	add_test(NAME test_content_pack COMMAND "${CMAKE_COMMAND}" -DPACKER=$<TARGET_FILE:jettison_pack>
 		-DSOURCE=${content_cooked} -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/content-check.pack
 		"-DDIRECTORIES=${content_packed}" -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckContentPack.cmake")
+	add_test(NAME test_content_cooked COMMAND "${CMAKE_COMMAND}" -DREADELF=${CMAKE_READELF}
+		-DCOOK=$<TARGET_FILE:jettison_cook> -DTEXTURE_CODE=$<TARGET_FILE:jettison_cook_texture_code>
+		-DRECORD=${content_cooked}/cook-record.yaml -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckContentCooked.cmake")
 endif()
 
 # The render smoke harness. It was "test" until CTest arrived: CMake reserves that target name once

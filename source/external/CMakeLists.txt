@@ -842,6 +842,13 @@ block()
 	FetchContent_MakeAvailable(sodium)
 endblock()
 
+# Optimised in a Debug tree too, as what the cook spends its time in: at -O0 Basis Universal's encoder alone made
+# the test content's textures a gate's longest work (docs/dense-geometry-and-ray-tracing.md, "The cook").
+# Each gives the same bytes as in Release, which the cook and the pinned state hashes hold them to.
+foreach(target IN ITEMS ktx_read ktx libzstd_static Jolt meshoptimizer recast)
+	target_compile_options(${target} PRIVATE $<$<CONFIG:Debug>:-O2>)
+endforeach()
+
 # The dependency probe (source/test/CMakeLists.txt; docs/build-and-gates.md, "The dependency probe")
 # links every library the engine has, so the whole set is proven to link together (and calls all but
 # two, which it names). It needs JETTISON_PRESENTATION, since it links Jettison::App.

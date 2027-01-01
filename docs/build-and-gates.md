@@ -514,6 +514,7 @@ cases of one name, and `render` those no part has. CTest also has:
 | `blender_ground` | The [ground add-on](terrain.md#ground-made-in-blender) in Blender with no window; it skips where there is no Blender |
 | `neutral_words`, `devtools_alone` | [Separation checks](#separation-checks) |
 | `dependency_probe` | [The probe](#the-dependency-probe) |
+| `test_content_cooked` | The tree's test content was written by the cook the tree has built ([the cook and its code](dense-geometry-and-ray-tracing.md#the-cook-and-its-code)) |
 
 The gate runs `ctest --test-dir build/<preset> --output-on-failure --no-tests=error -j <nproc>`, so
 a tree that registered nothing fails. Each suite writes only under a temporary directory named for

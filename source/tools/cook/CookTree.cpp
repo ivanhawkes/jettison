@@ -42,6 +42,7 @@
 #include "Texture.h"
 #include "ThreadBudget.h"
 #include <NavigationBake.h>
+#include <TextureCodeHash.h>
 #include <jettison/ai/Navigation.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/ControlRig.h>
@@ -256,8 +257,10 @@ struct RecordEntry
 
 struct Record
 {
-	// The build ID of the cook that wrote it (CookIdentity).
+	// The build ID of the cook that wrote it (CookIdentity), and the hash of its code that makes a
+	// picture's KTX 2 (kTextureCode), which alone its loose images hang on.
 	std::string cook;
+	std::string textureCode;
 	std::map<std::string, RecordEntry> sources;
 };
 
@@ -327,6 +330,7 @@ void RegisterTypes()
 		    .Field<&RecordEntry::cutOuts>("cutOuts", Attribute::Saved);
 		RegisterType<Record>("Cook.Record")
 		    .Field<&Record::cook>("cook", Attribute::Saved)
+		    .Field<&Record::textureCode>("textureCode", Attribute::Saved)
 		    .Field<&Record::sources>("sources", Attribute::Saved);
 		return true;
 	}();
@@ -796,6 +800,20 @@ ColourSpace LooseColourSpace(const std::string &path)
 }
 
 
+// A loose image's key, given CookKey's: with all that EncodeTexture is told and where its output goes,
+// as this cook has them, so that the image may be kept from a cook whose other code differs
+// (ReadRecord).
+std::string ImageKey(const std::string &key, const Source &source, const TextureSettings &settings)
+{
+	std::uint64_t hash = Core::Fnv1a64(key);
+	hash = Core::HashCombine(hash, Core::Fnv1a64(source.outputs.front()));
+	hash = Core::HashCombine(hash, static_cast<std::uint64_t>(LooseColourSpace(source.path)));
+	hash =
+	    Core::HashCombine(hash, Core::Fnv1a64(Serialise::YamlArchive::Write(settings, kRecordVersion)));
+	return std::format("{:016x}", hash);
+}
+
+
 // A material extension the library material takes (MaterialValues) is read; any other has
 // texture slots the cook knows no colour space for and the engine does not draw (the art standards'
 // materials), so a model that uses one is refused.
@@ -888,6 +906,7 @@ class TreeCook
 	    : m_source{std::move(source)}, m_output{std::move(output)}
 	{
 		m_next.cook = CookIdentity();
+		m_next.textureCode = kTextureCode;
 	}
 
 
@@ -1056,13 +1075,18 @@ class TreeCook
 		}
 
 		// Another cook's keys stand for what it wrote, not this one; its outputs stay named, to delete.
-		if (m_previous.cook != m_next.cook)
+		// A loose image's key holds all the code that encodes it is given (ImageKey), so it stands
+		// while that code is the same.
+		const bool sameTextures = m_previous.textureCode == m_next.textureCode;
+		if (m_previous.cook != m_next.cook || !sameTextures)
 		{
 			Core::Log(
 			    Core::Severity::Info, kCook,
-			    "the record is another cook's: every source is cooked again");
+			    "the record is another cook's: every source{} is cooked again",
+			    sameTextures ? " but the loose images" : "");
 			for (auto &[path, entry] : m_previous.sources)
-				entry.key.clear();
+				if (!sameTextures || !HasExtension(path, kImageExtensions))
+					entry.key.clear();
 		}
 	}
 
@@ -1294,6 +1318,8 @@ class TreeCook
 				materials = found->second.materials;
 			}
 			std::string key = CookKey(bytes, m_source, references, materials, m_library, layers);
+			if (source.kind == Kind::Image)
+				key = ImageKey(key, source, ReadSettings(layers).textures);
 			bool unchanged = !IsMetaHuman(source.path) && Unchanged(source.path, key);
 			if (!unchanged && source.kind == Kind::Model)
 			{

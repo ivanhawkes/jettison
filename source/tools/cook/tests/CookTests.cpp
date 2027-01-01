@@ -612,13 +612,28 @@ TEST_CASE("An output deleted or changed since it was cooked, or a record of anot
 	    fixture.output / "cook-record.yaml",
 	    record.substr(0, cook) + "cook: another\n" + record.substr(record.find('\n', cook) + 1));
 	report = fixture.Run();
-	CHECK(report.cooked.size() == 4);
-	CHECK(report.skipped.empty());
+	CHECK(report.cooked.size() == 3);
+	CHECK(report.skipped == std::vector<std::string>{"textures/panel-color.png"});
 	CHECK(ReadText(fixture.output / "cook-record.yaml") == record);
 
 	report = fixture.Run();
 	CHECK(report.cooked.empty());
 	CHECK(report.skipped.size() == 4);
+
+	// The code that makes a picture is a part of the cook, named apart: another cooks the images too,
+	// and a record with none named, from before there was a name, as much.
+	const std::size_t code = record.find("textureCode: ");
+	REQUIRE(code != std::string::npos);
+	for (const std::string_view line : {"textureCode: another\n", ""})
+	{
+		WriteText(
+		    fixture.output / "cook-record.yaml",
+		    record.substr(0, code) + std::string{line} + record.substr(record.find('\n', code) + 1));
+		report = fixture.Run();
+		CHECK(report.cooked.size() == 4);
+		CHECK(report.skipped.empty());
+		CHECK(ReadText(fixture.output / "cook-record.yaml") == record);
+	}
 }
 
 

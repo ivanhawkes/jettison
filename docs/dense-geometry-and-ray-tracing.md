@@ -256,7 +256,8 @@ flowchart LR
   applies (the engine's defaults, `cook.yaml`, its own settings file). A source whose key matches,
   and whose outputs are the bytes the record says the cook wrote, is skipped; an output deleted or
   changed since cooks its source again; an output whose source has gone is deleted; a record another
-  cook wrote, by the program's build ID, cooks everything again. A model's key also holds the library files its materials' names find, and
+  cook wrote, by the program's build ID, cooks everything again but the loose images, which are kept while
+  [the code that encodes them](#the-cook-and-its-code) is the same. A model's key also holds the library files its materials' names find, and
   their bytes ([the material library](rendering.md#the-material-library)). The record keeps each
   source's references, and a model's materials' names, so a changed buffer, image or
   `cook.yaml` cooks again every source that uses it, in the watch as in a one-shot run. Outputs are
@@ -276,7 +277,7 @@ flowchart LR
   extension too, the model loader takes the extension's image index, and the material cache decodes
   KTX 2 through `Texture`'s existing reader instead of `DecodeImage` (stb_image).
 - **Formats.** No version numbers or migrations until player testing
-  ([formats in place](decisions.md#persistence)): a format change cooks everything again.
+  ([formats in place](decisions.md#persistence)): a format change cooks what it is written in again.
 - **The engine's own content** (`source/test/content`) is cooked by CMake into the build tree, as
   shaders are compiled, and the packs are made from that. The dense test meshes are generated at
   build time before the cook: displaced icospheres for asteroids and kit pieces for a station
@@ -354,13 +355,12 @@ at build time below. As built:
   Each entry also keeps a hash of its outputs' bytes as written, checked before a source is skipped,
   so an output deleted or edited in the output tree is cooked again rather than trusted. The record
   names the cook that wrote it by the program's GNU build ID, the linker's hash of the whole binary
-  (`--build-id`, which `jettison_cook_tree` asks of every program linking it); a record of another
-  cook skips nothing. The build ID replaced a version number bumped by hand, which a change to the
+  (`--build-id`, which `jettison_cook_tree` asks of every program linking it), and what a record of another
+  cook keeps is [below](#the-cook-and-its-code). The build ID replaced a version number bumped by hand, which a change to the
   cook's code or to geometry's could miss, leaving trees cooked before it standing (2026-12-11, a face
   cooked with levels it no longer has passed in the Debug tree and failed in a fresh one). It is in
   the record rather than in each key, which the outputs carry, so a Debug and a Release cook still
-  write the same bytes. Any change linked into the cook cooks everything again: the test content's
-  cold cook is seconds. With nothing changed, the test content's cook took 0.15 s in Release with
+  write the same bytes. With nothing changed, the test content's cook took 0.15 s in Release with
   the outputs hashed, against 0.10 s before (2026-12-11).
 - **The same bytes.** libktx encodes on one thread with RDO's multithreading off, which its header
   documents as deterministic, and with Basis Universal's RDO pass patched to hash no padding, which
@@ -399,6 +399,40 @@ committed, and the content logs no uncooked model.
   copied): a cold cook 3.0 s in Debug and 7.9 s under the sanitisers, the generator 0.1 s; a build
   with nothing changed 0.44 s and 1.3 s, the record hashing every source. Cooked on the machine's
   threads (J38), the cold cook took 1.9 s in Debug, measured 2026-11-28.
+
+#### The cook and its code
+
+What a change of code cooks again (J235, 2027-01-01). Until then any change linked into the cook, a line of physics
+or a comment, cooked everything again in every tree, with a cook built at `-O0`: some ten minutes of each tree in a
+gate, and the longest thing in it.
+
+- **Nearly all of it was pictures.** Of a cold cook of the test content 98.6% is `EncodeTexture`, and seven tenths of
+  that Basis Universal's rate-distortion pass, which runs on one thread an image so that its bytes are the same every
+  time. That is also why the cook held only a third of the cores: once the small images are done, the
+  few of 2048 texels and more go on alone, one thread each. More threads would be other bytes, so that stays.
+- **The dependencies it spends its time in are built with `-O2`** in the Debug trees too: libktx (the encoder and the
+  reader), zstd, Jolt, meshoptimizer and Recast (`source/external/CMakeLists.txt`). The engine's own code stays at `-O0`,
+  where it is compiled once and debugged. The bytes are those of `-O0`.
+- **A loose image hangs on the code that encodes it alone.** `Texture.cpp` is a library of its own, and
+  `jettison_cook_texture_code`, a program never run, links it with what it needs and nothing else, so the
+  program's hash changes when that code does, whatever file or library the change was in, and no list or version is kept by
+  hand. The build writes the hash into the cook, and the cook into the record (`textureCode`). An image's key
+  holds besides its bytes all the encoder is told (its colour space, its settings as read and its output), so nothing the rest
+  of the cook decides is missed.
+- **Everything else hangs on the whole cook**, by the build ID: models, terrain, navigation and what is copied. A terrain truly
+  is reached by physics, whose world settles its rocks. The tool is linked without its debug information,
+  so a comment cooks nothing, unless it moves a line that logs or asserts, whose number is in the code. A sanitised tree's keeps it, for the lines in its reports.
+- **Checked by** the `cook` suite, where a record of another cook keeps the images, and one of other texture code or
+  of none keeps nothing; and by `test_content_cooked`, which fails when a tree's cooked content was written by any other cook
+  or texture code than that tree has built.
+
+| The three cooks together (test content, ground sample, sound lab) | Before | After |
+|---|---|---|
+| Everything cooked, `clang-debug`, in a gate | 9.9 min, 24 cores | 4 min, on 6 cores |
+| The cook's or physics' code changed | the same | 72 s, on 6 cores: 4 s the test content, 2 s the lab, the rest the ground's terrain |
+| A comment changed, no line that logs moved | the same | 0 |
+
+Measured 2027-01-01 with other lanes at work, so roughly.
 
 **Built (J38): the watch.** `jettison_cook <source> <output> --watch` (`Cook::WatchTree`,
 `Watch.h`, which documents the contract) watches the source through `Platform::DirectoryWatcher`
