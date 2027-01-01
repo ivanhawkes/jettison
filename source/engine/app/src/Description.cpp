@@ -24,6 +24,7 @@
 #include <jettison/reflect/Reflect.h>
 #include <jettison/scene/Scene.h>
 #include <jettison/scene/Sequence.h>
+#include <jettison/script/ScriptDefinition.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/serialise/Describe.h>
 #include <jettison/sim/DefinitionRegistry.h>
@@ -77,7 +78,10 @@ constexpr std::array kFileKinds{
         Animation::kClipFileVersion},
     FileKind{
         "a mod's panel on the HUD, with no code", "ui/panels/<name>.yaml", "App.PanelDefinition",
-        kPanelVersion}};
+        kPanelVersion},
+    FileKind{
+        "a script of the screen's alone, which a mod for the client alone may have",
+        "ui/scripts/<name>.yaml", "Script.ScriptDefinition", Script::kScriptVersion}};
 
 // The mounts' files of a kind, whole or patched, each once and by its whole file's path.
 std::set<std::string> PathsOf(const Vfs::FileSystem &files, std::string_view kind)

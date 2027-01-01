@@ -70,6 +70,20 @@ struct ScriptDefinition
 
 inline constexpr std::uint32_t kScriptVersion = 1;
 inline constexpr std::string_view kScriptDirectory = "defs/scripts";
+
+// Where a mod for the client alone defines its scripts, apart from the world's content: a server loads
+// none, and compares none with its players'.
+inline constexpr std::string_view kScreenScriptDirectory = "ui/scripts";
+
+// What a script's place lets it reach, whatever it asks for. One of the screen's alone may have every
+// capability, since what it sends is a command, recorded as the player's own are, but it answers no
+// input: that is inside the step, and a server and the other players do not have the script.
+enum class Reach : std::uint8_t
+{
+	World,
+	Screen
+};
+
 inline constexpr char kLogCapability[] = "log";
 inline constexpr char kStoreCapability[] = "store";
 inline constexpr char kStoreImport[] = "store";
@@ -95,9 +109,10 @@ inline constexpr char kScreenRowsImport[] = "ui_rows";
 // Registers the types with Reflect, once however often it is called.
 void RegisterTypes();
 
-// Every script definition under defs/scripts into the registry. One that does not read, as a misspelt
-// field, is logged, naming its file and mount, and left out, as a script whose module does not load
-// is (ScriptHost::LoadAll), since a mod's script is optional to the game. Throws UnsupportedTypeError
-// as the registry's Load does.
-void LoadDefinitions(Sim::DefinitionRegistry &definitions);
+// Every script definition under the directory into the registry, as its only ones. One that does not
+// read, as a misspelt field, is logged, naming its file and mount, and left out, as a script whose
+// module does not load is (ScriptHost::LoadAll), since a mod's script is optional to the game. Throws
+// UnsupportedTypeError as the registry's Load does.
+void LoadDefinitions(
+    Sim::DefinitionRegistry &definitions, std::string_view directory = kScriptDirectory);
 } // namespace Jettison::Script

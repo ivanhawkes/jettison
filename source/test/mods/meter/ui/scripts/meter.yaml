@@ -1,0 +1,9 @@
+version: 1
+module: ui/scripts/meter.wasm
+capabilities: [ui, time, settings, actions]
+actions: [toggle, colour, add, clear]
+events:
+  - {event: Script.Ready, function: on_start}
+  - {event: Screen.Ready, function: on_ready}
+  - {event: Time.Due, function: on_due}
+  - {event: Action.Pressed, function: on_action}

@@ -127,7 +127,7 @@ A package may describe itself in `mod.yaml` at its root (`Host::PackageDescripti
 | `release` | The package's own version, which a save records it by |
 | `engine` | The oldest engine version it runs on, `major.minor.patch`; empty for any |
 | `requires` | The packages that must be mounted before it: a mod by its identifier (`copper`, mounted as `mod:copper`), a game's content by its `identifier`, the engine's assets as `engine` |
-| `side` | `both`, the default, or `client`: a cosmetic package, which a server leaves out and players need not match |
+| `side` | `both`, the default, or `client`: the player's own, its look, its screens and [their scripts](scripts.md#a-script-of-the-clients-alone), which a server leaves out and players need not match |
 | `identifier` | A game's content only: the name it mounts under, which a mod's `requires` names it by (`manifest`); `base` when left out |
 
 A `requires` names a mod the same on every end, by its identifier, and the engine finds it by its
@@ -149,7 +149,12 @@ files baked from its models ([physics](physics.md#a-models-collision-shape)), an
 baked of those ([AI](ai.md#navigation-meshes)) (`Host::kWorldDirectories`); the rest (models, textures, scenes, UI, sounds and string tables) is
 presentation ([decisions](decisions.md#files-packs-and-mods)). A package for the client alone may
 hold no world, so one that does is refused: left out as a mod, a start-up failure as content. Its
-[panels with no code](ui.md#a-hud-mod-with-no-code) are therefore defined under `ui/panels/`. A
+[panels with no code](ui.md#a-hud-mod-with-no-code) are therefore defined under `ui/panels/`, and its
+[scripts](scripts.md#a-script-of-the-clients-alone) under `ui/scripts/`.
+
+A player joins a server with mods it has not got, and the server neither asks for them nor refuses the player for one ([the user's
+rule](decisions.md#files-packs-and-mods)). What matters is what a mod needs and what is there: a client's mod may require another of the client's or one of both sides, and a script that needs what the game does not
+have is left out, its reason naming that. A
 server's session (`Host::Options::server`) leaves the client's packages out, logged, before its
 content phase checks the rest, so a world package that requires a cosmetic one fails there.
 

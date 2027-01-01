@@ -554,14 +554,19 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   textures, scenes, UI, sounds and string tables are presentation's. One package a mod, not a client
   and a server tree: most mods span both sides (a ship is a definition and a model), and a client
   needs the world's definitions to show and pre-check what it sends. The packer makes a server pack
-  without the presentation directories; a mod whose `mod.yaml` says `side: client` is cosmetic,
-  which a server ignores and players need not match; and a client checks on connecting that it holds
+  without the presentation directories; a mod whose `mod.yaml` says `side: client` is the player's
+  own, which a server ignores and players need not match; and a client checks on connecting that it holds
   the server's world content ([files, packs and mods](files-and-mods.md#the-servers-world-content)). [Files, packs and mods](files-and-mods.md)
 - **A `requires` names a mod by its identifier, on every end** (2026-11-28, the user's). A mod mounts as
   `mod:<identifier>` in the shell, its session and a server alike, and a package names a mod it needs
   by the identifier alone (`requires: [copper]`), `Host::Fulfils` finding the mount; the mount form
   (`mod:copper`) is refused as the description is read, naming the identifier, so one `mod.yaml`
   serves a client and a server. [Files, packs and mods](files-and-mods.md)
+- **A client may have mods its server has not, scripts and all** (2027-01-01, the user's, J225): "clients can have mods that servers don't have, what matters is what functionality the
+  mods need and what is provided. mods can have dependencies on other mods". So what decides is what a mod's scripts ask for. One of the client's alone may ask for every capability, since a command it sends is recorded as
+  the player's own are and a server hears only what the game sends it, and may not answer an input, which is inside the step that server and players share. What a script needs and the game does not have is told by its name as it
+  loads, as far as its definition says it. Its scripts are under `ui/scripts/`, apart from `defs/`, for the reason that [panels](#scripts) are under `ui/panels/`. Turned down: `side: both` for any mod with a script, by which a player's meter
+  would have kept them off every server without it. [Files, packs and mods](files-and-mods.md#packages-and-modyaml)
 
 ## Scripts
 

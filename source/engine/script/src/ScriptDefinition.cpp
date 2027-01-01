@@ -63,12 +63,11 @@ void RegisterTypes()
 }
 
 
-void LoadDefinitions(Sim::DefinitionRegistry &definitions)
+void LoadDefinitions(Sim::DefinitionRegistry &definitions, std::string_view directory)
 {
 	RegisterTypes();
 	definitions.Load<ScriptDefinition>(
-	    kScriptDirectory, Serialise::FormatVersion{kScriptVersion},
-	    [](const Serialise::FormatError &error)
+	    directory, Serialise::FormatVersion{kScriptVersion}, [](const Serialise::FormatError &error)
 	    { Core::Log(Core::Severity::Error, kScript, "{}; the script is left out", error.what()); });
 }
 } // namespace Jettison::Script

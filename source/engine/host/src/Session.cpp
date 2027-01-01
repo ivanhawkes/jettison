@@ -127,6 +127,9 @@ Session::Session(Options options, std::unique_ptr<Game> game) : m_pGame{std::mov
 		LeaveOutClientPackages();
 	m_packages = DescribePackages(*m_pFiles);
 	m_pDefinitions = std::make_unique<Sim::DefinitionRegistry>(*m_pFiles);
+
+	// Apart from the world's, which the game reads and a server compares.
+	Sim::DefinitionRegistry screenScripts{*m_pFiles};
 	std::size_t refused = 0;
 	if (options.refused)
 		m_pDefinitions->TellFaults(
@@ -141,6 +144,8 @@ Session::Session(Options options, std::unique_ptr<Game> game) : m_pGame{std::mov
 		    m_pGame->LoadContent(*m_pFiles, m_packages, *m_pDefinitions);
 		    if (options.scripts)
 			    Script::LoadDefinitions(*m_pDefinitions);
+		    if (options.scripts && !options.server)
+			    Script::LoadDefinitions(screenScripts, Script::kScreenScriptDirectory);
 	    });
 	if (refused != 0)
 		throw StartupError{Phase::Content, {}, std::format("{} faults in the definitions", refused)};
@@ -163,6 +168,7 @@ Session::Session(Options options, std::unique_ptr<Game> game) : m_pGame{std::mov
 			    m_pScripts = std::make_unique<Script::ScriptHost>(*m_pFiles, *options.scripts);
 			    m_pScripts->SendCommandsTo(*m_pWorld, m_pGame->ScriptSender());
 			    m_pScripts->LoadAll(*m_pDefinitions, kWorldDirectories);
+			    m_pScripts->LoadAll(screenScripts, {}, Script::Reach::Screen);
 		    });
 
 	Run(Phase::InitialState, {}, [&] { m_pGame->CreateInitialState(*m_pWorld); });

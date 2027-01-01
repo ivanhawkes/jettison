@@ -1,0 +1,14 @@
+# The test mod's panel (ui/meter/meter.rml), and its actions by their names, for a game's screen of
+# bindings.
+version: 1
+meter:
+  title: Meter
+  second: /s
+  none: Nothing yet.
+  away: 'Put away: <key action="mods.meter.toggle"/>'
+actions:
+  meter:
+    toggle: Show the meter, or put it away
+    colour: The meter's next colour
+    add: Add an amount to the meter
+    clear: Start the meter again

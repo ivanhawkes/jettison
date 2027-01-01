@@ -534,6 +534,7 @@ TEST_CASE("Host: a server's session leaves out a package for the client alone, w
 	scratch.Put("sneaky/defs/crops/wheat.yaml", "version: 1\ndisplayName: Gold\nyield: 99\n");
 	scratch.Put("needs-paint/mod.yaml", "version: 1\nrequires: [paint]\n");
 	scratch.Put("elsewhere/mod.yaml", "version: 1\nside: elsewhere\n");
+	scratch.Put("frames/mod.yaml", "version: 1\nside: client\nrequires: [paint, both]\n");
 
 	CHECK_FALSE(HoldsWorld(scratch.Path("paint")));
 	CHECK(HoldsWorld(scratch.Path("both")));
@@ -565,6 +566,17 @@ TEST_CASE("Host: a server's session leaves out a package for the client alone, w
 		CHECK_FALSE(server.Files().Exists("textures/barn.png"));
 		CHECK(server.Files().Exists("scripts/rain.wasm"));
 	}
+
+	// One of the client's may require another of the client's and one of both sides, and no server is
+	// asked.
+	CHECK(
+	    Host::Session{optionsWith({"paint", "both", "frames"}, false), std::make_unique<Recorder>(log)}
+	        .Packages()
+	        .size() == 4);
+	CHECK(
+	    Host::Session{optionsWith({"paint", "both", "frames"}, true), std::make_unique<Recorder>(log)}
+	        .Packages()
+	        .size() == 2);
 
 	// One for the client alone that would change the world is refused on either side, as is a world
 	// package a server cannot run because what it requires is the client's.

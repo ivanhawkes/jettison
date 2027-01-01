@@ -452,12 +452,12 @@ TEST_CASE("Script: a handler finds which entities have a component in the snapsh
 	Script::ScriptHost host{files};
 	CHECK_THROWS_WITH_AS(
 	    host.Load("finds", definition),
-	    doctest::Contains("'find:Test.Hold' grants a component the world does not show"),
+	    doctest::Contains("it needs 'find:Test.Hold', a component this game's world does not show"),
 	    Script::ScriptError);
 	host.SendCommandsTo(world);
 	for (const auto &[capability, why] :
-	     {std::pair{"find:Test.Pong", "grants a component the world does not show"},
-	      std::pair{"find:Test.Nothing", "grants a type scripts do not see"},
+	     {std::pair{"find:Test.Pong", "a component this game's world does not show"},
+	      std::pair{"find:Test.Nothing", "a type this game does not give scripts"},
 	      std::pair{"read:Test.Hold", "it imports 'find:Test.Hold', which it is not granted"}})
 	{
 		CAPTURE(capability);

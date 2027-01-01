@@ -20,7 +20,8 @@ A script is declared by a [definition](glossary.md#definition), `defs/scripts/<n
 through the [definition registry](glossary.md#definition-registry), so it
 [layers](glossary.md#layering) as any other: a mod adds a script with a file, and changes another
 mod's grants or fuel with a [patch](glossary.md#patch)
-([layering definitions](files-and-mods.md#layering-definitions)). Its name is the file's stem.
+([layering definitions](files-and-mods.md#layering-definitions)). Its name is the file's stem. A mod for the client alone has its
+scripts [elsewhere](#a-script-of-the-clients-alone).
 
 | Field | Default | What it says |
 | --- | --- | --- |
@@ -76,6 +77,17 @@ than the script could have written. Only bytes cross the boundary.
 The engine's own events that scripts see today are `Transit.PassageEnded`, `Transit.PortalLeft`,
 `Dock.BerthGiven`, `Dock.BerthRefused`, `Dock.Landed` and `Dock.Left` ([Transit](transit.md),
 [Docks](docks.md)). The engine marks no command for scripts: a game marks its own.
+
+### A script of the client's alone
+
+A mod for the client alone (`side: client`, [packages](files-and-mods.md#packages-and-modyaml)) defines its scripts under `ui/scripts/`, their modules beside them, since `defs/` and `scripts/` are the
+world's, which a server compares with its players'. A server loads none of them and is not asked for them, so a player brings a meter to any server. A mod for both sides may have some
+there too, for what only a screen needs.
+
+Such a script may have every capability, and may not answer an [input](#two-kinds-of-call-handlers-and-inputs), which is inside the step: the definition is refused, naming the script and the input. So is one that has the name of a script
+under `defs/scripts/`, which keeps it. A command it sends goes into the world its client runs, as one from a script of both sides does there, and a server hears only what the game sends it.
+
+What a definition needs and the game does not have, a command, a component or an event, leaves the script out as it loads with a reason that names it: `it needs the event 'Dock.Landed', which this game does not give scripts`.
 
 ### Imports are capabilities
 
@@ -557,6 +569,32 @@ fn fill(&self) {
 
 Keep a mod's documents in a directory of its own, `ui/loot/`: a file at a path the game has takes the place of the game's.
 The mod has no [key of its own](#keys-of-the-mods-own), so the console opens its window: `mod_screens press loot open`.
+
+### A meter
+
+The engine's other test mod with a script, `source/test/mods/meter`, in C and in Rust as well: a [panel](ui.md#panels-on-the-hud) of who did how much, each with its share, its rate a second and a bar
+that moves. It is the everyday grants in one, and the app suite runs both (`source/engine/app/tests/MeterModTests.cpp`):
+
+```yaml
+version: 1
+module: ui/scripts/meter.wasm
+capabilities: [ui, time, settings, actions]
+actions: [toggle, colour, add, clear]
+events:
+  - {event: Script.Ready, function: on_start}
+  - {event: Screen.Ready, function: on_ready}
+  - {event: Time.Due, function: on_due}
+  - {event: Action.Pressed, function: on_action}
+```
+
+- **The amounts** are an event's: a game registers one for scripts with a name and an amount, and the definition gains a line for it, as the suite's does for its own,
+  `- {event: Test.Ping, function: on_amount}`. An amount that is no number, or none, adds nothing.
+- **The bars** move by a timer of a tenth of a second, which stops while the meter is put away. The document sets each one's width by `data-style-width`.
+- **`on_start`** reads what the player settled, its colour and whether it is away, before `on_ready` opens it. Bytes that are not as it writes them count as none.
+- **Its keys** are put on by the player: `bind mods meter.toggle Key.M`. `meter colour 3` in the console picks a colour by its number, and `meter add Ash 120` tries it in a game with no such event, as the
+  ground sample is.
+
+It is `side: client`, [its script](#a-script-of-the-clients-alone) at `ui/scripts/meter.yaml`, so a player has it on a server that has not.
 
 ### Keep a value across saves, in Rust
 

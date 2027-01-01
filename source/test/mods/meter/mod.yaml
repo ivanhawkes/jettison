@@ -1,0 +1,7 @@
+# The engine's test mod with a key and settings of its own (docs/scripts.md, "A meter"): who did how much,
+# as bars. The app suite runs it, built from src/meter.c and from src/meter.rs, which do the same. For
+# the client alone, so that a player has it whatever the server runs.
+version: 1
+name: Meter
+release: 1.0.0
+side: client

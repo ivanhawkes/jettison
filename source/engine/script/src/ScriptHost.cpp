@@ -637,6 +637,7 @@ struct ScriptHost::Script
 	ScriptHost::Impl *pHost{nullptr};
 	std::string name;
 	ScriptDefinition definition;
+	Reach reach{Reach::World};
 
 	// The module's bytes, which WAMR may refer to for as long as the module is loaded.
 	std::vector<std::uint8_t> bytes;
@@ -1443,10 +1444,23 @@ bool Run(
 } // namespace
 
 
-void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
+void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition, Reach reach)
 {
 	const auto fail = [&](std::string_view what) -> ScriptError
 	{ return ScriptError{std::format("Script '{}': {}", name, what)}; };
+
+	if (const auto same = m_pImpl->scripts.find(name);
+	    same != m_pImpl->scripts.end() && same->second->reach != reach)
+		throw fail(
+		    std::format(
+		        "a script of that name is loaded from {}",
+		        reach == Reach::Screen ? kScriptDirectory : kScreenScriptDirectory));
+	if (reach == Reach::Screen && !definition.inputs.empty())
+		throw fail(
+		    std::format(
+		        "it answers the input '{}', which the world's step asks for: a script of the client's "
+		        "alone, under {}, may not",
+		        definition.inputs.front().input, kScreenScriptDirectory));
 
 	if (definition.module.empty())
 		throw fail("it names no module");
@@ -1512,9 +1526,12 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 			const entt::meta_type type = Reflect::Resolve(
 			    std::string_view{capability}.substr(finds ? kFindPrefix.size() : kReadPrefix.size()));
 			if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
-				throw fail(std::format("'{}' grants a type scripts do not see", capability));
+				throw fail(
+				    std::format("it needs '{}', a type this game does not give scripts", capability));
 			if (m_pWorld == nullptr || !m_pWorld->Shows(type.info().hash()))
-				throw fail(std::format("'{}' grants a component the world does not show", capability));
+				throw fail(
+				    std::format(
+				        "it needs '{}', a component this game's world does not show", capability));
 			allowed.insert(capability);
 			if (finds)
 			{
@@ -1534,9 +1551,11 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 		const entt::meta_type type =
 		    Reflect::Resolve(std::string_view{capability}.substr(kSendPrefix.size()));
 		if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
-			throw fail(std::format("'{}' grants a type scripts do not see", capability));
+			throw fail(
+			    std::format("it needs '{}', a type this game does not give scripts", capability));
 		if (m_pWorld == nullptr || !m_pWorld->Accepts(type))
-			throw fail(std::format("'{}' grants a command nothing applies", capability));
+			throw fail(
+			    std::format("it needs '{}', a command nothing in this game applies", capability));
 		used.push_back(&m_pImpl->bindings.Layout(type));
 		Runtime::Get().EnsureSend(type);
 		allowed.insert(capability);
@@ -1548,6 +1567,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	pScript->pHost = m_pImpl.get();
 	pScript->name = std::string{name};
 	pScript->definition = definition;
+	pScript->reach = reach;
 	pScript->status.name = pScript->name;
 	pScript->shows = shows;
 
@@ -1556,7 +1576,8 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 		const entt::meta_type type = Reflect::Resolve(handler.event);
 		if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
 			throw fail(
-			    std::format("it handles '{}', which is not an event scripts see", handler.event));
+			    std::format(
+			        "it needs the event '{}', which this game does not give scripts", handler.event));
 		if (handler.function.empty())
 			throw fail(std::format("its handler of '{}' names no function", handler.event));
 		pScript->handlers.push_back(
@@ -1739,7 +1760,8 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 
 
 std::size_t ScriptHost::LoadAll(
-    const Sim::DefinitionRegistry &definitions, std::span<const std::string_view> directories)
+    const Sim::DefinitionRegistry &definitions, std::span<const std::string_view> directories,
+    Reach reach)
 {
 	std::size_t loaded = 0;
 	for (const std::string &name : definitions.Names<ScriptDefinition>())
@@ -1753,7 +1775,7 @@ std::size_t ScriptHost::LoadAll(
 				throw ScriptError{std::format(
 				    "Script '{}': its module '{}' is not under {}", name, definition.module,
 				    Core::Join(directories, ", ", [](std::string_view each) { return each; }))};
-			Load(name, definition);
+			Load(name, definition, reach);
 			++loaded;
 		}
 		catch (const std::exception &error)
@@ -1775,6 +1797,7 @@ std::size_t ScriptHost::ReloadChanged()
 	{
 		std::string name;
 		ScriptDefinition definition;
+		Reach reach{Reach::World};
 		std::optional<Vfs::FileInfo> info;
 	};
 	std::vector<Changed> changed;
@@ -1785,16 +1808,16 @@ std::size_t ScriptHost::ReloadChanged()
 		// A module gone, as much as one that would not load, is tried again only once it changes.
 		if (info == pScript->moduleInfo || (pScript->refused && info == pScript->refusedInfo))
 			continue;
-		changed.push_back({name, pScript->definition, info});
+		changed.push_back({name, pScript->definition, pScript->reach, info});
 	}
 	std::size_t reloaded = 0;
 	std::set<std::string> said;
-	for (const auto &[name, definition, info] : changed)
+	for (const auto &[name, definition, reach, info] : changed)
 	{
 		try
 		{
 			m_pImpl->reloading = true;
-			Load(name, definition);
+			Load(name, definition, reach);
 			++reloaded;
 			// One line a module, however many scripts are of it.
 			if (said.insert(definition.module).second)

@@ -1,0 +1,41 @@
+<rml>
+<head>
+	<title>[[meter.title]]</title>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<style>
+		/* A panel is its document's body: here at the right until the player puts it elsewhere. */
+		body {
+			right: 24dp;
+			top: 96dp;
+			width: 300dp;
+			height: auto;
+			padding: 10dp 14dp 12dp 14dp;
+			border-width: 1dp;
+			border-radius: 6dp;
+			overflow: hidden auto;
+		}
+		.line { display: flex; justify-content: space-between; align-items: baseline; }
+		h2 { font-size: 15dp; }
+		.row { padding-top: 7dp; }
+		.name { flex: 1; }
+		.number { font-family: Hack; font-size: 13dp; width: 66dp; text-align: right; }
+		.bar { height: 4dp; margin-top: 3dp; border-radius: 2dp; }
+		.hint { margin-top: 9dp; font-size: 13dp; }
+	</style>
+</head>
+<!-- What the script meter sets (src/meter.c, src/meter.rs): colour, and the rows of sources, the largest
+     first, each with its bar's width as a share of the largest's. -->
+<body data-model="meter" class="panel">
+	<h2 class="muted">[[meter.title]]</h2>
+	<p class="faint" data-if="sources.size == 0">[[meter.none]]</p>
+	<div class="row" data-for="source, i : sources">
+		<div class="line"><span class="name" data-attr-id="'name-' + i">{{source.name}}</span>
+			<span class="number" data-attr-id="'amount-' + i">{{source.amount | decimal(0)}}</span>
+			<span class="number" data-attr-id="'share-' + i">{{source.share | decimal(0)}}%</span>
+			<span class="number" data-attr-id="'rate-' + i">{{source.rate | decimal(1)}}[[meter.second]]</span></div>
+		<div class="bar" data-attr-id="'bar-' + i" data-style-width="source.width + '%'"
+			data-style-background-color="colour"></div>
+	</div>
+	<p class="hint muted">[[meter.away]]</p>
+</body>
+</rml>

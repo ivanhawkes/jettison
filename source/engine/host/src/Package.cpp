@@ -4,6 +4,7 @@
 #include <jettison/core/Text.h>
 #include <jettison/core/Version.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/script/ScriptDefinition.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -167,7 +168,9 @@ void CheckPackage(
 			    std::format("it requires the package '{}', which is not mounted before it", required)};
 	if (description.side == Side::Client && HoldsWorld(files, mount))
 		throw std::runtime_error{std::format(
-		    "it is for the client alone (side: client) yet holds world content, under {}",
-		    WorldDirectories())};
+		    "it is for the client alone (side: client) yet holds world content, under {}: its scripts "
+		    "go "
+		    "under {}",
+		    WorldDirectories(), Script::kScreenScriptDirectory)};
 }
 } // namespace Jettison::Host

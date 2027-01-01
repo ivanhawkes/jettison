@@ -4,6 +4,7 @@
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/host/Session.h>
+#include <jettison/host/WorldContent.h>
 #include <jettison/script/Screens.h>
 #include <jettison/script/ScriptHost.h>
 #include <jettison/serialise/Binary.h>
@@ -560,7 +561,9 @@ TEST_CASE("Script: a definition is refused for what does not fit it")
 	};
 
 	Script::ScriptDefinition definition = Events();
-	CHECK(refused(definition) == "Script 'events': 'send:Test.Pong' grants a command nothing applies");
+	CHECK(
+	    refused(definition) ==
+	    "Script 'events': it needs 'send:Test.Pong', a command nothing in this game applies");
 	host.SendCommandsTo(world.world, kScripts);
 	CHECK(refused(definition).empty());
 
@@ -572,20 +575,24 @@ TEST_CASE("Script: a definition is refused for what does not fit it")
 	    "send:<command>, read:<component> or find:<component>");
 	definition = Events();
 	definition.capabilities.emplace_back("send:Test.Ping");
-	CHECK(refused(definition) == "Script 'events': 'send:Test.Ping' grants a command nothing applies");
+	CHECK(
+	    refused(definition) ==
+	    "Script 'events': it needs 'send:Test.Ping', a command nothing in this game applies");
 	definition = Events();
 	definition.capabilities.emplace_back("read:Test.Pong");
 	CHECK(
 	    refused(definition) ==
-	    "Script 'events': 'read:Test.Pong' grants a component the world does not show");
+	    "Script 'events': it needs 'read:Test.Pong', a component this game's world does not show");
 	definition = Events();
 	definition.capabilities.emplace_back("read:Test.Inner");
-	CHECK(refused(definition) == "Script 'events': 'read:Test.Inner' grants a type scripts do not see");
+	CHECK(
+	    refused(definition) ==
+	    "Script 'events': it needs 'read:Test.Inner', a type this game does not give scripts");
 	definition = Events();
 	definition.events.push_back({"Test.Inner", "on_ping"});
 	CHECK(
 	    refused(definition) ==
-	    "Script 'events': it handles 'Test.Inner', which is not an event scripts see");
+	    "Script 'events': it needs the event 'Test.Inner', which this game does not give scripts");
 	definition = Events();
 	definition.events.push_back({"Test.Ping", "pings"});
 	CHECK(
@@ -1680,4 +1687,114 @@ TEST_CASE("Script: a session runs a mod's scripts beside its world, a server's a
 	    Host::Options{{Vfs::Mount{"rain", mod, false}}, 1.0 / 60.0, 1},
 	    std::make_unique<ScriptedGame>(applied)};
 	CHECK(bare.Definitions().Find<Script::ScriptDefinition>("events") == nullptr);
+}
+
+
+TEST_CASE(
+    "Script: a mod for the client alone has scripts of the screen's, which no server loads or compares")
+{
+	const std::filesystem::path root =
+	    std::filesystem::path{JETTISON_SCRIPT_TEST_OUTPUT} / "screen-script-mods";
+	std::filesystem::remove_all(root);
+	const auto put = [&](const char *mod, const char *file, std::string_view text)
+	{
+		std::filesystem::create_directories((root / mod / file).parent_path());
+		std::ofstream{root / mod / file} << text;
+	};
+	put("world", "defs/scripts/taken.yaml", "version: 1\nmodule: scripts/limits.wasm\n");
+	put("world", "mod.yaml", "version: 1\nside: both\n");
+	put("meter", "mod.yaml", "version: 1\nside: client\n");
+	put("meter", "ui/scripts/meter.yaml",
+	    "version: 1\nmodule: ui/scripts/time.wasm\ncapabilities: [time]\n"
+	    "events:\n  - {event: Script.Ready, function: on_begun}\n");
+	put("meter", "ui/scripts/taken.yaml", "version: 1\nmodule: ui/scripts/time.wasm\n");
+	put("meter", "ui/scripts/misspelt.yaml", "version: 1\nmodul: ui/scripts/time.wasm\n");
+	std::filesystem::create_directories(root / "world/scripts");
+	const std::filesystem::path modules{JETTISON_SCRIPT_TEST_MODULES};
+	std::filesystem::copy_file(modules / "limits.wasm", root / "world/scripts/limits.wasm");
+	std::filesystem::copy_file(modules / "time.wasm", root / "meter/ui/scripts/time.wasm");
+
+	std::vector<Pong> applied;
+	const auto session = [&](bool server, bool withMeter)
+	{
+		Host::Options options{{Vfs::Mount{"mod:world", root / "world", false}}, 1.0 / 60.0, 1};
+		if (withMeter)
+			options.content.push_back(Vfs::Mount{"mod:meter", root / "meter", false});
+		options.server = server;
+		options.scripts = Script::HostLimits{};
+		return std::make_unique<Host::Session>(
+		    std::move(options), std::make_unique<ScriptedGame>(applied));
+	};
+	const auto names = [](Host::Session &of)
+	{
+		Lines loaded;
+		for (const Script::ScriptStatus &script : of.Scripts().Scripts())
+			loaded.push_back(script.name);
+		return loaded;
+	};
+
+	// The world's keeps its name, and is what both hold: a player may have the mod and the server not.
+	const Test::LogCapture said{"script"};
+	const auto pClient = session(false, true);
+	CHECK(names(*pClient) == Lines{"meter", "taken"});
+	CHECK(said.Contains("Script 'taken': a script of that name is loaded from defs/scripts"));
+	CHECK(said.Contains("misspelt.yaml"));
+	const auto pServer = session(true, false);
+	CHECK_FALSE(
+	    Host::ContentDifference(
+	        Host::DescribeWorldContent(pClient->Files()),
+	        Host::DescribeWorldContent(pServer->Files())));
+	CHECK(names(*session(true, true)) == Lines{"taken"});
+}
+
+
+TEST_CASE("Script: one of the client's alone may ask for all but to answer the step, refused by name")
+{
+	ScriptTest::RegisterTypes();
+	Sim::SimWorld world{1.0 / 60.0, 1};
+	world.ShowInSnapshots<ScriptTest::Hold>();
+	world.RegisterCommand<Pong>([](Sim::SimWorld &, const Pong &) {});
+	const Vfs::FileSystem files = Modules();
+	Script::ScriptHost host{files};
+	host.SendCommandsTo(world);
+	Script::ScriptDefinition definition;
+	definition.module = "settings.wasm";
+	definition.capabilities = {"log",   "time",           "settings",       "actions",       "ui",
+	                           "store", "send:Test.Pong", "read:Test.Hold", "find:Test.Hold"};
+	host.Load("mine", definition, Script::Reach::Screen);
+	CHECK(host.Scripts().size() == 1);
+	CHECK_THROWS_WITH_AS(
+	    host.Load("mine", definition), "Script 'mine': a script of that name is loaded from ui/scripts",
+	    Script::ScriptError);
+
+	// Its place alone is what refuses it: the same is loaded as one of the world's.
+	definition.inputs = {{"keeps", "keeps"}};
+	host.Load("world's", definition);
+	CHECK_THROWS_WITH_AS(
+	    host.Load("other", definition, Script::Reach::Screen),
+	    "Script 'other': it answers the input 'keeps', which the world's step asks for: a script of "
+	    "the "
+	    "client's alone, under ui/scripts, may not",
+	    Script::ScriptError);
+
+	// What the game does not have is told as it loads, by the name of what is missing.
+	definition.inputs.clear();
+	for (const auto &[capability, why] :
+	     {std::pair{
+	          "read:Test.Nothing", "it needs 'read:Test.Nothing', a type this game does not give"},
+	      std::pair{
+	          "send:Test.Ping", "it needs 'send:Test.Ping', a command nothing in this game applies"}})
+	{
+		CAPTURE(capability);
+		definition.capabilities = {capability};
+		CHECK_THROWS_WITH_AS(
+		    host.Load("other", definition, Script::Reach::Screen), doctest::Contains(why),
+		    Script::ScriptError);
+	}
+	definition.capabilities.clear();
+	definition.events = {{"Test.Nothing", "on_nothing"}};
+	CHECK_THROWS_WITH_AS(
+	    host.Load("other", definition, Script::Reach::Screen),
+	    "Script 'other': it needs the event 'Test.Nothing', which this game does not give scripts",
+	    Script::ScriptError);
 }

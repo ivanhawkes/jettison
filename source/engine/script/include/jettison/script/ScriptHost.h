@@ -127,7 +127,8 @@ std::vector<std::byte> WriteSettings(const ScriptStore &settings);
 ScriptStore ReadSettings(std::span<const std::byte> bytes);
 
 // A script that does not load: a module that does not parse, an import not granted, an export
-// missing or of the wrong signature, a grant of a command nothing applies. Names the script.
+// missing or of the wrong signature, a command, a component or an event it needs that the game does not
+// have. Names the script.
 class ScriptError : public std::runtime_error
 {
   public:
@@ -251,14 +252,16 @@ class ScriptHost
 	// Loads a script under its name: its definition checked against the host's limits, its module
 	// read and parsed, every import checked against what it is granted, every handler's and input's
 	// export against its signature, and an instance made. Throws ScriptError naming the script and
-	// what does not fit, and then nothing of it is kept. A name already loaded is replaced.
-	void Load(std::string_view name, const ScriptDefinition &definition);
+	// what does not fit, and then nothing of it is kept. A name already loaded is replaced,
+	// but for one of the other reach, which is refused.
+	void Load(std::string_view name, const ScriptDefinition &definition, Reach reach = Reach::World);
 
 	// Every script the registry defines, in name order. One that does not load is logged and left
 	// out, as a mod that cannot be mounted is, and the rest load. Returns how many did. With
 	// directories, one whose module is under none of them does not load.
 	std::size_t LoadAll(
-	    const Sim::DefinitionRegistry &definitions, std::span<const std::string_view> directories = {});
+	    const Sim::DefinitionRegistry &definitions, std::span<const std::string_view> directories = {},
+	    Reach reach = Reach::World);
 
 	// Loads again each script whose module has changed since it loaded, its file or the mount that
 	// shadows it, as the resource manager reloads a file: for a modder rebuilding a script while the

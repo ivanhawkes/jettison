@@ -100,7 +100,7 @@ jettison_add_module(app
 		tests/GameTests.cpp
 		tests/GlfwInputTests.cpp
 		tests/HudPanelsTests.cpp
-		tests/ModActionsTests.cpp
+		tests/MeterModTests.cpp tests/ModActionsTests.cpp
 		tests/ModScreensTests.cpp
 		tests/ModSettingsTests.cpp
 		tests/MountsTests.cpp
@@ -124,15 +124,17 @@ if(TARGET jettison_app_tests)
 	target_compile_definitions(jettison_app_tests PRIVATE
 		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets"
 		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content")
-	# The test mod's script in each language, against the bindings of the script suite's types, which its
+	# The test mods' scripts in each language, against the bindings of the script suite's types, which its
 	# suite holds to them.
 	set(script_tests "${PROJECT_SOURCE_DIR}/source/engine/script/tests")
 	set(test_mods "${PROJECT_SOURCE_DIR}/source/test/mods")
-	foreach(language c rs)
-		jettison_add_script(jettison_test_mod_loot_${language} ALL
-			OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/test-mods/loot-${language}.wasm"
-			SOURCES "${test_mods}/loot/src/loot.${language}"
-			INCLUDES "${script_tests}/scripts")
+	foreach(mod loot meter)
+		foreach(language c rs)
+			jettison_add_script(jettison_test_mod_${mod}_${language} ALL
+				OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/test-mods/${mod}-${language}.wasm"
+				SOURCES "${test_mods}/${mod}/src/${mod}.${language}"
+				INCLUDES "${script_tests}/scripts")
+		endforeach()
 	endforeach()
 	target_include_directories(jettison_app_tests PRIVATE "${script_tests}")
 	target_compile_definitions(jettison_app_tests PRIVATE
@@ -140,5 +142,5 @@ if(TARGET jettison_app_tests)
 		JETTISON_TEST_MODS_DIR="${test_mods}"
 		JETTISON_TEST_MOD_SCRIPTS="${CMAKE_CURRENT_BINARY_DIR}/test-mods")
 	# The reasons' words are checked for every module's reasons.
-	target_link_libraries(jettison_app_tests PRIVATE jettison_ai jettison_dock)
+	target_link_libraries(jettison_app_tests PRIVATE jettison_ai jettison_dock jettison_net)
 endif()
