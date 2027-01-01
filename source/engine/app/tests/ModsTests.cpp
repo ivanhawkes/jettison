@@ -337,7 +337,7 @@ TEST_CASE("Mods: a maker's words are cut to a length, on one line, and markup is
 	const App::ModStatus line = Start{player}.Line("loud");
 	CHECK(line.name == std::string(48, 'x') + "…");
 	CHECK(line.about == "one two <b>three</b>");
-	CHECK(line.author == "[[mods.why.off]]");
+	CHECK(line.author == "[mods.why.off]]");
 }
 
 

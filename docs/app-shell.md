@@ -459,6 +459,7 @@ dot, as `ui.press` has. The shell's own:
 | `save [name]`, `load [name]` | Saves or loads by name, `quicksave` by default ([persistence](persistence.md#saving-in-the-shell)) |
 | `saves [on or off]` | Lists the saves, or shows or hides their screen |
 | `hash` | Logs the world's [state hash](glossary.md#state-hash) and its step: two runs of one command stream compare, as one-thread and `--parallel-systems` runs do |
+| `mods [...]` | Lists the player's mods, turns them on and off, or shows their screen ([on and off](files-and-mods.md#on-and-off)) |
 | `document <path> [on or off]` | Shows a UI document by its path in the asset tree, loaded the first time and kept for the run, or hides it ([the game UI](ui.md#the-game-ui)) |
 | `display <entity> <place> <document> <width> <height> [brightness]` | Shows a UI document on the scene entity of that id, at the place its material names a screen by, on a screen of that size in pixels, in place of the last it put there, until the scene is loaded again ([a screen in the world](rendering.md#a-screen-in-the-world)) |
 | `bind [<context> [<action> [bindings...]]]`, `unbind <context> <action>` | Lists the bindings, of a context or of all; says an action's, or rebinds it; puts it back. A change writes the settings |

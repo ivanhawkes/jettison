@@ -62,6 +62,7 @@
 #include "ModScreens.h"
 #include "ModSettings.h"
 #include "Mods.h"
+#include "ModsScreen.h"
 #include "PadMotors.h"
 #include "Recorder.h"
 #include "Saves.h"
@@ -421,6 +422,8 @@ class Application final : private Shell
 
 	std::vector<ModStatus> ModStatuses();
 
+	bool ModsShown() const;
+
 	// A gamepad's presses to the mod's window that has the keyboard, and the two actions over any: the
 	// keyboard taken and given back, and the window closed.
 	void PollModWindows();
@@ -603,6 +606,10 @@ class Application final : private Shell
 	void AllowPanel(Ui::DocumentHandle document) override;
 
 	bool ArrangePanels(bool arranging) override;
+
+	void ShowMods(bool shown) override;
+
+	void SetServerMods(const Host::WorldContent *pServer) override;
 
 	Sim::Controller Player() const override;
 
@@ -942,6 +949,9 @@ class Application final : private Shell
 
 	// The mods' screens on it, which join it to the session's scripts; before both on the way down.
 	std::unique_ptr<ModScreens> m_pModScreens;
+
+	// The screen the player has all the mods on.
+	std::unique_ptr<ModsScreen> m_pModsScreen;
 
 	// The game's sound, which the events of the player's own vehicle play through. Released before the
 	// UI; it holds nothing of the renderer's.

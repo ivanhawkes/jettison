@@ -380,6 +380,11 @@ class UiSystem
 	// not have: the smoke sequence presses a screen's buttons with it.
 	bool Click(DocumentHandle document, std::string_view id);
 
+	// Gives the keys to the element of that identifier and brings it into view, as Tab to it does: for
+	// a screen that is filled again, or read again, under the player's hands. False where there is none
+	// yet.
+	bool Focus(DocumentHandle document, std::string_view id);
+
 	// The warnings and errors RmlUi has logged, the strings asked for that no table has, the
 	// translations refused, the actions a <key> names that there are not, and the characters a text has
 	// that no face loaded has.

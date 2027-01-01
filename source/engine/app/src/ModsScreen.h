@@ -1,0 +1,185 @@
+#pragma once
+
+#include "Mods.h"
+
+#include <deque>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <jettison/ui/UiSystem.h>
+
+namespace Jettison::Input
+{
+class InputSystem;
+}
+
+namespace Jettison::App
+{
+inline constexpr std::string_view kModsDocument = "ui/mods.rml";
+
+// What the screen's document reads (assets/ui/mods.rml), registered with Reflect.
+struct ModRow
+{
+	std::string mod;
+	std::string name;
+	std::string state;
+
+	// The text role the state is in: "faint", "warning", "danger" or none.
+	std::string tone;
+	bool enabled{false};
+	bool chosen{false};
+
+	bool operator==(const ModRow &) const = default;
+};
+
+struct ModKey
+{
+	std::string name;
+
+	// As a document's key element names it: "mods.meter.toggle".
+	std::string action;
+
+	bool operator==(const ModKey &) const = default;
+};
+
+struct ModDetail
+{
+	std::string name;
+	std::string byline;
+	std::string about;
+	std::string why;
+	bool failed{false};
+	bool asked{false};
+	bool live{false};
+
+	// What it needs is there and off, or after it.
+	bool needy{false};
+	std::vector<std::string> lacks;
+	std::vector<std::string> asks;
+	std::vector<std::string> required;
+	std::vector<ModKey> keys;
+
+	bool operator==(const ModDetail &) const = default;
+};
+
+struct ModQuestion
+{
+	bool asked{false};
+	std::string title;
+	std::vector<std::string> lines;
+	std::string yes;
+
+	bool operator==(const ModQuestion &) const = default;
+};
+
+struct ModsView
+{
+	std::vector<ModRow> rows;
+	ModDetail detail;
+	ModQuestion question;
+	std::string message;
+	std::string server;
+	bool none{false};
+	bool hasBack{false};
+	bool orderWaits{false};
+
+	bool operator==(const ModsView &) const = default;
+};
+
+void RegisterModsScreenTypes();
+
+// The player's mods on a screen (docs/files-and-mods.md, "The screen of the mods"): the list, what the
+// one chosen is and does and why it is not loaded, and the deeds of ModDeed. What is done in the
+// document waits for Update, since it may have every document read again.
+class ModsScreen
+{
+  public:
+	// What the program has beside the list: a change of it done to the run, and the mods as they are.
+	struct Ways
+	{
+		std::function<void()> apply;
+		std::function<std::vector<ModStatus>()> describe;
+	};
+
+	// All outlive it; the types are registered first.
+	ModsScreen(
+	    Ui::UiSystem &ui, Mods &mods, const Vfs::FileSystem &files, const Input::InputSystem &input,
+	    Ways ways);
+
+	ModsScreen(const ModsScreen &) = delete;
+
+	ModsScreen &operator=(const ModsScreen &) = delete;
+
+	void Show(bool shown);
+
+	bool Shown() const
+	{
+		return m_shown;
+	}
+
+	// The mods the server the player is on asks for, by their identifiers; none where there is no
+	// server.
+	void SetServerMods(std::optional<std::vector<std::string>> mods);
+
+	// Once a frame before the UI lays out: what was asked in the document is done, and the document
+	// filled.
+	void Update();
+
+  private:
+	void Do(ModDeed deed, std::string_view mod);
+
+	// The player's yes to the question, or what needs none.
+	void Carry(ModDeed deed, const std::string &mod, const ModPlan &plan);
+
+	void Choose(std::string mod);
+
+	// The keys to the element of that identifier, once the UI has laid it out.
+	void GiveKeys(std::string element);
+
+	void Fill();
+
+	void FillDetail(const ModStatus &mod, ModDetail &detail) const;
+
+	std::string Named(std::string_view mod) const;
+
+	std::string NamesOf(const std::vector<std::string> &mods) const;
+
+	// The reason, with the other mods it names by their own names.
+	std::string Words(const ModReason &reason) const;
+
+	std::string Text(std::string_view key) const;
+
+	std::string Text(std::string_view key, const std::string &name) const;
+
+	struct Question
+	{
+		ModDeed deed{ModDeed::On};
+		std::string mod;
+		ModPlan plan;
+	};
+
+	Ui::UiSystem &m_ui;
+	Mods &m_mods;
+	const Vfs::FileSystem &m_files;
+	const Input::InputSystem &m_input;
+	Ways m_ways;
+	Ui::DataModel &m_model;
+	Ui::DocumentHandle m_document;
+	ModsView m_view;
+	bool m_shown{false};
+
+	std::string m_find;
+	std::string m_chosen;
+	std::string m_message;
+	std::optional<Question> m_question;
+	std::optional<std::vector<std::string>> m_server;
+	std::deque<std::function<void()>> m_waiting;
+
+	// The element to have the keys, and how many frames more it is looked for.
+	std::string m_keysTo;
+	int m_keysFrames{0};
+};
+} // namespace Jettison::App

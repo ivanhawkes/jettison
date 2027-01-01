@@ -1062,6 +1062,23 @@ bool UiSystem::Click(DocumentHandle document, std::string_view id)
 }
 
 
+bool UiSystem::Focus(DocumentHandle document, std::string_view id)
+{
+	Rml::ElementDocument *pDocument = m_pState->Find(document);
+	Rml::Element *pElement = pDocument ? pDocument->GetElementById(std::string{id}) : nullptr;
+	if (!pElement || !pElement->IsVisible(true))
+		return false;
+	if (pElement == pDocument->GetFocusLeafNode())
+		return true;
+	m_pState->MarkDirty(*pDocument);
+	const Detail::Acting acting{*m_pState, m_pState->SurfaceOf(pDocument->GetContext())};
+	if (!pElement->Focus(true))
+		return false;
+	pElement->ScrollIntoView(Rml::ScrollAlignment::Nearest);
+	return true;
+}
+
+
 std::size_t UiSystem::Problems() const
 {
 	return m_pState->system.Problems() + m_pState->keys.Problems();

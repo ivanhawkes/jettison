@@ -568,6 +568,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   loads, as far as its definition says it. Its scripts are under `ui/scripts/`, apart from `defs/`, for the reason that [panels](#scripts) are under `ui/panels/`. Turned down: `side: both` for any mod with a script, by which a player's meter
   would have kept them off every server without it. [Files, packs and mods](files-and-mods.md#packages-and-modyaml)
 
+- **A mod comes and goes as the game runs if it holds only screens** (2027-01-01, J230), found from its files: `ui/` and `strings/`, and no picture where another has one. Its mount is there from the start and hidden while it is off, since
+  adding one under readers on other threads would need a lock on every read. Any other waits for the next start: a world made of definitions cannot have some taken out. [Files, packs and mods](files-and-mods.md#on-and-off)
+- **Why a mod is not loaded is what it lacks, by name** (2027-01-01, the user's, J230), and never that a server has not got it. Turning one on asks once for all it requires, and puts them in an order that works; turning one off leaves those
+  that need it on in the list, so that they are back with it. [Files, packs and mods](files-and-mods.md#the-players-mod-list)
+
 ## Scripts
 
 - **The engine facilitates mods, and each game restricts them** (2027-01-01, the user's). What a mod, a macro or an [AI model](kanban/02-in-progress/runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md)

@@ -38,6 +38,10 @@ namespace Jettison::Ecs
 {
 class Scheduler;
 }
+namespace Jettison::Host
+{
+struct WorldContent;
+}
 namespace Jettison::Input
 {
 class InputSystem;
@@ -263,6 +267,19 @@ class Shell
 	virtual bool ArrangePanels(bool /*arranging*/)
 	{
 		return false;
+	}
+
+	// The screen of the player's mods, for a game's menu: the shell's action toggle_mods does the same.
+	// From Game::OpenUi on; nothing in a shell with no UI.
+	virtual void ShowMods(bool /*shown*/)
+	{
+	}
+
+	// The world content that the server the player is on sent in its welcome
+	// (Host::DescribeWorldContent), by which that screen says which mods the server asks for; null once
+	// the player has left it.
+	virtual void SetServerMods(const Host::WorldContent * /*pServer*/)
+	{
 	}
 
 	// The player the shell's controls are for.

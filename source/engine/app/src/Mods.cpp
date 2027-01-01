@@ -57,6 +57,15 @@ constexpr std::size_t kMostReleaseCharacters = 16;
 constexpr std::size_t kMostAboutCharacters = 160;
 
 
+// With no "[[", which the UI would take for the name of a text of the string tables'.
+std::string Unbracketed(std::string text)
+{
+	for (std::size_t at = text.find("[["); at != std::string::npos; at = text.find("[[", at))
+		text.erase(at, 1);
+	return text;
+}
+
+
 std::string Cut(std::string_view text, std::size_t most)
 {
 	constexpr unsigned char kSpace = 0x20;
@@ -66,7 +75,7 @@ std::string Cut(std::string_view text, std::size_t most)
 	for (std::size_t at = 0; at < text.size();)
 	{
 		if (characters++ == most)
-			return cut + "…";
+			return Unbracketed(cut + "…");
 		const auto lead = static_cast<unsigned char>(text[at]);
 		const std::size_t length = std::max<std::size_t>(Core::Utf8SequenceLength(lead), 1);
 		if (lead < kSpace || lead == kDelete)
@@ -75,7 +84,7 @@ std::string Cut(std::string_view text, std::size_t most)
 			cut += text.substr(at, length);
 		at += length;
 	}
-	return cut;
+	return Unbracketed(std::move(cut));
 }
 
 
@@ -265,8 +274,16 @@ void RegisterModTypes()
 
 std::string Worded(const ModReason &reason, const Ui::StringTable &strings)
 {
+	std::vector<std::string> names;
+	std::ranges::transform(reason.names, std::back_inserter(names), Unbracketed);
 	return strings.FormatArguments(
-	    std::format("mods.why.{}", kModWhyKeys.at(static_cast<std::size_t>(reason.why))), reason.names);
+	    std::format("mods.why.{}", kModWhyKeys.at(static_cast<std::size_t>(reason.why))), names);
+}
+
+
+std::string CutName(std::string_view name)
+{
+	return Cut(name, kMostNameCharacters);
 }
 
 
@@ -743,7 +760,7 @@ std::vector<ModStatus> DescribeMods(
 		const ModEntry &entry = mods.List().mods[place];
 		ModStatus &line = lines.emplace_back();
 		line.mod = entry.mod;
-		line.name = Cut(entry.mod, kMostNameCharacters);
+		line.name = CutName(entry.mod);
 		line.enabled = entry.enabled;
 		line.loaded = ShownMount(files, entry.mod).has_value();
 		line.why = reasons[place];
@@ -751,9 +768,9 @@ std::vector<ModStatus> DescribeMods(
 		{
 			const Host::PackageDescription &own = pMod->description;
 			if (!own.name.empty())
-				line.name = Cut(own.name, kMostNameCharacters);
+				line.name = CutName(own.name);
 			line.release = Cut(own.release, kMostReleaseCharacters);
-			line.author = Cut(own.author, kMostNameCharacters);
+			line.author = CutName(own.author);
 			line.about = Cut(own.about, kMostAboutCharacters);
 			line.live = pMod->live;
 			line.asks = pMod->asks;

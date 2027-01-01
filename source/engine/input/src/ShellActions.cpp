@@ -25,6 +25,7 @@ ShellActions DefineShellActions(InputSystem &input)
 	actions.cameraWheel = input.DefineAction("camera_wheel", ActionType::Vector);
 	actions.pick = input.DefineAction("pick", ActionType::Button);
 	actions.toggleSaves = input.DefineAction("toggle_saves", ActionType::Button);
+	actions.toggleMods = input.DefineAction("toggle_mods", ActionType::Button);
 	actions.quickSave = input.DefineAction("quicksave", ActionType::Button);
 	actions.quickLoad = input.DefineAction("quickload", ActionType::Button);
 	actions.takeWindow = input.DefineAction("take_window", ActionType::Button);
@@ -51,6 +52,9 @@ ShellActions DefineShellActions(InputSystem &input)
 		input.Bind(context, actions.takeWindow, {Keys::F7});
 		input.Bind(context, actions.takeWindow, {Gamepad::Back});
 	}
+	for (const char *context : {kShell, kWindows})
+		input.Bind(context, actions.toggleMods, {Keys::F10});
+	input.Bind(kShell, actions.toggleMods, {Gamepad::RightThumb});
 	input.Bind(kWindows, actions.windowUp, {Gamepad::DpadUp});
 	input.Bind(kWindows, actions.windowDown, {Gamepad::DpadDown});
 	input.Bind(kWindows, actions.windowLeft, {Gamepad::DpadLeft});

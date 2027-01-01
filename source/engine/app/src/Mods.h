@@ -128,6 +128,9 @@ struct FoundMod
 	std::vector<ModReason> lacks;
 };
 
+// A name of its maker's on one line, cut to the length the screen and the console have for one.
+std::string CutName(std::string_view name);
+
 // What a mod asks for in the table's language, a line a kind.
 std::vector<std::string> AsksWorded(std::span<const std::string> asks, const Ui::StringTable &strings);
 

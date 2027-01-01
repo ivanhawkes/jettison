@@ -69,6 +69,8 @@ jettison_add_module(app
 		src/ModSettings.cpp
 		src/Mods.cpp
 		src/Mods.h
+		src/ModsScreen.cpp
+		src/ModsScreen.h
 		src/ModSettings.h
 		src/Mounts.cpp
 		src/Obstruction.cpp
@@ -105,6 +107,7 @@ jettison_add_module(app
 		tests/MeterModTests.cpp tests/ModActionsTests.cpp
 		tests/ModScreensTests.cpp
 		tests/ModSettingsTests.cpp
+		tests/ModsScreenTests.cpp
 		tests/ModsTests.cpp
 		tests/MountsTests.cpp
 		tests/PadMotorsTests.cpp

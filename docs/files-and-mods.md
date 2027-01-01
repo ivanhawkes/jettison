@@ -222,11 +222,24 @@ The console has the list as `mods`, and what a player does to it (`App::ModDeed`
 | `mods on <name> [needs]` | Turns it on. Where it needs others that are off, all the way down, it is refused and names them, until `needs` says yes to them all; what comes after what needs it in the order is moved before it |
 | `mods off <name>` | Turns it off, and says which others are not loaded without it. Those stay on in the list, so they are back once it is |
 | `mods up <name>`, `mods down <name>` | Moves it one place, a later one winning; refused where one would then come before what it needs |
+| `mods show`, `mods hide` | [The screen](#the-screen-of-the-mods) |
 | `mods all off`, `mods all back` | Turns every mod off, to find the one at fault, and back on those that were, in that run |
 
 A mod that needs one not here, one that cannot load, or one that needs it in turn is refused, naming that one. Each deed is a plan first (`App::Mods::Plan`), which the player says yes to, and is refused if the file was changed meanwhile so that the plan is another.
 
 A live mod comes and goes at once (`App::ShowLiveMods`, `App::FollowMods`): its mount is shown or hidden in the shell's files and the session's, its scripts are loaded or unloaded, its windows and panels open or close, its keys work or rest, and the screens are read again with or without its looks and texts. Any other waits for the next start, and so does one that needs such a one, and a change of the order.
+
+#### The screen of the mods
+
+The shell's own, over the same list (`App::ModsScreen`, `ui/mods.rml`): F10, the gamepad's right stick pressed, `mods show` on the console, or a game's menu by `App::Shell::ShowMods`.
+Each row is a mod by its name with whether it is loaded, off, loaded in part, waiting for the next start or not loaded. The one chosen has its author, its line, why it is not loaded, what of it is left out, what it does, in words, what it needs and
+its [keys](scripts.md#keys-of-the-mods-own) with what they are on. Typing in its field finds mods by their name, identifier or author.
+
+It is gone over whole by the arrows, Enter and Tab, and by a gamepad as a [mod's window](scripts.md#a-screen-of-the-mods-own) is, in the context `windows`. What needs others, or takes others with it, is asked as one question with their names.
+
+On a server, which the game tells it of (`App::Shell::SetServerMods`, with the `Host::WorldContent` of the welcome), it says which mods the server asks for, and that the player's own of screens alone stay.
+
+The words of a mod's maker are text: no markup in them is read, a name of the string tables' among them is not looked up, and each is cut to a length, on one line.
 
 Turning a mod off erases nothing: its settings, its keys and what it keeps in a save are there when it is back.
 
@@ -667,7 +680,9 @@ manager.Release(handle);
 
 ## Limits and open work
 
-- The menu over `mods.yaml` is the game's to build; until then the player edits the file.
+- A mod put in the directory, or changed in what it holds, as the game runs is found at the next start.
+- The keys of a mod turned off as the game runs are not free for another mod until the next start.
+- What `mods all off` turned off is remembered for that run alone.
 - A stored file in a pack not signed is not checked as it is read.
 - A mod's pinned key shows that its releases come from one signer, not who the signer is: no list of
   authors' keys ships with a game. The game's own packs are not held to a key, and a server pack is
@@ -686,7 +701,7 @@ is in [history](history.md).
 | --- | --- |
 | `vfs` | `source/engine/vfs/include/jettison/vfs/FileSystem.h`, `Mount.h`, `Pack.h` |
 | `resource` | `source/engine/resource/include/jettison/resource/ResourceManager.h`, `ResourceHandle.h` |
-| `app` (the shell's mounts) | `source/engine/app/include/jettison/app/Mounts.h` |
+| `app` (the shell's mounts) | `source/engine/app/include/jettison/app/Mounts.h`; the list, `source/engine/app/src/Mods.h`, and its screen, `ModsScreen.h` |
 | `host` (package descriptions, the world content) | `source/engine/host/include/jettison/host/Package.h`, `WorldContent.h` |
 | `sim` (definitions) | `source/engine/sim/include/jettison/sim/DefinitionRegistry.h` |
 | `serialise` (the merge) | `source/engine/serialise/include/jettison/serialise/Archive.h` (`YamlArchive::ReadLayered`) |

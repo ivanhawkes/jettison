@@ -95,6 +95,18 @@ button.chosen, button.chosen:hover {
 	cursor: arrow;
 }
 
+/* A text field, and where the keys are on a screen gone over by them (.keyed). */
+.field {
+	padding: 3dp 6dp;
+	border: 1dp #45475a;        /* Subtle */
+	border-radius: 3dp;
+	background-color: #11111b;  /* Sunken, crust */
+}
+.field:focus, .keyed button:focus { border-color: #89b4fa; } /* Primary */
+
+scrollbarvertical { width: 8dp; }
+scrollbarvertical sliderbar { min-height: 24dp; border-radius: 4dp; background-color: #45475a; } /* Subtle */
+
 /* The name of the input an action is on, as a key cap (docs/ui.md, "Naming an input"). */
 key {
 	display: inline-block;
@@ -128,6 +140,9 @@ key {
 	button:hover { background-color: #acb0be; }
 	button:active { background-color: #1e66f5; color: #eff1f5; }
 	key { border-color: #ccd0da; background-color: #bcc0cc; color: #4c4f69; }
+	.field { border-color: #bcc0cc; background-color: #dce0e8; }
+	.field:focus, .keyed button:focus { border-color: #1e66f5; }
+	scrollbarvertical sliderbar { background-color: #bcc0cc; }
 	button.disabled, button.disabled:hover {
 		border-color: #ccd0da;
 		background-color: #e6e9ef;
@@ -156,6 +171,9 @@ key {
 	button:hover { background-color: #626880; }
 	button:active { background-color: #8caaee; color: #232634; }
 	key { border-color: #414559; background-color: #51576d; color: #c6d0f5; }
+	.field { border-color: #51576d; background-color: #232634; }
+	.field:focus, .keyed button:focus { border-color: #8caaee; }
+	scrollbarvertical sliderbar { background-color: #51576d; }
 	button.disabled, button.disabled:hover {
 		border-color: #414559;
 		background-color: #292c3c;
@@ -184,6 +202,9 @@ key {
 	button:hover { background-color: #5b6078; }
 	button:active { background-color: #8aadf4; color: #181926; }
 	key { border-color: #363a4f; background-color: #494d64; color: #cad3f5; }
+	.field { border-color: #494d64; background-color: #181926; }
+	.field:focus, .keyed button:focus { border-color: #8aadf4; }
+	scrollbarvertical sliderbar { background-color: #494d64; }
 	button.disabled, button.disabled:hover {
 		border-color: #363a4f;
 		background-color: #1e2030;

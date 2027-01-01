@@ -170,7 +170,7 @@ check of their own bindings beside the shell's is checked against the shell's:
 | --- | --- | --- | --- | --- |
 | `toggle_ui` | Button | F1 | `shell`, `console` | Shows or hides the dev tools: the Dev tools window (the console, ImGui's demo and metrics, the theme), the Renderer and Scene panels (the scene's layers, and Physics bodies), and the game's panels |
 | `toggle_console` | Button | ` (grave accent) | `shell`, `console` | Opens or closes the console |
-| `back` | Button | Escape | `shell`, `console` | Closes the first that is open: the console, the dev tools, the saves screen, the arranging of the panels, a mod's front window, the game's (`Game::Back`), a cinematic; otherwise ends the run |
+| `back` | Button | Escape | `shell`, `console` | Closes the first that is open: the console, the dev tools, the saves screen, the mods', the arranging of the panels, a mod's front window, the game's (`Game::Back`), a cinematic; otherwise ends the run |
 | `toggle_debug_draw` | Button | F2 | `shell` | Shows or hides the scene's debug lines |
 | `cycle_debug_view` | Button | F3 | `shell` | The next debug view, and the shaded scene after the last ([the views](rendering.md#the-debug-views)) |
 | `camera_orbit` | Vector | x: D, A; y: W, S | `shell` | Turns the orbit camera |
@@ -181,6 +181,7 @@ check of their own bindings beside the shell's is checked against the shell's:
 | `camera_wheel` | Vector | x: the wheel | `shell` | Zooms the orbit camera a step a notch |
 | `pick` | Button | Left mouse button | `shell` | Picks what is under the cursor, where `Game::PickIn` gives a frame |
 | `toggle_saves` | Button | L | `shell` | Shows or hides the saved games |
+| `toggle_mods` | Button | F10 in both, the gamepad's right stick pressed in `shell` | `shell`, `windows` | Shows or hides [the player's mods](files-and-mods.md#the-screen-of-the-mods), during which `windows` is up |
 | `quicksave`, `quickload` | Button | F5, F9 | `shell` | Saves to `quicksave`; loads it |
 | `take_window` | Button | F7, the gamepad's Back | `shell`, `windows` | The keyboard to the front window of a mod's, and back to the game |
 | `window_up`, `window_down`, `window_left`, `window_right` | Button | The d-pad | `windows` | The arrows, in a mod's window that has the keyboard |
@@ -1306,7 +1307,8 @@ to be is in [history](history.md).
   `source/engine/app/src/HudPanels.h` (the panels arranged and kept),
   `source/engine/app/src/ModActions.h` (the mods' keys and commands),
   `source/engine/app/src/ModScreens.h` (a mod's windows, and its panels with no code),
+  `source/engine/app/src/ModsScreen.h` (the screen of the player's mods),
   `source/engine/app/src/Saves.h`
   (the saves screen's data), `source/engine/app/src/SubtitlesScreen.h` (the subtitles').
-- Assets: `assets/ui` (`base.rcss`, `saves.rml`, `saves.rcss`, `arrange.rml`, `arrange.rcss`, `window-waits.rml`), `assets/strings/en`,
+- Assets: `assets/ui` (`base.rcss`, `saves.rml`, `saves.rcss`, `arrange.rml`, `arrange.rcss`, `mods.rml`, `mods.rcss`, `window-waits.rml`), `assets/strings/en`,
   `assets/strings/de`, `assets/strings/fr`, `assets/strings/ja`.

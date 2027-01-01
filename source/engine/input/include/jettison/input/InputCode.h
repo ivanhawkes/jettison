@@ -131,6 +131,7 @@ inline constexpr InputCode F6{Device::Keyboard, 295};
 inline constexpr InputCode F7{Device::Keyboard, 296};
 inline constexpr InputCode F8{Device::Keyboard, 297};
 inline constexpr InputCode F9{Device::Keyboard, 298};
+inline constexpr InputCode F10{Device::Keyboard, 299};
 inline constexpr InputCode Keypad0{Device::Keyboard, 320};
 
 // The F-keys GLFW numbers in order from F1; the keypad's digits run likewise from Keypad0.

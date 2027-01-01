@@ -1,0 +1,41 @@
+/* The screen of the player's mods (ui/mods.rml). Its colours are ui/base.rcss's, by class. */
+#centre {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+#window {
+	box-sizing: border-box;
+	width: 980dp;
+	max-width: 96%;
+	max-height: 92%;
+	padding: 16dp 20dp;
+	border-width: 1dp;
+	border-radius: 6dp;
+	display: flex;
+	flex-direction: column;
+}
+.line { display: flex; align-items: center; flex-shrink: 0; }
+.line h1 { flex: 1; }
+.field { width: 180dp; height: 18dp; margin: 0 8dp; }
+#server, #message, #none { margin-top: 12dp; flex-shrink: 0; }
+#both { display: flex; margin-top: 14dp; height: 480dp; flex-shrink: 1; min-height: 120dp; }
+#list { flex: 1; overflow-x: hidden; overflow-y: auto; }
+.row { display: flex; align-items: center; margin: 0 8dp 4dp 0; padding: 4dp 8dp; border-radius: 4dp; cursor: pointer; }
+.turn { width: 44dp; margin: 0 10dp 0 0; text-align: center; }
+.row .name { flex: 1; overflow: hidden; white-space: nowrap; }
+.row .state { margin-left: 12dp; font-size: 13dp; white-space: nowrap; }
+#detail, #question { width: 400dp; margin-left: 14dp; overflow-x: hidden; overflow-y: auto; }
+#detail p, #question p { margin-top: 4dp; word-break: break-word; }
+#detail h3 { margin-top: 12dp; font-size: 13dp; }
+#about { margin-top: 8dp; }
+#question p { margin-top: 8dp; }
+#put-right { margin: 8dp 0 0 0; }
+.when { margin-top: 14dp; }
+#detail .line, #question .line { margin: 12dp 0 0 -4dp; }
+#help { margin-top: 12dp; font-size: 13dp; line-height: 22dp; flex-shrink: 0; }

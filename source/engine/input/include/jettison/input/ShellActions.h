@@ -30,6 +30,9 @@ struct ShellActions
 	ActionId quickSave;
 	ActionId quickLoad;
 
+	// The screen of the player's mods, shown and hidden.
+	ActionId toggleMods;
+
 	// What is under the cursor, picked.
 	ActionId pick;
 

@@ -1,0 +1,393 @@
+#include "ModsScreen.h"
+
+#include <algorithm>
+#include <exception>
+#include <format>
+#include <iterator>
+#include <utility>
+
+#include <jettison/core/Text.h>
+#include <jettison/input/Actions.h>
+#include <jettison/reflect/Reflect.h>
+#include <jettison/ui/StringTable.h>
+
+namespace Jettison::App
+{
+namespace
+{
+// A document read again has its rows one update later, and lays them out in the next.
+constexpr int kKeysFrames = 4;
+
+
+bool IsOfMods(ModWhy why)
+{
+	return why >= ModWhy::NeedsAbsent && why <= ModWhy::NeedsEachOther;
+}
+
+
+bool Waits(const ModStatus &mod)
+{
+	return mod.why && (mod.why->why == ModWhy::LoadsNextStart || mod.why->why == ModWhy::GoesNextStart);
+}
+} // namespace
+
+
+void RegisterModsScreenTypes()
+{
+	static const bool registered = []
+	{
+		Reflect::RegisterType<ModRow>("Shell.ModRow")
+		    .Field<&ModRow::mod>("mod")
+		    .Field<&ModRow::name>("name")
+		    .Field<&ModRow::state>("state")
+		    .Field<&ModRow::tone>("tone")
+		    .Field<&ModRow::enabled>("enabled")
+		    .Field<&ModRow::chosen>("chosen");
+		Reflect::RegisterType<ModKey>("Shell.ModKey")
+		    .Field<&ModKey::name>("name")
+		    .Field<&ModKey::action>("action");
+		Reflect::RegisterType<ModDetail>("Shell.ModDetail")
+		    .Field<&ModDetail::name>("name")
+		    .Field<&ModDetail::byline>("byline")
+		    .Field<&ModDetail::about>("about")
+		    .Field<&ModDetail::why>("why")
+		    .Field<&ModDetail::failed>("failed")
+		    .Field<&ModDetail::asked>("asked")
+		    .Field<&ModDetail::live>("live")
+		    .Field<&ModDetail::needy>("needy")
+		    .Field<&ModDetail::lacks>("lacks")
+		    .Field<&ModDetail::asks>("asks")
+		    .Field<&ModDetail::required>("required")
+		    .Field<&ModDetail::keys>("keys");
+		Reflect::RegisterType<ModQuestion>("Shell.ModQuestion")
+		    .Field<&ModQuestion::asked>("asked")
+		    .Field<&ModQuestion::title>("title")
+		    .Field<&ModQuestion::lines>("lines")
+		    .Field<&ModQuestion::yes>("yes");
+		Reflect::RegisterType<ModsView>("Shell.ModsView")
+		    .Field<&ModsView::rows>("rows")
+		    .Field<&ModsView::detail>("detail")
+		    .Field<&ModsView::question>("question")
+		    .Field<&ModsView::message>("message")
+		    .Field<&ModsView::server>("server")
+		    .Field<&ModsView::none>("none")
+		    .Field<&ModsView::hasBack>("hasBack")
+		    .Field<&ModsView::orderWaits>("orderWaits");
+		return true;
+	}();
+	(void)registered;
+}
+
+
+ModsScreen::ModsScreen(
+    Ui::UiSystem &ui, Mods &mods, const Vfs::FileSystem &files, const Input::InputSystem &input,
+    Ways ways)
+    : m_ui{ui}, m_mods{mods}, m_files{files}, m_input{input}, m_ways{std::move(ways)},
+      m_model{ui.CreateDataModel("mods")}
+{
+	m_model.Bind("screen", &m_view);
+
+	// Nothing is done inside an event of the document's, which a deed may have read again.
+	const auto bind = [this](std::string_view event, auto handler)
+	{
+		m_model.BindEvent(
+		    event, [this, handler](const Rml::VariantList &arguments)
+		    { m_waiting.push_back([handler, arguments] { handler(arguments); }); });
+	};
+	const auto named = [](const Rml::VariantList &arguments)
+	{ return arguments.empty() ? std::string{} : arguments[0].Get<std::string>(); };
+	bind("choose", [this, named](const Rml::VariantList &arguments) { Choose(named(arguments)); });
+	bind(
+	    "turn",
+	    [this, named](const Rml::VariantList &arguments)
+	    {
+		    const std::string mod = named(arguments);
+		    const auto &list = m_mods.List().mods;
+		    const auto entry = std::ranges::find(list, mod, &ModEntry::mod);
+		    if (entry != list.end())
+			    Do(entry->enabled ? ModDeed::Off : ModDeed::On, mod);
+	    });
+	bind(
+	    "move",
+	    [this](const Rml::VariantList &arguments)
+	    {
+		    Do(!arguments.empty() && arguments[0].Get<int>() < 0 ? ModDeed::Earlier : ModDeed::Later,
+		       m_chosen);
+	    });
+	bind("put_right", [this](const Rml::VariantList &) { Do(ModDeed::On, m_chosen); });
+	bind("all_off", [this](const Rml::VariantList &) { Do(ModDeed::AllOff, {}); });
+	bind("all_back", [this](const Rml::VariantList &) { Do(ModDeed::AllBack, {}); });
+	bind("find", [this, named](const Rml::VariantList &arguments) { m_find = named(arguments); });
+	bind("close", [this](const Rml::VariantList &) { Show(false); });
+	bind(
+	    "yes",
+	    [this](const Rml::VariantList &)
+	    {
+		    if (const std::optional<Question> question = std::exchange(m_question, std::nullopt))
+			    Carry(question->deed, question->mod, question->plan);
+	    });
+	bind(
+	    "no",
+	    [this](const Rml::VariantList &)
+	    {
+		    m_question.reset();
+		    GiveKeys({});
+	    });
+	m_document = m_ui.LoadDocument(kModsDocument);
+}
+
+
+void ModsScreen::Show(bool shown)
+{
+	m_shown = shown;
+	m_question.reset();
+	m_message.clear();
+	if (!shown)
+	{
+		m_ui.Hide(m_document);
+		return;
+	}
+	Fill();
+	m_ui.Show(m_document);
+	GiveKeys({});
+}
+
+
+void ModsScreen::SetServerMods(std::optional<std::vector<std::string>> mods)
+{
+	m_server = std::move(mods);
+}
+
+
+void ModsScreen::GiveKeys(std::string element)
+{
+	m_keysTo = std::move(element);
+	m_keysFrames = kKeysFrames;
+}
+
+
+void ModsScreen::Choose(std::string mod)
+{
+	// One whose question is open is not turned by a yes meant for another.
+	if (m_question && m_question->mod != mod)
+		m_question.reset();
+	if (mod != m_chosen)
+		m_message.clear();
+	m_chosen = std::move(mod);
+}
+
+
+void ModsScreen::Do(ModDeed deed, std::string_view mod)
+{
+	m_question.reset();
+	m_message.clear();
+	const auto found = std::ranges::find(m_mods.List().mods, mod, &ModEntry::mod);
+	if (deed != ModDeed::AllOff && deed != ModDeed::AllBack && found == m_mods.List().mods.end())
+		return;
+	ModPlan plan = m_mods.Plan(deed, mod);
+	if (plan.refused)
+	{
+		m_message = std::format("{}: {}", Named(plan.refused->mod), Words(plan.refused->reason));
+		return;
+	}
+	const bool asks =
+	    (deed == ModDeed::On || deed == ModDeed::Off) && (!plan.others.empty() || !plan.moved.empty());
+	if (!asks)
+	{
+		Carry(deed, std::string{mod}, plan);
+		return;
+	}
+	m_question = Question{deed, std::string{mod}, std::move(plan)};
+	GiveKeys("yes");
+}
+
+
+void ModsScreen::Carry(ModDeed deed, const std::string &mod, const ModPlan &plan)
+{
+	try
+	{
+		m_mods.Carry(deed, mod, plan);
+		m_ways.apply();
+	}
+	catch (const std::exception &problem)
+	{
+		m_message = Text("mods.screen.unchanged", problem.what());
+	}
+
+	// The documents may have been read again, and the focus with them.
+	if (deed == ModDeed::Earlier)
+		GiveKeys("earlier");
+	else if (deed == ModDeed::Later)
+		GiveKeys("later");
+	else
+		GiveKeys({});
+}
+
+
+void ModsScreen::Update()
+{
+	if (!m_shown)
+	{
+		m_waiting.clear();
+		return;
+	}
+	while (!m_waiting.empty() && m_shown)
+	{
+		const std::function<void()> next = std::move(m_waiting.front());
+		m_waiting.pop_front();
+		next();
+	}
+	if (!m_shown)
+		return;
+	Fill();
+	if (m_keysFrames == 0)
+		return;
+	std::string element = m_keysTo;
+	if (element.empty())
+	{
+		const auto chosen = std::ranges::find(m_view.rows, true, &ModRow::chosen);
+		element =
+		    chosen == m_view.rows.end() ? "close" : std::format("on-{}", chosen - m_view.rows.begin());
+	}
+	if (--m_keysFrames < kKeysFrames - 1)
+		m_ui.Focus(m_document, element);
+}
+
+
+std::string ModsScreen::Text(std::string_view key) const
+{
+	return std::string{m_ui.Strings().Text(key)};
+}
+
+
+std::string ModsScreen::Text(std::string_view key, const std::string &name) const
+{
+	return m_ui.Strings().FormatArguments(key, std::vector{name});
+}
+
+
+std::string ModsScreen::Named(std::string_view mod) const
+{
+	const FoundMod *pMod = m_mods.Find(mod);
+	return pMod != nullptr && !pMod->description.name.empty() ? CutName(pMod->description.name)
+	                                                          : CutName(mod);
+}
+
+
+std::string ModsScreen::NamesOf(const std::vector<std::string> &mods) const
+{
+	std::vector<std::string> names;
+	std::ranges::transform(
+	    mods, std::back_inserter(names), [this](const std::string &mod) { return Named(mod); });
+	return Core::Join(names, ", ");
+}
+
+
+std::string ModsScreen::Words(const ModReason &reason) const
+{
+	ModReason named = reason;
+	if (IsOfMods(reason.why))
+		for (std::string &name : named.names)
+			name = Named(name);
+	return Worded(named, m_ui.Strings());
+}
+
+
+void ModsScreen::FillDetail(const ModStatus &mod, ModDetail &detail) const
+{
+	detail.name = mod.name;
+	detail.byline = mod.mod;
+	if (!mod.release.empty())
+		detail.byline += " " + mod.release;
+	if (!mod.author.empty())
+		detail.byline += ", " + Text("mods.screen.by", mod.author);
+	detail.about = mod.about;
+	detail.live = mod.live;
+	detail.asked = m_server && std::ranges::find(*m_server, mod.mod) != m_server->end();
+	if (mod.why && mod.why->why != ModWhy::Off)
+	{
+		detail.why = Words(*mod.why);
+		detail.failed = !Waits(mod);
+		detail.needy = mod.why->why == ModWhy::NeedsOff || mod.why->why == ModWhy::NeedsAfter;
+	}
+	std::ranges::transform(
+	    mod.lacks, std::back_inserter(detail.lacks),
+	    [this](const ModReason &reason) { return Words(reason); });
+	detail.asks = AsksWorded(mod.asks, m_ui.Strings());
+	std::ranges::transform(
+	    mod.required, std::back_inserter(detail.required),
+	    [this](const std::string &required) { return Named(required); });
+	const std::string own = Input::ModSegment(mod.mod) + ".";
+	if (mod.loaded)
+		for (const Input::NamedAction &action : m_input.ActionsOf(Input::kModContext))
+			if (action.name.starts_with(own))
+				detail.keys.push_back(
+				    {action.name.substr(own.size()),
+				     std::format("{}.{}", Input::kModContext, action.name)});
+}
+
+
+void ModsScreen::Fill()
+{
+	const std::vector<ModStatus> all = m_ways.describe();
+	ModsView view;
+	view.none = all.empty();
+	view.message = m_message;
+	view.hasBack = m_mods.HasBack();
+	view.orderWaits = OrderWaits(m_mods, m_files);
+	if (m_server)
+		view.server = m_server->empty() ? Text("mods.screen.server.asks_none")
+		                                : Text("mods.screen.server.asks", NamesOf(*m_server));
+
+	std::vector<const ModStatus *> found;
+	for (const ModStatus &mod : all)
+		if (Core::ContainsIgnoringCase(mod.name, m_find) ||
+		    Core::ContainsIgnoringCase(mod.mod, m_find) ||
+		    Core::ContainsIgnoringCase(mod.author, m_find))
+			found.push_back(&mod);
+	if (!found.empty() &&
+	    std::ranges::none_of(found, [this](const ModStatus *pMod) { return pMod->mod == m_chosen; }))
+		m_chosen = found.front()->mod;
+	for (const ModStatus *pMod : found)
+	{
+		ModRow &row = view.rows.emplace_back();
+		row.mod = pMod->mod;
+		row.name = pMod->name;
+		row.enabled = pMod->enabled;
+		row.chosen = pMod->mod == m_chosen;
+		const auto state = [&](std::string_view key, std::string_view tone)
+		{
+			row.state = Text(std::format("mods.screen.state.{}", key));
+			row.tone = tone;
+		};
+		if (Waits(*pMod))
+			state("waits", "warning");
+		else if (pMod->loaded)
+			pMod->lacks.empty() ? state("loaded", "") : state("part", "warning");
+		else if (pMod->why && pMod->why->why == ModWhy::Off)
+			state("off", "faint");
+		else
+			state("failed", "danger");
+		if (row.chosen)
+			FillDetail(*pMod, view.detail);
+	}
+	if (m_question)
+	{
+		const bool on = m_question->deed == ModDeed::On;
+		const ModPlan &plan = m_question->plan;
+		view.question.asked = true;
+		view.question.title =
+		    Text(on ? "mods.screen.ask.on" : "mods.screen.ask.off", Named(m_question->mod));
+		if (!plan.others.empty())
+			view.question.lines.push_back(
+			    Text(on ? "mods.screen.ask.needs" : "mods.screen.ask.takes", NamesOf(plan.others)));
+		if (!plan.moved.empty())
+			view.question.lines.push_back(Text("mods.screen.ask.moved", NamesOf(plan.moved)));
+		view.question.yes = Text(on ? "mods.screen.ask.yes_on" : "mods.screen.ask.yes_off");
+	}
+	if (view == m_view)
+		return;
+	m_view = std::move(view);
+	m_model.Changed("screen");
+}
+} // namespace Jettison::App

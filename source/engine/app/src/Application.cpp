@@ -539,10 +539,19 @@ Application::Application(
 	    "Lists the player's mods in order, each on or off, loaded or not and why not, or turns one on "
 	    "(with all that it needs), or off, moves it in the order, or turns all off at once and back "
 	    "on, "
-	    "at once for one that is only screens and at the next start for any other: mods [on <name> "
-	    "[needs] | off <name> | up <name> | down <name> | all off | all back]",
+	    "at once for one that is only screens and at the next start for any other, or shows their "
+	    "screen: mods [on <name> [needs] | off <name> | up <name> | down <name> | all off | all back | "
+	    "show | hide]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
+		    if (arguments.size() == 1 && (arguments[0] == "show" || arguments[0] == "hide"))
+		    {
+			    if (!m_pModsScreen)
+				    throw std::invalid_argument{"there is no UI yet"};
+			    ShowMods(arguments[0] == "show");
+			    console.Print(ModsShown() ? "The screen of the mods is shown" : "It is hidden");
+			    return;
+		    }
 		    RunModsCommand(
 		        console, arguments, m_modList, [this] { ApplyMods(); },
 		        [this] { return ModStatuses(); }, m_pUi ? &m_pUi->Strings() : nullptr);
@@ -1163,6 +1172,7 @@ Application::Application(
 	RegisterSavesScreenTypes();
 	RegisterSubtitlesScreenTypes();
 	RegisterArrangeScreenTypes();
+	RegisterModsScreenTypes();
 	RegisterPanelTypes();
 	m_pGame->Register(*this);
 	m_pGame->AddCommands(m_console, *this);
@@ -2221,6 +2231,9 @@ void Application::InitUi()
 		    }
 	    });
 	m_pModScreens = std::make_unique<ModScreens>(*m_pUi, m_assets, Scripts(), *m_pPanels);
+	m_pModsScreen = std::make_unique<ModsScreen>(
+	    *m_pUi, m_modList, m_assets, m_input,
+	    ModsScreen::Ways{[this] { ApplyMods(); }, [this] { return ModStatuses(); }});
 	m_pGame->OpenUi(*m_pUi, *this);
 	m_pModScreens->ReadPanels();
 }
@@ -2586,11 +2599,14 @@ void Application::PollModWindows()
 			m_pUi->TakeKeyboard();
 		return;
 	}
-	if (!m_pUi->ModHasKeyboard())
+	if (!m_pUi->ModHasKeyboard() && !ModsShown())
 		return;
 	if (pressed(m_actions.windowClose))
 	{
-		m_pModScreens->CloseFront();
+		if (m_pUi->ModHasKeyboard())
+			m_pModScreens->CloseFront();
+		else
+			ShowMods(false);
 		return;
 	}
 	using namespace Rml::Input;
@@ -2664,6 +2680,7 @@ void Application::UpdateGameUi(const entt::registry &registry, double deltaTime)
 	m_pGame->UpdateUi(*this);
 	const double presentationTime = std::chrono::duration<double>(m_frameStart - m_loopStart).count();
 	PollArranging(deltaTime);
+	m_pModsScreen->Update();
 	m_pModScreens->Deliver(presentationTime);
 	m_modSettings->Update(presentationTime);
 	m_pPanels->Update();
@@ -3252,9 +3269,9 @@ void Application::ReportBenchmark() const
 void Application::PollInput()
 {
 	m_glfwInput.Hold(
-	    m_pRenderer->GetGLFWWindow(), m_mouseAsked && !m_devTools.showConsole && !m_showUI &&
-	                                      !m_showSaves && !(m_pUi && m_pUi->ModHasKeyboard()) &&
-	                                      !(m_pPanels && m_pPanels->Arranging()));
+	    m_pRenderer->GetGLFWWindow(),
+	    m_mouseAsked && !m_devTools.showConsole && !m_showUI && !m_showSaves && !ModsShown() &&
+	        !(m_pUi && m_pUi->ModHasKeyboard()) && !(m_pPanels && m_pPanels->Arranging()));
 
 	// The game UI first, which settles what of the mouse is the scene's: a click on a screen's button
 	// is not a pick, though it closes the screen, and the wheel over it does not zoom the camera.
@@ -3289,6 +3306,8 @@ void Application::PollInput()
 		LoadFrom("quicksave");
 	if (m_input.WasPressedThisFrame(m_actions.toggleSaves))
 		ShowSaves(!m_showSaves);
+	if (m_input.WasPressedThisFrame(m_actions.toggleMods))
+		ShowMods(!ModsShown());
 	PollModWindows();
 	if (m_pModScreens)
 		m_modActions->Poll();
@@ -3323,6 +3342,8 @@ void Application::PollInput()
 			m_showUI = false;
 		else if (m_showSaves)
 			ShowSaves(false);
+		else if (ModsShown() && !m_pUi->ModHasKeyboard())
+			ShowMods(false);
 		else if (m_pPanels && m_pPanels->Arranging())
 			m_pPanels->Arrange(false);
 		else if (m_pModScreens && m_pModScreens->CloseFront()) {}
@@ -4128,9 +4149,9 @@ void Application::FrameTarget(entt::registry &registry, entt::entity camera, ent
 
 void Application::SyncContexts()
 {
-	const std::string_view over = m_pPanels && m_pPanels->Arranging() ? "arranging"
-	                              : m_pUi && m_pUi->ModHasKeyboard()  ? "windows"
-	                                                                  : "";
+	const std::string_view over = m_pPanels && m_pPanels->Arranging()                 ? "arranging"
+	                              : (m_pUi && m_pUi->ModHasKeyboard()) || ModsShown() ? "windows"
+	                                                                                  : "";
 	if (m_devTools.showConsole == m_consoleContext && m_gameContext == m_pushedGameContext &&
 	    over == m_overContext)
 		return;
@@ -4376,6 +4397,7 @@ void Application::Shutdown() noexcept
 		m_pSavesModel = nullptr;
 		m_pSubtitlesModel = nullptr;
 		m_pSubtitles.reset();
+		m_pModsScreen.reset();
 		m_pModScreens.reset();
 		m_pPanels.reset();
 		m_pUi.reset();
@@ -4945,6 +4967,39 @@ void Application::ApplyMods()
 	m_mods = LoadedMods(m_modList, m_assets);
 	FinishStep();
 	FollowMods(change, m_assets, *m_pSession, *m_modActions, m_pModScreens.get(), m_pUi.get());
+}
+
+
+bool Application::ModsShown() const
+{
+	return m_pModsScreen && m_pModsScreen->Shown();
+}
+
+
+void Application::ShowMods(bool shown)
+{
+	if (!m_pModsScreen)
+		return;
+	if (shown)
+		ShowSaves(false);
+	m_pModsScreen->Show(shown);
+}
+
+
+void Application::SetServerMods(const Host::WorldContent *pServer)
+{
+	if (!m_pModsScreen)
+		return;
+	if (pServer == nullptr)
+	{
+		m_pModsScreen->SetServerMods(std::nullopt);
+		return;
+	}
+	std::vector<std::string> mods;
+	for (const Host::WorldPackage &package : pServer->packages)
+		if (package.mount.starts_with(Host::kModMountPrefix))
+			mods.push_back(package.mount.substr(Host::kModMountPrefix.size()));
+	m_pModsScreen->SetServerMods(std::move(mods));
 }
 
 

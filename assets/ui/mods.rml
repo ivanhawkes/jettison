@@ -1,0 +1,73 @@
+<rml>
+<head>
+	<title>[[mods.screen.title]]</title>
+	<link type="text/rcss" href="base.rcss"/>
+	<link type="text/rcss" href="mods.rcss"/>
+</head>
+<!-- The player's mods: the shell's "mods" data model (app/src/ModsScreen.h). What a mod's maker wrote is shown by
+     {{...}} alone, so it is text and never markup. A row's button has the focus, which chooses the row. -->
+<body data-model="mods">
+	<div id="centre">
+	<div id="window" class="panel keyed">
+		<div class="line">
+			<h1>[[mods.screen.title]]</h1>
+			<span class="muted">[[mods.screen.find]]</span>
+			<input id="find" class="field" type="text" maxlength="48" data-event-change="find(ev.value)"/>
+			<button id="all-off" data-event-click="all_off()">[[mods.screen.all_off]]</button>
+			<button id="all-back" data-if="screen.hasBack" data-event-click="all_back()">[[mods.screen.all_back]]</button>
+			<button id="close" data-event-click="close()">[[mods.screen.close]]</button>
+		</div>
+		<div id="server" data-if="screen.server != ''"><p>{{screen.server}}</p><p class="muted">[[mods.screen.server.own]]</p></div>
+		<p id="message" class="danger" data-if="screen.message != ''">{{screen.message}}</p>
+		<p id="none" class="muted" data-if="screen.none">[[mods.screen.none]]</p>
+		<div id="both" data-if="!screen.none">
+			<div id="list">
+				<p id="nothing" class="muted" data-if="screen.rows.size == 0">[[mods.screen.nothing]]</p>
+				<div data-for="row, i : screen.rows" class="row" data-class-chosen="row.chosen"
+				     data-attr-id="'row-' + i" data-event-click="choose(row.mod)">
+					<button class="turn" data-attr-id="'on-' + i" data-class-chosen="row.enabled"
+					        data-event-focus="choose(row.mod)" data-event-click="turn(row.mod)"><span
+						data-if="row.enabled">[[mods.screen.on]]</span><span data-if="!row.enabled">[[mods.screen.off]]</span></button>
+					<span class="name" data-attr-id="'name-' + i">{{row.name}}</span>
+					<span class="state" data-attr-id="'state-' + i" data-class-faint="row.tone == 'faint'"
+					      data-class-muted="row.tone == ''" data-class-warning="row.tone == 'warning'"
+					      data-class-danger="row.tone == 'danger'">{{row.state}}</span>
+				</div>
+			</div>
+			<div id="detail" data-if="!screen.question.asked && screen.rows.size > 0">
+				<h2 id="name">{{screen.detail.name}}</h2>
+				<p id="byline" class="muted">{{screen.detail.byline}}</p>
+				<p id="about">{{screen.detail.about}}</p>
+				<p id="asked" class="warning" data-if="screen.detail.asked">[[mods.screen.server.asked]]</p>
+				<p id="why" data-if="screen.detail.why != ''" data-class-warning="!screen.detail.failed"
+				   data-class-danger="screen.detail.failed">{{screen.detail.why}}</p>
+				<button id="put-right" data-if="screen.detail.needy" data-event-click="put_right()">[[mods.screen.put_right]]</button>
+				<p class="warning" data-for="lack : screen.detail.lacks">{{lack}}</p>
+				<h3 class="muted" data-if="screen.detail.asks.size > 0">[[mods.screen.asks]]</h3>
+				<p data-for="ask : screen.detail.asks">{{ask}}</p>
+				<h3 class="muted" data-if="screen.detail.required.size > 0">[[mods.screen.needs]]</h3>
+				<p data-for="need : screen.detail.required">{{need}}</p>
+				<h3 class="muted" data-if="screen.detail.keys.size > 0">[[mods.screen.keys]]</h3>
+				<p data-for="key : screen.detail.keys">{{key.name}} <key data-attr-action="key.action"/></p>
+				<p class="muted when"><span data-if="screen.detail.live">[[mods.screen.at_once]]</span><span
+					data-if="!screen.detail.live">[[mods.screen.at_start]]</span></p>
+				<div class="line">
+					<button id="earlier" data-event-click="move(-1)">[[mods.screen.earlier]]</button>
+					<button id="later" data-event-click="move(1)">[[mods.screen.later]]</button>
+				</div>
+				<p class="warning" data-if="screen.orderWaits">[[mods.screen.order_waits]]</p>
+			</div>
+			<div id="question" data-if="screen.question.asked">
+				<h2>{{screen.question.title}}</h2>
+				<p data-for="line : screen.question.lines">{{line}}</p>
+				<div class="line">
+					<button id="yes" data-event-click="yes()">{{screen.question.yes}}</button>
+					<button id="no" data-event-click="no()">[[mods.screen.ask.no]]</button>
+				</div>
+			</div>
+		</div>
+		<div id="help" class="faint"><p>[[mods.screen.help.keyboard]]</p><p>[[mods.screen.help.pad]]</p></div>
+	</div>
+	</div>
+</body>
+</rml>
