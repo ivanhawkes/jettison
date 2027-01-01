@@ -23,6 +23,10 @@ namespace Jettison::Host
 {
 namespace
 {
+// What is between a package's name and the oldest release of it that will do.
+constexpr std::string_view kOrLater = ">=";
+
+
 std::array<unsigned, 3> VersionNumbers(std::string_view version)
 {
 	std::array<unsigned, 3> numbers{};
@@ -106,11 +110,23 @@ std::optional<PackageDescription> DescribePackage(const Vfs::FileSystem &files, 
 		return std::nullopt;
 	auto description =
 	    Serialise::YamlArchive::Read<PackageDescription>(Core::AsText(*bytes), {kPackageFormatVersion});
-	for (const std::string &required : description.required)
+	for (std::string &required : description.required)
+	{
+		if (const std::size_t from = required.find(kOrLater); from != std::string::npos)
+		{
+			std::string oldest{required.substr(from + kOrLater.size())};
+			(void)VersionNumbers(oldest);
+			required.resize(from);
+			description.oldest.insert_or_assign(required, std::move(oldest));
+		}
 		if (required.starts_with(kModMountPrefix))
 			throw std::runtime_error{std::format(
 			    "it requires '{}', a mod's mount name; a mod is required by its identifier, '{}'",
 			    required, required.substr(kModMountPrefix.size()))};
+		if (required == kEngineMount && description.oldest.contains(required))
+			throw std::runtime_error{
+			    "the engine's version is asked for by 'engine', and not in 'requires'"};
+	}
 	return description;
 }
 
@@ -174,6 +190,32 @@ std::optional<PackageProblem> ProblemOf(
 }
 
 
+bool NewEnough(
+    const PackageDescription &description, std::string_view required, std::string_view release)
+{
+	const auto oldest = description.oldest.find(required);
+	if (oldest == description.oldest.end())
+		return true;
+	try
+	{
+		return VersionNumbers(release) >= VersionNumbers(oldest->second);
+	}
+	catch (const std::invalid_argument &)
+	{
+		return false;
+	}
+}
+
+
+std::string NotNewEnough(
+    const PackageDescription &description, std::string_view required, std::string_view release)
+{
+	return std::format(
+	    "it requires the package '{}' at {} or later, and it is {}", required,
+	    description.oldest.find(required)->second, release.empty() ? "of no release" : release);
+}
+
+
 std::string NotBefore(std::string_view required)
 {
 	return std::format("it requires the package '{}', which is not mounted before it", required);
@@ -187,9 +229,19 @@ void CheckPackage(
 	if (const std::optional<PackageProblem> problem = ProblemOf(description, files, mount))
 		throw std::runtime_error{problem->message};
 	for (const std::string &required : description.required)
-		if (std::ranges::none_of(
-		        before, [&](const Vfs::Mount &other)
-		        { return !other.hidden && Fulfils(other.name, required); }))
+	{
+		const auto other = std::ranges::find_if(
+		    before,
+		    [&](const Vfs::Mount &each) { return !each.hidden && Fulfils(each.name, required); });
+		if (other == before.end())
 			throw std::runtime_error{NotBefore(required)};
+		if (!description.oldest.contains(required))
+			continue;
+		Vfs::FileSystem alone;
+		alone.AddMount(*other);
+		const std::string release = DescribePackage(alone, 0).value_or(PackageDescription{}).release;
+		if (!NewEnough(description, required, release))
+			throw std::runtime_error{NotNewEnough(description, required, release)};
+	}
 }
 } // namespace Jettison::Host

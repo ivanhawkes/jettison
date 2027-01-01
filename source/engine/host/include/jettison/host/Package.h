@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -67,6 +68,10 @@ struct PackageDescription
 	// ("engine", "manifest"). A mod named by its mount name is refused as the description is read.
 	std::vector<std::string> required;
 
+	// The oldest release that will do of those the file asks one of, "tally>=1.2.0", by their names,
+	// which required has alone.
+	std::map<std::string, std::string, std::less<>> oldest;
+
 	Side side{Side::Both};
 
 	// The name a game's content mounts under, which a mod's requires names it by ("manifest"); empty
@@ -119,13 +124,23 @@ struct PackageProblem
 std::optional<PackageProblem> ProblemOf(
     const PackageDescription &description, const Vfs::FileSystem &files, std::size_t mount);
 
+// Whether the release is none older than the description asks of the package by that name: one that
+// says none, or that is not numbers, is older than any.
+bool NewEnough(
+    const PackageDescription &description, std::string_view required, std::string_view release);
+
+// The message for a package that requires a newer release of another than there is, empty for none.
+std::string NotNewEnough(
+    const PackageDescription &description, std::string_view required, std::string_view release);
+
 // The message for a package that requires one not mounted before it.
 std::string NotBefore(std::string_view required);
 
 // The package rules, which a session's content phase and the shell's mounts both keep, of the package
 // one mount of the file system holds: throws std::runtime_error, saying why, for a description for a
 // newer engine than this build, one requiring a package that none of the mounts before it is
-// (Fulfils), a hidden one aside, and one for the client alone whose mount holds world content.
+// (Fulfils), a hidden one aside, or a newer release of it, and one for the client alone whose mount
+// holds world content.
 void CheckPackage(
     const PackageDescription &description, const Vfs::FileSystem &files, std::size_t mount,
     std::span<const Vfs::Mount> before);

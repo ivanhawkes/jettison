@@ -415,6 +415,17 @@ TEST_CASE("Host: a package requires a mod by its identifier, not by its mount na
 	        .find(
 	            "requires 'mod:copper', a mod's mount name; a mod is required by its identifier, "
 	            "'copper'") != std::string::npos);
+
+	// And at the release it asks for or a later one.
+	scratch.Put("needs-older/mod.yaml", "version: 1\nrequires: [farm>=1.1, copper>=0.0.1]\n");
+	scratch.Put("needs-newer/mod.yaml", "version: 1\nrequires: [farm>=1.1, copper>=0.0.2]\n");
+	CHECK(start({"copper", "needs-older"}).empty());
+	CHECK(
+	    start({"copper", "needs-newer"})
+	        .find("requires the package 'copper' at 0.0.2 or later, and it is 0.0.1") !=
+	    std::string::npos);
+	CHECK(
+	    Described(scratch.Path("needs-newer"))->required == std::vector<std::string>{"farm", "copper"});
 	CHECK_THROWS_WITH(
 	    (void)Described(scratch.Path("old-form")),
 	    doctest::Contains("a mod is required by its identifier, 'copper'"));

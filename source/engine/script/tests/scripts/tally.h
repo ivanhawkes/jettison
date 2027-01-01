@@ -31,6 +31,10 @@ const Script_Values *jettison_call_tally_odd(const Script_Values *value);
 JETTISON_IMPORT("call:tally/round")
 const Script_Values *jettison_call_tally_round(const void *none);
 
+/* "call:tally/all@2" */
+JETTISON_IMPORT("call:tally/all@2")
+const Script_Values *jettison_call_tally_all_2(const Script_Values *value);
+
 /* "tally/changed", an event of the mod's own: void handler(const Script_Values *event) */
 
 /* The shapes of each, which the host checks as it loads what was built against them. */
@@ -41,5 +45,6 @@ __asm__(".section .custom_section.jettison_layouts,\"\",@\n"
         "\t.ascii \"call:tally/hold b7a96b4923024723\\n\"\n"
         "\t.ascii \"call:tally/odd f3ed8c7f3c9adc39\\n\"\n"
         "\t.ascii \"call:tally/round e19840e4dde764a3\\n\"\n"
+        "\t.ascii \"call:tally/all@2 f3ed8c7f3c9adc39\\n\"\n"
         "\t.ascii \"hear:tally/changed 6b2b10aea9ae46d3\\n\"\n"
         "\t.text\n");

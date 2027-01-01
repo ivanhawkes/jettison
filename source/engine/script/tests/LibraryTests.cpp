@@ -59,7 +59,8 @@ Script::ScriptDefinition Library(const std::string &language = "")
 	    {"bid", "bid", "Test.Ping", ""},
 	    {"hold", "hold", "Test.Ping", "Test.Hold"},
 	    {"odd", "odd", "Script.Values", "Script.Values"},
-	    {"round", "come_round", "", "Script.Values"}};
+	    {"round", "come_round", "", "Script.Values"},
+	    {"all@2", "some", "Script.Values", "Script.Values"}};
 	definition.tells = {{"changed", "Script.Values"}};
 	definition.publishes = {{"total", "Script.Values"}};
 	return definition;
@@ -515,6 +516,11 @@ TEST_CASE(
 	refused(
 	    [](auto &each) { each.offers[0].name = "a/b"; }, "offers as 'a/b' is not a name of 1 to 64");
 	refused([](auto &each) { each.offers[1].name = "add"; }, "it offers 'add' twice");
+	for (const char *version : {"add@", "add@1", "add@02", "add@b", "@2", "add@2@3"})
+		refused(
+		    [&](auto &each) { each.offers[1].name = version; },
+		    "with '@2' and on after it for a version");
+	refused([](auto &each) { each.offers[1].name = "all_2"; }, "it offers 'all@2' twice");
 	refused([](auto &each) { each.tells[0].type = ""; }, "it offers 'changed' with a '', a type");
 	refused(
 	    [](auto &each) { each.publishes[0].name = "my total"; }, "offers as 'my total' is not a name");
@@ -555,16 +561,17 @@ TEST_CASE(
 	    doctest::Contains("its mod's script 'tally' offers 'add' already"), Script::ScriptError);
 
 	const std::vector<Script::ScriptOffer> offers = host.Offers();
-	REQUIRE(offers.size() == 8);
+	REQUIRE(offers.size() == 9);
 	CHECK(offers[3].mod == "tally");
 	CHECK(offers[3].script == "tally");
 	CHECK(offers[3].name == "hold");
 	CHECK(offers[3].takes == "Test.Ping");
 	CHECK(offers[3].answers == "Test.Hold");
-	CHECK(offers[6].name == "changed");
-	CHECK(offers[6].kind == Script::OfferKind::Event);
-	CHECK(offers[7].takes == "Script.Values");
-	CHECK(offers[7].kind == Script::OfferKind::Value);
+	CHECK(offers[6].name == "all@2");
+	CHECK(offers[7].name == "changed");
+	CHECK(offers[7].kind == Script::OfferKind::Event);
+	CHECK(offers[8].takes == "Script.Values");
+	CHECK(offers[8].kind == Script::OfferKind::Value);
 }
 
 
@@ -576,8 +583,9 @@ TEST_CASE("Script library: definitions load in any order, and what one left out 
 		mods.scratch.Put(
 		    std::format("{}/defs/scripts/{}.yaml", mod, script), "version: 1\nmodule: " + text);
 	};
-	const std::string calls = "capabilities: ['call:tally/add', 'call:tally/all', 'call:tally/bid', "
-	                          "'call:tally/hold', 'call:tally/odd', 'call:tally/round']\n";
+	const std::string calls =
+	    "capabilities: ['call:tally/add', 'call:tally/all', 'call:tally/bid', "
+	    "'call:tally/hold', 'call:tally/odd', 'call:tally/round', 'call:tally/all@2']\n";
 	put("another", "a-first", "another.wasm\n" + calls);
 	put("user", "user",
 	    "caller.wasm\n" + calls + "offers: [{name: back, function: back, answers: Script.Values}]\n");
@@ -587,7 +595,8 @@ TEST_CASE("Script library: definitions load in any order, and what one left out 
 	    "  - {name: bid, function: bid, takes: Test.Ping}\n"
 	    "  - {name: hold, function: hold, takes: Test.Ping, answers: Test.Hold}\n"
 	    "  - {name: odd, function: odd, takes: Script.Values, answers: Script.Values}\n"
-	    "  - {name: round, function: come_round, answers: Script.Values}\n";
+	    "  - {name: round, function: come_round, answers: Script.Values}\n"
+	    "  - {name: all@2, function: some, takes: Script.Values, answers: Script.Values}\n";
 	const std::string more = "tells: [{name: changed, type: Script.Values}]\n"
 	                         "publishes: [{name: total, type: Script.Values}]\n";
 	put("tally", "tally", library + "  - {name: all, function: all, answers: Script.Values}\n" + more);
@@ -845,4 +854,96 @@ TEST_CASE("Script library: a value it publishes is shown by its mod and name, an
 		CHECK(board.values.empty());
 		host.ShowOn(nullptr);
 	}
+}
+
+
+TEST_CASE(
+    "Script library: two versions of a function are offered at once, and a caller has the one it asks "
+    "for")
+{
+	WithEach(
+	    [](Mods &, Script::ScriptHost &host)
+	    {
+		    for (const std::int32_t number : {1, 2, 3})
+			    REQUIRE(Ask(host, "user", "add", {number}) == 1);
+		    CHECK(Ask(host, "user", "count") == 3);
+		    CHECK(Ask(host, "user", "some", {2}) == 2);
+		    CHECK(Ask(host, "user", "some", {9}) == 3);
+	    });
+
+	// One that is offered no more is refused by its own name.
+	Mods mods;
+	Script::ScriptHost host{mods.files};
+	mods.Serve(host);
+	Script::ScriptDefinition old = Library();
+	old.offers.pop_back();
+	host.Load("tally", old);
+	CHECK_THROWS_WITH_AS(
+	    host.Load("user", Caller()),
+	    "Script 'user': it needs 'call:tally/all@2', which that mod does not offer",
+	    Script::ScriptError);
+}
+
+
+TEST_CASE(
+    "Script library: turned off and on while its callers run, they go without and are told it is back")
+{
+	for (const char *library : kLanguages)
+		for (const char *caller : kLanguages)
+		{
+			CAPTURE(library);
+			CAPTURE(caller);
+			Mods mods;
+			Script::ScriptHost host{mods.files};
+			mods.Serve(host);
+			const auto asks = [&](const char *module)
+			{
+				Script::ScriptDefinition definition = Caller(caller, module);
+				definition.events = {{"Mod.Ready", "on_ready"}, {"tally/changed", "on_changed"}};
+				return definition;
+			};
+			const auto missing = [&](const char *script) { return StatusOf(host, script).missing; };
+			using Names = std::vector<std::string>;
+
+			// Told once both have begun, in whatever order they loaded; and not before there is one.
+			host.Load("another", asks("another"));
+			host.Advance(0.0);
+			CHECK(Ask(host, "another", "ready") == 0);
+			CHECK(missing("another") == Names{"tally"});
+			host.Load("tally", Library(library));
+			host.Load("user", asks("caller"));
+			host.Advance(1.0);
+			host.Advance(2.0);
+			CHECK(Ask(host, "another", "ready") == 100);
+			CHECK(Ask(host, "user", "ready") == 100);
+			CHECK(missing("user").empty());
+			REQUIRE(Ask(host, "user", "add", {5}) == 1);
+
+			host.Unload("tally");
+			CHECK(Ask(host, "user", "add", {6}) == 0);
+			CHECK(Ask(host, "another", "count") == -1);
+			CHECK(missing("user") == Names{"tally"});
+			host.Advance(3.0);
+			CHECK(StatusOf(host, "user").traps == 0);
+
+			// A new instance: what it kept in its memory is gone, and both are told of it.
+			host.Load("tally", Library(library));
+			host.Advance(4.0);
+			CHECK(Ask(host, "user", "ready") == 200);
+			CHECK(Ask(host, "another", "ready") == 200);
+			CHECK(missing("another").empty());
+			CHECK(Ask(host, "another", "add", {7}) == 1);
+			CHECK(Ask(host, "user", "sum") == 7);
+
+			// One that trapped is not told of again, or two that lean on it would have it trap for
+			// ever.
+			CHECK(Ask(host, "user", "odd", {1}) == -1);
+			host.Advance(5.0);
+			CHECK(Ask(host, "user", "ready") == 200);
+
+			// A loaded save makes all of them anew.
+			host.SetStore({});
+			host.Advance(6.0);
+			CHECK(Ask(host, "user", "ready") == 100);
+		}
 }

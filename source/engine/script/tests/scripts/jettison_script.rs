@@ -105,6 +105,15 @@ const _: () = assert!(size_of::<Action_Pressed>() == 16);
 const _: () = assert!(offset_of!(Action_Pressed, name) == 0);
 const _: () = assert!(offset_of!(Action_Pressed, arguments) == 8);
 
+/// Mod.Ready
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Mod_Ready<'a> {
+    pub r#mod: jettison_string<'a>,
+}
+const _: () = assert!(size_of::<Mod_Ready>() == 8);
+const _: () = assert!(offset_of!(Mod_Ready, r#mod) == 0);
+
 /// Screen.Closed
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -569,8 +578,9 @@ pub fn find_Test_Hold(after: jettison_entity, buffer: &mut [jettison_entity]) ->
 /// built against other bindings is refused for a type it uses whose layout has changed.
 #[used]
 #[unsafe(link_section = "jettison_layouts")]
-static JETTISON_LAYOUTS: [u8; 323] = *b"\
+static JETTISON_LAYOUTS: [u8; 350] = *b"\
     Action.Pressed 963ee347b93cd994\n\
+    Mod.Ready 21576fd56042b0a8\n\
     Screen.Closed 99471096f38206fd\n\
     Screen.Pressed 45177724424aaee9\n\
     Screen.Ready a071eec22e8bf34f\n\

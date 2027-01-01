@@ -99,6 +99,23 @@ JETTISON_EXPORT("echo") int32_t echo(int32_t times) { return s_echo = times; }
 /* How many it heard, in hundreds, and the last's number. */
 JETTISON_EXPORT("heard") int32_t heard(void) { return s_heard * 100 + s_last; }
 
+/* The same by the library's second version, of so many at the most. */
+JETTISON_EXPORT("some") int32_t some(int32_t most)
+{
+	const Script_Values *all = jettison_call_tally_all_2(number(most));
+	return all ? (int32_t)all->values.size : -1;
+}
+
+/* How often it was told that the library is there, in hundreds, and how many entries it then had. */
+static int32_t s_ready;
+JETTISON_EXPORT("on_ready") void on_ready(const Mod_Ready *event)
+{
+	s_ready += event->mod.size == 5 ? 100 : 10000;
+	s_ready = s_ready / 100 * 100 + count();
+}
+
+JETTISON_EXPORT("ready") int32_t ready(void) { return s_ready; }
+
 /* More than a mod may hand another. */
 JETTISON_EXPORT("much") int32_t much(void)
 {

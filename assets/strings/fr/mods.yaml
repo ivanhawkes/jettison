@@ -15,6 +15,7 @@ mods:
     needs_off: 'Il a besoin de {0}, qui est désactivé.'
     needs_after: 'Il a besoin de {0}, qui vient après lui dans l’ordre.'
     needs_failed: 'Il a besoin de {0}, qui n’est pas chargé.'
+    needs_newer: 'Il lui faut {0} en version {1} ou plus récente, et celle-ci est {2}.'
     needs_each: '{0} et {1} ont besoin l’un de l’autre : aucun des deux ne se charge.'
     loads_later: 'Il sera chargé au prochain démarrage.'
     goes_later: 'Il reste jusqu’au prochain démarrage.'
@@ -24,6 +25,7 @@ mods:
     needs_function: 'Son script {0} est laissé de côté : il lui faut {1}, que ce mod n’offre pas.'
     script_refused: 'Son script {0} est laissé de côté : {1}'
     script_stopped: 'Son script {0} a été arrêté : {1}'
+    goes_without: 'Son script {0} se passe de {1}, qui est désactivé, arrêté ou absent.'
     panel_refused: 'Son panneau {0} est laissé de côté : {1}'
   asks:
     ui: 'affiche ses propres fenêtres'

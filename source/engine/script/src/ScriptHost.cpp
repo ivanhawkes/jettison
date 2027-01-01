@@ -594,7 +594,29 @@ struct Need
 	std::string handler;
 	ScriptHost::Script *pLibrary{nullptr};
 	const Offered *pOffer{nullptr};
+
+	// The instance the script was last told of (ModReady), by the number of its making.
+	std::uint64_t told{0};
+
+
+	std::string_view Mod() const
+	{
+		const std::size_t from = import.find(':') + 1;
+		return std::string_view{import}.substr(from, import.find('/') - from);
+	}
 };
+
+
+// Whether it can be what a mod offers by: a segment of a name, and a version after it from the second
+// on.
+bool IsOfferName(std::string_view name)
+{
+	const std::size_t at = name.find('@');
+	const std::string_view version = at != std::string_view::npos ? name.substr(at + 1) : "2";
+	return name.size() <= kMaxKeyBytes && Core::Config::IsKeySegment(name.substr(0, at)) &&
+	       std::ranges::all_of(version, [](char c) { return c >= '0' && c <= '9'; }) &&
+	       !version.empty() && version.front() != '0' && version != "1";
+}
 
 struct ScriptHost::Impl
 {
@@ -694,6 +716,12 @@ struct ScriptHost::Impl
 	// The events the scripts told of their own, to those that hear them. What is told meanwhile waits
 	// for the next time, so two that answer each other take a frame for each.
 	void DeliverTold();
+
+	// Each mod the scripts lean on that has begun since they were last told of it.
+	void TellReady();
+
+	// Counts the instances made, for Script::made.
+	std::uint64_t making{0};
 
 	struct Told
 	{
@@ -822,8 +850,10 @@ struct ScriptHost::Script
 	};
 	std::map<std::string, Timer, std::less<>> timers;
 
-	// Whether it has heard ScriptReady since its instance was made.
+	// Whether it has heard ScriptReady since its instance was made, and the number of that making,
+	// which a trap's is not.
 	bool begun{false};
+	std::uint64_t made{0};
 
 	// Granted "ui"; whether it has heard ScreenReady since its instance was made, and whether it has
 	// been told that there is nothing to show a screen on.
@@ -1878,10 +1908,12 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 			pScript->offers.push_back(
 			    {{shape.name, shaped(shape.name, shape.type), nullptr, kind}, {}});
 	for (const Offered &offer : pScript->offers)
-		if (!Core::Config::IsKeySegment(offer.layout.name) || offer.layout.name.size() > kMaxKeyBytes)
+		if (!IsOfferName(offer.layout.name))
 			throw fail(
 			    std::format(
-			        "what it offers as '{}' is not a name of 1 to {} letters, digits and underscores",
+			        "what it offers as '{}' is not a name of 1 to {} letters, digits and underscores, "
+			        "with "
+			        "'@2' and on after it for a version",
 			        offer.layout.name, kMaxKeyBytes));
 	if (!definition.tells.empty())
 		allowed.emplace(kTellImport);
@@ -1899,8 +1931,17 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 	pScript->status.mod = MountOf(pScript->moduleInfo->mount);
 	for (auto offer = pScript->offers.begin(); offer != pScript->offers.end(); ++offer)
 	{
+		// As the bindings write them, where a version's mark is an underscore.
+		const auto written = [](std::string offered)
+		{
+			std::ranges::replace(offered, '@', '_');
+			return offered;
+		};
 		const auto same = [&](const Offered &other)
-		{ return other.layout.name == offer->layout.name && other.layout.kind == offer->layout.kind; };
+		{
+			return written(other.layout.name) == written(offer->layout.name) &&
+			       other.layout.kind == offer->layout.kind;
+		};
 		if (std::any_of(pScript->offers.begin(), offer, same))
 			throw fail(std::format("it offers '{}' twice", offer->layout.name));
 		for (const auto &[other, pOther] : m_pImpl->scripts)
@@ -2003,6 +2044,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 				        pLayout->name));
 		}
 
+	pScript->made = ++m_pImpl->making;
 	pScript->layouts = std::move(sections.layouts);
 	pScript->pHandlers = Instantiate(*pScript, pScript->module);
 	for (const Script::Handler &handler : pScript->handlers)
@@ -2288,6 +2330,7 @@ void ScriptHost::Advance(double seconds)
 			Tell(name, TimerDue{std::move(timer)});
 		}
 	}
+	m_pImpl->TellReady();
 	m_pImpl->DeliverTold();
 }
 
@@ -2522,7 +2565,7 @@ std::optional<ScriptError> ScriptHost::Impl::Misfit(const Script &script) const
 		Meet(script, need);
 		const std::string_view function =
 		    std::string_view{need.import}.substr(need.import.find(':') + 1);
-		const std::string_view mod = function.substr(0, function.find('/'));
+		const std::string_view mod = need.Mod();
 		const auto fail = [&](Lack lack, std::string_view what)
 		{
 			return ScriptError{
@@ -2608,6 +2651,21 @@ void ScriptHost::Impl::Publish(std::string_view name, std::uint32_t offset, wasm
 	    Take(*value.pTakes, wasm_runtime_get_module_inst(environment), offset, name);
 	if (host.m_pScreens != nullptr && !WithholdsNow(shown.type(), &Withheld::seen))
 		host.m_pScreens->Publish({script.name, script.status.mod}, name, shown);
+}
+
+
+void ScriptHost::Impl::TellReady()
+{
+	for (const auto &[name, pScript] : scripts)
+	{
+		std::set<std::string> ready;
+		for (Need &need : pScript->needs)
+			if (need.pLibrary != nullptr && !need.pLibrary->status.stopped &&
+			    std::exchange(need.told, need.pLibrary->made) != need.pLibrary->made)
+				ready.emplace(need.Mod());
+		for (const std::string &mod : ready)
+			host.Tell(name, ModReady{mod});
+	}
 }
 
 
@@ -2919,6 +2977,11 @@ std::vector<ScriptStatus> ScriptHost::Scripts() const
 			status.storedKeys = keys->second.size();
 			status.storedBytes = StoredBytes(keys->second);
 		}
+		std::set<std::string> missing;
+		for (const Need &need : pScript->needs)
+			if (need.pLibrary == nullptr || need.pLibrary->status.stopped)
+				missing.emplace(need.Mod());
+		status.missing.assign(missing.begin(), missing.end());
 		statuses.push_back(std::move(status));
 	}
 	return statuses;
@@ -2961,6 +3024,7 @@ void ScriptHost::SetStore(ScriptStore store)
 		m_pImpl->Lose(script);
 		script.ready = false;
 		script.begun = false;
+		script.made = ++m_pImpl->making;
 		m_pImpl->Remake(script);
 	}
 }

@@ -385,7 +385,10 @@ void Mods::Read(
 	m_found.clear();
 	m_pinned.clear();
 	m_packages.clear();
-	std::ranges::transform(files.Mounts(), std::back_inserter(m_packages), &Vfs::Mount::name);
+	for (std::size_t mount = 0; mount < files.Mounts().size(); ++mount)
+		m_packages.emplace(
+		    files.Mounts()[mount].name,
+		    Host::DescribePackage(files, mount).value_or(Host::PackageDescription{}).release);
 
 	m_readable = true;
 	m_list = {};
@@ -419,7 +422,7 @@ void Mods::Read(
 			own.AddMount({std::string{Host::kModMountPrefix} + mod.mod, source});
 			mod.description = Host::DescribePackage(own, 0).value_or(Host::PackageDescription{});
 			if (std::ranges::find(kOwnMounts, mod.mod) != kOwnMounts.end() ||
-			    std::ranges::find(m_packages, mod.mod) != m_packages.end())
+			    m_packages.contains(mod.mod))
 				mod.problem = Reason(
 				    ModWhy::ReservedName, {mod.mod},
 				    std::format("its name is the shell's own mount, {}", mod.mod));
@@ -553,8 +556,33 @@ bool Mods::LeadsTo(std::string_view from, std::string_view to) const
 
 bool Mods::IsPackage(std::string_view required) const
 {
-	return std::ranges::find(m_packages, required) != m_packages.end();
+	return m_packages.contains(required);
 }
+
+
+std::string_view Mods::ReleaseOf(std::string_view required) const
+{
+	if (const auto package = m_packages.find(required); package != m_packages.end())
+		return package->second;
+	return Find(required)->description.release;
+}
+
+
+namespace
+{
+// Where the one required is there, and of a release too old.
+std::optional<ModReason> TooOld(
+    const FoundMod &mod, const std::string &required, std::string_view release)
+{
+	if (Host::NewEnough(mod.description, required, release))
+		return std::nullopt;
+	return Reason(
+	    ModWhy::NeedsNewer,
+	    {required, mod.description.oldest.find(required)->second,
+	     release.empty() ? std::string{"?"} : std::string{release}},
+	    Host::NotNewEnough(mod.description, required, release));
+}
+} // namespace
 
 
 std::vector<std::optional<ModReason>> Mods::Judge(const ModList &list) const
@@ -567,7 +595,11 @@ std::vector<std::optional<ModReason>> Mods::Judge(const ModList &list) const
 		for (const std::string &required : mod.description.required)
 		{
 			if (loads.contains(required) || IsPackage(required))
+			{
+				if (std::optional<ModReason> old = TooOld(mod, required, ReleaseOf(required)))
+					return old;
 				continue;
+			}
 			const auto other = std::ranges::find(list.mods, required, &ModEntry::mod);
 			const ModWhy why =
 			    other == list.mods.end() || Find(required) == nullptr         ? ModWhy::NeedsAbsent
@@ -623,12 +655,14 @@ void Mods::PlanOn(ModPlan &plan, std::string_view mod) const
 		}
 		for (const std::string &required : pMod->description.required)
 		{
-			if (IsPackage(required))
-				continue;
-			if (Find(required) == nullptr)
+			if (!IsPackage(required) && Find(required) == nullptr)
 				plan.refused = {
 				    pMod->mod,
 				    Reason(ModWhy::NeedsAbsent, {required}, std::format("it needs {}", required))};
+			else if (std::optional<ModReason> old = TooOld(*pMod, required, ReleaseOf(required)))
+				plan.refused = {pMod->mod, *std::move(old)};
+			else if (IsPackage(required))
+				continue;
 			else if (LeadsTo(required, name))
 				plan.refused = {
 				    pMod->mod, Reason(
@@ -933,9 +967,17 @@ std::vector<ModReason> ScriptLacks(const Script::ScriptHost &scripts, std::strin
 		}
 	}
 	for (const Script::ScriptStatus &script : scripts.Scripts())
-		if (script.stopped && script.mod == mount)
+	{
+		if (script.mod != mount)
+			continue;
+		if (script.stopped)
 			lacks.push_back(
 			    Reason(ModWhy::ScriptStopped, {script.name, script.lastTrap}, script.lastTrap));
+		for (const std::string &missing : script.missing)
+			lacks.push_back(Reason(
+			    ModWhy::GoesWithout, {script.name, missing},
+			    std::format("the script {} goes without {}, which is off", script.name, missing)));
+	}
 	return lacks;
 }
 } // namespace

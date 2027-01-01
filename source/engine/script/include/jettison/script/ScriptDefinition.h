@@ -44,7 +44,8 @@ struct InputFunction
 // "Mods that serve other mods"). Registered as "Script.FunctionOffer".
 struct FunctionOffer
 {
-	// Letters, digits and underscores.
+	// Letters, digits and underscores; with "@2" and on for a version of it that what was built against
+	// the one before cannot use, which may be offered beside it.
 	std::string name;
 
 	// The export: const <answers> *function(const <takes> *value, const jettison_string *caller), or
@@ -62,7 +63,7 @@ struct FunctionOffer
 // "Script.NamedShape".
 struct NamedShape
 {
-	// Letters, digits and underscores.
+	// As FunctionOffer's.
 	std::string name;
 	std::string type;
 

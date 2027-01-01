@@ -16,6 +16,7 @@ mods:
     needs_off: 'It needs {0}, which is off.'
     needs_after: 'It needs {0}, which comes after it in the order.'
     needs_failed: 'It needs {0}, which is not loaded.'
+    needs_newer: 'It needs {0} at version {1} or later, and the one here is {2}.'
     needs_each: '{0} and {1} need each other, so neither can load.'
     loads_later: 'It loads at the next start.'
     goes_later: 'It stays until the next start.'
@@ -25,6 +26,7 @@ mods:
     needs_function: 'Its script {0} is left out: it needs {1}, which that mod does not offer.'
     script_refused: 'Its script {0} is left out: {1}'
     script_stopped: 'Its script {0} was stopped: {1}'
+    goes_without: 'Its script {0} goes without {1}, which is off, was stopped or is not here.'
     panel_refused: 'Its panel {0} is left out: {1}'
   # By the kind of what it asks for: {0} lists the game's own names.
   asks:

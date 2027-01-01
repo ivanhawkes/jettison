@@ -15,6 +15,7 @@ mods:
     needs_off: 'Sie braucht {0}, und das ist aus.'
     needs_after: 'Sie braucht {0}, und das steht in der Reihenfolge nach ihr.'
     needs_failed: 'Sie braucht {0}, und das ist nicht geladen.'
+    needs_newer: 'Sie braucht {0} ab Version {1}, und hier ist {2}.'
     needs_each: '{0} und {1} brauchen einander, also lädt keine von beiden.'
     loads_later: 'Sie lädt beim nächsten Start.'
     goes_later: 'Sie bleibt bis zum nächsten Start.'
@@ -24,6 +25,7 @@ mods:
     needs_function: 'Ihr Skript {0} fehlt: Es braucht {1}, was jene Mod nicht anbietet.'
     script_refused: 'Ihr Skript {0} fehlt: {1}'
     script_stopped: 'Ihr Skript {0} wurde angehalten: {1}'
+    goes_without: 'Ihr Skript {0} kommt ohne {1} aus, das aus ist, angehalten wurde oder nicht da ist.'
     panel_refused: 'Ihre Anzeige {0} fehlt: {1}'
   asks:
     ui: 'zeigt eigene Fenster'

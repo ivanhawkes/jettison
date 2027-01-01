@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -68,6 +69,7 @@ enum class ModWhy : std::uint8_t
 	NeedsOff,
 	NeedsAfter,
 	NeedsFailed,
+	NeedsNewer,
 	NeedsEachOther,
 
 	// It is turned on or off, and that waits for the next start.
@@ -81,10 +83,11 @@ enum class ModWhy : std::uint8_t
 	NeedsFunction,
 	ScriptRefused,
 	ScriptStopped,
+	GoesWithout,
 	PanelRefused,
 };
 
-inline constexpr std::array<std::string_view, 23> kModWhyKeys{
+inline constexpr std::array<std::string_view, 25> kModWhyKeys{
     "off",
     "missing",
     "unreadable",
@@ -98,6 +101,7 @@ inline constexpr std::array<std::string_view, 23> kModWhyKeys{
     "needs_off",
     "needs_after",
     "needs_failed",
+    "needs_newer",
     "needs_each",
     "loads_later",
     "goes_later",
@@ -107,6 +111,7 @@ inline constexpr std::array<std::string_view, 23> kModWhyKeys{
     "needs_function",
     "script_refused",
     "script_stopped",
+    "goes_without",
     "panel_refused"};
 static_assert(static_cast<std::size_t>(ModWhy::PanelRefused) + 1 == kModWhyKeys.size());
 
@@ -310,8 +315,12 @@ class Mods
 
 	std::filesystem::path m_file;
 
-	// The names a mod requires the engine's assets and the game's content by.
-	std::vector<std::string> m_packages;
+	// The release of what a mod requires by this name, a mod or a package.
+	std::string_view ReleaseOf(std::string_view required) const;
+
+	// The names a mod requires the engine's assets and the game's content by, with the releases they
+	// are.
+	std::map<std::string, std::string, std::less<>> m_packages;
 	std::vector<FoundMod> m_found;
 	ModList m_list;
 	bool m_readable{true};

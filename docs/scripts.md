@@ -332,6 +332,10 @@ const Script_Values *all = jettison_call_tally_all(0);  /* null where there is n
   not returned. Each reason is logged once. So a mod that can do without another goes on without it, and one that cannot says so in `requires`.
 - **A function or an event that is not there** while the mod is, or that has other shapes than the other's module was built against, leaves that one out as it loads, by name.
   The order that scripts load in does not count.
+- **A version** that what was built against the one before cannot use is offered as another name, `add@2`, beside `add` for as long as its author likes, and is asked for as `call:tally/add@2`. The same goes for an event and a value.
+  A mod that needs a later release of the library whole says `requires: [tally>=1.2.0]` ([describing a package](files-and-mods.md#describing-a-package)).
+- **A library may come and go** while others run. `Mod.Ready`, which holds its name, tells each script that calls on it or hears it that it is there: once both have begun, and again when it is turned on, loaded anew or remade for a loaded save,
+  with nothing of what it held in its memory. Until then calls fail, and the [mods' screen](files-and-mods.md#the-screen-of-the-mods) says which mod a script goes without. After a trap it is not told of again, so what should outlast one is kept [by key](#what-a-script-keeps).
 - **The caller pays.** A library's call runs on the fuel of its own definition, so a caller with little left never has it trap midway and lose what it keeps for others, and what it used is taken from the caller's.
   The time is the caller's too: a caller that runs past the limit with a library at work is the one stopped.
 - **The world's scripts may not call on a script [of the client's alone](#a-script-of-the-clients-alone)**, which a server does not have. The other way round is allowed.
@@ -803,7 +807,7 @@ The settled choices are in [decisions](decisions.md#scripts).
 | `source/engine/app/src/ModScreens.h` | The scripts' screens joined to the game UI |
 | `source/engine/app/src/ModActions.h` | The mods' keys and console commands |
 | `source/engine/app/src/ModSettings.h` | The file of what mods keep for the player |
-| `source/engine/script/include/jettison/script/ScriptEvents.h` | `Script.Ready`, `Time.Due`, `Action.Pressed`, `Script.Values` |
+| `source/engine/script/include/jettison/script/ScriptEvents.h` | `Script.Ready`, `Mod.Ready`, `Time.Due`, `Action.Pressed`, `Script.Values` |
 | `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction`, `FunctionOffer`, `NamedShape` |
 | `source/external/wamr/fuel-left.patch` | The change to WAMR that hands back the fuel a call left, and lets an import take some |
 | `source/engine/script/src/Bindings.h` | The layouts, `Header`, `RustModule`, `LibraryHeader` and `LibraryRustModule`, private to the module: the host's `WriteHeader`, `WriteRustModule` and `WriteLibraries` generate the bindings |

@@ -395,7 +395,7 @@ void ModScreens::SetRows(const Script::ScreenOwner &owner, std::string_view list
 
 std::string SharedName(std::string_view mod, std::string_view value)
 {
-	return std::format("{}_{}", Input::ModSegment(mod), value);
+	return Input::ModSegment(std::format("{}_{}", mod, value));
 }
 
 

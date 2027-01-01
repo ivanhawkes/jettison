@@ -48,6 +48,15 @@ JETTISON_EXPORT("all") const Script_Values *all(const void *none, const jettison
 	return &s_answer;
 }
 
+/* A later version of it, offered beside the first: no more of them than it is given the number of. */
+JETTISON_EXPORT("some") const Script_Values *some(const Script_Values *value, const jettison_string *caller)
+{
+	all(0, caller);
+	if (value->values.data[0].number < s_count)
+		s_answer.values.size = (uint32_t)value->values.data[0].number;
+	return &s_answer;
+}
+
 /* By the library's own grant, whoever calls. */
 JETTISON_EXPORT("bid") void bid(const Test_Ping *value, const jettison_string *caller)
 {

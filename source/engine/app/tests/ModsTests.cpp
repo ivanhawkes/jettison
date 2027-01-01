@@ -154,6 +154,38 @@ TEST_CASE("Mods: why each is not loaded is told by its kind, naming what is lack
 }
 
 
+TEST_CASE(
+    "Mods: one that requires a release of another has that or a later one, and is told of an older")
+{
+	const Player player;
+	player.Put("tally", "release: 1.10.0\n");
+	player.Put("unsaid");
+	player.Put("uses-old", "requires: [tally>=1.2]\n");
+	player.Put("uses-same", "requires: [tally>=1.10.0, tally]\n");
+	player.Put("uses-new", "requires: [tally>=1.11]\n");
+	player.Put("uses-unsaid", "requires: [unsaid>=0.0.1]\n");
+	player.Put("wrong", "requires: [tally>=new]\n");
+	player.Put("wrong-engine", "requires: [engine>=0.1.0]\n");
+	const Start start{player};
+	CHECK(start.Line("uses-old").loaded);
+	CHECK(start.Line("uses-same").loaded);
+	CHECK(start.Why("uses-new") == ModWhy::NeedsNewer);
+	CHECK(start.Line("uses-new").why->names == Names{"tally", "1.11", "1.10.0"});
+	CHECK(
+	    start.Line("uses-new").why->told ==
+	    "it requires the package 'tally' at 1.11 or later, and it is 1.10.0");
+	CHECK(start.Why("uses-unsaid") == ModWhy::NeedsNewer);
+	CHECK(start.Why("wrong") == ModWhy::Unreadable);
+	CHECK(start.Why("wrong-engine") == ModWhy::Unreadable);
+	CHECK(start.Line("uses-old").required == Names{"tally"});
+
+	// Nor can it be turned on.
+	const App::ModPlan plan = start.mods.Plan(App::ModDeed::On, "uses-new");
+	REQUIRE(plan.refused);
+	CHECK(plan.refused->reason.why == ModWhy::NeedsNewer);
+}
+
+
 TEST_CASE("Mods: every reason and every kind of asking has its words in each language of the engine's")
 {
 	Vfs::FileSystem assets;
@@ -317,6 +349,7 @@ TEST_CASE("Mods: a script that calls for what another mod does not offer is left
 	    "  - {name: bid, function: bid, takes: Test.Ping}\n"
 	    "  - {name: hold, function: hold, takes: Test.Ping, answers: Test.Hold}\n"
 	    "  - {name: round, function: come_round, answers: Script.Values}\n"
+	    "  - {name: all@2, function: some, takes: Script.Values, answers: Script.Values}\n"
 	    "tells: [{name: changed, type: Script.Values}]\n"
 	    "publishes: [{name: total, type: Script.Values}]\n";
 	player.Put("tally", "side: client\n");
@@ -337,14 +370,14 @@ TEST_CASE("Mods: a script that calls for what another mod does not offer is left
 	Script::LoadDefinitions(definitions, Script::kScreenScriptDirectory);
 	CHECK(scripts.LoadAll(definitions, {}, Script::Reach::Screen) == 1);
 	const std::vector<Script::ScriptOffer> offered = scripts.Offers();
-	REQUIRE(offered.size() == 6);
+	REQUIRE(offered.size() == 7);
 	CHECK(App::DescribeOffer(offered[0]) == "call:tally/add, which takes Script.Values");
 	CHECK(
 	    App::DescribeOffer(offered[2]) ==
 	    "call:tally/hold, which takes Test.Ping and answers Test.Hold");
 	CHECK(App::DescribeOffer(offered[3]) == "call:tally/round, which answers Script.Values");
-	CHECK(App::DescribeOffer(offered[4]) == "tally/changed, an event of Script.Values");
-	CHECK(App::DescribeOffer(offered[5]) == "{{tally_total}}, a value of Script.Values");
+	CHECK(App::DescribeOffer(offered[5]) == "tally/changed, an event of Script.Values");
+	CHECK(App::DescribeOffer(offered[6]) == "{{tally_total}}, a value of Script.Values");
 
 	// The caller's module imports more than its definition asks for, which is another reason.
 	REQUIRE(start.Line("shopper", &scripts).lacks.size() == 1);
@@ -353,7 +386,7 @@ TEST_CASE("Mods: a script that calls for what another mod does not offer is left
 	    "shopper", "shopper",
 	    "capabilities: [\"call:tally/add\", \"call:tally/all\", \"call:tally/bid\", "
 	    "\"call:tally/hold\", "
-	    "\"call:tally/odd\", \"call:tally/round\"]\n");
+	    "\"call:tally/odd\", \"call:tally/round\", \"call:tally/all@2\"]\n");
 	Sim::DefinitionRegistry later{start.files};
 	Script::LoadDefinitions(later, Script::kScreenScriptDirectory);
 	CHECK(scripts.LoadAll(later, {}, Script::Reach::Screen) == 1);

@@ -82,6 +82,15 @@ pub extern "C" fn all(_: *const u8, _: &jettison_string) -> *const Values {
     &library.answer
 }
 
+/// A later version of it, offered beside the first: no more of them than it is given the number of.
+#[unsafe(export_name = "some")]
+pub extern "C" fn some(value: &Script_Values, _: &jettison_string) -> *const Values {
+    let library = library();
+    let most = (value.values.as_slice()[0].number as usize).min(library.count);
+    library.answer.values = jettison_array_Screen_Argument::new(&library.entries[..most]);
+    &library.answer
+}
+
 /// By the library's own grant, whoever calls.
 #[unsafe(export_name = "bid")]
 pub extern "C" fn bid(value: &Test_Ping, caller: &jettison_string) {

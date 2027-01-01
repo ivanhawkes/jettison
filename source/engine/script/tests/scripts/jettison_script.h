@@ -133,6 +133,14 @@ _Static_assert(sizeof(Action_Pressed) == 16, "Action.Pressed is laid out as the 
 _Static_assert(offsetof(Action_Pressed, name) == 0, "Action.Pressed.name");
 _Static_assert(offsetof(Action_Pressed, arguments) == 8, "Action.Pressed.arguments");
 
+/* Mod.Ready */
+typedef struct Mod_Ready
+{
+	jettison_string mod;
+} Mod_Ready;
+_Static_assert(sizeof(Mod_Ready) == 8, "Mod.Ready is laid out as the host lays it out");
+_Static_assert(offsetof(Mod_Ready, mod) == 0, "Mod.Ready.mod");
+
 /* Screen.Closed */
 typedef struct Screen_Closed
 {
@@ -373,6 +381,7 @@ uint32_t jettison_find_Test_Hold(jettison_entity after, jettison_entity *found, 
  * section, which only assembly makes for wasm32. */
 __asm__(".section .custom_section.jettison_layouts,\"\",@\n"
         "\t.ascii \"Action.Pressed 963ee347b93cd994\\n\"\n"
+        "\t.ascii \"Mod.Ready 21576fd56042b0a8\\n\"\n"
         "\t.ascii \"Screen.Closed 99471096f38206fd\\n\"\n"
         "\t.ascii \"Screen.Pressed 45177724424aaee9\\n\"\n"
         "\t.ascii \"Screen.Ready a071eec22e8bf34f\\n\"\n"

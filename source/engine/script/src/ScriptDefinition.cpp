@@ -47,6 +47,7 @@ void RegisterTypes()
 		    .Field<&ScriptDefinition::tells>("tells", kDefined)
 		    .Field<&ScriptDefinition::publishes>("publishes", kDefined);
 		RegisterType<ScriptReady>("Script.Ready", Attribute::Script);
+		RegisterType<ModReady>("Mod.Ready", Attribute::Script).Field<&ModReady::mod>("mod");
 		RegisterType<TimerDue>("Time.Due", Attribute::Script).Field<&TimerDue::name>("name");
 		RegisterType<ScreenReady>("Screen.Ready", Attribute::Script);
 		RegisterType<ScreenArgument>("Screen.Argument")

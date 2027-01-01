@@ -140,6 +140,26 @@ pub extern "C" fn heard() -> i32 {
     count * 100 + last
 }
 
+/// The same by the library's second version, of so many at the most.
+#[unsafe(export_name = "some")]
+pub extern "C" fn some(most: i32) -> i32 {
+    with_number(most as f64, |value| call_tally_all_2(value, |all| all.values.as_slice().len() as i32)).unwrap_or(-1)
+}
+
+static READY: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+
+/// How often it was told that the library is there, in hundreds, and how many entries it then had.
+#[unsafe(export_name = "on_ready")]
+pub extern "C" fn on_ready(event: &Mod_Ready) {
+    let times = ready() / 100 + if event.r#mod.as_bytes() == b"tally" { 1 } else { 100 };
+    READY.store(times * 100 + count(), core::sync::atomic::Ordering::Relaxed);
+}
+
+#[unsafe(export_name = "ready")]
+pub extern "C" fn ready() -> i32 {
+    READY.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 /// More than a mod may hand another.
 #[unsafe(export_name = "much")]
 pub extern "C" fn much() -> i32 {

@@ -129,7 +129,7 @@ A package may describe itself in `mod.yaml` at its root (`Host::PackageDescripti
 | `author` | Who made it, for that screen |
 | `about` | A line on what it is, for that screen. All four are shown as plain text, cut to a length |
 | `engine` | The oldest engine version it runs on, `major.minor.patch`; empty for any |
-| `requires` | The packages that must be mounted before it: a mod by its identifier (`copper`, mounted as `mod:copper`), a game's content by its `identifier`, the engine's assets as `engine` |
+| `requires` | The packages that must be mounted before it: a mod by its identifier (`copper`, mounted as `mod:copper`), a game's content by its `identifier`, the engine's assets as `engine`. `copper>=1.2.0` asks for that release or a later one; the engine's version is asked for by `engine` |
 | `side` | `both`, the default, or `client`: the player's own, its look, its screens and [their scripts](scripts.md#a-script-of-the-clients-alone), which a server leaves out and players need not match |
 | `identifier` | A game's content only: the name it mounts under, which a mod's `requires` names it by (`manifest`); `base` when left out |
 
@@ -206,8 +206,8 @@ included, never stops the game.
 The list is not reordered to satisfy `requires`; the reason says which mod is missing.
 
 Why a mod is not loaded is one answer, whoever asks (`App::Mods::Judge`): a kind (`App::ModWhy`), the names it is about and a line for the log. Its words are in the string tables, `mods.why`, in every language the
-engine has. What a mod requires and lacks is told by name: another that is not here, is off, comes after it or is itself not loaded, or two that require each other. A mod may also be loaded but for a part: a script that
-needs a command, a component or an event the game does not give, or a function that [another mod](scripts.md#mods-that-serve-other-mods) does not (`ScriptHost::Refused`), one that was stopped, a panel refused.
+engine has. What a mod requires and lacks is told by name: another that is not here, is off, comes after it, is of an older release than it asks for or is itself not loaded, or two that require each other. A mod may also be loaded but for a part: a script that
+needs a command, a component or an event the game does not give, or a function that [another mod](scripts.md#mods-that-serve-other-mods) does not (`ScriptHost::Refused`), one that was stopped, one that goes without [a mod it calls on](scripts.md#mods-that-serve-other-mods), a panel refused.
 
 What a mod is, is found from its files, never declared. It is *live*, and may come and go as the game runs, if it holds only `ui/` and `strings/`, and no picture of its is at the path of another's, since a picture is read once.
 What it asks for is its scripts' capabilities, events and inputs, its panels, whether it changes the game's own screens, and whether it holds content (`FoundMod::asks`).
@@ -630,7 +630,7 @@ engine: 0.1.0
 ```
 
 A mod that needs another adds `requires: [base-goods]`, by its identifier rather than its mount
-`mod:base-goods`, and must come after `base-goods` in the list.
+`mod:base-goods`, and must come after `base-goods` in the list. `requires: [base-goods>=1.2.0]` asks for that release of it or a later one.
 
 ### The mod list
 

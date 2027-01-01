@@ -212,6 +212,9 @@ struct ScriptStatus
 
 	// The last trap's message, or the reason it stopped.
 	std::string lastTrap;
+
+	// The mods it calls on or hears that are off, were stopped or are not there, by their names.
+	std::vector<std::string> missing;
 };
 
 // An action a loaded script declares, and the name of its mod's mount.

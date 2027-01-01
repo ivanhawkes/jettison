@@ -17,6 +17,17 @@ struct ScriptReady
 {
 };
 
+// A mod that the script calls on or hears is there, and may be asked: once both have begun, and again
+// each time the other is turned on, is loaded again or is remade for a loaded save, when what it held
+// is gone. Not after a trap of either. "Mod.Ready".
+struct ModReady
+{
+	// Its name, as the script's definition has it.
+	std::string mod;
+
+	bool operator==(const ModReady &) const = default;
+};
+
 // A timer the script started is due. "Time.Due".
 struct TimerDue
 {
