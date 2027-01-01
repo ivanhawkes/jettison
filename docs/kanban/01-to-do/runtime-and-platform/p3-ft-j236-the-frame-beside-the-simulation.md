@@ -10,7 +10,7 @@ params:
     references:
         - p2-ft-j72-the-cpu-frame
         - p3-ft-j31-a-parallel-scheduler
-        - p4-ft-j237-a-thousand-players-in-one-place
+        - p4-ft-j237-a-town-of-hundreds
 ---
 
 More of a frame's work side by side, and the player's hand on the screen sooner.
