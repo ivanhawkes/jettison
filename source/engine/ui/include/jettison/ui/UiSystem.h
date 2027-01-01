@@ -385,6 +385,10 @@ class UiSystem
 	// yet.
 	bool Focus(DocumentHandle document, std::string_view id);
 
+	// Whether the keys are on an element of the document that Tab stops at. They are on none after the
+	// document is read again, as at a new language, or a press on nothing.
+	bool HasFocus(DocumentHandle document) const;
+
 	// The warnings and errors RmlUi has logged, the strings asked for that no table has, the
 	// translations refused, the actions a <key> names that there are not, and the characters a text has
 	// that no face loaded has.

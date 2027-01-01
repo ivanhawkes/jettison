@@ -1079,6 +1079,14 @@ bool UiSystem::Focus(DocumentHandle document, std::string_view id)
 }
 
 
+bool UiSystem::HasFocus(DocumentHandle document) const
+{
+	Rml::ElementDocument *pDocument = m_pState->Find(document);
+	const Rml::Element *pLeaf = pDocument ? pDocument->GetFocusLeafNode() : nullptr;
+	return pLeaf != nullptr && pLeaf->GetComputedValues().tab_index() == Rml::Style::TabIndex::Auto;
+}
+
+
 std::size_t UiSystem::Problems() const
 {
 	return m_pState->system.Problems() + m_pState->keys.Problems();

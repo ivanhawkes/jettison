@@ -2614,7 +2614,7 @@ void Application::PollModWindows()
 		if (m_pUi->ModHasKeyboard())
 			m_pModScreens->CloseFront();
 		else
-			ShowMods(false);
+			m_pModsScreen->Back();
 		return;
 	}
 	using namespace Rml::Input;
@@ -3359,7 +3359,7 @@ void Application::PollInput()
 		else if (m_showSaves)
 			ShowSaves(false);
 		else if (ModsShown() && !m_pUi->ModHasKeyboard())
-			ShowMods(false);
+			m_pModsScreen->Back();
 		else if (m_pPanels && m_pPanels->Arranging())
 			m_pPanels->Arrange(false);
 		else if (m_pModScreens && m_pModScreens->CloseFront()) {}

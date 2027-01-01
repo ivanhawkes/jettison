@@ -132,6 +132,9 @@ class ModsScreen
 
 	void Show(bool shown);
 
+	// A step back: a question is answered no, and with none asked the screen closes.
+	void Back();
+
 	bool Shown() const
 	{
 		return m_shown;

@@ -236,6 +236,7 @@ Each row is a mod by its name with whether it is loaded, off, loaded in part, wa
 its [keys](scripts.md#keys-of-the-mods-own) with what they are on. Typing in its field finds mods by their name, identifier or author.
 
 It is gone over whole by the arrows, Enter and Tab, and by a gamepad as a [mod's window](scripts.md#a-screen-of-the-mods-own) is, in the context `windows`. What needs others, or takes others with it, is asked as one question with their names.
+Escape, or the gamepad's B, says no to a question, and with none asked closes the screen. The keys stay on the row chosen where the screen is read again, as at a new language.
 
 On a server, which the game tells it of (`App::Shell::SetServerMods`, with the `Host::WorldContent` of the welcome), it says which mods the server asks for, and that the player's own of screens alone stay.
 

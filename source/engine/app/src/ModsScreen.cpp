@@ -177,8 +177,8 @@ ModsScreen::ModsScreen(
 	    "no",
 	    [this](const Rml::VariantList &)
 	    {
-		    m_question.reset();
-		    GiveKeys({});
+		    if (m_question)
+			    Back();
 	    });
 	m_document = m_ui.LoadDocument(kModsDocument);
 }
@@ -248,6 +248,15 @@ void ModsScreen::OfferSave(std::span<const Sim::ModVersion> mods)
 void ModsScreen::SetServerMods(std::optional<std::vector<std::string>> mods)
 {
 	m_server = std::move(mods);
+}
+
+
+void ModsScreen::Back()
+{
+	if (!m_question)
+		return Show(false);
+	m_question.reset();
+	GiveKeys({});
 }
 
 
@@ -348,6 +357,8 @@ void ModsScreen::Update()
 	if (!m_shown)
 		return;
 	Fill();
+	if (m_keysFrames == 0 && !m_ui.HasFocus(m_document))
+		GiveKeys({});
 	if (m_keysFrames == 0)
 		return;
 	std::string element = m_keysTo;

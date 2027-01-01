@@ -322,6 +322,42 @@ TEST_CASE("Mods screen: one is found by typing, moved, and all are turned off at
 }
 
 
+TEST_CASE("Mods screen: the keys stay on the row chosen as the language changes")
+{
+	const Player player;
+	player.PutPanel("calm");
+	player.PutPanel("wild");
+	Run run{player};
+	run.Press(KI_DOWN);
+	run.ui->SetLanguage("de");
+	run.Frames();
+	run.Press(KI_RETURN);
+	CHECK(run.Rows() == Names{"calm: Geladen", "wild: Aus"});
+}
+
+
+TEST_CASE("Mods screen: a step back says no to a question, and then closes the screen")
+{
+	const Player player;
+	player.PutPanel("map");
+	player.PutPanel("routes", "requires: [map]\n");
+	player.scratch.Put(
+	    "config/mods.yaml",
+	    "version: 1\nmods: [{mod: map, enabled: false}, {mod: routes, enabled: false}]\n");
+	Run run{player};
+	run.Press(KI_DOWN);
+	run.Press(KI_RETURN);
+	CHECK(run.Says("Turn on routes?"));
+	run.screen->Back();
+	run.Frames();
+	CHECK(run.screen->Shown());
+	CHECK_FALSE(run.Says("Turn on routes?"));
+	CHECK(run.Rows() == Names{"map: Off", "routes: Off"});
+	run.screen->Back();
+	CHECK_FALSE(run.screen->Shown());
+}
+
+
 TEST_CASE("Mods screen: two that need each other are refused naming both, in the player's language")
 {
 	const Player player;
