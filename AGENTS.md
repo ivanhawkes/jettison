@@ -86,8 +86,8 @@ ctest --test-dir build/clang-debug -R '^physics$' --output-on-failure  # one sui
 
 Work happens in kept worktrees, the lanes (`jettison.lane-b`, `-c`, `-d`, and Manifest's
 likewise), cut from `feature-base` and merged back by fast-forward; the primary checkout stays on
-`feature-base` for merges. The gate runs as a background task, only when a large section of work is
-finished, and builds and runs only what the change since the last gate that passed reaches (`--full`:
+`feature-base` for merges. The gate runs as a background task, once a day over all of the
+day's work, and builds and runs only what the change since the last gate that passed reaches (`--full`:
 everything, the Release and CPU trees and every reference view); before a full-parallel one, read `MemAvailable`. clang-tidy and the sanitisers are not in the gate:
 the weekly module review runs them first (`--weekly`), then the local model, then Codex, which reviews
 no change but every module once a week, when its allowance resets. All of it — lanes, batches, the gate's stages

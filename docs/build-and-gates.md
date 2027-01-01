@@ -1201,8 +1201,8 @@ on the gate or a cross-review while the next tasks start in the others.
   the rest. In a lane, a piece is ready to merge when it builds and a local check shows it complete
   and working: its suites, or the program run. No clang-tidy, format check or gate runs in a lane.
   Once every piece is merged, the format check runs on
-  `feature-base`, and what they find is fixed there as one batch, then pushed. The full gate waits
-  for the end of a large section of work (the user's, 2026-12-09). Fewer gates make the cycle
+  `feature-base`, and what they find is fixed there as one batch, then pushed. There is one gate a day, over all
+  or most of the day's work, and what it finds is mended after it (the user's, 2027-01-01). Fewer gates make the cycle
   faster; small, low-clash batches keep the merges orderly.
 - **Kept, not made per branch.** A lane is never removed, so its build trees stay warm, Debug ones
   included, which ccache shares within a tree only ([compiler cache](#compiler-cache)). A switch
