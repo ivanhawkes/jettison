@@ -7,9 +7,12 @@
 #include <jettison/app/Mounts.h>
 #include <jettison/console/Console.h>
 #include <jettison/core/Config.h>
+#include <jettison/core/File.h>
 #include <jettison/host/Session.h>
 #include <jettison/input/ShellActions.h>
+#include <jettison/script/ScriptDefinition.h>
 #include <jettison/script/ScriptHost.h>
+#include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/ui/UiSystem.h>
@@ -20,10 +23,12 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace Jettison;
@@ -509,4 +514,183 @@ TEST_CASE("Mods screen: a mod that a start did not finish with is left off, or t
 	run.Frames();
 	CHECK(run.Rows()[1] == "Wild: Off");
 	CHECK_FALSE(run.HasPanel("wild"));
+}
+
+
+namespace
+{
+// The test content's library and the two mods that use it, as built.
+void PutLarder(const Player &player)
+{
+	for (const std::string mod : {"larder", "basket", "pantry"})
+	{
+		const std::filesystem::path to = player.scratch.Path("user/mods/" + mod);
+		std::filesystem::create_directories(to.parent_path());
+		std::filesystem::copy(
+		    std::filesystem::path{JETTISON_TEST_MODS_DIR} / mod, to,
+		    std::filesystem::copy_options::recursive);
+		std::filesystem::copy_file(
+		    std::filesystem::path{JETTISON_TEST_MOD_SCRIPTS} / (mod + ".wasm"),
+		    to / "ui/scripts" / (mod + ".wasm"));
+	}
+}
+
+
+// The lines of a mod's panel: "<what> <how many>".
+Names Lines(const Run &run, std::string_view mod)
+{
+	Names what;
+	Names many;
+	for (const Ui::ElementInfo &each : run.ui->Elements(std::format("@{0}/ui/{0}/{0}.rml", mod)))
+		if (each.name.starts_with("what-"))
+			what.push_back(each.text);
+		else if (each.name.starts_with("many-"))
+			many.push_back(each.text);
+		else if (each.name == "without")
+			what.push_back(each.text);
+	for (std::size_t line = 0; line < std::min(what.size(), many.size()); ++line)
+		what[line] += " " + many[line];
+	return what;
+}
+} // namespace
+
+
+TEST_CASE(
+    "Library mods: the bindings beside the two that use the larder are those its definition makes")
+{
+	Vfs::FileSystem files;
+	const Test::Scratch scratch{"larder-bindings"};
+	std::filesystem::copy(
+	    std::filesystem::path{JETTISON_TEST_MODS_DIR} / "larder", scratch.Path("larder"),
+	    std::filesystem::copy_options::recursive);
+	std::filesystem::copy_file(
+	    std::filesystem::path{JETTISON_TEST_MOD_SCRIPTS} / "larder.wasm",
+	    scratch.Path("larder/ui/scripts/larder.wasm"));
+	files.AddMount({"mod:larder", scratch.Path("larder"), false});
+	Script::ScriptHost scripts{files};
+	Sim::DefinitionRegistry definitions{files};
+	Script::LoadDefinitions(definitions, Script::kScreenScriptDirectory);
+	REQUIRE(scripts.LoadAll(definitions, {}, Script::Reach::Screen) == 1);
+	const std::vector<Script::LibraryBindings> written = scripts.WriteLibraries();
+	REQUIRE(written.size() == 1);
+	for (const auto &[file, text] :
+	     {std::pair{"basket/src/larder.h", written[0].header},
+	      std::pair{"pantry/src/larder.rs", written[0].rust}})
+	{
+		const std::filesystem::path checked = std::filesystem::path{JETTISON_TEST_MODS_DIR} / file;
+		if (std::filesystem::exists(checked) && Core::ReadTextFile(checked) == text)
+			continue;
+		const std::filesystem::path made =
+		    std::filesystem::path{JETTISON_TEST_MOD_SCRIPTS} / checked.filename();
+		std::ofstream{made, std::ios::binary} << text;
+		FAIL_CHECK(
+		    std::string{file}, " is not what the larder makes; what it makes is at ", made.string());
+	}
+}
+
+
+TEST_CASE(
+    "Library mods: two keep one list by a third, in C and in Rust, which is turned off and on "
+    "meanwhile")
+{
+	const Player player;
+	PutLarder(player);
+	const Test::LogCapture log{{}, Core::Severity::Warning};
+	Run run{player};
+	CHECK(run.Rows() == Names{"Basket: Loaded", "Larder: Loaded", "Pantry: Loaded"});
+
+	// Each sees what the other added.
+	run.console.Execute("basket add pears 3");
+	run.Frames();
+	run.console.Execute("pantry add");
+	run.Frames();
+	run.console.Execute("basket add pears 2");
+	run.Frames();
+	const Names both{"pears, for basket 5", "flour, for pantry 1"};
+	CHECK(Lines(run, "basket") == both);
+	CHECK(Lines(run, "pantry") == Names{both[0], both[1]});
+	CHECK_FALSE(log.Contains(""));
+
+	// Off by the player's keys: both run on without, and the screen says so.
+	run.Press(KI_DOWN);
+	run.Press(KI_RETURN);
+	CHECK(run.Rows() == Names{"Basket: Loaded in part", "Larder: Off", "Pantry: Loaded in part"});
+	run.Press(KI_UP);
+	CHECK(run.Says("Its script basket goes without larder, which is off, was stopped or is not here."));
+	run.seconds += 1.0;
+	run.Frames();
+	CHECK(Lines(run, "basket") == Names{"The larder is off."});
+	CHECK(Lines(run, "pantry") == Names{"The larder is off."});
+	run.console.Execute("pantry add");
+	run.Frames();
+	CHECK(Lines(run, "pantry") == Names{"The larder is off."});
+
+	// And on: the list is there, as it is the player's, and both are told of it.
+	run.Press(KI_DOWN);
+	run.Press(KI_RETURN);
+	CHECK(run.Rows() == Names{"Basket: Loaded", "Larder: Loaded", "Pantry: Loaded"});
+	CHECK(Lines(run, "basket") == both);
+	CHECK(Lines(run, "pantry") == both);
+	run.console.Execute("pantry add flour 2");
+	run.Frames();
+	CHECK(Lines(run, "basket") == Names{"pears, for basket 5", "flour, for pantry 3"});
+	for (const Script::ScriptStatus &script : run.session->Scripts().Scripts())
+		CHECK(script.traps == 0);
+}
+
+
+TEST_CASE("Library mods: one that asks for what the library has not got is left out, by its name")
+{
+	const Player player;
+	PutLarder(player);
+	const std::filesystem::path basket = player.scratch.Path("user/mods/basket/ui/scripts/basket.yaml");
+	std::string definition = Core::ReadTextFile(basket);
+	const std::string_view after = "\"call:larder/all\"";
+	definition.replace(
+	    definition.find(after), after.size(), "\"call:larder/all\", \"call:larder/remove\"");
+	std::ofstream{basket, std::ios::binary} << definition;
+	Run run{player};
+	CHECK(run.Rows() == Names{"Basket: Loaded in part", "Larder: Loaded", "Pantry: Loaded"});
+	CHECK(run.Says(
+	    "Its script basket is left out: it needs larder/remove, which that mod does not offer."));
+}
+
+
+TEST_CASE("Library mods: what one may have others do is on the screen, and the player may lower it")
+{
+	const Player player;
+	const auto put = [&](const std::string &mod, std::string_view asks)
+	{
+		player.Put(mod, std::format("name: {}\nside: client\n", mod));
+		player.scratch.Put(
+		    std::format("user/mods/{0}/ui/scripts/{0}.yaml", mod),
+		    std::format("version: 1\nmodule: ui/scripts/{}.wasm\n{}", mod, asks));
+	};
+
+	// By another that leans on a third, and that on the first again.
+	put("Asker",
+	    "capabilities: [log, \"call:Broker/bid\"]\nevents: [{event: Mod.Ready, function: f}]\n");
+	put("Broker", "capabilities: [ui, store, \"send:Trade.Bid\", \"call:Clerk/file\"]\n");
+	put("Clerk", "capabilities: [\"read:Flight.Turn\"]\nevents: [{event: Asker/asked, function: f}]\n");
+	put("Plain", "capabilities: [ui]\n");
+	Run run{player};
+	CHECK(run.mods.Find("Asker")->asks == Names{"call:Broker/bid"});
+	CHECK(run.Says("calls on other mods for Broker/bid"));
+	CHECK(
+	    run.Shown("through-0") ==
+	    "Through Broker: gives the game commands: Trade.Bid; keeps things in your saved games");
+	CHECK(run.Shown("through-1") == "Through Clerk: reads Flight.Turn");
+	CHECK(run.Shown("area-0-act") == "Act");
+	CHECK(run.Shown("area-1-act") == "Act");
+	run.ui->Press("ui/mods.rml", "area-0-look");
+	run.Frames();
+	CHECK(
+	    run.mods.List().mods[0].areas ==
+	    std::vector<App::AreaAllowance>{{"trade", App::Allowance::Look}});
+	const std::vector<App::ModStatus> mods =
+	    App::DescribeMods(run.mods, run.files, nullptr, nullptr, run.areas);
+	CHECK(mods[1].through.size() == 1);
+	CHECK(mods[3].through.empty());
+	CHECK(mods[3].areas.empty());
+	CHECK(App::ModLines(mods[0], nullptr).at(1) == "  Through Broker: send:Trade.Bid, store");
 }

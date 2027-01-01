@@ -11,7 +11,7 @@ params:
         - p2-ft-j233-mods-that-serve-other-mods
 ---
 
-A mod may name what it needs and not the mod it has it from, so that two libraries can serve the same thing and the player picks one. Left out of [the mods that serve others](../../02-in-progress/network-and-scripts/p2-ft-j233-mods-that-serve-other-mods.md), where a call names its mod.
+A mod may name what it needs and not the mod it has it from, so that two libraries can serve the same thing and the player picks one. Left out of [the mods that serve others](../../03-done/network-and-scripts/p2-ft-j233-mods-that-serve-other-mods.md), where a call names its mod.
 
 <!--more-->
 

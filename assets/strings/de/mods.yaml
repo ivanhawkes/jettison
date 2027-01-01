@@ -73,6 +73,7 @@ mods:
     put_right: 'Einschalten, was sie braucht'
     by: 'von {0}'
     asks: 'Was sie tut'
+    through: 'Über {0}: {1}'
     needs: 'Was sie braucht'
     keys: 'Ihre Tasten'
     at_once: 'Sie kommt und geht sofort, während du spielst.'

@@ -201,8 +201,8 @@ class Inventory
 					m_asks.insert(capability);
 
 			// What it hears of its own screens, keys and timers goes with those.
-			constexpr std::array<std::string_view, 4> kOwnEvents{
-			    "Script.", "Screen.", "Action.", "Time."};
+			constexpr std::array<std::string_view, 5> kOwnEvents{
+			    "Script.", "Screen.", "Action.", "Time.", "Mod."};
 			for (const Script::EventHandler &handler : script.events)
 				if (std::ranges::none_of(
 				        kOwnEvents,
@@ -570,6 +570,25 @@ std::string_view Mods::ReleaseOf(std::string_view required) const
 
 namespace
 {
+// The mod whose function or event the ask is for, or none for one of the game's or the engine's.
+std::optional<std::string> LibraryOf(std::string_view ask)
+{
+	const std::size_t slash = ask.find('/');
+	for (const std::string_view prefix : {Script::kCallPrefix, Script::kHearPrefix})
+		if (ask.starts_with(prefix) && slash != std::string_view::npos)
+			return std::string{ask.substr(prefix.size(), slash - prefix.size())};
+	return std::nullopt;
+}
+
+
+// Whether it is of a mod's own face: what others that lean on the mod do not do by it.
+bool IsItsOwn(std::string_view ask)
+{
+	constexpr std::array<std::string_view, 5> kOwn{"ui", "panel", "looks", "actions", "content"};
+	return std::ranges::find(kOwn, ask) != kOwn.end() || ask.starts_with("answer:") || LibraryOf(ask);
+}
+
+
 // Where the one required is there, and of a release too old.
 std::optional<ModReason> TooOld(
     const FoundMod &mod, const std::string &required, std::string_view release)
@@ -583,6 +602,30 @@ std::optional<ModReason> TooOld(
 	    Host::NotNewEnough(mod.description, required, release));
 }
 } // namespace
+
+
+std::vector<ModThrough> Mods::Through(std::string_view mod) const
+{
+	std::vector<std::string> reached{std::string{mod}};
+	std::vector<ModThrough> through;
+	for (std::size_t index = 0; index < reached.size(); ++index)
+	{
+		const FoundMod *pMod = Find(reached[index]);
+		if (pMod == nullptr)
+			continue;
+		for (const std::string &ask : pMod->asks)
+			if (const std::optional<std::string> library = LibraryOf(ask);
+			    library && std::ranges::find(reached, *library) == reached.end())
+				reached.push_back(*library);
+		if (index == 0)
+			continue;
+		ModThrough &does = through.emplace_back(pMod->mod, pMod->asks);
+		std::erase_if(does.asks, IsItsOwn);
+		if (does.asks.empty())
+			through.pop_back();
+	}
+	return through;
+}
 
 
 std::vector<std::optional<ModReason>> Mods::Judge(const ModList &list) const
@@ -912,11 +955,11 @@ void Mods::SeeAsks(std::string_view mod)
 
 namespace
 {
-// Whether what the mod asks for has a type of the area's: a command, a component or an event.
-bool IsOf(const FoundMod &mod, const Area &area)
+// Whether what is asked for has a type of the area's: a command, a component or an event.
+bool IsOf(std::span<const std::string> asks, const Area &area)
 {
 	return std::ranges::any_of(
-	    mod.asks,
+	    asks,
 	    [&](const std::string &ask)
 	    {
 		    const std::size_t colon = ask.find(':');
@@ -1009,8 +1052,11 @@ std::vector<ModStatus> DescribeMods(
 			line.live = pMod->live;
 			line.asks = pMod->asks;
 			line.required = own.required;
+			line.through = mods.Through(pMod->mod);
 			for (const Area &area : areas)
-				if (IsOf(*pMod, area))
+				if (IsOf(pMod->asks, area) ||
+				    std::ranges::any_of(
+				        line.through, [&](const ModThrough &each) { return IsOf(each.asks, area); }))
 					line.areas.push_back({area.name, AllowedIn(entry, area)});
 			line.keyboard = entry.keyboard;
 			if (entry.enabled)
@@ -1153,6 +1199,12 @@ std::vector<std::string> ModLines(const ModStatus &mod, const Ui::StringTable *p
 		    "  It asks for more than when it was turned on: " +
 		    (pStrings != nullptr ? Core::Join(AsksWorded(mod.news, *pStrings), "; ")
 		                         : Core::Join(mod.news, ", ")));
+	for (const ModThrough &each : mod.through)
+		lines.push_back(
+		    std::format(
+		        "  Through {}: {}", each.mod,
+		        pStrings != nullptr ? Core::Join(AsksWorded(each.asks, *pStrings), "; ")
+		                            : Core::Join(each.asks, ", ")));
 	for (const AreaAllowance &area : mod.areas)
 		lines.push_back(
 		    std::format(

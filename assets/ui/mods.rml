@@ -54,6 +54,7 @@
 				<p class="warning" data-for="lack : screen.detail.lacks">{{lack}}</p>
 				<h3 class="muted" data-if="screen.detail.asks.size > 0">[[mods.screen.asks]]</h3>
 				<p data-for="ask : screen.detail.asks">{{ask}}</p>
+				<p data-for="line, i : screen.detail.through" data-attr-id="'through-' + i">{{line}}</p>
 				<h3 class="muted" data-if="screen.detail.required.size > 0">[[mods.screen.needs]]</h3>
 				<p data-for="need : screen.detail.required">{{need}}</p>
 				<h3 class="muted" data-if="screen.detail.areas.size > 0 || screen.detail.windows">[[mods.screen.may]]</h3>

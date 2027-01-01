@@ -1,0 +1,8 @@
+# The engine's test mod that uses the library larder by its functions, its event and word of when it is there, and does without it while it is off, so it does not
+# require it. Built from src/basket.c.
+version: 1
+name: Basket
+release: 1.0.0
+author: The engine's tests
+about: The shopping list, and apples for it.
+side: client

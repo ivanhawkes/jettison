@@ -1,0 +1,10 @@
+version: 1
+module: ui/scripts/pantry.wasm
+capabilities: [ui, actions, time, "call:larder/add", "call:larder/all"]
+actions: [add]
+events:
+  - {event: Screen.Ready, function: on_ready}
+  - {event: Mod.Ready, function: on_larder}
+  - {event: larder/changed, function: on_changed}
+  - {event: Action.Pressed, function: on_action}
+  - {event: Time.Due, function: on_due}

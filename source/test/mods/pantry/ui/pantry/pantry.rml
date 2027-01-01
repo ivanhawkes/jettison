@@ -1,0 +1,36 @@
+<rml>
+<head>
+	<title>[[pantry.title]]</title>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<style>
+		/* A panel is its document's body: here at the right until the player puts it elsewhere. */
+		body {
+			right: 24dp;
+			top: 340dp;
+			width: 260dp;
+			height: auto;
+			padding: 10dp 14dp 12dp 14dp;
+			border-width: 1dp;
+			border-radius: 6dp;
+			overflow: hidden auto;
+		}
+		.line { display: flex; justify-content: space-between; align-items: baseline; padding-top: 5dp; }
+		h2 { font-size: 15dp; }
+		.what { flex: 1; }
+		.number { font-family: Hack; font-size: 13dp; width: 48dp; text-align: right; }
+	</style>
+</head>
+<!-- What the library larder publishes, with no code of this mod's, between parts that read what the script pantry
+     sets (src/pantry.rs): without, and how much there is in all. An element reads one model, so each has its own. -->
+<body class="panel">
+	<h2 class="muted">[[pantry.title]]</h2>
+	<div data-model="pantry"><p id="without" class="warning" data-if="without">[[pantry.without]]</p></div>
+	<div data-model="mods">
+		<div class="line" data-for="row, i : larder_list.values"><span class="what"
+			data-attr-id="'what-' + i">{{row.text}}</span>
+			<span class="number" data-attr-id="'many-' + i">{{row.number}}</span></div>
+	</div>
+	<div data-model="pantry" class="line muted"><span class="what">[[pantry.whole]]</span><span id="whole"
+		class="number">{{whole}}</span></div>
+</body>
+</rml>

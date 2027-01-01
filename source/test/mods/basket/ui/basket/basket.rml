@@ -1,0 +1,30 @@
+<rml>
+<head>
+	<title>[[basket.title]]</title>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<style>
+		/* A panel is its document's body: here at the right until the player puts it elsewhere. */
+		body {
+			right: 24dp;
+			top: 96dp;
+			width: 260dp;
+			height: auto;
+			padding: 10dp 14dp 12dp 14dp;
+			border-width: 1dp;
+			border-radius: 6dp;
+			overflow: hidden auto;
+		}
+		.line { display: flex; justify-content: space-between; align-items: baseline; padding-top: 5dp; }
+		h2 { font-size: 15dp; }
+		.what { flex: 1; }
+		.number { font-family: Hack; font-size: 13dp; width: 48dp; text-align: right; }
+	</style>
+</head>
+<!-- What the script basket sets (src/basket.c): the rows it was given by the library, or without. -->
+<body data-model="basket" class="panel">
+	<h2 class="muted">[[basket.title]]</h2>
+	<p id="without" class="warning" data-if="without">[[basket.without]]</p>
+	<div class="line" data-for="row, i : rows"><span class="what" data-attr-id="'what-' + i">{{row.what}}</span>
+		<span class="number" data-attr-id="'many-' + i">{{row.many}}</span></div>
+</body>
+</rml>

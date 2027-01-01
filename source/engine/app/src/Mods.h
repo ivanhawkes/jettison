@@ -155,6 +155,17 @@ struct FoundMod
 	std::vector<ModReason> lacks;
 };
 
+// What a mod has done for it by another that it calls on or hears, whoever that one leans on in turn.
+struct ModThrough
+{
+	std::string mod;
+
+	// As FoundMod::asks, of the other.
+	std::vector<std::string> asks;
+
+	bool operator==(const ModThrough &) const = default;
+};
+
 // A name of its maker's on one line, cut to the length the screen and the console have for one.
 std::string CutName(std::string_view name);
 
@@ -242,6 +253,10 @@ class Mods
 	}
 
 	const FoundMod *Find(std::string_view mod) const;
+
+	// Each mod here that it leans on, all the way down, with what that one may do beyond its own
+	// screens: what a mod can have done by its libraries, whether they are on or off.
+	std::vector<ModThrough> Through(std::string_view mod) const;
 
 	// For each of the list's, in order, why a start with that list would not load it; none where it
 	// would.
@@ -358,8 +373,10 @@ struct ModStatus
 	// Of those, what it did not ask for when the player turned it on, until they have seen it.
 	std::vector<std::string> news;
 	std::vector<std::string> required;
+	std::vector<ModThrough> through;
 
-	// The game's areas that what it asks for is of, and how far the player lets it go in each.
+	// The game's areas that what it asks for is of, by itself or through another, and how far the
+	// player lets it go in each.
 	std::vector<AreaAllowance> areas;
 	bool keyboard{false};
 

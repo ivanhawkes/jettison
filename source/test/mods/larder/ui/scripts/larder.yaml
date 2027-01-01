@@ -1,0 +1,12 @@
+version: 1
+module: ui/scripts/larder.wasm
+capabilities: [settings]
+events:
+  - {event: Script.Ready, function: on_start}
+offers:
+  - {name: add, function: on_add, takes: Script.Values}
+  - {name: all, function: on_all, answers: Script.Values}
+tells:
+  - {name: changed, type: Script.Values}
+publishes:
+  - {name: list, type: Script.Values}

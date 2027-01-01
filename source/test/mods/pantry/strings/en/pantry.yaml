@@ -1,0 +1,9 @@
+# The test mod's panel (ui/pantry/pantry.rml), and its action by its name, for a game's screen of bindings.
+version: 1
+pantry:
+  title: Pantry
+  without: The larder is off.
+  whole: In all
+actions:
+  pantry:
+    add: Put flour on the list

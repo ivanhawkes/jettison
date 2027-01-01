@@ -341,6 +341,9 @@ const Script_Values *all = jettison_call_tally_all(0);  /* null where there is n
 - **The world's scripts may not call on a script [of the client's alone](#a-script-of-the-clients-alone)**, which a server does not have. The other way round is allowed.
 
 Two scripts of one mod may offer different things, and not the same one. The console's `scripts` and a program's `--describe` list what is offered and its shapes.
+The [mods' screen](files-and-mods.md#the-screen-of-the-mods) says for each mod what it can have done through its libraries, and the player may lower an area for it that it reaches by them alone.
+
+The test content has all of it in three mods: `source/test/mods/larder`, in C, keeps one list for the player; `basket`, in C, and `pantry`, in Rust, add to it, show it and run on while it is off.
 
 #### What a library tells and publishes
 

@@ -1,0 +1,8 @@
+# The test mod's panel (ui/basket/basket.rml), and its action by its name, for a game's screen of bindings.
+version: 1
+basket:
+  title: Basket
+  without: The larder is off.
+actions:
+  basket:
+    add: Put apples on the list

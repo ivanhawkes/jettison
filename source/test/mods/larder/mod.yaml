@@ -1,0 +1,8 @@
+# The engine's test library (docs/scripts.md, "Mods that serve other mods"): one list that the mods basket, in C,
+# and pantry, in Rust, show and add to. The app suite runs the three together, built from src/larder.c.
+version: 1
+name: Larder
+release: 1.1.0
+author: The engine's tests
+about: One shopping list, kept for the mods that show it.
+side: client

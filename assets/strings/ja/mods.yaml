@@ -73,6 +73,7 @@ mods:
     put_right: '必要なMODをオンにする'
     by: '作者: {0}'
     asks: 'できること'
+    through: '{0} を通じて: {1}'
     needs: '必要なMOD'
     keys: 'キー'
     at_once: 'プレイ中にすぐ切り替わります。'

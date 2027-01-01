@@ -75,6 +75,7 @@ mods:
     put_right: 'Turn on what it needs'
     by: 'by {0}'
     asks: 'What it does'
+    through: 'Through {0}: {1}'
     needs: 'What it needs'
     keys: 'Its keys'
     at_once: 'It comes and goes at once, as you play.'

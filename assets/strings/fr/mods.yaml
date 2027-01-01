@@ -73,6 +73,7 @@ mods:
     put_right: 'Activer ce qu’il lui faut'
     by: 'par {0}'
     asks: 'Ce qu’il fait'
+    through: 'Par {0} : {1}'
     needs: 'Ce qu’il lui faut'
     keys: 'Ses touches'
     at_once: 'Il va et vient aussitôt, pendant que vous jouez.'

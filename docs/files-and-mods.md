@@ -211,6 +211,7 @@ needs a command, a component or an event the game does not give, or a function t
 
 What a mod is, is found from its files, never declared. It is *live*, and may come and go as the game runs, if it holds only `ui/` and `strings/`, and no picture of its is at the path of another's, since a picture is read once.
 What it asks for is its scripts' capabilities, events and inputs, its panels, whether it changes the game's own screens, and whether it holds content (`FoundMod::asks`).
+What it can have done by the [libraries](scripts.md#mods-that-serve-other-mods) it calls on or hears is a line for each of them, all the way down (`App::Mods::Through`): what that one may do beyond its own windows, panels and keys, whether it is on or off.
 
 #### On and off
 
@@ -232,7 +233,7 @@ A live mod comes and goes at once (`App::ShowLiveMods`, `App::FollowMods`): its 
 #### The screen of the mods
 
 The shell's own, over the same list (`App::ModsScreen`, `ui/mods.rml`): F10, the gamepad's right stick pressed, `mods show` on the console, or a game's menu by `App::Shell::ShowMods`.
-Each row is a mod by its name with whether it is loaded, off, loaded in part, waiting for the next start or not loaded. The one chosen has its author, its line, why it is not loaded, what of it is left out, what it does, in words, what it needs and
+Each row is a mod by its name with whether it is loaded, off, loaded in part, waiting for the next start or not loaded. The one chosen has its author, its line, why it is not loaded, what of it is left out, what it does, in words, and does through others, what it needs and
 its [keys](scripts.md#keys-of-the-mods-own) with what they are on. Typing in its field finds mods by their name, identifier or author.
 
 It is gone over whole by the arrows, Enter and Tab, and by a gamepad as a [mod's window](scripts.md#a-screen-of-the-mods-own) is, in the context `windows`. What needs others, or takes others with it, is asked as one question with their names.
@@ -247,7 +248,7 @@ The words of a mod's maker are text: no markup in them is read, a name of the st
 Mods are trusted until the player says otherwise ([decisions](decisions.md#files-packs-and-mods)). The list keeps what each asked for when it was turned on (`asked`), or at the first start with it. One that asks for more later stays on, and the screen and the console say what is new
 until the player has seen it, by `mods seen` or on the screen.
 
-A game may name its parts (`App::Game::Areas`), each with the commands, components and events that are of it, by their registered names. For each that a mod asks for anything of, the player lets it do nothing, look or act (`App::Allowance`). It begins at act, all that it
+A game may name its parts (`App::Game::Areas`), each with the commands, components and events that are of it, by their registered names. For each that a mod asks for anything of, by itself or through a library, the player lets it do nothing, look or act (`App::Allowance`). It begins at act, all that it
 asks for, unless the game begins the area lower (`Area::mods`), and a game may hold mods below act in one whatever the player says (`Area::modsMost`), or out of it. A mod that may only look has its commands dropped; one that may do nothing finds the components on no entity and hears of none of the events (`ScriptHost::Withhold`). Its scripts run on. The types of no area are not asked about, and what
 the game [publishes](ui.md#a-hud-mod-with-no-code) is every mod's. An area's name has its words in the game's string tables, `areas.name.<name>`.
 

@@ -1,0 +1,8 @@
+# The engine's test mod that uses the library larder by its functions and its event, and shows what it publishes, and does without it while it is off, so it does not
+# require it. Built from src/pantry.rs.
+version: 1
+name: Pantry
+release: 1.0.0
+author: The engine's tests
+about: The shopping list, and flour for it.
+side: client

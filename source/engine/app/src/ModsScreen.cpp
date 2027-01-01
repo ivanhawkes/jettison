@@ -68,6 +68,7 @@ void RegisterModsScreenTypes()
 		    .Field<&ModDetail::areas>("areas")
 		    .Field<&ModDetail::lacks>("lacks")
 		    .Field<&ModDetail::asks>("asks")
+		    .Field<&ModDetail::through>("through")
 		    .Field<&ModDetail::news>("news")
 		    .Field<&ModDetail::required>("required")
 		    .Field<&ModDetail::keys>("keys");
@@ -446,6 +447,10 @@ void ModsScreen::FillDetail(const ModStatus &mod, ModDetail &detail) const
 	    mod.lacks, std::back_inserter(detail.lacks),
 	    [this](const ModReason &reason) { return Words(reason); });
 	detail.asks = AsksWorded(mod.asks, m_ui.Strings());
+	for (const ModThrough &each : mod.through)
+		detail.through.push_back(m_ui.Strings().FormatArguments(
+		    "mods.screen.through",
+		    std::vector{Named(each.mod), Core::Join(AsksWorded(each.asks, m_ui.Strings()), "; ")}));
 	detail.news = AsksWorded(mod.news, m_ui.Strings());
 	std::ranges::transform(
 	    mod.required, std::back_inserter(detail.required),

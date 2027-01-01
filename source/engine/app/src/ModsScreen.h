@@ -82,6 +82,9 @@ struct ModDetail
 	std::vector<ModAreaRow> areas;
 	std::vector<std::string> lacks;
 	std::vector<std::string> asks;
+
+	// What it has done by the mods it leans on, a line for each of them.
+	std::vector<std::string> through;
 	std::vector<std::string> news;
 	std::vector<std::string> required;
 	std::vector<ModKey> keys;

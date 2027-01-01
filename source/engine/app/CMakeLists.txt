@@ -143,6 +143,16 @@ if(TARGET jettison_app_tests)
 				INCLUDES "${script_tests}/scripts")
 		endforeach()
 	endforeach()
+
+	# A library and the two mods that use it, each in one language, against bindings of its own beside them.
+	foreach(script larder.c basket.c pantry.rs)
+		string(REPLACE "." ";" parts "${script}")
+		list(GET parts 0 mod)
+		jettison_add_script(jettison_test_mod_${mod} ALL
+			OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/test-mods/${mod}.wasm"
+			SOURCES "${test_mods}/${mod}/src/${script}"
+			INCLUDES "${script_tests}/scripts")
+	endforeach()
 	target_include_directories(jettison_app_tests PRIVATE "${script_tests}")
 	target_compile_definitions(jettison_app_tests PRIVATE
 		JETTISON_SCRIPT_TEST_MODULES="${PROJECT_BINARY_DIR}/source/engine/script/test-scripts"
