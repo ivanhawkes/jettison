@@ -58,7 +58,7 @@ water, everyday, at its best and without rays; that no wave leaves a line where 
 
 ## The view from below, and its mark
 
-The mark was 0.25 ms on the RTX 5060 Ti at 1440p for haze and surface together, and is now 0.65 (the user's, 2027-01-01: "rays are good"). It takes 0.41 looking level and 0.61 looking up (2027-01-01, medians of five, other work beside them), from 0.49 and 0.76 for the same picture. What was saved: the haze is not laid where the surface is drawn over it, 0.04 and 0.09; and a
+The mark was 0.25 ms on the RTX 5060 Ti at 1440p for haze and surface together, and is now 0.65 (the user's, 2027-01-01: "rays are good"). It takes 0.41 looking level and 0.60 looking up on quiet cards (2027-01-01, [the table](../../../rendering.md#under-water)), from 0.49 and 0.76 for the same picture taken with other work beside it. What was saved: the haze is not laid where the surface is drawn over it, 0.04 and 0.09; and a
 way that stays in the water no longer looks up the sky, 0.03 and 0.04.
 
 What is left is the rays, 0.20 and 0.29, and the surface, 0.13 and 0.29, of which the waves take 0.06 and 0.11 and a plain sheet 0.04 and 0.07. So what could still be had costs something that is seen. The user was shown these and kept the first:

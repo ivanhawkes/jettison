@@ -3459,14 +3459,17 @@ haze and air from there on.
   A way starts at least a millimetre to its own side of the water's level (`kOffLevel`): at the level itself rounding said whether it was in the water, and an eye under a crest saw speckle.
 - **Without rays** the window is read from the frame, with the environment's cube past its edges, and the mirror is the water's own colour, so a post ends at the surface.
 - **Far posts are mirrored in specks.** Each wave shows such a post whole, as a ring thinner than a pixel; a frame with sixteen rays a pixel has the same rings, unbroken.
-- **What it costs** at 2560 x 1440 on the RTX 5060 Ti, in milliseconds (2027-01-01, medians of five, other work beside them), where the mark is 0.65 for haze and surface together:
+- **What it costs** at 2560 x 1440, in milliseconds, two runs of each within 1% (2027-01-01, commit 1c86abdb, Release, Ryzen 9 3900X, NVIDIA 620.85.02, the other lanes frozen), `--benchmark 300` of `scene/lake.yaml` by `--ray-shadows --ray-reflections` with `--no-fine-water` or, at its best, `--fine-water`, and
+  without rays by `--no-ray-tracing --no-ray-shadows --no-ray-reflections`. The mark is 0.65 on the 5060 Ti for haze and surface together:
 
-| From in the water | Haze | Rays | Surface | Together | At its best |
-| --- | --- | --- | --- | --- | --- |
-| Looking level | 0.09 | 0.20 | 0.13 | 0.41 | 0.73 |
-| Looking up, the surface over nearly all of the frame | 0.03 | 0.29 | 0.29 | 0.61 | 1.13 |
+| From in the water | Haze | Rays | Surface | Together | At its best | Without rays |
+| --- | --- | --- | --- | --- | --- | --- |
+| Looking level, 5060 Ti | 0.09 | 0.20 | 0.13 | 0.41 | 0.72 | 0.22 |
+| Looking up, the surface over nearly all of the frame, 5060 Ti | 0.03 | 0.29 | 0.28 | 0.60 | 1.12 | 0.32 |
+| Looking level, 5070 Ti | 0.04 | 0.11 | 0.06 | 0.22 | 0.38 | 0.11 |
+| Looking up, 5070 Ti | 0.02 | 0.16 | 0.14 | 0.32 | 0.59 | 0.16 |
 
-The waves' tiles, 0.06, are besides, as from above. Why the mark is not lower is in [J136e](kanban/02-in-progress/rendering/p6-ft-j136e-water.md#the-view-from-below-and-its-mark).
+The waves' tiles are besides, as from above: 0.06 and 0.04. Why the mark is not lower is in [J136e](kanban/02-in-progress/rendering/p6-ft-j136e-water.md#the-view-from-below-and-its-mark).
 
 ### Cameras
 
