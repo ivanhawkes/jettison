@@ -26,6 +26,9 @@ target taken: the heal goes to the one hovered over, or to the main tank, or to 
 - **A list of choices on an action,** the first that fits taken: what is hovered, what is selected, one the player has named (the tank), oneself; each on conditions the game answers by a hook: friend, enemy, neutral, alive, in the
   group.
 - **A macro** is such a list with the command each choice sends, made by the player as a line of text or in a panel, and bound to a key as any action is. Shared as text as a [display](p2-ft-j228-hud-displays-that-react.md) is.
+- **A rotation on one key:** each press does the next in a list, or the first in it that is ready and can be paid for, and the list begins again after a time, at a new target or as a fight ends.
+- **One key for several characters,** each answering it in its own way. The user played five at once so in World of Warcraft (2027-01-02): a tank on two abilities, the ranged ones each on a rotation, a healer. Where a game lets one player have
+  several, a press goes to all of them or to some, and each has its own list for it; five programs side by side would each need the press sent on, which is to be looked into first.
 - **How far a macro goes is the game's to say,** and the engine sets no limit of its own (the user's, 2027-01-01: World of Warcraft's rules against playing by macro "don't apply to us"). It may be one command to a press, or
   several, with waits and conditions, or run by a rule with no press at all. A game that wants a press for each command says so in one place. What is sent is a command as any other: the server decides if it may be, and holds
   a player to so many a second, whether a hand, a macro, a mod or a [model](../../02-in-progress/runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md) sends them.
@@ -33,6 +36,6 @@ target taken: the heal goes to the one hovered over, or to the main tank, or to 
 - **Shown before it is pressed:** the hovered thing is marked, by the relation's colour and by more than colour.
 - **By a pad,** with no cursor: what is hovered is what is nearest the view's middle, or is chosen in the frames by the pad.
 
-**Done when** in the test game one key heals the hovered friend, by its body or its frame, strikes the hovered enemy, and heals oneself with nothing hovered; and a player's own macro does the same from text.
+**Done when** in the test game one key heals the hovered friend, by its body or its frame, strikes the hovered enemy, and heals oneself with nothing hovered; a player's own macro does the same from text; and one key has three characters of one player each do their own next thing.
 
 **Feature doc:** [UI](../../../ui.md#actions-contexts-and-bindings).
