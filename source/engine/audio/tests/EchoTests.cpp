@@ -331,6 +331,41 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Echoes: after a cut of 25 m through a wall a clap comes back as it does to one who was there")
+{
+	Plane left = Cliff(0.0, 30.0);
+	left.point = {-60.0, 0.0, 0.0};
+	left.normal = {1.0, 0.0, 0.0};
+	Plane wall = left;
+	wall.point = {10.0, 0.0, 0.0};
+	const Audio::EchoRay ray = RayOf({Ground(), Cliff(10.0, 30.0), Cliff(90.0, 30.0), left, wall});
+	const glm::dvec3 before{-10.0, 1.7, 0.0};
+	const glm::dvec3 after{15.0, 1.7, 0.0};
+	constexpr int kCut = 10;
+	const auto heard = [&](const glm::dvec3 &from, const std::shared_ptr<Feed> &pFeed, int plays)
+	{
+		System system;
+		Audio::Echoes echoes;
+		Settled(echoes, from, ray);
+		return system.Hear(
+		    90,
+		    [&](int frame)
+		    {
+			    system.audio.SetEchoes(echoes.Look(frame < kCut ? from : after, ray));
+			    if (frame == plays)
+				    system.audio.PlayStream(pFeed, Bus::Effects, {0.0, 0.0, -1.0}, kNear);
+		    });
+	};
+	const std::vector<float> there = heard(after, Click(), kCut);
+	CHECK(Loudest(Between(there, 0.5, 1.0)) > 0.0f);
+	CHECK(heard(before, Click(), kCut) == there);
+
+	// A note held over it has no step.
+	CHECK(Roughest(heard(before, Tone(200.0), 0)) < 1.1f * Roughest(heard(after, Tone(200.0), 0)));
+}
+
+
 TEST_CASE("Echoes: a clap 85 m from a cliff comes back after half a second, from its side and duller")
 {
 	const auto clap = [](std::optional<EchoFace> face, const glm::dvec3 &place, float loud = 1.0f)

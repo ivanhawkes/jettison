@@ -624,7 +624,7 @@ A feature with a history adds what shows it to those rooms, or measures its own 
 | Clothes | Any cut, a leap of a metre too, chooses at once who has them worked out (`ViewCut`, the history's own rule). Those of someone [set down elsewhere](characters.md#clothes) go along as they hang, and are put on anew by the next frame if they stand there or go otherwise | Yes, but that someone who was carried or fell has them streaming still in the one frame they are put there | Measured, and a test |
 | A camera's springs, a chase or an orbit | Kept by the rig, which goes on under the sequence | Yes | Read |
 | Sound: rooms, first reflections, Doppler | The old place's ring dies away in 50 ms; reflections fade and come up; the new speed's shift at once | Yes | Read; the audio suite tests a step |
-| Sound: far echoes | Forgotten past 30 m; nearer, asked again over half a second | For a cut of under 30 m through a wall, no | Read |
+| Sound: far echoes | Looked for all round at once, where the listener is put [over a metre](audio.md#outdoors) from where they were going, and heard whole from that frame | Yes; what sounded before the cut still comes back as it was sent | Measured, and a test |
 | Sound: what stands before one | Asked of four sounds a frame, and eased | Late by a few frames where many sound | Read |
 
 ### Post-processing

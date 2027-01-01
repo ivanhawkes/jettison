@@ -40,12 +40,14 @@ struct EchoFace
 class Echoes
 {
   public:
-	// The rays of a call.
+	// The rays of a call, but for the one that finds the listener put somewhere else, which looks all
+	// round at once.
 	static constexpr std::size_t kRaysALook = 2;
 
 	// The echoes from where the listener is, called once a frame, up being +Y of the frame: a slot
-	// keeps its face as the listener goes, and gives it up eased to nothing before it takes another. An
-	// empty ray finds nothing. Good until the next call.
+	// keeps its face as the listener goes, and gives it up eased to nothing before it takes another;
+	// but one put somewhere else, by a cut, has what answers there from that call on. An empty ray
+	// finds nothing. Good until the next call.
 	std::span<const EchoFace, kEchoesHeard> Look(const glm::dvec3 &listener, const EchoRay &ray);
 
   private:
@@ -73,7 +75,10 @@ class Echoes
 
 	std::array<Met, kBearings * kRounds> m_met{};
 	std::size_t m_next{0};
+
+	// Where the listener was, and how it last went, none since it was put there.
 	glm::dvec3 m_from{0.0};
+	std::optional<glm::dvec3> m_step{glm::dvec3{0.0}};
 
 	// What is heard, and what each is going to.
 	std::array<EchoFace, kEchoesHeard> m_faces{};

@@ -123,6 +123,12 @@ Each history was broken on purpose, to be read where it was on the screen whatev
    | Standing far off, stepped every 20 frames, 1.5 m aside | 0.27 | under 0.05 | under 0.05 |
 
    Left: the leap's own frame, as how they go after it is known by the next; and a hop of under 8 cm in a frame, which cannot be told from a start and swings a coat 0.26 m.
-5. **Far echoes** do not know a cut of under 30 m: small.
+5. **Far echoes** (mended) did not know a cut of under 30 m, and were slow over a longer one. Cut 25 m through a wall, from between it and a cliff to where another cliff answers, a clap came back from the two behind the wall for three quarters of a second, as loud as
+   it should have from the one before the listener; then from nowhere, and from where it should only after 1.1 to 1.3 s. It now comes back to the sample as it does to one who was always there, from the cut's own frame, and a note held over the cut has no step. Nothing of it is
+   on the audio thread. What sounded before the cut still comes back after it, for up to 1.7 s: the shot before's, and left.
+
+## The user's to decide
+
+Item 2's other half: what is read after a cut, as a step in detail or as a third of a second of dither.
 
 **Done when** the test of step 3 is in the render suite with a bound for each history, and each fault above is mended, or decided on by the user.

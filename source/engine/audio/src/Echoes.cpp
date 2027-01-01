@@ -40,8 +40,9 @@ constexpr double kApart = 0.64;
 constexpr double kSameDistance = 0.25;
 constexpr double kKept = std::numbers::sqrt2;
 
-// How far the listener goes at a bound for all that was met to be forgotten: a cut or a teleport.
-constexpr double kBound = 30.0;
+// Farther than this from where its last step would have taken it, in metres, the listener was put where
+// it is, by a cut or a door that leads elsewhere, and did not go there.
+constexpr double kLeap = 1.0;
 
 // How much an echo's strength moves a call at most, and how much of the way its face goes to what was
 // last found.
@@ -52,14 +53,22 @@ constexpr double kFaceShare = 0.1;
 
 std::span<const EchoFace, kEchoesHeard> Echoes::Look(const glm::dvec3 &listener, const EchoRay &ray)
 {
-	if (!ray || glm::distance(listener, m_from) > kBound)
+	const glm::dvec3 step = listener - m_from;
+	const bool put = m_step && glm::distance(step, *m_step) > kLeap;
+	m_from = listener;
+	m_step = put ? std::nullopt : std::optional{step};
+	if (!ray || put)
 	{
 		m_met = {};
 		m_aims = {};
 	}
-	m_from = listener;
+	if (put)
+	{
+		m_faces = {};
+		m_next = 0;
+	}
 	if (ray)
-		for (std::size_t cast = 0; cast < kRaysALook; ++cast)
+		for (std::size_t cast = 0; cast < (put ? m_met.size() : kRaysALook); ++cast)
 		{
 			const double bearing =
 			    2.0 * std::numbers::pi * static_cast<double>(m_next / kRounds) / kBearings;
@@ -75,6 +84,8 @@ std::span<const EchoFace, kEchoesHeard> Echoes::Look(const glm::dvec3 &listener,
 			if (m_next == 0)
 				Choose(listener);
 		}
+	if (put)
+		m_faces = m_aims;
 	for (std::size_t slot = 0; slot < m_faces.size(); ++slot)
 	{
 		EchoFace &face = m_faces[slot];
