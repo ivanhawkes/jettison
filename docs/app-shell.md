@@ -322,7 +322,7 @@ It exits with failure if there is a fault, and writes nothing but an empty data 
 entity with a field that does not read, as a `mesh` whose `shape` is misspelt, is held to the rules about it once that is mended. A rule between fields is told with the line of the entity's `id`, a field's own
 with the field's. What it does not see is what only a run looks up: a clip or a node by name in a model, a sound's file, a
 name of one definition in another that the game does not check as its world starts, and a material's parameters against its
-program. The checks a game or a module makes of a definition in code are told as the world starts, the first alone and with no line.
+program. The checks a game or a module makes of a definition in code are told as the world starts, the first alone and with no line. A [shake](ui.md#rumble) a start would refuse is told of by its name.
 
 ### A way in to a running game
 

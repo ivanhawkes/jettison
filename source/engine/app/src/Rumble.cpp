@@ -64,6 +64,17 @@ void RegisterShakeTypes()
 }
 
 
+std::vector<std::string> ShakeProblems(const Sim::DefinitionRegistry &definitions)
+{
+	std::vector<std::string> problems;
+	for (const std::string &name : definitions.Names<Shake>())
+		if (const std::string_view problem = ProblemOf(*definitions.Find<Shake>(name));
+		    !problem.empty())
+			problems.push_back(std::format("{}/{}: {}", kShakeDirectory, name, problem));
+	return problems;
+}
+
+
 std::optional<std::uint8_t> PadOf(
     std::optional<Input::PlayerDevice> device, const Input::InputSystem &input)
 {
@@ -83,13 +94,10 @@ std::optional<std::uint8_t> PadOf(
 
 Rumble::Rumble(const Sim::DefinitionRegistry &definitions)
 {
+	if (const std::vector<std::string> problems = ShakeProblems(definitions); !problems.empty())
+		throw std::runtime_error(problems.front());
 	for (const std::string &name : definitions.Names<Shake>())
-	{
-		const Shake &shake = *definitions.Find<Shake>(name);
-		if (const std::string_view problem = ProblemOf(shake); !problem.empty())
-			throw std::runtime_error(std::format("{}/{}: {}", kShakeDirectory, name, problem));
-		m_shakes.push_back(shake);
-	}
+		m_shakes.push_back(*definitions.Find<Shake>(name));
 }
 
 

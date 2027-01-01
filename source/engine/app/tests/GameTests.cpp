@@ -1641,6 +1641,19 @@ entities:
 	CAPTURE(text);
 	CHECK(text.starts_with("Nothing is wrong with "));
 	CHECK_FALSE(Test::Contains(text, "failed"));
+
+	// Shakes the start refuses, all of them, and not the first alone.
+	scratch.Put("content/defs/shakes/arrival.yaml", "version: 1\ncue: a.arrival\nseconds: 1\n");
+	scratch.Put("content/defs/shakes/still.yaml", "version: 1\ncue: a\nlow: 1\n");
+	scratch.Put("content/defs/shakes/cueless.yaml", "version: 1\ncue: a..b\nlow: 1\nseconds: 1\n");
+	scratch.Put(
+	    "content/defs/shakes/swollen.yaml",
+	    "version: 1\ncue: a\nlow: 1\nseconds: 1\nswell: {by: x, full: 0}\n");
+	scratch.Put("content/defs/shakes/strong.yaml", "version: 1\ncue: a\nlow: 1.5\nseconds: 1\n");
+	holds(
+	    checked(), {"defs/shakes/arrival: turns neither motor", "defs/shakes/still: lasts no time",
+	                "defs/shakes/cueless: answers no cue", "defs/shakes/swollen.yaml",
+	                "defs/shakes/strong.yaml", "failed: Faults: 5"});
 }
 
 

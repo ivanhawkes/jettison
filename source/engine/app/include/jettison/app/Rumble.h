@@ -60,6 +60,10 @@ struct Shake
 // Idempotent.
 void RegisterShakeTypes();
 
+// What is wrong with the definitions loaded, each named with its directory: a shake that names no cue,
+// turns neither motor, lasts no time, or swells by what it cannot.
+std::vector<std::string> ShakeProblems(const Sim::DefinitionRegistry &definitions);
+
 // The number of the gamepad to shake for what happened to the player of a device (Game::Feels), or none
 // for one on the keyboard. For a game's only player, who has all the devices, it is the first gamepad
 // while that is what they last used.
@@ -70,8 +74,7 @@ std::optional<std::uint8_t> PadOf(
 class Rumble
 {
   public:
-	// Throws std::runtime_error naming the definition for one that names no cue, turns no motor or
-	// either past 0 to 1, or lasts no time.
+	// Throws std::runtime_error saying the first of the ShakeProblems.
 	explicit Rumble(const Sim::DefinitionRegistry &definitions);
 
 	// The cues answered, each once: what the shell listens for (Cues::CueQueue::Listen).

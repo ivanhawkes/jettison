@@ -1862,6 +1862,8 @@ void Application::CheckContent()
 	Sim::DefinitionRegistry presentation{m_assets};
 	presentation.TellFaults(refused);
 	LoadPresentationDefinitions(presentation);
+	for (const std::string &problem : ShakeProblems(presentation))
+		m_told(problem);
 	const std::size_t read = CheckFiles(m_assets, m_arguments.scenePath, m_told);
 	m_told = {};
 	if (faults.empty())

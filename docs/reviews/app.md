@@ -22,23 +22,6 @@ The shell has strong windowless tests for world composition, restoration and fra
   wait against `source/engine/app/include/jettison/app/Game.h:366-374`. No frame speedup measured.
 - **Effort:** small, in the overlay and the game tests.
 
-### 17. [bug] [medium] The content check accepts shake definitions that stop startup
-
-- **Where:** `source/engine/app/src/Application.cpp:1826-1848,2262-2267` (`CheckContent`,
-  `LoadPresentationDefinitions`, `InitRumble`) and `source/engine/app/src/Rumble.cpp:22-31,85-93`
-  (`ProblemOf`, `Rumble`).
-- **Now:** The checker reads the fields but skips the rules that relate them. An author who gives
-  a shake a cue and duration and forgets both motor levels gets a clean check. Starting the same
-  content then fails before play. This breaks the agreement with runtime loaders in
-  `docs/decisions.md:2461-2465`.
-- **Better:** Share the per-shake check between the constructor and the presentation check. Report
-  each offending definition by name through the existing fault collector. No pad or device is needed.
-  Take the cases in `source/engine/app/tests/RumbleTests.cpp:101-111` through `--check` too.
-- **Checked:** With version 1, cue `station.arrival` and one second, `render_test --check` reported
-  nothing wrong. The windowless shell's `InitRumble` read that file and threw
-  `defs/shakes/arrival: turns neither motor`.
-- **Effort:** small, in presentation validation and the app suite.
-
 ## Looked at and sound
 
 - The debug build at `-j 5` and the app suite at `-j 4` passed through `scripts/heavy.sh`.
