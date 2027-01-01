@@ -4,7 +4,7 @@ description: 'Pictures, ribbons, debris, wind and walls'
 date: '2026-12-27'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2027-01-01'
     due: null
     dependencies: null
     references:
