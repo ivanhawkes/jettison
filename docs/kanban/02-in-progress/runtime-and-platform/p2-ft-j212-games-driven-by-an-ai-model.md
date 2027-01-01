@@ -120,7 +120,27 @@ What is whose, proposed by the Oddkind session (its K33) and agreed here:
 - **The engine lacks two things for it** (looked for on 2027-01-01): a client for HTTP with TLS, and a way to start a helper and speak to it, as only the crash reporter starts a program. The first is a new dependency and so the user's to say; it is linked to the helper alone, never to the engine or a game.
 - **The panel** can share its text field, its copying and its scrolling with [the players' chat window](../../01-to-do/network-and-scripts/p6-ft-j227-a-chat-window.md), and the areas and their three settings with [the mods' screen](../../01-to-do/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md).
 
-**The user's to decide:** the OpenAI kind first and Claude's own as an adapter after it, or Claude first as below; the helper in C++, so that no player needs Python, with `scripts/model_server.py` kept for development; and whether the chat is typed alone or spoken too.
+**Decided by the user,** 2027-01-01:
+
+- **The OpenAI kind first** (chat completions with tools), for how widely it is taken up; Claude's own by an adapter after it.
+- **Typed.** [Spoken](../../01-to-do/runtime-and-platform/p6-ft-j231-speaking-to-a-model.md) is a card of its own, for later.
+- The helper is in C++, so that no player needs Python, with `scripts/model_server.py` kept for development.
+
+**The library, proposed:** [cpp-httplib](https://github.com/yhirose/cpp-httplib) v0.73.0 (MIT) over [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 4.3.0 (Apache-2.0 by choice), read and tried on 2027-01-01 beside libcurl 8.24.0 (its own MIT-like licence) over the same:
+
+| | cpp-httplib | libcurl |
+| --- | --- | --- |
+| A streamed answer to a POST | Each piece as it was sent, and the player's stop ended it at the next | The same |
+| Certificates out of date, signed by themselves, or for another host | Refused | Refused |
+| The program, stripped, with TLS in it | 1.0 MB | 1.6 MB, HTTP alone built in |
+| To build | One header, 16 s in the one file that has it | 335 s of CMake's checks and 19 s, other work beside |
+| Its interface | C++: objects, results, lambdas | C: handles, and options by number |
+| Windows' own store of certificates | Yes, by its documents | Yes |
+
+- Against it: HTTP/1.1 alone, which every such server speaks; a thread held for each question, and there is one; and holes found in it in 2026, as in libcurl, so both are brought up to date with each release.
+- By its documents a key is not sent on to another host by a redirect, which was a hole before (CVE-2026-33745).
+- Mbed TLS is taken as its release's archive and not by its tag, which needs Python's jinja2 to make its sources. It needs `MBEDTLS_THREADING_C` if the helper asks from more than one thread.
+- On NixOS it found the system's certificates by itself; other Linuxes are to be tried.
 
 ## For every player
 
@@ -131,5 +151,5 @@ Proposed, from what was decided. A part of its own, after the steps above. **Don
 3. **They can see it and stop it.** The screen shows that a model is connected and what it last did, and one key ends it at once.
 4. **The key** is kept in a file of its own with mode 0600, or in the desktop's keyring, and never in `settings.yaml`, which players send to each other. It is typed into a masked field, and can be taken out again. No command prints it, and it goes to its maker alone: not to a log, a save, a crash report or a game's server.
 5. **What it costs is shown,** in tokens for the session, with a limit that the player sets.
-6. **The model is asked by a helper program,** as there is no Anthropic library for C++, with the same tools as the server's. Claude first, or [the OpenAI kind](#the-chat-in-the-game); the rest of it knows no maker's name, so that another can be added.
+6. **The model is asked by a helper program,** as there is no Anthropic library for C++, with the same tools as the server's. [The OpenAI kind first](#the-chat-in-the-game); the rest of it knows no maker's name, so that another can be added.
 7. **What a model reads may be written by somebody else:** another player's name, a song's title, a chat. It is given as what the game holds and never as instructions, and what may be done is held by step 1 whatever it says.
