@@ -1,5 +1,6 @@
 # The ground of the sample: the engine's debug floor grid (scripts/make-grid.py) laid along each surface
 # in metres, a tile to 16 m, so its lines are a metre apart, stronger at every 2, 4 and 8.
+# `view albedo` marks the strongest as blacker than coal: they are drawn to be seen from afar, and are no real ground's.
 version: 1
 program: mesh_triplanar
 parameters:

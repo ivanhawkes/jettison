@@ -134,6 +134,10 @@ layout(location = 8) flat out uint fragBody PER_VERTEX;
 // this location and multiplies its emissive parameter by.
 layout(location = 9) flat out vec4 fragEmissiveScale PER_VERTEX;
 #endif
+#ifdef SHOWS_VIEW
+// The lit programs' variants that show a view (surface_view.glsl).
+layout(location = 1) flat out uint fragObject PER_VERTEX;
+#endif
 #ifdef RAY_QUERY
 // Where a ray may leave the surface, for the lit programs' variants that trace the sun's shadow
 // (lighting.glsl's LeaveSurface): how far the triangles it is traced against may stray from the
@@ -163,6 +167,9 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
                  vec4 localTangent, vec3 restPosition, vec3 restNormal, uvec2 streams, uint vertex)
 {
 	vec4 renderPosition = instance.model * vec4(localPosition, 1.0);
+#ifdef SHOWS_VIEW
+	VERTEX_OUT(fragObject) = instance.skin.w & 0xffffu;
+#endif
 #ifdef SHADOW_DEPTH
 	VERTEX_POSITION = frame.shadowMatrices[draw.shadowCascade] * renderPosition;
 #else

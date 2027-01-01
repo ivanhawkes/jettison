@@ -36,9 +36,6 @@ const float kUnmeasured = -1.0;
 // The picture's, which a triangle's share is of (CostTriangle).
 const float kPictureArea = 4.0;
 
-// How bright a surface seen edge on is, of one seen square on: enough for a shape to be told by.
-const float kEdge = 0.55;
-
 void main()
 {
 	Costs costs = Costs(frame.costs);
@@ -102,17 +99,23 @@ void main()
 		}
 	}
 
-	float share = costs.view == kCostTexelsEver
-	                  ? 0.5 + kNeverStep * amount
-	                  : 0.5 + 0.5 * costs.mark.z * (log2(max(amount, 1e-20)) - costs.mark.x) / costs.mark.y;
-	float step_ = clamp(share, 0.0, 1.0) * float(kCostSteps - 1u);
-	uint below = min(uint(step_), kCostSteps - 2u);
-	vec3 colour = mix(costs.ramp[below].rgb, costs.ramp[below + 1u].rgb, step_ - float(below));
+	vec3 colour = CostColour(
+	    costs, costs.view == kCostTexelsEver ? 0.5 + kNeverStep * amount : CostShare(costs, amount));
 	if (costs.view == kCostLevels)
 		colour = drawn.levels > 1u ? costs.ramp[kCostSteps - 1u - min(uint(amount), kCostSteps - 1u)].rgb
 		                           : costs.oneLevel.rgb;
+	if (amount < 0.0)
+		colour = costs.unmeasured.rgb;
+
+	// What is lit is drawn by the lit programs' own variants in this view (surface_view.glsl), and the rest takes no
+	// lamp's ray.
+	if (costs.view == kCostShadows)
+	{
+		element = ShadowThing(costs, fragObject, draw.shadowCascade);
+		colour = ShadowWhyColour(costs, element);
+	}
 	float facing = abs(dot(face, at)) / max(metres * length(at), 1e-20);
-	outColor = vec4((amount < 0.0 ? costs.unmeasured.rgb : colour) * mix(kEdge, 1.0, facing), 1.0);
+	outColor = vec4(colour * mix(kCostEdge, 1.0, facing), 1.0);
 
 	if (uvec2(gl_FragCoord.xy) == costs.pointer)
 	{

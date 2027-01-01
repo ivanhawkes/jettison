@@ -41,6 +41,10 @@ struct MaterialBinding;
 // The frames the CPU writes ahead of the GPU, and so the turns a view's state is kept for.
 inline constexpr std::uint32_t kViewTurns = 2;
 
+// Set in an instance's draw index (ViewState::instanceDraws) for the level a draw is cross-fading from,
+// which no frame's count of draws reaches.
+inline constexpr std::uint32_t kOutgoingLevel = std::uint32_t{1} << 31;
+
 struct Target
 {
 	Image image{};

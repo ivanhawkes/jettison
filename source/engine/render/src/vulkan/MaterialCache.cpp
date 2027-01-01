@@ -551,6 +551,8 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 	    (blends(program.definition.blend) ||
 	     std::ranges::any_of(program.definition.variants, blends, &Geometry::ProgramVariant::blend)) &&
 	    HasVariant(name, kLensVariantSuffix, "depth of field blurs it as what is behind it");
+	program.viewVariant =
+	    HasVariant(name, kViewVariantSuffix, "no view shows its surface's own values");
 	program.tracedVariants =
 	    program.rayVariant && program.definition.blend == Geometry::ProgramBlend::Refractive &&
 	    HasVariant(name, kTracedVariantSuffix, "it traces its rays at every pixel") &&
@@ -619,6 +621,19 @@ std::optional<std::string> MaterialCache::UnpairedCoverage(
 			    "'{}' masks variant '{}', bit {}, and '{}' tests bit {}", descriptor,
 			    definition.variants[variant].name, variant, fragment, *bit);
 	return std::nullopt;
+}
+
+
+void MaterialCache::ShowSurfaces()
+{
+	if (std::exchange(m_showsSurfaces, true))
+		return;
+	++m_programsRevision;
+	std::vector<PipelineRef> asked;
+	const Binding shown =
+	    Pipelines(kDefaultProgram, *m_pDefaultProgram, m_pDefaultProgram->defaults, asked);
+	m_pDefaultProgram->pipelines.viewPipeline = shown.viewPipeline;
+	m_pDefaultProgram->pipelines.viewMeshletPipeline = shown.viewMeshletPipeline;
 }
 
 
@@ -765,8 +780,18 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	                                                                : m_sceneState;
 	if (binding.doubleSided)
 		state.cullMode = VK_CULL_MODE_NONE;
+	const auto viewed = [&](RenderState shown, std::uint32_t drawn, bool laid) -> PipelineRef
+	{
+		if (!m_showsSurfaces || !program.viewVariant)
+			return {};
+		shown.blend = BlendMode::Opaque;
+		shown.stencilTest = false;
+		shown.depthWrite = false;
+		return ask({name + kViewVariantSuffix, shown, m_sceneLayout, drawn, laid});
+	};
 	if (binding.transparent)
 	{
+		binding.viewPipeline = viewed(state, variants, false);
 		binding.pipeline = ask({name, state, m_sceneLayout, variants});
 		binding.rayPipeline = program.rayVariant
 		                          ? ask({rayName, state, m_rayLayout, variants, false, mirrors})
@@ -819,6 +844,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
 		state.stencilTest = false;
 	}
+	binding.viewPipeline = viewed(state, drawn, true);
 	binding.pipeline = ask({name, state, m_sceneLayout, drawn, true});
 	binding.rayPipeline = program.rayVariant ? ask({rayName, state, m_rayLayout, drawn, true, mirrors})
 	                                         : binding.pipeline;
@@ -875,6 +901,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		RenderState meshlets = state;
 		meshlets.vertices = VertexLayout::Meshlets;
 		meshlets.reads = meshletReads;
+		binding.viewMeshletPipeline = viewed(meshlets, drawn, true);
 		binding.meshletPipeline = ask({name, meshlets, m_sceneLayout, drawn, true});
 		binding.rayMeshletPipeline = program.rayVariant
 		                                 ? ask({rayName, meshlets, m_rayLayout, drawn, true, mirrors})

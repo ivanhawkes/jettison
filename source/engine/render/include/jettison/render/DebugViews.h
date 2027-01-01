@@ -36,13 +36,21 @@ enum class DebugView : std::uint32_t
 	TexelsEver = 13,
 	Triangles = 14,
 	TrianglesAMetre = 15,
-	Levels = 16
+	Levels = 16,
+	Overdraw = 17,
+	ShadowCost = 18,
+
+	// A surface's own values, by the lit programs' variants in the same pass.
+	Albedo = 19,
+	Roughness = 20,
+	Metal = 21,
+	Checker = 22
 };
 
 // Whether a view is one of those of cost (docs/rendering.md, "The views of cost").
 constexpr bool IsCostView(DebugView view)
 {
-	return view >= DebugView::Texels && view <= DebugView::Levels;
+	return view >= DebugView::Texels;
 }
 
 // Whether a view is painted over the finished frame by a pass of its own, and not by the lit programs.
@@ -61,7 +69,8 @@ enum class ViewGroup
 	Motion
 };
 
-// A colour of a view or an overlay, linear as it is drawn, and what it says, in an artist's words.
+// A colour of a view or an overlay, linear as it is drawn, and what it says, in an artist's words;
+// below 0 for a line that is of none.
 struct ViewColour
 {
 	glm::vec3 colour{0.0f};
@@ -104,6 +113,17 @@ inline constexpr std::array<CostKind, 4> kCostKinds{
      {"draws", "Draws", &CostTotals::draws},
      {"rays", "For rays", &CostTotals::structureBytes, true}}};
 
+// What is marked in the views of a surface's own values as what no real surface has: a colour, linear,
+// all of which is under the one or over the other, which a metal may be; and a metal, away from any
+// edge, between these.
+struct RealSurfaces
+{
+	float coal{0.02f};
+	float snow{0.9f};
+	float halfMetalFrom{0.2f};
+	float halfMetalTo{0.8f};
+};
+
 // A game's own marks (App::Shell::SetCostMarks), or these, which are best guesses.
 struct CostMarks
 {
@@ -119,6 +139,11 @@ struct CostMarks
 
 	// On a square metre of a surface, of the finest level there is.
 	CostMark trianglesAMetre{500.0f, 4.0f};
+
+	// At a pixel, what is seen there the first of them.
+	CostMark overdraw{4.0f, 4.0f};
+
+	RealSurfaces surfaces;
 
 	// What the whole of a scene may come to.
 	CostTotals scene{
@@ -248,6 +273,52 @@ inline constexpr std::array<ViewColour, 7> kLevelsKey{
      {kCostColours[0], "The fifth, and any coarser"},
      {kOneLevelColour, "One level alone: as dear from far off as from near"},
      {kUnmeasuredColour, "Not shown: sky, water, plants, smoke, far trees"}}};
+inline constexpr glm::vec3 kNoColour{-1.0f};
+inline constexpr std::array<ViewColour, 8> kOverdrawKey{
+    {{kCostColours[0], "nothing before what is seen"},
+     {kCostColours[1], ""},
+     {kCostColours[2], "right, where a thing needs them"},
+     {kCostColours[3], ""},
+     {kCostColours[4], "too many"},
+     {kNoColour, "Plain: most of them cut out, as leaves and fences. Striped: see-through, as glass."},
+     {kNoColour, "Dotted: smoke, fire and sparks"},
+     {kNoColour, "Not counted: grass and other plants of the ground, and solid things behind others"}}};
+inline constexpr std::array<ViewColour, 7> kShadowCostKey{
+    {{kCostColours[4], "It moved, or it bends, as people do and trees in the wind"},
+     {kCostColours[3], "It stood still, and the sun moved"},
+     {kCostColours[0], "Neither moved, and its shadow was drawn again all the same"},
+     {kUnmeasuredColour, "In none of the sun's maps, or not measured: glass, plants, smoke, sky"},
+     {kNoColour, "Dots: lamps' shadows traced here, a ray for each"},
+     {{0.0f, 0.9f, 0.9f}, "One"},
+     {{1.0f, 0.05f, 0.0f}, "Four, the most; green is two and yellow three"}}};
+
+// surface_view.glsl's kFaultColour, and checker.glsl's.
+inline constexpr glm::vec3 kFaultColour{1.0f, 0.0f, 1.0f};
+inline constexpr std::array<ViewColour, 4> kAlbedoKey{
+    {{kNoColour, "The colour each material has, with no light on it"},
+     {kFaultColour, "Striped: blacker than coal, or whiter than snow. Nothing real is."},
+     {kNoColour, "It still draws as it is: what it is meant to be is yours to say."},
+     {kUnmeasuredColour,
+      "Not shown: windows, water, grass, smoke, sky, far trees, and what only glows"}}};
+inline constexpr std::array<ViewColour, 4> kRoughnessKey{
+    {{{0.0f, 0.0f, 0.0f}, "0, as smooth as a mirror"},
+     {{0.214f, 0.214f, 0.214f}, "0.5"},
+     {{1.0f, 1.0f, 1.0f}, "1, as rough as chalk"},
+     {kUnmeasuredColour,
+      "Not shown: windows, water, grass, smoke, sky, far trees, and what only glows"}}};
+inline constexpr std::array<ViewColour, 4> kMetalKey{
+    {{{0.0f, 0.0f, 0.0f}, "No metal"},
+     {{1.0f, 1.0f, 1.0f}, "Bare metal"},
+     {kFaultColour, "Striped: half a metal, and no edge or dirt there to be why. Nothing real is."},
+     {kUnmeasuredColour,
+      "Not shown: windows, water, grass, smoke, sky, far trees, and what only glows"}}};
+inline constexpr std::array<ViewColour, 5> kCheckerKey{
+    {{{0.8f, 0.77f, 0.68f}, "A square is 128 texels: 25 cm at 512 texels a metre"},
+     {{0.06f, 0.1f, 0.25f}, "An arrow points to the top of the texture"},
+     {kNoColour, "Not square: stretched. Other squares than its neighbour's: other texels a metre."},
+     {{0.18f, 0.18f, 0.18f}, "It has no texture"},
+     {kUnmeasuredColour,
+      "Not shown: decals, windows, water, grass, smoke, sky, far trees, and what only glows"}}};
 
 // The amount each of the colours stands for.
 inline std::array<float, kCostSteps> CostSteps(const CostMark &mark, bool lessCostsMore = false)
@@ -264,7 +335,7 @@ inline std::array<float, kCostSteps> CostSteps(const CostMark &mark, bool lessCo
 
 // The views there are, in the order they are stepped through: the one list that the Views panel, the
 // debug key, the console's "view" and a run's --view read (App::ViewList).
-inline constexpr std::array<DebugViewInfo, 17> kDebugViews{
+inline constexpr std::array<DebugViewInfo, 23> kDebugViews{
     {{"shaded", DebugView::Shaded, ViewGroup::Picture, "Shaded", "The picture as it is played.", {}},
      {"linear",
       DebugView::Linear,
@@ -307,6 +378,26 @@ inline constexpr std::array<DebugViewInfo, 17> kDebugViews{
       "should "
       "change, and what stays white has nothing coarser to change to.",
       kLevelsKey, &RenderPaths::costViews},
+     {"overdraw", DebugView::Overdraw, ViewGroup::Cost, "Layers at each place",
+      "How many layers are worked out at each pixel: what is seen there, and one more for each card, "
+      "pane or puff of smoke before it, holes and all.",
+      kOverdrawKey, &RenderPaths::costViews, &CostMarks::overdraw, "deep"},
+     {"shadow-cost", DebugView::ShadowCost, ViewGroup::Cost, "Shadows, what they cost",
+      "Why each thing is drawn again into the sun's shadow maps, and how many lamps' shadows each "
+      "place takes. Where the sun's shadows are by rays, the maps are drawn for this view alone.",
+      kShadowCostKey, &RenderPaths::costViews},
+     {"albedo", DebugView::Albedo, ViewGroup::Surface, "Colour",
+      "The colour of each material with no light on it, after its layers and decals.", kAlbedoKey,
+      &RenderPaths::costViews},
+     {"roughness", DebugView::Roughness, ViewGroup::Surface, "Roughness",
+      "How rough each material is, after its layers and decals.", kRoughnessKey,
+      &RenderPaths::costViews},
+     {"metal", DebugView::Metal, ViewGroup::Surface, "Metal",
+      "Which materials are metal, after their layers and decals.", kMetalKey, &RenderPaths::costViews},
+     {"checker", DebugView::Checker, ViewGroup::Surface, "Checker",
+      "Squares in place of each texture, laid as it is laid: to see one that is stretched, turned, or "
+      "at another size than its neighbour's.",
+      kCheckerKey, &RenderPaths::costViews},
      {"normals", DebugView::Normals, ViewGroup::Surface, "Normals",
       "Which way each surface faces, with its normal map.", kNormalsKey},
      {"wrinkles", DebugView::Wrinkles, ViewGroup::Surface, "Wrinkles",

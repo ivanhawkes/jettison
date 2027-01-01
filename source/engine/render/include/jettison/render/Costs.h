@@ -2,15 +2,52 @@
 
 #include <entt/entity/entity.hpp>
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include <glm/vec3.hpp>
 
 #include <jettison/render/DebugViews.h>
 
 // What the views of cost tell besides their colours (docs/rendering.md, "The views of cost").
 namespace Jettison::Render
 {
+// Why a thing's shadow was drawn again (cost.glsl's kShadowStill and the rest): all that casts one is,
+// in every frame.
+enum class ShadowDrawn : std::uint32_t
+{
+	Still = 0,
+
+	// Or bent.
+	Moved = 1,
+	SunMoved = 2
+};
+
+// What the shadows of a thing cost, and of the lamps where the pointer is on it.
+struct ShadowCost
+{
+	// How many of the sun's maps it is drawn into, none where the GPU chose it, which alone knows.
+	std::optional<std::uint32_t> maps;
+	ShadowDrawn why{ShadowDrawn::Still};
+	std::uint32_t lampRays{0};
+};
+
+// What a lit program made of its surface before any light, and what of it no real surface has
+// (RealSurfaces).
+struct SurfaceValues
+{
+	// As a picture's file has it, from 0 to 1: encoded, and not linear.
+	glm::vec3 colour{0.0f};
+	float roughness{0.0f};
+	float metal{0.0f};
+	bool blackerThanCoal{false};
+	bool whiterThanSnow{false};
+	bool halfMetal{false};
+};
+
 // What was at the pointer.
 struct CostAtPointer
 {
@@ -23,12 +60,22 @@ struct CostAtPointer
 	// The texture the amount is of, by its path; empty for none, or for one the model's own file holds.
 	std::string texture;
 
-	// In the view's unit; below 0 where there is nothing to measure. In the view of levels of detail
-	// the level it is drawn at, from 0 for the finest.
+	// In the view's unit; below 0 where there is nothing to measure. In DebugView::Checker, how many
+	// metres a square is across, 0 for no texture; in DebugView::Levels the level it is drawn at, from
+	// 0 for the finest.
 	float amount{-1.0f};
 
-	// And how many it has, in that view alone.
+	// And how many it has, in DebugView::Levels alone.
 	std::uint32_t levels{0};
+
+	// Of DebugView::Overdraw's layers, those that are cut out, blended, and particles.
+	std::array<std::uint32_t, 3> layers{};
+
+	// In DebugView::ShadowCost.
+	std::optional<ShadowCost> shadow{};
+
+	// In DebugView::Albedo, Roughness and Metal.
+	std::optional<SurfaceValues> surface{};
 };
 
 // A texture of a file, and what of it this run has wanted.

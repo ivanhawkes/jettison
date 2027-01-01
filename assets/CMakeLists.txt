@@ -63,6 +63,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/outline_seed.frag
 	shaders/outlines.frag
 	shaders/output.frag
+	shaders/overdraw_shown.frag
 	shaders/overlay.vert
 	shaders/overlay.frag
 	shaders/overlay_filter.frag
@@ -143,6 +144,39 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/still_things.comp OUTPUT shaders/still_things_held.comp DEFINES HELD)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/plant_place.comp OUTPUT shaders/plant_place_held.comp DEFINES HELD)
+# The view of overdraw counts by the vertices of whatever it counts.
+foreach(variant IN ITEMS "overdraw mesh" "water_overdraw mesh WATER")
+	separate_arguments(variant)
+	list(POP_FRONT variant program vertices)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/${vertices}.vert OUTPUT shaders/${program}.vert DEFINES COSTS ${variant})
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/overdraw.frag OUTPUT shaders/${program}.frag)
+endforeach()
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/overdraw.mesh DEFINES COSTS)
+foreach(program IN ITEMS picture particle particle_volume particle_ribbon)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/${program}.vert OUTPUT shaders/${program}_overdraw.vert)
+endforeach()
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.vert OUTPUT shaders/particle_picture_overdraw.vert DEFINES PICTURE)
+foreach(program IN ITEMS picture particle particle_picture particle_volume particle_ribbon)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/overdraw.frag OUTPUT shaders/${program}_overdraw.frag DEFINES NO_OBJECT)
+endforeach()
+# What is lit again with SHOWS_VIEW, under its name with _view (Render::kViewVariantSuffix), for the views that show
+# what a lit program has made of a surface.
+foreach(variant IN ITEMS "mesh_view" "mesh_triplanar_view TRIPLANAR" "ground_view TRIPLANAR GROUND")
+	separate_arguments(variant)
+	list(POP_FRONT variant program)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/mesh.vert OUTPUT shaders/${program}.vert DEFINES SHOWS_VIEW ${variant})
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/meshlet.mesh OUTPUT shaders/${program}.mesh DEFINES SHOWS_VIEW ${variant})
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/mesh.frag OUTPUT shaders/${program}.frag DEFINES SHOWS_VIEW ${variant})
+endforeach()
 # The sun's shadow pass: the mesh vertex stage alone, into a cascade.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/shadow_depth.vert DEFINES SHADOW_DEPTH)
@@ -367,7 +401,7 @@ foreach(program IN ITEMS output output_mean frame_mean sky sky_capture atmospher
 		depth_of_field_tiles motion_blur motion_blur_mix motion_blur_sweeps motion_blur_tiles
 		flare_bright flare_discs lens_flares overlay_filter rays_view screen_picture outlines_motion temporal shadow_rays shadow_change
 		shadow_history shadow_blur shadow_rays_lamp shadow_history_lamp shadow_blur_lamp glossy_change
-		glossy_history glossy_blur glossy_blur_between glossy_rays haze laid_tent)
+		glossy_history glossy_blur glossy_blur_between glossy_rays haze laid_tent overdraw_shown)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/fullscreen.vert OUTPUT shaders/${program}.vert)
 endforeach()

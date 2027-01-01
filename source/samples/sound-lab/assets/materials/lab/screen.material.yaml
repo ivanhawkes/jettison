@@ -1,4 +1,5 @@
 # A plinth's screen: a display's dark glass (materials/props/display.material.yaml), dimmer, for rooms lit by lamps.
+# `view albedo` marks it as blacker than coal: what it shows is its glow.
 version: 1
 program: mesh
 parameters:

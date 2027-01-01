@@ -1,4 +1,5 @@
-# A poppy's heart (scripts/make-plant-models.py).
+# A poppy's heart (scripts/make-plant-models.py). `view albedo` marks it as blacker than coal: the shade between
+# its stamens, too fine to model, is in its colour.
 version: 1
 program: mesh
 parameters:

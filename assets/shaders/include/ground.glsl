@@ -164,6 +164,13 @@ vec3 TiltAlongAxis(vec2 slope, uint axis)
 vec4 GroundTexture(uint slot, GroundLookup lookup)
 {
 	uint word = MaterialTextureWord(slot);
+#ifdef SHOWS_VIEW
+	if (ShowsChecker() && (slot < kGroundNormal || slot == kGroundRoadColor))
+	{
+		viewSlot = slot;
+		return Checker(slot, lookup.at, lookup.dx, lookup.dy);
+	}
+#endif
 	return textureGradClampARB(
 	    sampler2D(materialTextures[nonuniformEXT(word & kMaterialIndexMask)], materialSampler), lookup.at,
 	    lookup.dx, lookup.dy, MaterialWordMinLod(word));
@@ -442,8 +449,21 @@ GroundSurface GroundSeen(
 	float far =
 	    count == 0u ? 1.0 : ground.z * smoothstep(kGroundFarFrom, kGroundFarWhole, away);
 	vec4 over = (kVariants & kVariantOver) != 0u ? MaterialParameter(kGroundOver) : vec4(0.0);
+#ifdef SHOWS_VIEW
+	// The far image and the maps over it are pictures of the ground, and no texture that is laid on it.
+	if (ShowsChecker())
+	{
+		ground.z = 0.0;
+		far = count == 0u ? 1.0 : 0.0;
+		over.x = 0.0;
+	}
+#endif
 	vec4 lit = over.y > 0.0 ? GroundLeant(lookup, normal) : vec4(normal, 0.0);
 	GroundSurface surface = GroundSurface(vec3(0.0), lit.xyz, 1.0, 1.0, 0.0);
+#ifdef SHOWS_VIEW
+	if (ShowsChecker())
+		surface.colour = kCheckerNone;
+#endif
 	if (far < 1.0)
 	{
 		vec4 laid = over.x > 0.0 ? GroundLaid(kGroundOverColor, lookup) : vec4(0.0);

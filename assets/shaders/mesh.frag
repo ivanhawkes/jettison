@@ -7,6 +7,11 @@
 #extension GL_EXT_ray_query : require
 #define REFLECTIONS
 #endif
+#ifdef SHOWS_VIEW
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#define COSTS
+#endif
 
 #include "alpha_test.glsl"
 #include "draw.glsl"
@@ -174,6 +179,9 @@ layout(location = 14) flat in vec2 fragFade;
 #ifdef RAY_QUERY
 layout(location = 1) in vec2 fragRayLeave;
 #endif
+#ifdef SHOWS_VIEW
+layout(location = 1) flat in uint fragObject;
+#endif
 
 // Where the surface is, by its depth: a vertex costs by how much it hands on (vertex_reads.glsl), and this is had
 // without.
@@ -199,7 +207,7 @@ layout(location = 0) out vec4 outColor;
 // the root of the weight its reflection is multiplied by. No blended surface is built so.
 layout(location = 1) out uvec2 outGlossyPixel;
 layout(location = 2) out vec4 outGlossyWeight;
-#elif !defined(TRIPLANAR) && !defined(LENS_LAYER)
+#elif !defined(TRIPLANAR) && !defined(LENS_LAYER) && !defined(SHOWS_VIEW)
 // What a blended surface lets through of what is behind it (ALPHA_BLEND), which the transparent pass's
 // blend multiplies it by (BlendMode::Transmissive); no other pipeline blends with it.
 layout(location = 0, index = 1) out vec4 outThrough;
@@ -481,6 +489,17 @@ float FringeHere(float coverage)
 void main()
 {
 	renderPosition = RenderPositionHere();
+#ifdef SHOWS_VIEW
+	viewMetres = length(cross(dFdx(renderPosition), dFdy(renderPosition)));
+#ifndef GROUND
+	// Its colour's, or that of the map it has.
+	viewSlot = HasTexture(kBaseColorTexture) ? kBaseColorTexture : kOrmTexture;
+#ifndef TRIPLANAR
+	if (!HasTexture(viewSlot))
+		viewSlot = kNormalTexture;
+#endif
+#endif
+#endif
 #ifndef TRIPLANAR
 	// Most of the fringe's cards show nothing, and they lie many deep. A quad none of whose pixels show
 	// goes before anything else is read; one with any stays whole, for the derivatives.
@@ -721,9 +740,40 @@ void main()
 		leafOfTree = true;
 	}
 #endif
+#ifdef SHOWS_VIEW
+#ifndef TRIPLANAR
+	// A blended surface is shown where it covers more than it lets through.
+	if ((kVariants & kVariantAlphaBlend) != 0u && albedo.a < kViewCovered)
+		discard;
+#endif
+	viewObject = fragObject;
+	viewNormal = normalize(fragNormal);
+	viewMetalTurns = fwidth(surface.metallic);
+	raySurface.normal = viewNormal;
+	darkensOnly = false;
+	if (ShowsChecker())
+	{
+#ifdef GROUND
+		viewChecker = ground.colour;
+#else
+		if (!HasTexture(viewSlot))
+			viewChecker = kCheckerNone;
+		else if (viewSlot != kNormalTexture)
+			viewChecker = viewSlot == kBaseColorTexture ? baseTexel.rgb : surfaceTexel.rgb;
+#ifndef TRIPLANAR
+		else
+			viewChecker = MaterialTexture(kNormalTexture, MaterialTexCoord(kNormalTexture)).rgb;
+#endif
+#endif
+	}
+#endif
 	if (!showWrinkles && !darkensOnly)
 		lit = ShadeSurfaceSunlit(
 		    surface, lobes, normal, renderPosition, sunlight, access * surfaceTexel.r);
+#ifdef SHOWS_VIEW
+	outColor = vec4(lit, 1.0);
+	return;
+#endif
 #ifdef GROUND
 	vec3 colour = hasDecals ? lit + Exposed(glow) : lit;
 #else
@@ -751,7 +801,7 @@ void main()
 		colour = wrinkles.weights;
 
 	// glTF's BLEND: the surface covers its alpha of what is behind it, all its light taken by that share.
-#ifndef GLOSSY
+#if !defined(GLOSSY) && !defined(SHOWS_VIEW)
 	if ((kVariants & kVariantAlphaBlend) != 0u)
 	{
 		float coverage = clamp(albedo.a, 0.0, 1.0);

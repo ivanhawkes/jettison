@@ -666,7 +666,7 @@ vec3 ShadowNormal(Lobes lobes, vec3 normal, vec3 toLight)
 	return normal;
 }
 
-#ifdef RAY_QUERY
+#if defined(RAY_QUERY) || defined(SHOWS_VIEW)
 // The lobes light from behind the surface shows through.
 const uint kLobesLitThrough = kLobeTransmission | kLobeSkin | kLobeHair;
 
@@ -725,6 +725,9 @@ vec3 FacingNormal(vec3 normal, vec3 toViewer)
 
 #ifdef REFLECTIONS
 #include "reflections.glsl"
+#endif
+#ifdef SHOWS_VIEW
+#include "surface_view.glsl"
 #endif
 
 // By the maps. Skin carries light into a shadow's edge, each colour as far as it scatters: the shadow by
@@ -915,6 +918,9 @@ vec3 ShadeSurfaceSunlit(
 
 	float depth = ViewDepth(renderPosition);
 	uint cluster = FragmentCluster(depth);
+#ifdef SHOWS_VIEW
+	return SurfaceView(surface, lobes, normal, renderPosition, toViewer, cluster);
+#endif
 	// Flat colour, darkened as the surface turns away so the shapes still read. The material's
 	// emission is still added over it, so a lit window shows through.
 	if (frame.counts.y == kDebugViewClusterHeat)

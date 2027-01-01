@@ -4854,6 +4854,7 @@ void Application::SetCostMarks(const Render::CostMarks &marks)
 		if (view.pMark != nullptr)
 			m_views.SetMark(view.name, marks.*view.pMark);
 	m_views.marks.scene = marks.scene;
+	m_views.marks.surfaces = marks.surfaces;
 }
 
 

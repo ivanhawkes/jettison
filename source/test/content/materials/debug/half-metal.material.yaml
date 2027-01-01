@@ -1,0 +1,8 @@
+# Half a metal on purpose (scene/surfaces.yaml).
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.5, 0.45, 0.4, 1]
+  - name: metallicRoughness
+    value: [0.5, 0.35, 0, 0]

@@ -55,7 +55,7 @@ The third was suggested with the two, and the user took it (2027-01-01). **It co
 
 ## The rest, on cards of their own
 
-To be done after, and of high priority (the user's): [overdraw and shadows](../../01-to-do/rendering/p0-ft-j239-views-of-overdraw-and-of-shadows-cost.md), [levels of detail and culling](p0-ft-j240-views-of-detail-levels-and-of-culling.md), [a surface's own values](../../01-to-do/rendering/p0-ft-j241-views-of-a-surfaces-own-values.md). What is [for all of them](#for-all-of-them) holds there too.
+To be done after, and of high priority (the user's): [overdraw and shadows](p0-ft-j239-views-of-overdraw-and-of-shadows-cost.md), [levels of detail and culling](p0-ft-j240-views-of-detail-levels-and-of-culling.md), [a surface's own values](p0-ft-j241-views-of-a-surfaces-own-values.md). What is [for all of them](#for-all-of-them) holds there too.
 
 The octree's view is [J237](../../01-to-do/network-and-scripts/p4-ft-j237-a-town-of-hundreds.md)'s, and walkers' ground and physics' shapes have theirs.
 

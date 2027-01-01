@@ -6,7 +6,10 @@
 #include <glm/ext/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,7 +27,7 @@ constexpr const char *kFine = "textures/debug/costs/cost-crate-fine-color.ktx2";
 // texels a side and the second with one of 512.
 struct Crates : Stage
 {
-	Crates() : Stage{StageOptions(), 0}
+	explicit Crates(const RendererOptions &options = StageOptions()) : Stage{options, 0}
 	{
 		if (!pRenderer)
 			return;
@@ -297,6 +300,142 @@ TEST_CASE("Views of cost: the scene is measured thing by thing, a texture counte
 }
 
 
+TEST_CASE("Views of cost: a stack of panes, a bush and a fire are as many layers as there are of them")
+{
+	Crates stage;
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	registry.get<Scene::WorldTransformComponent>(stage.beside).matrix[3].x = 30.0;
+	stage.Put(
+	    "base/materials/pane.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
+	                                         "  - {name: baseColor, value: [1, 1, 1, 0.1]}\n"
+	                                         "  - {name: alphaBlend, value: [1, 0, 0, 0]}\n");
+
+	// All hole, which is worked out as dearly as leaf.
+	stage.Put(
+	    "base/materials/card.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
+	                                         "  - {name: baseColor, value: [1, 1, 1, 0]}\n"
+	                                         "  - {name: alphaTest, value: [0.5, 0, 0, 0]}\n");
+	const auto sheet = [&](const char *material, const glm::dvec3 &at, double turned)
+	{
+		const entt::entity entity = registry.create();
+		auto &mesh = registry.emplace<Scene::MeshComponent>(entity);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material = material;
+		registry.emplace<Scene::WorldTransformComponent>(entity).matrix = glm::scale(
+		    glm::rotate(glm::translate(glm::dmat4{1.0}, at), turned, glm::dvec3{0.0, 1.0, 0.0}),
+		    glm::dvec3{0.5, 0.5, 0.01});
+		return entity;
+	};
+
+	// Ten before the box, and one behind it.
+	constexpr std::uint32_t kPanes = 10;
+	entt::entity nearest{entt::null};
+	for (std::uint32_t pane = 0; pane < kPanes; ++pane)
+		nearest = sheet("materials/pane.material.yaml", {0.0, 0.0, 1.2 + 0.1 * pane}, 0.0);
+	sheet("materials/pane.material.yaml", {0.0, 0.0, -2.0}, 0.0);
+
+	// Six cards through one stem, with the sky behind them.
+	constexpr std::uint32_t kCards = 6;
+	constexpr double kBushAt = -2.2;
+	for (std::uint32_t card = 0; card < kCards; ++card)
+		sheet("materials/card.material.yaml", {kBushAt, 0.0, 1.0}, card * std::numbers::pi / kCards);
+
+	constexpr std::uint32_t kFlames = 12;
+	constexpr double kFireAt = 2.2;
+	const entt::entity fire = registry.create();
+	registry.emplace<Scene::WorldTransformComponent>(fire).matrix =
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{kFireAt, 0.0, 1.0});
+	auto &emitter = registry.emplace<Scene::ParticleEmitterComponent>(fire);
+	emitter.rate = 0.0f;
+	emitter.burst = kFlames;
+	emitter.capacity = kFlames;
+	emitter.lifetime = 1.0e5f;
+	emitter.speed = 0.0f;
+	emitter.size = glm::vec2{0.8f};
+	stage.Frames(Stage::kSettled);
+
+	using Layers = std::array<std::uint32_t, 3>;
+	const std::optional<CostAtPointer> panes = stage.At(DebugView::Overdraw, 0.0);
+	REQUIRE(panes);
+	CHECK(panes->layers == Layers{0, kPanes, 0});
+	CHECK(panes->amount == 1.0f + kPanes);
+	CHECK(panes->entity == nearest);
+	const std::optional<CostAtPointer> bush = stage.At(DebugView::Overdraw, kBushAt);
+	REQUIRE(bush);
+	CHECK(bush->layers == Layers{kCards, 0, 0});
+	const std::optional<CostAtPointer> flames = stage.At(DebugView::Overdraw, kFireAt);
+	REQUIRE(flames);
+	CHECK(flames->layers == Layers{0, 0, kFlames});
+	CHECK(flames->entity == fire);
+
+	// The box beside the panes, and the sky, are worked out once.
+	const std::optional<CostAtPointer> box = stage.At(DebugView::Overdraw, 0.9);
+	REQUIRE(box);
+	CHECK(box->layers == Layers{});
+	CHECK(box->entity == stage.box);
+	CHECK(Shows(stage.Shot(), kCostColours[0], 4));
+}
+
+
+TEST_CASE("Views of cost: a thing that moves and one that stands still are told apart by their shadows")
+{
+	for (const bool rays : {false, true})
+	{
+		CAPTURE(rays);
+		RendererOptions options = StageOptions();
+		options.paths.rayShadows = rays;
+		Crates stage{options};
+		if (!stage.pRenderer)
+			return;
+		entt::registry &registry = stage.scene.Registry();
+		const entt::entity sun = registry.create();
+		registry.emplace<Scene::SunComponent>(sun);
+		auto &sunAt = registry.emplace<Scene::WorldTransformComponent>(sun).matrix[3];
+		sunAt = {1.0e11, 1.0e11, 1.0e11, 1.0};
+		constexpr std::uint32_t kLamps = 3;
+		for (std::uint32_t lamp = 0; lamp < kLamps; ++lamp)
+		{
+			const entt::entity entity = registry.create();
+			registry.emplace<Scene::LightComponent>(entity).castsShadows = true;
+			registry.emplace<Scene::WorldTransformComponent>(entity).matrix[3] = {0.0, lamp, 4.0, 1.0};
+		}
+		const auto after = [&](double metresRight, auto &&between)
+		{
+			stage.At(DebugView::ShadowCost, metresRight);
+			for (int frame = 0; frame < Crates::kUntilSaid; ++frame)
+			{
+				between();
+				stage.Frames(1);
+			}
+			const std::optional<CostAtPointer> at = stage.pRenderer->CostUnderPointer();
+			REQUIRE(at);
+			REQUIRE(at->shadow);
+			return *at;
+		};
+		const auto move = [&]
+		{ registry.get<Scene::WorldTransformComponent>(stage.beside).matrix[3].x += 0.001; };
+		const CostAtPointer still = after(0.0, move);
+		CHECK(still.entity == stage.box);
+		CHECK(still.shadow->why == ShadowDrawn::Still);
+		CHECK(still.shadow->maps.value_or(0) >= 1);
+		CHECK(still.shadow->lampRays == (stage.pRenderer->Paths().rayShadows.enabled ? kLamps : 0));
+		const CostAtPointer moved = after(2.6, move);
+		CHECK(moved.entity == stage.beside);
+		CHECK(moved.shadow->why == ShadowDrawn::Moved);
+		CHECK(Shows(stage.Shot(), kCostColours[0], StageOptions().windowWidth / 2 + 2));
+
+		// Neither the camera's way nor the sun's is the thing's own.
+		const CostAtPointer passed =
+		    after(0.0, [&] { registry.get<Scene::CameraComponent>(stage.camera).position.x += 0.003; });
+		CHECK(passed.shadow->why == ShadowDrawn::Still);
+		const CostAtPointer sunlit = after(0.0, [&] { sunAt.x += 1.0e8; });
+		CHECK(sunlit.shadow->why == ShadowDrawn::SunMoved);
+	}
+}
+
+
 TEST_CASE("Views of cost: the picture is the same once one has been on and off as with none")
 {
 	Crates stage;
@@ -305,7 +444,9 @@ TEST_CASE("Views of cost: the picture is the same once one has been on and off a
 	stage.Restart();
 	stage.Frames(Stage::kLoaded);
 	const TextureData before = stage.Shot();
-	stage.At(DebugView::TexelsAMetre, 0.0);
+	for (const DebugViewInfo &view : kDebugViews)
+		if (IsCostView(view.view))
+			stage.At(view.view, 0.0);
 	stage.pRenderer->SetDebugView(DebugView::Shaded);
 	stage.Restart();
 	stage.Frames(Stage::kLoaded);

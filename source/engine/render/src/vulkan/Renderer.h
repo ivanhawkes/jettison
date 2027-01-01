@@ -676,6 +676,12 @@ class Renderer : private GradeTables
 	void SkipFrame(const Scene::Scene &scene, double presentationTime);
 
   private:
+	struct CostDrawn
+	{
+		std::string model;
+		entt::entity entity{entt::null};
+	};
+
 	// What the views of cost read and write in a frame: their constants, a word beside each slot of
 	// each material's block (cost.glsl), what is at the pointer, and a number for each draw; and whose
 	// the draws were, until that is read: the model of each batch's primitive, and the view's draws'
@@ -686,12 +692,14 @@ class Renderer : private GradeTables
 		Buffer words{};
 		Buffer under{};
 		Buffer draws{};
-		std::vector<std::string> models;
-		std::vector<entt::entity> entities;
-		bool pending{false};
 
-		// Whether it is the view of levels' that is pending.
-		bool levels{false};
+		// Overdraw's count at each pixel, and what the view of shadows' cost is told of each thing.
+		Buffer layers{};
+		Buffer things{};
+		std::vector<CostDrawn> models;
+		std::vector<entt::entity> entities;
+		DebugView view{DebugView::Shaded};
+		bool pending{false};
 	};
 
 	// What the CPU writes for a frame that every view reads, and the commands that draw them all.
@@ -898,8 +906,30 @@ class Renderer : private GradeTables
 	// What a primitive of the batch's model is drawn with.
 	MaterialBinding CostMaterial(const DrawBatch &batch, std::uint32_t primitive) const;
 
+	// Which of the view's draws, and for what: all of them as the view paints them; or, to count
+	// overdraw's layers, the solid things, and what may be before those.
+	enum class CostLayers
+	{
+		Painted,
+		Solid,
+		Over
+	};
+	void RecordCostLayers(VkCommandBuffer commandBuffer, CostLayers layers);
+
+	// A batch, which is over the opaque ones or not, each of its primitives a draw more.
 	void RecordCostBatch(
-	    VkCommandBuffer commandBuffer, const DrawBatch &batch, std::uint32_t &nextDraw);
+	    VkCommandBuffer commandBuffer, const DrawBatch &batch, bool over, CostLayers layers,
+	    std::uint32_t &nextDraw);
+
+	// Null for what those leave out.
+	VkPipeline CostPipeline(
+	    const DrawBatch &batch, const MaterialBinding &material, bool over, CostLayers layers) const;
+
+	void AskOverdraw();
+
+	// Into how many of the sun's maps each draw goes, and why, while the view of that is on: before
+	// WriteMotions, which forgets where they were.
+	void WeighShadows(const std::vector<SceneDrawCommand> &draws);
 
 	// Within a rendering to the frame with its depth and stencil.
 	void RecordLines(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
@@ -1157,7 +1187,8 @@ class Renderer : private GradeTables
 	// rings: false where it is flat, for its own mesh to be drawn. The material's pipeline is bound,
 	// and the batch's own buffers are when it is done.
 	bool RecordSwell(
-	    VkCommandBuffer commandBuffer, const DrawBatch &batch, const MaterialBinding &material) const;
+	    VkCommandBuffer commandBuffer, const DrawBatch &batch, const MaterialBinding &material,
+	    std::uint32_t draw = 0) const;
 
 	// What water with a swell is drawn by, for the first frame with any.
 	void MakeSwellRings();
@@ -1884,6 +1915,30 @@ class Renderer : private GradeTables
 	PipelineRef m_costPipeline;
 	PipelineRef m_costMeshletPipeline;
 	PipelineRef m_costFrontsPipeline;
+
+	// What counts overdraw's layers, by whether both faces are seen: whatever is before them, and where
+	// the frame's depth lets them through; and what shows the count.
+	struct OverdrawPipelines
+	{
+		std::array<PipelineRef, 2> every;
+		std::array<PipelineRef, 2> meshlets;
+		std::array<PipelineRef, 2> over;
+
+		// Flat, and with a swell.
+		std::array<PipelineRef, 2> water;
+		PipelineRef picture;
+		PipelineRef particle;
+		PipelineRef particlePicture;
+		PipelineRef particleVolume;
+		PipelineRef ribbon;
+		PipelineRef shown;
+	};
+	OverdrawPipelines m_overdraw;
+
+	// Each thing's word for the view of shadows' cost (cost.glsl), all that the GPU chose the last; and
+	// the way to the sun in that view's last frame, zero where it had none.
+	std::vector<std::uint32_t> m_shadowThings;
+	glm::dvec3 m_shadowSun{0.0};
 	bool m_checkClusters{false};
 	bool m_checkMeshlets{false};
 	MeshletCheckTotals m_meshletChecks;

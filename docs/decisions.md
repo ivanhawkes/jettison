@@ -2605,6 +2605,18 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   lists of what was drawn would have held them too, but the GPU's are rebuilt each frame in buffers of its own, and what moves or loads would have been
   missing or wrong. A word in the frame for where to choose from, read always, would have cost every frame a little; the programs are swapped instead. Shadows, lights
   and reflections are not held, as they choose by themselves and the screen says so. [The culling held still](rendering.md#the-culling-held-still)
+- **What a lit program makes of a surface is shown by that program, built a second time** (2027-01-02, J239), its light left out, and
+  not by a pass that works the surface out again and may come to differ. A branch in the lit programs was the other way, and would
+  be paid for in every frame. Each has one more program to build, and its pipelines are made only once such a view has been on.
+- **A layer that is cut out is counted with its holes, and where it is behind another too** (2027-01-02, J239). The device asks each pixel of a
+  card whether it is there, which is the cost, and may skip one behind a leaf it has drawn, by an order that changes from frame to
+  frame; the most there may be is the same every time and can be reckoned by hand. Best guess: 4 layers are right, with a span of 4.
+- **The view of shadows' cost has the sun's maps drawn where rays shade the sun** (2027-01-02, J239), for itself, or on such a card there would
+  be nothing in it to see. [The views of cost](rendering.md#the-views-of-cost)
+- **The views of a surface's own values mark what no real one has by a few numbers** (2027-01-02, J241): coal at 0.02, snow at 0.9, and half a
+  metal from 0.2 to 0.8 where it does not change from a pixel to the next. Best guesses, and a game's to set. It is striped and not refused, as what an
+  artist means is theirs. The checker is laid at the texture's own size, and not at one size over all, or it would
+  hide that a neighbour has other texels a metre. [A surface's own values](rendering.md#a-surfaces-own-values)
 - **How much of a texture was ever wanted is kept for each path, whatever its file** (2027-01-02, J238), not only for those that are
   loaded by levels: a colour map packed the smallest way is always loaded whole, so it is the one that most needs saying.
 - **What costs most is listed by a thing's largest share of any of the scene's totals** (2027-01-02, J238), not of the marks: a small

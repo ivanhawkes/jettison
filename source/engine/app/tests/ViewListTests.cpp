@@ -377,4 +377,24 @@ TEST_CASE(
 	CHECK(
 	    DescribeCostAt(levels, {entt::null, "models/crate.glb", "", 0.0f, 1}, std::nullopt) ==
 	    "models/crate.glb: one level of detail alone");
+	Render::CostAtPointer bush{entt::null, "models/bush.glb", "", 9.0f};
+	bush.layers = {6, 2, 0};
+	CHECK(
+	    DescribeCostAt(Render::InfoOf(Render::DebugView::Overdraw), bush, std::nullopt) ==
+	    "models/bush.glb: 9 deep: 6 cut out, 2 see-through, 0 of smoke and fire, and what is seen");
+	const auto shadows = [&](const Render::ShadowCost &shadow)
+	{
+		bush.shadow = shadow;
+		return DescribeCostAt(Render::InfoOf(Render::DebugView::ShadowCost), bush, std::nullopt);
+	};
+	CHECK(
+	    shadows({3, Render::ShadowDrawn::Moved, 2}) ==
+	    "models/bush.glb: drawn into 3 of the sun's maps, and it moved or bends; 2 lamps' shadows "
+	    "here");
+	CHECK(
+	    shadows({std::nullopt, Render::ShadowDrawn::SunMoved, 0}) ==
+	    "models/bush.glb: drawn into some of the sun's maps, and the sun moved; 0 lamps' shadows here");
+	CHECK(
+	    shadows({0, Render::ShadowDrawn::Still, 1}) ==
+	    "models/bush.glb: in none of the sun's maps; 1 lamps' shadows here");
 }

@@ -1,0 +1,46 @@
+# A surface's own values (docs/rendering.md, "A surface's own values"). Behind: one crate's side on a box; on one three
+# times as broad, stretched; on one lying on its side, turned; and with twice the texels, its squares half as large. A box
+# of the engine's own has its textures upside down, and so the arrows. Before them, balls: a plain grey, one blacker than
+# coal, one whiter than snow, half a metal, silver and clear glass, of which the second, the third and the fourth are marked.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 9}
+  - id: sun
+    transform: {translation: [-5.0e10, 9.0e10, 8.0e10]}
+    sun: {color: [1, 0.96, 0.9], lux: 1700}
+  - id: floor
+    transform: {translation: [0, -0.1, 0], scale: [8, 0.1, 6]}
+    mesh: {shape: box, color: [0.3, 0.3, 0.32]}
+  - id: crate
+    transform: {translation: [-4.2, 0.7, -1.5], scale: [0.7, 0.7, 0.7]}
+    mesh: {shape: box, material: materials/debug/cost-crate.material.yaml}
+  - id: crate-stretched
+    transform: {translation: [-0.9, 0.7, -1.5], scale: [2.1, 0.7, 0.7]}
+    mesh: {shape: box, material: materials/debug/cost-crate.material.yaml}
+  - id: crate-turned
+    transform: {translation: [2.3, 0.7, -1.5], rotation: [0, 0, 1.5707963], scale: [0.7, 0.7, 0.7]}
+    mesh: {shape: box, material: materials/debug/cost-crate.material.yaml}
+  - id: crate-fine
+    transform: {translation: [4.2, 0.7, -1.5], scale: [0.7, 0.7, 0.7]}
+    mesh: {shape: box, material: materials/debug/cost-crate-fine.material.yaml}
+  - id: ball-grey
+    transform: {translation: [-3.5, 0.55, 1.2], scale: [0.55, 0.55, 0.55]}
+    mesh: {shape: sphere, color: [0.35, 0.35, 0.35]}
+  - id: ball-too-black
+    transform: {translation: [-2.1, 0.55, 1.2], scale: [0.55, 0.55, 0.55]}
+    mesh: {shape: sphere, material: materials/debug/too-black.material.yaml}
+  - id: ball-too-white
+    transform: {translation: [-0.7, 0.55, 1.2], scale: [0.55, 0.55, 0.55]}
+    mesh: {shape: sphere, material: materials/debug/too-white.material.yaml}
+  - id: ball-half-metal
+    transform: {translation: [0.7, 0.55, 1.2], scale: [0.55, 0.55, 0.55]}
+    mesh: {shape: sphere, material: materials/debug/half-metal.material.yaml}
+  - id: ball-silver
+    transform: {translation: [2.1, 0.55, 1.2], scale: [0.55, 0.55, 0.55]}
+    mesh: {shape: sphere, color: [0.95, 0.94, 0.92], material: materials/debug/mirror.material.yaml}
+  - id: ball-glass
+    transform: {translation: [3.5, 0.55, 1.2], scale: [0.55, 0.55, 0.55]}
+    mesh: {shape: sphere, material: materials/debug/lobe-transmission-thin.material.yaml}
+  - id: camera
+    camera: {position: [0, 2.3, 8.5], rotation: [-0.19, 0, 0], fov: 34, near: 0.05, active: true}

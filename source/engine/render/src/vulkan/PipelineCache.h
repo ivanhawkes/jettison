@@ -96,6 +96,10 @@ inline constexpr const char *kLensVariantSuffix = "_lens";
 inline constexpr const char *kTracedVariantSuffix = "_traced";
 inline constexpr const char *kLaidVariantSuffix = "_laid";
 
+// Its variant that gives what it made of a surface in place of its light, for a view to show
+// (surface_view.glsl).
+inline constexpr const char *kViewVariantSuffix = "_view";
+
 // The depth prepass's program, which lays down each surface's motion too.
 inline constexpr const char *kPrepassProgram = "depth_prepass";
 

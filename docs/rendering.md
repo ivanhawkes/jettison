@@ -3698,6 +3698,12 @@ turned off (`view key off`), as the reference frames have it.
 | `DebugView::Triangles` | `view triangles` | [Pixels a triangle](#the-views-of-cost), at the level that is drawn |
 | `DebugView::TrianglesAMetre` | `view triangles-metre` | Triangles on a square metre of the surface, of the finest level there is, the same from anywhere |
 | `DebugView::Levels` | `view levels` | The [level of detail](#the-views-of-cost) each thing is drawn at, and white what has one alone |
+| `DebugView::Overdraw` | `view overdraw` | [How many layers](#the-views-of-cost) are worked out at each pixel, and which kind of them is the most |
+| `DebugView::ShadowCost` | `view shadow-cost` | [Why each thing is drawn again](#the-views-of-cost) into the sun's shadow maps, and how many lamps' rays each place takes |
+| `DebugView::Albedo` | `view albedo` | [The colour of each material](#a-surfaces-own-values), with no light on it |
+| `DebugView::Roughness` | `view roughness` | [How rough each material is](#a-surfaces-own-values) |
+| `DebugView::Metal` | `view metal` | [Which materials are metal](#a-surfaces-own-values) |
+| `DebugView::Checker` | `view checker` | [Squares in place of each texture](#a-surfaces-own-values), laid as it is laid |
 | `DebugView::Motion` | `view motion` | How far each pixel moved over the last frame, by which [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing) finds it there, right as red and down as green: a half is still, and an eighth is a pixel. |
 
 | Overlay | Console | Shows |
@@ -3733,7 +3739,7 @@ shell.SetCostMarks({.texelsAMetre = {.right = 256.0f, .span = 2.0f}});  // In Ga
 ```
 
 The console's `view mark texels-metre 256 2` sets one for the run. The engine's own are 1 texel a pixel with a span of 4, and 512
-texels a metre with a span of 2; 16 pixels a triangle and 500 triangles a square metre, each with a span of 4.
+texels a metre with a span of 2; 16 pixels a triangle, 500 triangles a square metre and 4 layers deep, each with a span of 4.
 
 - **Texels, from here** counts a texture's own texels whether or not its [finer levels](#streaming-textures) are loaded, along a
   pixel's side. Each thing far off is red by right: its levels are what is drawn, and this is about the file.
@@ -3746,6 +3752,19 @@ texels a metre with a span of 2; 16 pixels a triangle and 500 triangles a square
 
 - **Triangles, as drawn** is red at 4 pixels a triangle and under, where the card works out more pixels for the triangles' edges
   than are seen. What is red shows a level of detail that is drawn too far off, or a thing with no coarser one.
+- **Layers at each place** counts what is worked out at a pixel: one for what is seen there, the sky or a solid thing, and one for
+  each layer before the nearest solid thing, of three kinds. *Cut out*: a card of a masked material, or a far tree's picture, the
+  holes counted with the leaves, as the card asks each of its pixels whether it is there. It is the most there may be: the device
+  skips what is behind a leaf that it has drawn already. *See-through*: glass, water, what is blended and the soft fringe of hair,
+  each face that is drawn a layer. *Particles*: each one's whole square, a volume's too. The kind with the most is told by a
+  pattern: cut-outs plain, see-through striped, particles dotted; the pointer has the number of each. Solid things behind others are
+  not counted, since the depth prepass leaves them no light to work out, nor are the ground's plants, which are solid.
+- **Shadows, what they cost** has a colour for why a thing is drawn into the sun's maps: red, it moved since the last frame, or is
+  one that is [posed](characters.md), or a tree in the wind; yellow, it stood and the sun moved; blue, neither. The engine keeps no map from one
+  frame to the next, so blue is work that would be saved if it did. The pointer has into how many of the five maps, the close one
+  with the four, which for a thing the GPU chose is not known. Where rays shade the sun nothing is drawn into the four, and they
+  are drawn for this view alone, so that it is of use there too. Over that are dots in the colours of `shadow-rays`, for as many
+  lamps as the lit program traces a ray to at the place.
 - **Triangles, in the world** is a model's own: its finest level's triangles over that level's surface, by the scale it stands at, so
   a thing that is far more finely made than its neighbours is plain from anywhere. A part with a material of its own is measured by itself.
 
@@ -3764,6 +3783,13 @@ What has been through that stage is drawn a hair nearer than it is, since a devi
 the pass is not in the frame's plan, no word is written and no program of theirs is made. Temporal anti-aliasing's jitter, bloom,
 the lens, the grade and the tonemap are off under one, so a colour is the key's.
 
+The view of layers counts into a buffer of two words a pixel (`overdraw.frag`), by the vertices of each program that draws such a
+thing, built under its name with `_overdraw`: first the solid things, whose nearest depth is kept, then what is before that, and
+then a full-screen pass shows the count. **What a lit program makes of a surface** is shown by that program itself, built again with
+`SHOWS_VIEW` under its name with `_view` (`surface_view.glsl`): in place of its light it gives what a view asks for, so a view has
+no second way of working it out. Those are made once a view that needs them is first on. `mesh`, `mesh_triplanar` and `ground`
+have one.
+
 **What they cover:** all that is drawn with a mesh's own draws: models whole, instanced, skinned, morphed or of cloth, terrain and its
 patches, trees near enough to be models, glass, and what the GPU chooses to draw. The key says what they do not, which is dark:
 the sky, water, plants, smoke and fire, and trees far enough off to be [pictures](#pictures-of-trees). Nor are these measured:
@@ -3771,6 +3797,28 @@ another view than the first (a split screen's second half, a camera shown on a s
 inside a model's own file, which is not streamed and has no path to be named by. At the pointer, a thing the GPU chose is named by
 its model. A device must have geometry stages and let a fragment write to a buffer (`geometryShader`, `fragmentStoresAndAtomics`); on one that
 does not they are greyed.
+
+#### A surface's own values
+
+These show what a material comes to at each place with no light on it, by the lit programs' own `_view` builds
+([how they are drawn](#the-views-of-cost)), so it is what is lit: after its maps, its tint, its
+layers, decals and the blending of the ground's materials. There is no wetness yet; what darkens a surface before its light is worked out
+will be in them with no work of its own.
+
+- **The pixel is the number.** `view albedo` has the colour as a picture's file has it, and `view roughness` and `view metal` a grey of
+  255 times it. At the pointer are all three, whichever is on.
+- **What no real surface has** is striped, and said at the pointer: in `albedo` a colour all of which is under 0.02, blacker than coal,
+  or over 0.9, whiter than snow (linear, 39 and 243 of 255), and in `metal` a metal from 0.2 to 0.8 that is the same from one pixel to the next, so
+  that no edge or dirt is why. A metal and clear glass may be as white as they like. They are `CostMarks::surfaces`, a game's to set.
+  Nothing is refused. Why each of the test content's that is marked is so stands in `SurfaceViewTests.cpp`, which fails at one without a reason; the samples' say so in their own files.
+- **`view checker`** lays squares of 128 texels in place of a surface's textures, at the coordinates and the size its program reads each
+  at: 25 cm across at 512 texels a metre. Stretched, they are oblong; turned, the arrow in each light one, which points to the top of the
+  texture, leans; and beside a neighbour of other texels a metre they are larger or smaller. At the pointer is how wide they are. The colour's texture is
+  shown, or if it has none that of the surface's other maps. Far off, where they would be smaller than a few pixels, they run into one colour, and ground so far that it has only its far image is grey.
+
+Not shown, which the key says: in the checker decals, and in all of them windows, water, grass and the ground's other plants, smoke, the sky, trees far enough off to be pictures, and what
+only glows. What is blended shows where it covers half or more, whole. `source/test/content/scene/surfaces.yaml` has a texture that is right, stretched, turned and
+twice as fine, and balls out of range on purpose.
 
 #### The culling held still
 
@@ -3819,6 +3867,9 @@ line is lit, so nothing is counted otherwise.
   GPU's place, and all of one holder's are lit, whatever their model. Among leaves, temporal anti-aliasing lets the line fade for a moment after it is off.
 
 Not in the list: what is hidden or not yet loaded, plants, water, smoke and fire, the sky and decals.
+
+`source/test/content/scene/layers.yaml` has ten panes, a bush of six cards and a fire of twelve flames, which the view of layers has as
+11, 7 and 13 deep, and a leaf that sways beside a crate that stands, for the view of shadows.
 
 `source/test/content/scene/costs.yaml` has two planted faults to see them by, a crate of four times its neighbours' texels and a ball of
 ten times its neighbours' triangles, made by `scripts/make-cost-fixtures.py`.

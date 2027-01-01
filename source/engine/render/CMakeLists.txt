@@ -186,6 +186,7 @@ jettison_add_module(render
 		tests/DeformTests.cpp
 		tests/DebugDrawTests.cpp
 		tests/CostViewTests.cpp
+		tests/SurfaceViewTests.cpp
 		tests/DebugViewTests.cpp
 		tests/DepthPyramidTests.cpp
 		tests/DeviceCapabilitiesTests.cpp

@@ -30,6 +30,10 @@ constexpr ImU32 kWarning = IM_COL32(255, 191, 51, 255);
 constexpr ImU32 kWarningBacking = IM_COL32(16, 16, 24, 230);
 
 
+// A checker's square (checker.glsl).
+constexpr float kCheckerTexels = 128.0f;
+
+
 const char *GroupTitle(Render::ViewGroup group)
 {
 	switch (group)
@@ -78,6 +82,11 @@ void DrawKey(
 	for (std::size_t index = 0; index < key.size(); ++index)
 	{
 		const Render::ViewColour &line = key[index];
+		if (line.colour.r < 0.0f)
+		{
+			ImGui::TextUnformatted(line.means.data(), line.means.data() + line.means.size());
+			continue;
+		}
 		std::string means{line.means};
 		if (pMark != nullptr && index < steps.size())
 		{
@@ -98,6 +107,38 @@ void DrawKey(
 		ImGui::SameLine();
 		ImGui::TextUnformatted(means.c_str());
 	}
+}
+
+
+std::string DescribeShadow(const Render::ShadowCost &shadow)
+{
+	std::string text = "in none of the sun's maps";
+	if (shadow.maps != 0u)
+	{
+		const std::string maps = shadow.maps ? std::format("{}", *shadow.maps) : "some";
+		const char *why = shadow.why == Render::ShadowDrawn::Moved      ? "it moved or bends"
+		                  : shadow.why == Render::ShadowDrawn::SunMoved ? "the sun moved"
+		                                                                : "nothing moved";
+		text = std::format("drawn into {} of the sun's maps, and {}", maps, why);
+	}
+	return std::format("{}; {} lamps' shadows here", text, shadow.lampRays);
+}
+
+
+// The numbers as a painting program and a material's file have them.
+std::string DescribeSurface(const Render::SurfaceValues &surface)
+{
+	const auto byte = [](float share) { return std::lround(share * 255.0f); };
+	std::string text = std::format(
+	    "colour {} {} {}, roughness {:.2f}, metal {:.2f}", byte(surface.colour.r),
+	    byte(surface.colour.g), byte(surface.colour.b), surface.roughness, surface.metal);
+	if (surface.blackerThanCoal)
+		text += "; blacker than coal";
+	if (surface.whiterThanSnow)
+		text += "; whiter than snow";
+	if (surface.halfMetal)
+		text += "; half a metal";
+	return text;
 }
 
 
@@ -322,6 +363,20 @@ std::string DescribeCostAt(
 		amount = std::format("{:.0f} times as wide as was wanted", std::exp2(at.amount));
 	else if (at.amount == 0.0f)
 		amount = "all of it has been wanted";
+	if (view.view == Render::DebugView::Overdraw)
+		amount += std::format(
+		    ": {} cut out, {} see-through, {} of smoke and fire, and what is seen", at.layers[0],
+		    at.layers[1], at.layers[2]);
+	if (at.shadow)
+		amount = DescribeShadow(*at.shadow);
+	if (at.surface)
+		amount = DescribeSurface(*at.surface);
+	if (view.view == Render::DebugView::Checker)
+		amount = at.amount > 0.0f
+		             ? std::format(
+		                   "squares of {} cm here, {} texels a metre", Rounded(at.amount * 100.0f),
+		                   Rounded(kCheckerTexels / at.amount))
+		             : "it has no texture";
 	const std::string model = SayModel(at.model);
 	std::string text = std::format("{}: {}", name ? *name : model, amount);
 	if (name)
@@ -388,7 +443,7 @@ void DrawViewKeys(const ViewList &views, const std::string &atPointer, bool besi
 	if (!any)
 		return;
 	constexpr float kMargin = 12.0f;
-	constexpr float kBacking = 0.7f;
+	constexpr float kBacking = 0.85f;
 	const ImGuiViewport *pViewport = ImGui::GetMainViewport();
 	const float right =
 	    besidePanels ? std::min(kPanelPlace.x, pViewport->WorkSize.x) : pViewport->WorkSize.x;

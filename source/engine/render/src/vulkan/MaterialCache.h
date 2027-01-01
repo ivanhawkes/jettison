@@ -188,6 +188,11 @@ struct MaterialBinding
 	// has none.
 	PipelineRef lensPipeline;
 
+	// What shows a view of what its program makes of its surface, by meshlets too (kViewVariantSuffix):
+	// empty for others, where the program has none, and until a view has asked (ShowSurfaces).
+	PipelineRef viewPipeline;
+	PipelineRef viewMeshletPipeline;
+
 	// What traces a refractive one's rays at half the size, and what draws it with what they met
 	// (Renderer::RecordLaidRays); empty for others, and where the program has not both.
 	PipelineRef tracedPipeline;
@@ -543,6 +548,10 @@ class MaterialCache
 	// its address may be the next one's.
 	void Forget(const Model &model);
 
+	// From now on every material has the pipelines that show a view of its surface: nothing is made for
+	// them in a run that shows none.
+	void ShowSurfaces();
+
 	// Whether the blocks placed from the next BeginFrame on have beside them what the views of cost
 	// read of their textures, and those words: at a block's offset in the frame's parameters, a word a
 	// slot (cost.glsl).
@@ -718,6 +727,9 @@ class MaterialCache
 		// (kLensVariantSuffix).
 		bool lensVariant{false};
 
+		// And one that shows a view of its surface (kViewVariantSuffix).
+		bool viewVariant{false};
+
 		// And, of a refractive one, the two that trace at half the size and draw with what that met
 		// (kTracedVariantSuffix, kLaidVariantSuffix).
 		bool tracedVariants{false};
@@ -892,6 +904,7 @@ class MaterialCache
 	// came to, which the destructor logs.
 	std::vector<std::uint64_t> m_elementBytes;
 	bool m_measuresCosts{false};
+	bool m_showsSurfaces{false};
 	std::vector<glm::uvec4> m_costWords;
 
 	// Every texture a path has had loaded in this run.

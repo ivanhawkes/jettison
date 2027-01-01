@@ -1,0 +1,13 @@
+# A card that is mostly hole, in the props' grille (scene/layers.yaml).
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.3, 0.6, 0.2, 1]
+  - name: metallicRoughness
+    value: [0, 0.8, 0, 0]
+  - name: alphaTest
+    value: [0.5, 0, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/props/grille/grille-color.png

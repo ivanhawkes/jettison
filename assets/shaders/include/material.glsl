@@ -29,6 +29,10 @@ const uint kWhiteTexture = 0u;
 // mask or colour map (wrinkles.glsl).
 const uint kBlackTexture = 1u;
 
+#ifdef SHOWS_VIEW
+#include "checker.glsl"
+#endif
+
 #ifndef HITS_ALONE
 // A texture whose finer levels are fading in is sampled no finer than its slot's level
 // (MaterialTextureMinLod), the sampler's own level clamped to it (the MinLod operand, the device's
@@ -37,6 +41,10 @@ const uint kBlackTexture = 1u;
 // whole quad's.
 vec4 MaterialTexture(uint slot, vec2 uv)
 {
+#ifdef SHOWS_VIEW
+	if (ShowsChecker())
+		return Checker(slot, uv, dFdx(uv), dFdy(uv));
+#endif
 	uint index = MaterialTextureIndex(slot);
 	float minLod = MaterialTextureMinLod(slot);
 	if (minLod <= 0.0)

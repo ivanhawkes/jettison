@@ -107,7 +107,7 @@ vec3 SurroundingIrradiance(Surroundings around, vec3 normal, float through)
 	return light * kNitsPerWhite;
 }
 
-#ifdef RAY_QUERY
+#if defined(RAY_QUERY) || defined(SHOWS_VIEW)
 // The surface a ray towards a light starts from (LeaveSurface, or a reflection's hit): its vertices'
 // normal; the triangle's own, on the vertices' side; how far the triangles traced may stray from those
 // drawn, in metres (GpuInstance::meshlet's w); and how far along the normal the smooth surface the
@@ -223,6 +223,9 @@ float LocalShadow(vec3 renderPosition, vec3 normal, Light light, float past)
 	    LightReaching(ray.origin, ray.way, ray.end, kLightInstances), length(renderPosition));
 }
 
+#endif
+
+#if defined(RAY_QUERY) || defined(SHOWS_VIEW)
 // A light of a surface's cluster sorted by its shadow: the light to add now, unshadowed, or kNoLight. One
 // that does not cast is added; one that does joins the nearest, whose rays are traced once every light is
 // sorted, and the one it leaves without a ray, if there is one, is added. One that casts and cannot reach

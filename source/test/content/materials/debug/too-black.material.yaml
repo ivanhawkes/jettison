@@ -1,0 +1,8 @@
+# Blacker than coal on purpose (scene/surfaces.yaml).
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.005, 0.005, 0.005, 1]
+  - name: metallicRoughness
+    value: [0, 0.6, 0, 0]

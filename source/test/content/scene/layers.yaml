@@ -1,0 +1,95 @@
+# What the views of layers and of shadows' cost are seen by (docs/rendering.md, "The views of cost"). From the left: ten
+# panes one before another, a bush of six cards that cross on one stem, and a fire of twelve flames at one place, each of
+# which is as many layers as it has; and behind them a leaf that sways, whose shadow is drawn again because it moved,
+# beside a crate that stands still. Three lamps cast shadows about the bush.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 9}
+  - id: sun
+    transform: {translation: [5.0e10, 9.0e10, 8.0e10]}
+    sun: {color: [1, 0.95, 0.88], lux: 1700}
+  - id: floor
+    transform: {translation: [0, -0.05, 0], scale: [6, 0.05, 6]}
+    mesh: {shape: box, color: [0.3, 0.31, 0.34]}
+  - id: crate
+    transform: {translation: [0.9, 0.4, -1.6], scale: [0.4, 0.4, 0.4]}
+    mesh: {shape: box, material: materials/debug/cost-crate.material.yaml}
+  - id: leaf
+    transform: {translation: [-0.75, 0, -1.2], scale: [2, 2, 2]}
+    mesh: {model: models/rooms/pot-leaf.glb}
+    animation: {clip: Sway, loop: true, playing: true}
+  - id: pane-1
+    transform: {translation: [-1.6, 0.6, 0.10], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/clear-pane.material.yaml}
+  - id: pane-2
+    transform: {translation: [-1.6, 0.6, 0.16], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/clear-pane.material.yaml}
+  - id: pane-3
+    transform: {translation: [-1.6, 0.6, 0.22], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/clear-pane.material.yaml}
+  - id: pane-4
+    transform: {translation: [-1.6, 0.6, 0.28], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/clear-pane.material.yaml}
+  - id: pane-5
+    transform: {translation: [-1.6, 0.6, 0.34], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/clear-pane.material.yaml}
+  - id: pane-6
+    transform: {translation: [-1.6, 0.6, 0.40], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/clear-pane.material.yaml}
+  - id: pane-7
+    transform: {translation: [-1.6, 0.6, 0.46], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/clear-pane.material.yaml}
+  - id: pane-8
+    transform: {translation: [-1.6, 0.6, 0.52], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/clear-pane.material.yaml}
+  - id: pane-9
+    transform: {translation: [-1.6, 0.6, 0.58], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/clear-pane.material.yaml}
+  - id: pane-10
+    transform: {translation: [-1.6, 0.6, 0.64], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/clear-pane.material.yaml}
+  - id: card-1
+    transform: {translation: [0, 0.6, 0.3], rotation: [0, 0.0000, 0], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/card.material.yaml}
+  - id: card-2
+    transform: {translation: [0, 0.6, 0.3], rotation: [0, 0.5236, 0], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/card.material.yaml}
+  - id: card-3
+    transform: {translation: [0, 0.6, 0.3], rotation: [0, 1.0472, 0], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/card.material.yaml}
+  - id: card-4
+    transform: {translation: [0, 0.6, 0.3], rotation: [0, 1.5708, 0], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/card.material.yaml}
+  - id: card-5
+    transform: {translation: [0, 0.6, 0.3], rotation: [0, 2.0944, 0], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/card.material.yaml}
+  - id: card-6
+    transform: {translation: [0, 0.6, 0.3], rotation: [0, 2.6180, 0], scale: [0.5, 0.5, 0.005]}
+    mesh: {shape: box, material: materials/debug/card.material.yaml}
+  - id: fire
+    transform: {translation: [1.6, 0.7, 0.3], rotation: [1.5707963, 0, 0]}
+    particles:
+      material: materials/effects/camp-fire.material.yaml
+      rate: 0
+      burst: 12
+      lifetime: 1.0e5
+      speed: 0
+      size: [1.2, 1.2]
+      color: [1, 1, 1, 40]
+      colorEnd: [1, 1, 1, 40]
+      opacity: 0.1
+      capacity: 12
+  - id: lamp-1
+    transform: {translation: [-0.6, 1.6, 1.0]}
+    light: {type: point, color: [1, 0.75, 0.5], lumens: 3000, range: 2.4, castsShadows: true}
+  - id: lamp-2
+    transform: {translation: [0.0, 1.7, 0.9]}
+    light: {type: point, color: [0.6, 0.8, 1], lumens: 3000, range: 2.4, castsShadows: true}
+  - id: lamp-3
+    transform: {translation: [0.6, 1.6, 1.0]}
+    light: {type: point, color: [0.7, 1, 0.7], lumens: 3000, range: 2.4, castsShadows: true}
+  - id: stage
+    transform: {translation: [0, 0.55, 0]}
+  - id: camera
+    camera: {fov: 45, near: 0.05, active: true, orbit: {target: stage, distance: 5.0, yaw: 0, pitch: 0.12, minDistance: 0.5}}

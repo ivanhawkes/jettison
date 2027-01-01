@@ -133,9 +133,6 @@ static_assert(offsetof(MeshletPushConstants, view) == 36);
 constexpr uint32_t kMeshletCheckMaxBits = uint32_t{1} << 28;
 constexpr uint32_t kMeshletUnchecked = 0xffff'ffffu;
 
-// Set in an instance's draw index (Renderer::ViewState::instanceDraws) for the level a draw is
-// cross-fading from, which no frame's count of draws reaches.
-constexpr uint32_t kOutgoingLevel = uint32_t{1} << 31;
 constexpr uint32_t kWordBits = 32;
 
 // What a tree far off is drawn on (picture.vert).
@@ -5831,9 +5828,12 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	m_pView->frameRayOcclusion = occlusion;
 	m_pView->frameRays = m_pRays && (viewed || m_pView->frameRayShadows || m_pView->frameRayOcclusion ||
 	                                 (window && m_frameTracesProbes) || forOthers);
-	m_pView->frameFirstMap = m_pView->frameRayShadows ? kCloseShadowMap : 0;
+
+	// The view of what the maps cost has them all drawn, for itself alone where rays shade the sun.
+	const bool weighed = window && m_debugView == DebugView::ShadowCost;
+	m_pView->frameFirstMap = m_pView->frameRayShadows && !weighed ? kCloseShadowMap : 0;
 	if (m_pView->frameRayShadows)
-		m_pView->frameShadows = sun && CloseMapReaches(draws, camera);
+		m_pView->frameShadows = sun && (weighed || CloseMapReaches(draws, camera));
 	m_frameStats.raySun = m_pView->frameRayShadows && sun;
 	m_pView->lastSoftShadows = m_pView->frameSoftShadows;
 	m_pView->frameSoftShadows = m_paths.softShadows.enabled && m_pView->softShadows &&
@@ -6670,6 +6670,7 @@ bool Renderer::Render(
 	}
 	if (!screens.empty())
 		PrepareScreens(overlay);
+	WeighShadows(draws);
 	WriteMotions(viewFrame, draws);
 	ForOtherViews(
 	    [&](ViewState &view)
@@ -7840,13 +7841,14 @@ void Renderer::RecordOverlaid(
 
 
 bool Renderer::RecordSwell(
-    VkCommandBuffer commandBuffer, const DrawBatch &batch, const MaterialBinding &material) const
+    VkCommandBuffer commandBuffer, const DrawBatch &batch, const MaterialBinding &material,
+    std::uint32_t draw) const
 {
 	const Model &model = *batch.key.model;
 	const glm::vec3 least = model.m_bounds.center - model.m_halfSize;
 	const glm::vec3 most = model.m_bounds.center + model.m_halfSize;
 	const WaterPushConstants pushConstants{
-	    {material.parameterOffset, 0u, model.m_streamAddress},
+	    {material.parameterOffset, draw, model.m_streamAddress},
 	    {least.x, least.z, most.x, most.z},
 	    most.y};
 	vkCmdPushConstants(

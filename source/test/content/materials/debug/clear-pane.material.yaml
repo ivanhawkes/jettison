@@ -1,0 +1,10 @@
+# A pane that lets through nearly all there is behind it (scene/layers.yaml).
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.5, 0.75, 0.8, 0.12]
+  - name: metallicRoughness
+    value: [0, 0.3, 0, 0]
+  - name: alphaBlend
+    value: [1, 0, 0, 0]
