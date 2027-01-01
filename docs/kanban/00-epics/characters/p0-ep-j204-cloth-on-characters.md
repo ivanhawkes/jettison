@@ -74,5 +74,5 @@ The user asked what it takes (2026-12-29). Its support pages refuse to be read b
 
 **First:** one garment from the user, a long coat on the MetaHuman's body: USD with its simulation data, thin, and the same as FBX, welded. Opened in Blender, it says what is there.
 
-**Done when** a person in a long coat walks, runs, turns sharply, sits and stops, and the coat follows with no leg through it that a viewer would notice; a teleport leaves it still; a run with no such garment is the same to the byte and costs nothing; and one close up and twenty about are measured, with a mark of 0.5 ms for the one, a best guess.
+**Done when** a person in a long coat walks, runs, turns sharply, sits and stops, and the coat follows with no leg through it that a viewer would notice; a teleport leaves it still; a run with no such garment is the same to the byte and costs nothing; and one close up and twenty about are measured, with a mark of 0.5 ms for the one, a best guess (0.83 accepted by the user, 2027-01-01).
 - [ ] [Clothes: what was left for later](../../01-to-do/characters/p8-ft-j218-clothes-what-was-left-for-later.md)

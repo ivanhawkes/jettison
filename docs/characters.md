@@ -1000,7 +1000,7 @@ before (both rough: other work was running).
 | The frame's wall time, clothes on less off (`render.clothes`, 640 x 360 on a 5070 Ti) | 0.80 ms | 1.58 ms |
 | The pass `deform` on a 5060 Ti at 1440p, the same with clothes on and off | 0.003 ms | 0.018 ms |
 
-**The mark of 0.5 ms for one garment close up is missed.** A scene with no garment pays nothing: no sample falls in `UpdateGarments`. The CPU time is the task clock sampled by `perf` at 4 kHz under it, the frames 150 to 450 of `render_test --benchmark`, in
+**One garment close up** is accepted at 0.83 ms (the user's, 2027-01-01), over the first mark of 0.5, a best guess. A scene with no garment pays nothing: no sample falls in `UpdateGarments`. The CPU time is the task clock sampled by `perf` at 4 kHz under it, the frames 150 to 450 of `render_test --benchmark`, in
 the scene `coat.yaml` with its wearer walking by its clip, and in the same with twenty wearers in rows.
 
 **A garment's levels of detail are judged bent.** Laid out at rest a coat is nearly flat, so a sixteenth of its triangles passed for the whole at arm's length, and a knee's corner came through

@@ -18,10 +18,6 @@ What cloth costs, measured on a quiet machine.
 
 ## What was measured
 
-The five figures are in [characters](../../../characters.md#clothes) (2027-01-01). **The mark of 0.5 ms for one garment close up is missed:** 0.83 ms of CPU time a frame, 0.80 of the frame's wall time.
+The five figures are in [characters](../../../characters.md#clothes) (2027-01-01). One garment close up takes 0.83 ms of CPU time a frame, 0.80 of the frame's wall time, over the mark of 0.5, which was a best guess. **The user accepted it** (2027-01-01).
 
-## What remains
-
-- **The mark:** make one garment cheaper, or the user's word on 0.83 ms against 0.5.
-
-**Done when** the figures are in [characters](../../../characters.md), with the machine and the run that gave them.
+**Done when** (met) the figures are in [characters](../../../characters.md), with the machine and the run that gave them.
