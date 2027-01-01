@@ -470,6 +470,7 @@ Application::Application(
       m_pWorldGame{world ? std::move(world) : std::make_unique<EngineWorld>()}
 {
 	m_actions = Input::DefineShellActions(m_input);
+	m_input.PushContext(Input::kModContext);
 	m_input.PushContext("shell");
 
 	m_console.CaptureLog();
@@ -578,10 +579,22 @@ Application::Application(
 
 	m_console.RegisterCommand(
 	    "bind",
-	    "Binds an action, or says what it is bound to, and saves the settings: bind <context> <action> "
-	    "[bindings...], as Key.W/Key.S or y:GamepadAxis.LeftY*-1~0.15",
+	    "Binds an action and saves the settings, or says what it is bound to, or what every action is, "
+	    "a "
+	    "context's or all, the mods' last: bind [<context> [<action> [bindings...]]], as Key.W/Key.S "
+	    "or "
+	    "y:GamepadAxis.LeftY*-1~0.15; a mod's are bind mods <mod>.<action>, and take no input the game "
+	    "or "
+	    "another mod has",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
+		    if (arguments.size() < 2)
+		    {
+			    for (const std::string &line :
+			         ListBindings(m_input, arguments.empty() ? std::string_view{} : arguments.front()))
+				    console.Print(line);
+			    return;
+		    }
 		    const BindResult result = Bind(m_input, arguments);
 		    if (result.changed)
 			    SaveSettings();
@@ -2014,6 +2027,14 @@ void Application::InitResources()
 	m_pSession = std::make_unique<Host::Session>(
 	    std::move(options), std::make_unique<ShellComposition>(std::move(m_pWorldGame)));
 	m_modSettings.emplace(m_userPaths.config / kModSettingsFile, Scripts());
+	m_modActions.emplace(
+	    m_input, *m_settings, m_console, Scripts().Actions(),
+	    [this](std::string_view script, Script::ActionPressed pressed)
+	    {
+		    if (!m_pModScreens)
+			    throw std::invalid_argument{"there is no UI yet"};
+		    m_pModScreens->Act(script, std::move(pressed));
+	    });
 	FollowWorld();
 	if (m_pGame->StepsBesideFrame())
 	{
@@ -3256,6 +3277,8 @@ void Application::PollInput()
 	if (m_input.WasPressedThisFrame(m_actions.toggleSaves))
 		ShowSaves(!m_showSaves);
 	PollModWindows();
+	if (m_pModScreens)
+		m_modActions->Poll();
 	m_pGame->PollInput(m_input, *this);
 
 	// Where the scene was clicked, or where the cursor is for a key the pick is bound to; nowhere, as

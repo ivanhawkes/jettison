@@ -62,6 +62,8 @@ jettison_add_module(app
 		src/HeadSettings.cpp
 		src/HudPanels.cpp
 		src/HudPanels.h
+		src/ModActions.cpp
+		src/ModActions.h
 		src/ModScreens.cpp
 		src/ModScreens.h
 		src/ModSettings.cpp
@@ -98,6 +100,7 @@ jettison_add_module(app
 		tests/GameTests.cpp
 		tests/GlfwInputTests.cpp
 		tests/HudPanelsTests.cpp
+		tests/ModActionsTests.cpp
 		tests/ModScreensTests.cpp
 		tests/ModSettingsTests.cpp
 		tests/MountsTests.cpp

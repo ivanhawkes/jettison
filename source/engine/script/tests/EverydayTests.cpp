@@ -1,6 +1,7 @@
 // What mods need every day (J225): time and timers, the player's settings, keys and finding things.
 #include "TestTypes.h"
 
+#include <jettison/script/ScriptEvents.h>
 #include <jettison/script/ScriptHost.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/sim/Events.h>
@@ -334,4 +335,52 @@ TEST_CASE("Script: a mod is refused more of the player's settings than it may ke
 	CHECK_THROWS_WITH_AS(
 	    host.Load("meter", ungranted), doctest::Contains("which it is not granted"),
 	    Script::ScriptError);
+}
+
+
+TEST_CASE("Script: a script hears its own actions, declared as names the settings can hold and no more")
+{
+	const Vfs::FileSystem files = Modules();
+	Script::ScriptDefinition definition;
+	definition.capabilities = {"actions"};
+	definition.events = {{"Action.Pressed", "on_action"}};
+	definition.actions = {"toggle", "next_colour"};
+	for (const char *module : {"actions.wasm", "actions_rs.wasm"})
+	{
+		CAPTURE(module);
+		definition.module = module;
+		Script::ScriptHost host{files};
+		host.Load("meter", definition);
+		const std::vector<Script::ScriptAction> actions = host.Actions();
+		REQUIRE(actions.size() == 2);
+		CHECK(actions[1].mod == "modules");
+		CHECK(actions[1].script == "meter");
+		CHECK(actions[1].name == "next_colour");
+		host.Tell("meter", Script::ActionPressed{"toggle", {}});
+		CHECK(Ask(host, "meter", "pressed") == 1);
+		CHECK(Ask(host, "meter", "size") == 6);
+		CHECK(Ask(host, "meter", "value") == -1);
+		host.Tell("meter", Script::ActionPressed{"next_colour", {{"3", 3.0}}});
+		CHECK(Ask(host, "meter", "value") == 3);
+	}
+
+	Script::HostLimits limits;
+	limits.actions = 2;
+	Script::ScriptHost host{files, limits};
+	const auto refused = [&](std::vector<std::string> names, std::string_view why)
+	{
+		Script::ScriptDefinition wrong = definition;
+		wrong.actions = std::move(names);
+		CHECK_THROWS_WITH_AS(
+		    host.Load("meter", wrong), doctest::Contains(std::string{why}.c_str()),
+		    Script::ScriptError);
+	};
+	refused({"a", "b", "c"}, "Script 'meter': it declares 3 actions, more than the 2 a script may");
+	refused({"a", "a"}, "it declares the action 'a' twice");
+	for (const std::string &name :
+	     {std::string{}, std::string{"a.b"}, std::string{"put away"}, std::string(65, 'a')})
+		refused({name}, "is not a name of 1 to 64 letters, digits and underscores");
+	definition.capabilities.clear();
+	refused({"toggle"}, "it declares actions, and is not granted 'actions'");
+	CHECK(host.Actions().empty());
 }

@@ -101,16 +101,6 @@ void jettison_ui_flag(const char *name, uint32_t size, uint32_t row, int32_t fla
 /* How many rows a list has: those past it go, and those it gains are empty. */
 JETTISON_IMPORT("ui_rows") void jettison_ui_rows(const char *list, uint32_t size, uint32_t count);
 
-/* Screen.Closed */
-typedef struct Screen_Closed
-{
-	jettison_string document;
-	bool byPlayer;
-} Screen_Closed;
-_Static_assert(sizeof(Screen_Closed) == 12, "Screen.Closed is laid out as the host lays it out");
-_Static_assert(offsetof(Screen_Closed, document) == 0, "Screen.Closed.document");
-_Static_assert(offsetof(Screen_Closed, byPlayer) == 8, "Screen.Closed.byPlayer");
-
 /* Screen.Argument */
 typedef struct Screen_Argument
 {
@@ -126,6 +116,26 @@ typedef struct jettison_array_Screen_Argument
 	const Screen_Argument *data;
 	uint32_t size;
 } jettison_array_Screen_Argument;
+
+/* Action.Pressed */
+typedef struct Action_Pressed
+{
+	jettison_string name;
+	jettison_array_Screen_Argument arguments;
+} Action_Pressed;
+_Static_assert(sizeof(Action_Pressed) == 16, "Action.Pressed is laid out as the host lays it out");
+_Static_assert(offsetof(Action_Pressed, name) == 0, "Action.Pressed.name");
+_Static_assert(offsetof(Action_Pressed, arguments) == 8, "Action.Pressed.arguments");
+
+/* Screen.Closed */
+typedef struct Screen_Closed
+{
+	jettison_string document;
+	bool byPlayer;
+} Screen_Closed;
+_Static_assert(sizeof(Screen_Closed) == 12, "Screen.Closed is laid out as the host lays it out");
+_Static_assert(offsetof(Screen_Closed, document) == 0, "Screen.Closed.document");
+_Static_assert(offsetof(Screen_Closed, byPlayer) == 8, "Screen.Closed.byPlayer");
 
 /* Screen.Pressed */
 typedef struct Screen_Pressed
@@ -341,6 +351,7 @@ JETTISON_IMPORT("read:Test.Hold") const Test_Hold *jettison_read_Test_Hold(jetti
  * built against other bindings is refused for a type it uses whose layout has changed. A custom
  * section, which only assembly makes for wasm32. */
 __asm__(".section .custom_section.jettison_layouts,\"\",@\n"
+        "\t.ascii \"Action.Pressed 963ee347b93cd994\\n\"\n"
         "\t.ascii \"Screen.Closed 99471096f38206fd\\n\"\n"
         "\t.ascii \"Screen.Pressed 45177724424aaee9\\n\"\n"
         "\t.ascii \"Screen.Ready a071eec22e8bf34f\\n\"\n"

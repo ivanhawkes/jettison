@@ -66,17 +66,6 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     core::arch::wasm32::unreachable()
 }
 
-/// Screen.Closed
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Screen_Closed<'a> {
-    pub document: jettison_string<'a>,
-    pub byPlayer: bool,
-}
-const _: () = assert!(size_of::<Screen_Closed>() == 12);
-const _: () = assert!(offset_of!(Screen_Closed, document) == 0);
-const _: () = assert!(offset_of!(Screen_Closed, byPlayer) == 8);
-
 /// Screen.Argument
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -104,6 +93,28 @@ impl<'a> jettison_array_Screen_Argument<'a> {
         if self.size == 0 { &[] } else { unsafe { slice::from_raw_parts(self.data, self.size as usize) } }
     }
 }
+
+/// Action.Pressed
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Action_Pressed<'a> {
+    pub name: jettison_string<'a>,
+    pub arguments: jettison_array_Screen_Argument<'a>,
+}
+const _: () = assert!(size_of::<Action_Pressed>() == 16);
+const _: () = assert!(offset_of!(Action_Pressed, name) == 0);
+const _: () = assert!(offset_of!(Action_Pressed, arguments) == 8);
+
+/// Screen.Closed
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Screen_Closed<'a> {
+    pub document: jettison_string<'a>,
+    pub byPlayer: bool,
+}
+const _: () = assert!(size_of::<Screen_Closed>() == 12);
+const _: () = assert!(offset_of!(Screen_Closed, document) == 0);
+const _: () = assert!(offset_of!(Screen_Closed, byPlayer) == 8);
 
 /// Screen.Pressed
 #[repr(C)]
@@ -522,7 +533,8 @@ pub fn read_Test_Hold<R>(entity: jettison_entity, f: impl for<'a> FnOnce(&'a Tes
 /// built against other bindings is refused for a type it uses whose layout has changed.
 #[used]
 #[unsafe(link_section = "jettison_layouts")]
-static JETTISON_LAYOUTS: [u8; 260] = *b"\
+static JETTISON_LAYOUTS: [u8; 292] = *b"\
+    Action.Pressed 963ee347b93cd994\n\
     Screen.Closed 99471096f38206fd\n\
     Screen.Pressed 45177724424aaee9\n\
     Screen.Ready a071eec22e8bf34f\n\

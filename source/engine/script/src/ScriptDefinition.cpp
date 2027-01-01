@@ -33,13 +33,17 @@ void RegisterTypes()
 		    .Field<&ScriptDefinition::memoryPages>("memoryPages", kDefined)
 		    .Field<&ScriptDefinition::capabilities>("capabilities", kDefined)
 		    .Field<&ScriptDefinition::events>("events", kDefined)
-		    .Field<&ScriptDefinition::inputs>("inputs", kDefined);
+		    .Field<&ScriptDefinition::inputs>("inputs", kDefined)
+		    .Field<&ScriptDefinition::actions>("actions", kDefined);
 		RegisterType<ScriptReady>("Script.Ready", Attribute::Script);
 		RegisterType<TimerDue>("Time.Due", Attribute::Script).Field<&TimerDue::name>("name");
 		RegisterType<ScreenReady>("Screen.Ready", Attribute::Script);
 		RegisterType<ScreenArgument>("Screen.Argument")
 		    .Field<&ScreenArgument::text>("text")
 		    .Field<&ScreenArgument::number>("number");
+		RegisterType<ActionPressed>("Action.Pressed", Attribute::Script)
+		    .Field<&ActionPressed::name>("name")
+		    .Field<&ActionPressed::arguments>("arguments");
 		RegisterType<ScreenPressed>("Screen.Pressed", Attribute::Script)
 		    .Field<&ScreenPressed::document>("document")
 		    .Field<&ScreenPressed::name>("name")

@@ -58,6 +58,7 @@
 #include "FramePacer.h"
 #include "GlfwInput.h"
 #include "HudPanels.h"
+#include "ModActions.h"
 #include "ModScreens.h"
 #include "ModSettings.h"
 #include "PadMotors.h"
@@ -786,6 +787,9 @@ class Application final : private Shell
 
 	// What the session's scripts keep for the player.
 	std::optional<ModSettings> m_modSettings;
+
+	// The keys and the console commands of the mods' own.
+	std::optional<ModActions> m_modActions;
 	std::optional<Sim::Stepper> m_simStepper;
 
 	// A world the game shows in place of the session's (Shell::Show), or null, and how it steps.

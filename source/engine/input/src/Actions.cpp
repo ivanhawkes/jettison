@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <ranges>
 #include <stdexcept>
 #include <utility>
@@ -37,6 +38,17 @@ std::string Key(std::string_view context, std::string_view action)
 {
 	return std::format("input.{}.{}", context, action);
 }
+
+
+void AddInputs(std::vector<InputCode> &inputs, const std::vector<Binding> &bindings)
+{
+	for (const Binding &binding : bindings)
+	{
+		inputs.push_back(binding.input);
+		if (binding.negative)
+			inputs.push_back(*binding.negative);
+	}
+}
 } // namespace
 
 
@@ -47,6 +59,89 @@ ActionId InputSystem::DefineAction(std::string name, ActionType type)
 		throw std::logic_error{std::format("Input: action '{}' is already defined", name)};
 	m_actions.push_back({std::move(name), type});
 	return {static_cast<std::uint32_t>(m_actions.size() - 1)};
+}
+
+
+std::string ModSegment(std::string_view mod)
+{
+	std::string segment{mod};
+	for (char &character : segment)
+		if (!Core::Config::IsKeySegment({&character, 1}))
+			character = '_';
+	return segment;
+}
+
+
+ActionId InputSystem::DefineModAction(std::string_view mod, std::string_view action)
+{
+	const std::string segment = ModSegment(mod);
+	CheckName(segment, "mod");
+	CheckName(action, "action");
+	Context &context = ContextNamed(kModContext);
+	std::string name = std::format("{}.{}", segment, action);
+	if (std::ranges::find(m_actions, name, &ActionState::name) != m_actions.end())
+		throw std::logic_error{std::format("Input: action '{}' is already defined", name)};
+	m_actions.push_back({std::move(name), ActionType::Button, std::string{mod}});
+	const ActionId defined{static_cast<std::uint32_t>(m_actions.size() - 1)};
+	context.bindings[defined.index];
+	return defined;
+}
+
+
+std::optional<std::string> InputSystem::HolderOf(ActionId modAction, InputCode input) const
+{
+	constexpr bool kEarlier = true;
+	return Holder(modAction, input, !kEarlier);
+}
+
+
+std::optional<std::string> InputSystem::GivesUpTo(ActionId modAction, const Binding &binding) const
+{
+	constexpr bool kEarlier = true;
+	std::optional<std::string> holder = Holder(modAction, binding.input, kEarlier);
+	if (!holder && binding.negative)
+		holder = Holder(modAction, *binding.negative, kEarlier);
+	return holder;
+}
+
+
+std::optional<std::string> InputSystem::Holder(ActionId modAction, InputCode input, bool earlier) const
+{
+	const std::string &mod = State(modAction).mod;
+	for (const Context &context : m_contexts)
+	{
+		if (context.opaque)
+			continue;
+		for (const auto &[index, bound] : context.bindings)
+		{
+			const ActionState &other = m_actions[index];
+			if (!other.mod.empty() && (other.mod == mod || (earlier && index > modAction.index)))
+				continue;
+			if (std::ranges::any_of(
+			        Effective(bound), [input](const Binding &binding)
+			        { return binding.input == input || binding.negative == input; }))
+				return std::format("{}.{}", context.name, other.name);
+		}
+	}
+	return std::nullopt;
+}
+
+
+std::vector<std::string> InputSystem::Contexts() const
+{
+	std::vector<std::string> names;
+	std::ranges::transform(m_contexts, std::back_inserter(names), &Context::name);
+	return names;
+}
+
+
+std::vector<NamedAction> InputSystem::ActionsOf(std::string_view context) const
+{
+	std::vector<NamedAction> actions;
+	for (const auto &[index, bound] : ContextNamed(context).bindings)
+		actions.push_back({{index}, m_actions[index].name});
+	std::ranges::sort(actions, {}, &NamedAction::name);
+	return actions;
 }
 
 
@@ -117,8 +212,20 @@ void InputSystem::Check(ActionId action, const Binding &binding) const
 }
 
 
+void InputSystem::CheckPlace(std::string_view context, ActionId action) const
+{
+	const ActionState &state = State(action);
+	if (state.mod.empty() == (context != kModContext))
+		return;
+	throw std::logic_error{std::format(
+	    "Input: action '{}' is {}, and is not bound in context '{}'", state.name,
+	    state.mod.empty() ? "the game's" : "a mod's", context)};
+}
+
+
 void InputSystem::Bind(std::string_view context, ActionId action, Binding binding)
 {
+	CheckPlace(context, action);
 	Check(action, binding);
 	ContextNamed(context).bindings[action.index].defaults.push_back(binding);
 	++m_revision;
@@ -127,6 +234,7 @@ void InputSystem::Bind(std::string_view context, ActionId action, Binding bindin
 
 void InputSystem::SetDefaults(std::string_view context, ActionId action, std::vector<Binding> bindings)
 {
+	CheckPlace(context, action);
 	for (const Binding &binding : bindings)
 		Check(action, binding);
 	ContextNamed(context).bindings[action.index].defaults = std::move(bindings);
@@ -136,8 +244,21 @@ void InputSystem::SetDefaults(std::string_view context, ActionId action, std::ve
 
 void InputSystem::Rebind(std::string_view context, ActionId action, std::vector<Binding> bindings)
 {
+	CheckPlace(context, action);
 	for (const Binding &binding : bindings)
 		Check(action, binding);
+	if (context == kModContext)
+	{
+		std::vector<InputCode> inputs;
+		AddInputs(inputs, bindings);
+		for (const InputCode input : inputs)
+			if (const std::optional<std::string> holder = HolderOf(action, input))
+				throw std::invalid_argument{std::format(
+				    "Input: '{}' is not put on {}, which {} has: a mod's action takes none that the "
+				    "game "
+				    "or another mod has",
+				    State(action).name, FormatInput(input), *holder)};
+	}
 	ContextNamed(context).bindings[action.index].chosen = std::move(bindings);
 	++m_revision;
 }
@@ -257,17 +378,6 @@ void InputSystem::AddAxisDelta(InputCode input, float delta)
 
 namespace
 {
-void AddInputs(std::vector<InputCode> &inputs, const std::vector<Binding> &bindings)
-{
-	for (const Binding &binding : bindings)
-	{
-		inputs.push_back(binding.input);
-		if (binding.negative)
-			inputs.push_back(*binding.negative);
-	}
-}
-
-
 void SortUnique(std::vector<InputCode> &inputs)
 {
 	std::ranges::sort(inputs);
@@ -505,6 +615,8 @@ void InputSystem::ReadActions()
 					claims.push_back(*binding.negative);
 				if (isClaimed(binding.input) || (binding.negative && isClaimed(*binding.negative)))
 					continue;
+				if (!action.mod.empty() && GivesUpTo({index}, binding))
+					continue;
 				for (const PlayerDevice device : devices)
 				{
 					float level = Read(binding.input, binding.deadZone, device);
@@ -594,12 +706,14 @@ void InputSystem::SaveBindings(Core::Config &config) const
 }
 
 
-void InputSystem::LoadBindings(const Core::Config &config)
+void InputSystem::LoadBindings(const Core::Config &config, std::string_view only)
 {
 	// Parsed in full before any is applied.
 	std::vector<std::pair<std::size_t, std::pair<std::uint32_t, std::vector<Binding>>>> loaded;
 	for (std::size_t context = 0; context < m_contexts.size(); ++context)
 	{
+		if (!only.empty() && m_contexts[context].name != only)
+			continue;
 		for (std::uint32_t action = 0; action < m_actions.size(); ++action)
 		{
 			const std::string key = Key(m_contexts[context].name, m_actions[action].name);
@@ -614,6 +728,7 @@ void InputSystem::LoadBindings(const Core::Config &config)
 			// Data, not code: a binding that does not suit the action is the file's error.
 			try
 			{
+				CheckPlace(m_contexts[context].name, {action});
 				for (const Binding &binding : *bindings)
 					Check({action}, binding);
 			}

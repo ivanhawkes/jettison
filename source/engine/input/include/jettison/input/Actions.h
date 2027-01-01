@@ -82,6 +82,21 @@ struct PadState
 	std::array<float, kAxes> axes{};
 };
 
+// The context of the mods' actions, which a mod adds and the player binds
+// (InputSystem::DefineModAction). It is pushed first, under every other.
+inline constexpr std::string_view kModContext = "mods";
+
+// A mod's name as a segment of a settings key: what such a segment may not hold, as a hyphen, is an
+// underscore.
+std::string ModSegment(std::string_view mod);
+
+// An action of a context's, by the name the settings and a <key> element have for it.
+struct NamedAction
+{
+	ActionId action;
+	std::string name;
+};
+
 // Main thread only.
 //
 // The platform layer feeds raw input (SetButton, SetAxis, AddAxisDelta) as it arrives, and Poll()
@@ -107,6 +122,30 @@ class InputSystem
 	ActionId DefineAction(std::string name, ActionType type);
 
 	ActionId Action(std::string_view name) const;
+
+	// An action of a mod's: a button, named "<mod>.<action>" (ModSegment) in kModContext, on nothing
+	// until the player binds it. It never takes an input from the game or from another mod (HolderOf):
+	// Rebind refuses one that is theirs, and where theirs comes to be on its input later, or the
+	// settings had them both there, it gives the input up for as long as that lasts and its binding is
+	// kept. Between two mods the action defined first has it. An action is a mod's or the game's: each
+	// is bound in its own contexts alone.
+	ActionId DefineModAction(std::string_view mod, std::string_view action);
+
+	// Which action of the game's, or of another mod's, has the input an action of a mod's would be on,
+	// as
+	// "<context>.<action>"; none where it is free. An opaque context's are passed over, since no action
+	// of a mod's is read under one.
+	std::optional<std::string> HolderOf(ActionId modAction, InputCode input) const;
+
+	// What an action of a mod's gives this binding of its up to, as HolderOf names it; none while it
+	// acts.
+	std::optional<std::string> GivesUpTo(ActionId modAction, const Binding &binding) const;
+
+	// The contexts in the order they were defined, and a context's actions in the order of their names,
+	// a mod's so under the mod's: what a screen that lists the bindings goes through.
+	std::vector<std::string> Contexts() const;
+
+	std::vector<NamedAction> ActionsOf(std::string_view context) const;
 
 	void DefineContext(std::string name, bool opaque = false);
 
@@ -226,8 +265,9 @@ class InputSystem
 	void SaveBindings(Core::Config &config) const;
 
 	// Takes every "input.<context>.<action>" the config has as an override. Throws
-	// std::runtime_error naming the key for text that is not bindings; nothing is applied then.
-	void LoadBindings(const Core::Config &config);
+	// std::runtime_error naming the key for text that is not bindings; nothing is applied then. With a
+	// context, that one's alone: the mods' once their actions are defined, after the game's.
+	void LoadBindings(const Core::Config &config, std::string_view only = {});
 
   private:
 	struct Reading
@@ -240,6 +280,9 @@ class InputSystem
 	{
 		std::string name;
 		ActionType type;
+
+		// The mod's it is, empty for the game's and the shell's.
+		std::string mod;
 
 		// By PlayerDevice.
 		std::array<Reading, kPlayerDevices> readings{};
@@ -290,6 +333,12 @@ class InputSystem
 	void CheckComponent(ActionId action, std::uint8_t component) const;
 
 	void Check(ActionId action, const Binding &binding) const;
+
+	// Throws std::logic_error for an action of a mod's in a context of the game's, or the other way.
+	void CheckPlace(std::string_view context, ActionId action) const;
+
+	// HolderOf; with earlier, of the other mods' actions only those defined before it.
+	std::optional<std::string> Holder(ActionId modAction, InputCode input, bool earlier) const;
 
 	const Reading &ReadingOf(ActionId action, PlayerDevice device) const;
 

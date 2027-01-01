@@ -5,14 +5,11 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <jettison/core/Config.h>
+#include <jettison/input/Actions.h>
 #include <jettison/input/Joysticks.h>
-
-namespace Jettison::Input
-{
-class InputSystem;
-}
 
 namespace Jettison::App
 {
@@ -34,6 +31,11 @@ class Settings
 	// and the first write after such a load keeps the file it replaces beside it as
 	// settings.yaml.unread, so a mistake in an edit by hand is not lost with the rest of the file.
 	void Load(Input::InputSystem &input);
+
+	// What the file has the mods' actions on, applied once they are defined, which is after Load. Text
+	// that is no binding is reported, and kept aside as in Load. What a mod that is not here left in
+	// the file stays there.
+	void LoadModBindings(Input::InputSystem &input);
 
 	// The bindings and the joysticks' names into the user layer, and the layer to the file. Throws
 	// std::runtime_error naming the file when it cannot be written.
@@ -82,6 +84,18 @@ struct BindResult
 	std::string message;
 	bool changed{false};
 };
+
+// "flight.fire is Key.Space", or that it is on nothing; and for a mod's action that gives a binding up
+// (Input::InputSystem::GivesUpTo), to what.
+std::string DescribeBinding(
+    const Input::InputSystem &input, std::string_view context, const Input::NamedAction &action);
+
+// DescribeBinding of every action of the context, or of every context's without one, the mods' last:
+// what "bind" alone prints. Throws std::runtime_error for a context that is not defined.
+std::vector<std::string> ListBindings(const Input::InputSystem &input, std::string_view context = {});
+
+// DescribeBinding of each mod's action that gives one up.
+std::vector<std::string> GivenUpBindings(const Input::InputSystem &input);
 
 BindResult Bind(Input::InputSystem &input, std::span<const std::string> arguments);
 

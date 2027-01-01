@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace Jettison::Input;
@@ -848,4 +849,163 @@ TEST_CASE("Input: the panels are arranged by the keys and by a gamepad, and the 
 	CHECK(shell.Vector(actions.arrangeMove) == glm::vec2{-1.0f, 1.0f});
 	CHECK(shell.IsPressed(actions.arrangeSize));
 	CHECK_FALSE(shell.IsPressed(drive));
+}
+
+namespace
+{
+constexpr InputCode M = Keys::Character('m');
+
+// The fixture's game with two mods under it, as the shell has them.
+struct ModFixture : Fixture
+{
+	ActionId toggle;
+	ActionId colour;
+	ActionId other;
+
+
+	ModFixture()
+	{
+		input.PopContext();
+		input.DefineContext(std::string{kModContext});
+		toggle = input.DefineModAction("meter", "toggle");
+		colour = input.DefineModAction("meter", "colour");
+		other = input.DefineModAction("trade-ledger", "toggle");
+		input.PushContext(kModContext);
+		input.PushContext("flight");
+	}
+
+
+	bool Presses(ActionId action, InputCode key)
+	{
+		input.Poll();
+		input.SetButton(key, true);
+		input.Poll();
+		const bool pressed = input.WasPressedThisFrame(action);
+		input.SetButton(key, false);
+		input.Poll();
+		return pressed;
+	}
+};
+} // namespace
+
+
+TEST_CASE("Input: a mod's action is on nothing until the player binds it, and acts under the game's")
+{
+	ModFixture fixture;
+	InputSystem &input = fixture.input;
+	CHECK(input.Bindings(kModContext, fixture.toggle).empty());
+	CHECK_FALSE(fixture.Presses(fixture.toggle, M));
+	input.Rebind(kModContext, fixture.toggle, {{M}});
+	CHECK(fixture.Presses(fixture.toggle, M));
+	CHECK_FALSE(fixture.Presses(fixture.other, M));
+
+	// Nothing of a mod's acts while an opaque context is up.
+	input.PushContext("console");
+	CHECK_FALSE(fixture.Presses(fixture.toggle, M));
+	input.PopContext();
+
+	// By the mod's name, which a <key> element and a screen of bindings use.
+	CHECK(input.Action("trade_ledger.toggle") == fixture.other);
+	std::vector<std::string> names;
+	for (const NamedAction &action : input.ActionsOf(kModContext))
+		names.push_back(action.name);
+	CHECK(names == std::vector<std::string>{"meter.colour", "meter.toggle", "trade_ledger.toggle"});
+	CHECK(input.InputsOf(kModContext, fixture.toggle) == std::vector<HeardInput>{{M, 1}});
+	CHECK_THROWS_AS(input.DefineModAction("meter", "toggle"), std::logic_error);
+	CHECK_THROWS_AS(input.DefineModAction("trade_ledger", "toggle"), std::logic_error);
+	CHECK_THROWS_AS(input.DefineModAction("meter", "put away"), std::logic_error);
+	CHECK_THROWS_AS(input.DefineModAction("", "toggle"), std::logic_error);
+}
+
+
+TEST_CASE("Input: a mod's action is refused an input the game or another mod has, saying which has it")
+{
+	ModFixture fixture;
+	InputSystem &input = fixture.input;
+	CHECK_THROWS_WITH_AS(
+	    input.Rebind(kModContext, fixture.toggle, {{Keys::Space}}),
+	    "Input: 'meter.toggle' is not put on Key.Space, which flight.fire has: a mod's action takes "
+	    "none "
+	    "that the game or another mod has",
+	    std::invalid_argument);
+
+	// The other key of a pair is the game's as well, and so is one of a context that is not up.
+	CHECK(input.HolderOf(fixture.toggle, S) == "flight.throttle");
+	CHECK(input.HolderOf(fixture.toggle, MouseX) == "map.pan");
+	CHECK_THROWS_AS(input.Rebind(kModContext, fixture.toggle, {{M}, {S}}), std::invalid_argument);
+	CHECK(input.Bindings(kModContext, fixture.toggle).empty());
+	input.Rebind(kModContext, fixture.toggle, {{M}});
+	CHECK_THROWS_AS(input.Rebind(kModContext, fixture.other, {{M}}), std::invalid_argument);
+	CHECK(input.HolderOf(fixture.other, M) == "mods.meter.toggle");
+
+	// A mod may put two of its own on one, and one an opaque context has, where no mod's is read.
+	input.Rebind(kModContext, fixture.colour, {{M}});
+	CHECK(fixture.Presses(fixture.toggle, M));
+	CHECK(fixture.Presses(fixture.colour, M));
+	input.Rebind(kModContext, fixture.other, {{Keys::Escape}});
+	CHECK(fixture.Presses(fixture.other, Keys::Escape));
+
+	// Nor does one come by the game's keys through the game's contexts, or the game's action by the
+	// mods'.
+	CHECK_THROWS_AS(input.Rebind("flight", fixture.toggle, {{M}}), std::logic_error);
+	CHECK_THROWS_AS(input.Bind("flight", fixture.toggle, {M}), std::logic_error);
+	CHECK_THROWS_AS(input.SetDefaults("flight", fixture.toggle, {{M}}), std::logic_error);
+	CHECK_THROWS_AS(input.Rebind(kModContext, fixture.fire, {{M}}), std::logic_error);
+}
+
+
+TEST_CASE(
+    "Input: a mod's action gives up a key the game comes to have, keeps its binding, and has it back")
+{
+	ModFixture fixture;
+	InputSystem &input = fixture.input;
+	input.Rebind(kModContext, fixture.toggle, {{M}});
+
+	// In a context that is not up too: the key is the game's.
+	for (const char *context : {"flight", "map"})
+	{
+		CAPTURE(context);
+		const ActionId action = std::string{context} == "flight" ? fixture.fire : fixture.pan;
+		input.Rebind(context, action, {{M}});
+		CHECK_FALSE(fixture.Presses(fixture.toggle, M));
+		CHECK(input.GivesUpTo(fixture.toggle, {M}).has_value());
+		CHECK(input.Bindings(kModContext, fixture.toggle) == std::vector<Binding>{{M}});
+		input.ResetBindings(context, action);
+		CHECK(fixture.Presses(fixture.toggle, M));
+	}
+}
+
+
+TEST_CASE("Input: two mods' actions kept on one key are the first's, and what a gone mod left is kept")
+{
+	Jettison::Core::Config config;
+	config.Set("input.mods.meter.toggle", "Key.M");
+	config.Set("input.mods.trade_ledger.toggle", "Key.M");
+	config.Set("input.mods.gone.toggle", "Key.K");
+	config.Set("input.flight.fire", "Key.F");
+	ModFixture fixture;
+	InputSystem &input = fixture.input;
+	input.LoadBindings(config, kModContext);
+	CHECK(input.Bindings("flight", fixture.fire).size() == 2);
+	CHECK(fixture.Presses(fixture.toggle, M));
+	CHECK_FALSE(fixture.Presses(fixture.other, M));
+	CHECK(input.GivesUpTo(fixture.other, {M}) == "mods.meter.toggle");
+	CHECK_FALSE(input.GivesUpTo(fixture.toggle, {M}));
+	input.LoadBindings(config);
+	input.SaveBindings(config);
+	for (const auto &[key, text] :
+	     {std::pair{"input.mods.meter.toggle", "Key.M"},
+	      std::pair{"input.mods.trade_ledger.toggle", "Key.M"},
+	      std::pair{"input.mods.gone.toggle", "Key.K"}, std::pair{"input.flight.fire", "Key.F"}})
+		CHECK(config.GetString(key) == text);
+
+	// An action of the game's that a file has among the mods' is the file's error, and so the other
+	// way.
+	for (const char *key : {"input.mods.fire", "input.flight.meter.toggle"})
+	{
+		CAPTURE(key);
+		Jettison::Core::Config wrong;
+		wrong.Set(key, "Key.M");
+		CHECK_THROWS_AS(input.LoadBindings(wrong), std::runtime_error);
+	}
 }

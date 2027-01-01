@@ -644,6 +644,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   sends to others, and which these bytes would fill; and a file a mod, whose name would have to be made safe for a path. Nothing of a mod that
   is gone is erased, since taking a mod out is often for an evening. It is written every five seconds at the most, as a durable
   write stops the frame it is in. [Scripts](scripts.md#what-a-mod-keeps-for-the-player)
+- **A mod's key gives way to everything** (2027-01-01, J225). Its context is the lowest, a binding to an input that the game or another mod has is refused, and
+  one that the game comes to have later is given up and kept, so an update of the game or a mod put back never costs the player a key of the
+  game's. An action has no default, since any it came with would be another mod's too. Opaque contexts do not count, or the
+  shell's own would leave a pad no button. Turned down: a context a mod, which stacks as many as there are mods for nothing. [UI](ui.md#keys-of-the-mods)
+- **A mod's console command has the mod's own name** (2027-01-01, J225), as it is what the player knows the mod by. One the program has already is never taken.
+  [Scripts](scripts.md#keys-of-the-mods-own)
 
 ## Networking
 

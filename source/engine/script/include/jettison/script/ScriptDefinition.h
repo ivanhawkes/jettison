@@ -63,6 +63,10 @@ struct ScriptDefinition
 	std::vector<EventHandler> events;
 	std::vector<InputFunction> inputs;
 
+	// Keys of the mod's own, by name, for one granted "actions": each on nothing until the player binds
+	// it, and heard as ActionPressed.
+	std::vector<std::string> actions;
+
 	bool operator==(const ScriptDefinition &) const = default;
 };
 
@@ -81,6 +85,7 @@ inline constexpr char kTimeSecondsImport[] = "time_seconds";
 inline constexpr char kTimeStepImport[] = "time_step";
 inline constexpr char kTimerStartImport[] = "timer_start";
 inline constexpr char kTimerStopImport[] = "timer_stop";
+inline constexpr char kActionsCapability[] = "actions";
 inline constexpr char kScreenCapability[] = "ui";
 inline constexpr char kScreenOpenImport[] = "ui_open";
 inline constexpr char kScreenCloseImport[] = "ui_close";

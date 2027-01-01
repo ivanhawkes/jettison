@@ -1,6 +1,7 @@
 #include <jettison/script/ScriptHost.h>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/Config.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
 #include <jettison/math/Integer.h>
@@ -1425,6 +1426,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	std::set<std::string, std::less<>> allowed;
 	std::vector<const TypeLayout *> used;
 	bool shows = false;
+	bool presses = false;
 	for (const std::string &capability : definition.capabilities)
 	{
 		if (capability == kLogCapability)
@@ -1449,6 +1451,11 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 			for (const char *pImport :
 			     {kTimeSecondsImport, kTimeStepImport, kTimerStartImport, kTimerStopImport})
 				allowed.emplace(pImport);
+			continue;
+		}
+		if (capability == kActionsCapability)
+		{
+			presses = true;
 			continue;
 		}
 		if (capability == kScreenCapability)
@@ -1476,7 +1483,8 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 		if (!capability.starts_with(kSendPrefix))
 			throw fail(
 			    std::format(
-			        "'{}' is not a capability: log, store, settings, time, ui, send:<command> or "
+			        "'{}' is not a capability: log, store, settings, time, actions, ui, send:<command> "
+			        "or "
 			        "read:<component>",
 			        capability));
 		const entt::meta_type type =
@@ -1523,6 +1531,25 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 			throw fail(
 			    std::format(
 			        "input '{}' is answered by script '{}' already", input.input, other->second->name));
+	}
+	if (!definition.actions.empty() && !presses)
+		throw fail("it declares actions, and is not granted 'actions'");
+	if (definition.actions.size() > m_limits.actions)
+		throw fail(
+		    std::format(
+		        "it declares {} actions, more than the {} a script may", definition.actions.size(),
+		        m_limits.actions));
+	std::set<std::string_view> actions;
+	for (const std::string &action : definition.actions)
+	{
+		// A segment of the key the player's binding is kept under.
+		if (!Core::Config::IsKeySegment(action) || action.size() > kMaxKeyBytes)
+			throw fail(
+			    std::format(
+			        "its action '{}' is not a name of 1 to {} letters, digits and underscores", action,
+			        kMaxKeyBytes));
+		if (!actions.insert(action).second)
+			throw fail(std::format("it declares the action '{}' twice", action));
 	}
 	pScript->moduleInfo = m_fileSystem.Find(definition.module);
 	const std::optional<std::vector<std::byte>> bytes = m_fileSystem.Read(definition.module);
@@ -2192,6 +2219,16 @@ std::vector<std::byte> WriteSettings(const ScriptStore &settings)
 ScriptStore ReadSettings(std::span<const std::byte> bytes)
 {
 	return ReadKeys(bytes, kSettingsFormat);
+}
+
+
+std::vector<ScriptAction> ScriptHost::Actions() const
+{
+	std::vector<ScriptAction> actions;
+	for (const auto &[name, pScript] : m_pImpl->scripts)
+		for (const std::string &action : pScript->definition.actions)
+			actions.push_back({std::string{MountOf(pScript->moduleInfo->mount)}, name, action});
+	return actions;
 }
 
 

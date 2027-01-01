@@ -89,7 +89,7 @@ it, so the keys typed into the console drive nothing else. The poll after a push
 press edge: a key held through it is held, not pressed, in the context it lands in, so the E that
 opened a menu does not also confirm in it; a press in that very poll reads as held.
 
-The shell's stack, bottom first, is `shell`, the game's own context if it set one
+The shell's stack, bottom first, is `mods` ([the mods' keys](#keys-of-the-mods)), `shell`, the game's own context if it set one
 (`Shell::SetGameContext`), then `arranging` while [the HUD's panels](#panels-on-the-hud) are arranged or `windows` while
 [a mod's window](#a-mods-own-screens) has the keyboard, then `console` while the console is open.
 
@@ -114,6 +114,21 @@ the gamepad alone: no joystick number is given to it, nor to the motion sensors 
 DualSense shows as joysticks under its GUID. A joystick that is not a
 gamepad, such as a HOTAS's stick or throttle, is a device of its own, read by its raw axes and
 buttons.
+
+### Keys of the mods
+
+A mod's [script](scripts.md#keys-of-the-mods-own) declares actions of its own, all of them buttons. The shell defines each in the context `mods`, at the bottom of the
+stack, under its mod's name (`InputSystem::DefineModAction`): `mods.meter.toggle`. It has no default.
+
+- **A binding is refused** where the game, the shell or another mod has the input, in any context that is not opaque, whether or not it is up
+  (`HolderOf`). No mod's action is read under an opaque context, so a pad's A, which `windows` has, is free to one where the game does not use it.
+- **Where the game comes to have the key later,** as the player changes a binding or an update does, the game has it. The mod's action
+  does nothing (`GivesUpTo`), its binding is kept, and it is back once the key is free. Of two mods whose actions were kept on one key, the
+  first by the scripts' names has it. Both are said: by the console as the change is made, and in the log at the start.
+- **What a mod left in the settings stays** when it is taken out, and is applied when it comes back.
+
+A game's own screen of bindings goes through `Contexts()` and `ActionsOf(context)`, which give the mods' as they give the game's, asks `HolderOf` of an input it has heard for a mod's, and
+calls `Rebind` as for any other. The words are the mod's: `actions.<mod>.<action>` in the string tables.
 
 ### Several players
 
@@ -1135,6 +1150,8 @@ bind rover drive                      # says what it is bound to: rover.drive is
 bind rover drive Key.Up/Key.Down      # an override, saved under input.rover.drive
 bind rover drive Key.Up/Key.Down Joystick2.Axis2   # two bindings
 unbind rover drive                    # back to the defaults, and out of the settings
+bind rover                            # every action of the context; "bind" alone, of all, the mods' last
+bind mods meter.toggle Key.M          # a mod's, refused where something else has the key
 ```
 
 The same round trip in code, from `source/engine/input/tests/InputTests.cpp`:
@@ -1282,6 +1299,7 @@ to be is in [history](history.md).
 - Shell side: `source/engine/app/src/GlfwInput.h` (the window's input),
   `source/engine/app/src/Settings.h` (`bind`, `unbind`, the settings file),
   `source/engine/app/src/HudPanels.h` (the panels arranged and kept),
+  `source/engine/app/src/ModActions.h` (the mods' keys and commands),
   `source/engine/app/src/ModScreens.h` (a mod's windows, and its panels with no code),
   `source/engine/app/src/Saves.h`
   (the saves screen's data), `source/engine/app/src/SubtitlesScreen.h` (the subtitles').

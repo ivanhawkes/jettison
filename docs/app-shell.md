@@ -461,7 +461,7 @@ dot, as `ui.press` has. The shell's own:
 | `hash` | Logs the world's [state hash](glossary.md#state-hash) and its step: two runs of one command stream compare, as one-thread and `--parallel-systems` runs do |
 | `document <path> [on or off]` | Shows a UI document by its path in the asset tree, loaded the first time and kept for the run, or hides it ([the game UI](ui.md#the-game-ui)) |
 | `display <entity> <place> <document> <width> <height> [brightness]` | Shows a UI document on the scene entity of that id, at the place its material names a screen by, on a screen of that size in pixels, in place of the last it put there, until the scene is loaded again ([a screen in the world](rendering.md#a-screen-in-the-world)) |
-| `bind <context> <action> [bindings...]`, `unbind <context> <action>` | Rebinds an action, or says its bindings; puts it back. Either writes the settings |
+| `bind [<context> [<action> [bindings...]]]`, `unbind <context> <action>` | Lists the bindings, of a context or of all; says an action's, or rebinds it; puts it back. A change writes the settings |
 | `volume [bus] [0 to 4]` | Sets a bus's volume and saves it, or that of the rooms' [rings](audio.md#rooms) with `rooms` for the bus, or lists them |
 | `setting [key] [value]` | Sets one of the [display settings](#display-settings) and keeps it, as `setting render.vsync off`, or says one, or all, with what this run can have and why not the rest |
 | `music [on or off]` | Fades the music in or out ([audio](audio.md#in-the-shell)) |

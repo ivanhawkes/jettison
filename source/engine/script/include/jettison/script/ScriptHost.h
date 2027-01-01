@@ -81,6 +81,9 @@ struct HostLimits
 	// Timers a script may have running at once (Advance).
 	std::uint32_t timers{8};
 
+	// Actions a script may declare: as many as a player would find keys for.
+	std::uint32_t actions{16};
+
 	// A call's wall time. Fuel bounds what a script does; this bounds what fuel cannot see (a
 	// machine stalled, a definition with fuel enough for seconds), well past what the most fuel
 	// takes in a sanitised Debug build.
@@ -151,6 +154,14 @@ struct ScriptStatus
 
 	// The last trap's message, or the reason it stopped.
 	std::string lastTrap;
+};
+
+// An action a loaded script declares, and the name of its mod's mount.
+struct ScriptAction
+{
+	std::string mod;
+	std::string script;
+	std::string name;
 };
 
 class ScriptHost
@@ -299,6 +310,9 @@ class ScriptHost
 
 	// The scripts loaded, in name order.
 	std::vector<ScriptStatus> Scripts() const;
+
+	// The actions the loaded scripts declare, in the scripts' name order.
+	std::vector<ScriptAction> Actions() const;
 
 	std::size_t LoadedModules() const;
 

@@ -27,9 +27,10 @@ mod's grants or fuel with a [patch](glossary.md#patch)
 | `module` | none | The `.wasm`'s virtual path, read through the VFS, usually from the same mod |
 | `fuel` | 100,000 | The interpreter's instructions one call may run before it traps |
 | `memoryPages` | 16 | The most the module's memory may grow to, in 64 KiB pages |
-| `capabilities` | none | What the module may import: `log`, `store`, `settings`, `time`, `ui`, `send:<Command>`, `read:<Component>` |
+| `capabilities` | none | What the module may import: `log`, `store`, `settings`, `time`, `actions`, `ui`, `send:<Command>`, `read:<Component>` |
 | `events` | none | Handlers: `{event: <registered name>, function: <export>}` |
 | `inputs` | none | Inputs it answers: `{input: <name>, function: <export>}` |
+| `actions` | none | Names of keys of the mod's own ([below](#keys-of-the-mods-own)) |
 
 A definition's fuel and pages must lie within the host's ceilings (below), or it does not load.
 
@@ -88,6 +89,7 @@ the definition:
 | `send:<Command>` | `send:<Command>` | Put a command of that registered type into the world's queue |
 | `settings` | `setting_store`, `setting_load` | Keep bytes for the player, in no save ([below](#what-a-mod-keeps-for-the-player)) |
 | `time` | `time_seconds`, `time_step`, `timer_start`, `timer_stop` | Read the time, and be called after a while or every so often ([below](#time-and-timers)) |
+| `actions` | None: it lets the definition list `actions` | Hear keys of the mod's own ([below](#keys-of-the-mods-own)) |
 | `ui` | `ui_open`, `ui_close`, `ui_text`, `ui_number`, `ui_flag`, `ui_rows` | Open a document of the script's own mod, and set what it shows ([below](#a-screen-of-the-mods-own)) |
 | `read:<Component>` | `read:<Component>` | Read an entity's copy of a component from the newest snapshot (below) |
 | (answering inputs) | `input` | Ask the game for one of the option's other inputs |
@@ -207,6 +209,31 @@ hear, with no grant:
 | `Script.Ready` | The first frame after the instance was made: as the script loads, as its module is loaded again and as a save is loaded. Not after a trap, or it would trap again | Nothing |
 | `Time.Due` | A timer of its own is due | The name |
 
+### Keys of the mod's own
+
+A script granted `actions` names them in its definition, sixteen at most, each of letters, digits and underscores:
+
+```yaml
+capabilities: [actions, ui]
+actions: [toggle, colour]
+events:
+  - {event: Action.Pressed, function: on_action}
+```
+
+- **The player chooses the key,** or a pad's button, and until then an action is on nothing. It is listed with the game's [bindings](ui.md#keys-of-the-mods)
+  under the mod's name, `mods.meter.toggle`, and kept in the player's settings, where it stays while the mod is out.
+- **It never takes a key from the game or from another mod.** A binding that would is refused, naming what has the key.
+- **`Action.Pressed`** tells the scripts of the mod that declare it: the name, and what values came with it. It is the player's
+  asking, so [a window it opens](#a-screen-of-the-mods-own) has the keyboard at once. Nothing is heard while a mod's window has the
+  keyboard, the panels are arranged or the console is open.
+- **The console does the same** by a command of the mod's name: `meter` lists its actions with their keys, and `meter colour 2` presses
+  one, with up to eight values. Where the program has a command of that name already, the mod goes without, which is logged.
+
+A mod's name is written here with an underscore for each character that is no letter, digit or underscore: `trade_ledger.open` for `trade-ledger`.
+
+A document names the key as [any document does](ui.md#naming-an-input), `<key action="mods.meter.toggle"/>`. For a game's screen of bindings, which shows words
+and not names, a mod puts them in its string tables under `actions.<mod>.<action>`.
+
 ### A screen of the mod's own
 
 A script granted `ui` opens documents of its own mod, fills them and hears what the player does in them. It needs no
@@ -252,6 +279,7 @@ since players build on what they are given and a grant taken back takes their mo
 | `storeKeys` | 256 | How many keys a script may keep; a key is 1 to 64 bytes. Both hold again for what a mod keeps for the player |
 | `documents` | 4 | Documents a script may have open at once |
 | `values`, `rows` | 64, 256 | Names a script may set, a list's columns each one, and rows in a list |
+| `actions` | 16 | Actions a script may declare |
 | `textBytes` | 64 KiB | All the text a script's documents show together |
 | `timers` | 8 | Timers a script may have running at once |
 | `time` | 250 ms | A call's wall time, the host's alone |
@@ -511,7 +539,7 @@ fn fill(&self) {
 ```
 
 Keep a mod's documents in a directory of its own, `ui/loot/`: a file at a path the game has takes the place of the game's.
-Until a mod has a key of its own, the console opens its window: `mod_screens press loot open`.
+The mod has no [key of its own](#keys-of-the-mods-own), so the console opens its window: `mod_screens press loot open`.
 
 ### Keep a value across saves, in Rust
 
@@ -634,6 +662,7 @@ The shell's console has two commands for script authors:
 | --- | --- |
 | `script_bindings <directory>` | Writes `jettison_script.h` and `jettison_script.rs` for this build's types |
 | `mod_screens [close \| take \| return \| press <script> <name> [value...]]` | Lists the documents the scripts have open; closes the front window, gives it the keyboard or gives that back; or presses something for a script to hear |
+| `<mod> [<action> [value...]]` | Lists the [keys of that mod's own](#keys-of-the-mods-own), or does what one does |
 | `panels [arrange \| done \| move <panel> <across> <down> \| size <panel> <width> <height> \| hide <panel> \| show <panel> \| reset <panel>]` | Lists the HUD's [panels](ui.md#panels-on-the-hud), or arranges them, across and down from 0 to 1; what changes is kept in the settings |
 | `scripts` | Lists each loaded script: its calls, its traps, the fuel its last call and its dearest used, whether it is stopped, and its last trap |
 
@@ -657,8 +686,9 @@ The settled choices are in [decisions](decisions.md#scripts).
 | `source/engine/script/include/jettison/script/ScriptHost.h` | `ScriptHost`, `HostLimits`, `ScriptStore`, `ScriptStatus`, `ScriptError` |
 | `source/engine/script/include/jettison/script/Screens.h` | `Screens`, what shows the scripts' documents, and the `Screen.` events |
 | `source/engine/app/src/ModScreens.h` | The scripts' screens joined to the game UI |
+| `source/engine/app/src/ModActions.h` | The mods' keys and console commands |
 | `source/engine/app/src/ModSettings.h` | The file of what mods keep for the player |
-| `source/engine/script/include/jettison/script/ScriptEvents.h` | `Script.Ready`, `Time.Due` |
+| `source/engine/script/include/jettison/script/ScriptEvents.h` | `Script.Ready`, `Time.Due`, `Action.Pressed` |
 | `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction` |
 | `source/external/wamr/fuel-left.patch` | The change to WAMR that hands back the fuel a call left |
 | `source/engine/script/src/Bindings.h` | The layouts, `Header` and `RustModule`, private to the module: the host's `WriteHeader` and `WriteRustModule` generate the bindings |

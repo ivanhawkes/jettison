@@ -41,6 +41,7 @@ ShellActions DefineShellActions(InputSystem &input)
 	actions.arrangeSize = input.DefineAction("arrange_size", ActionType::Button);
 	actions.arrangeHide = input.DefineAction("arrange_hide", ActionType::Button);
 	actions.arrangePutBack = input.DefineAction("arrange_put_back", ActionType::Button);
+	input.DefineContext(std::string{kModContext});
 	input.DefineContext(kShell);
 	input.DefineContext(kWindows, true);
 	input.DefineContext(kArranging, true);

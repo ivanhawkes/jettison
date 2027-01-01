@@ -57,8 +57,9 @@ struct ShellActions
 	ActionId arrangePutBack;
 };
 
-// Defines them on their defaults in the context "shell" and in three opaque ones, "windows", while a
-// mod's window has the keyboard, "arranging", while the HUD's panels are arranged, and "console", which
-// each bind those that work while they are up. Pushes none of the four.
+// Defines them on their defaults, after the mods' context (kModContext), in the context "shell" and in
+// three opaque ones, "windows", while a mod's window has the keyboard, "arranging", while the HUD's
+// panels are arranged, and "console", which each bind those that work while they are up. Pushes none of
+// the four.
 ShellActions DefineShellActions(InputSystem &input);
 } // namespace Jettison::Input

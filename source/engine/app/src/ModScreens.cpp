@@ -25,7 +25,13 @@ constexpr std::string_view kDocumentExtension = ".rml";
 constexpr std::string_view kSignDocument = "ui/window-waits.rml";
 
 
-// The name as the player knows it: "copper" for "mod:copper".
+Script::ScreenArgument ToArgument(const Ui::PressedValue &value)
+{
+	return {value.text, value.number};
+}
+} // namespace
+
+
 std::string_view ModName(std::string_view mount)
 {
 	if (mount.starts_with(Host::kModMountPrefix))
@@ -34,11 +40,16 @@ std::string_view ModName(std::string_view mount)
 }
 
 
-Script::ScreenArgument ToArgument(const Ui::PressedValue &value)
+std::vector<Script::ScreenArgument> PressedValues(std::span<const std::string> values)
 {
-	return {value.text, value.number};
+	if (values.size() > Ui::kMaxPressedValues)
+		throw std::invalid_argument{
+		    std::format("a press has {} values at most", Ui::kMaxPressedValues)};
+	std::vector<Script::ScreenArgument> arguments;
+	for (const std::string &value : values)
+		arguments.push_back({value, Core::ParseNumber<double>(value).value_or(0.0)});
+	return arguments;
 }
-} // namespace
 
 
 ModScreens::ModScreens(
@@ -501,12 +512,13 @@ void ModScreens::Press(
 	const std::vector<Script::ScriptStatus> loaded = m_scripts.Scripts();
 	if (std::ranges::find(loaded, script, &Script::ScriptStatus::name) == loaded.end())
 		throw std::invalid_argument{std::format("there is no script '{}'", script)};
-	if (values.size() > Ui::kMaxPressedValues)
-		throw std::invalid_argument{
-		    std::format("a press has {} values at most", Ui::kMaxPressedValues)};
-	Script::ScreenPressed pressed{{}, std::string{name}, {}};
-	for (const std::string &value : values)
-		pressed.arguments.push_back({value, Core::ParseNumber<double>(value).value_or(0.0)});
+	constexpr bool kAsked = true;
+	Wait(script, Script::ScreenPressed{{}, std::string{name}, PressedValues(values)}, kAsked);
+}
+
+
+void ModScreens::Act(std::string_view script, Script::ActionPressed pressed)
+{
 	constexpr bool kAsked = true;
 	Wait(script, std::move(pressed), kAsked);
 }

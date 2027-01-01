@@ -1,6 +1,9 @@
 #pragma once
 
 #include <string>
+#include <vector>
+
+#include <jettison/script/Screens.h>
 
 namespace Jettison::Script
 {
@@ -20,5 +23,15 @@ struct TimerDue
 	std::string name;
 
 	bool operator==(const TimerDue &) const = default;
+};
+
+// An action its definition declares: the key the player has put it on went down, or the console was
+// given it by the mod's name, with what values followed it. "Action.Pressed".
+struct ActionPressed
+{
+	std::string name;
+	std::vector<ScreenArgument> arguments;
+
+	bool operator==(const ActionPressed &) const = default;
 };
 } // namespace Jettison::Script

@@ -223,6 +223,7 @@ TEST_CASE(
 	    entt::resolve<Ping>(),
 	    entt::resolve<Script::ScriptReady>(),
 	    entt::resolve<Script::TimerDue>(),
+	    entt::resolve<Script::ActionPressed>(),
 	    entt::resolve<Script::ScreenReady>(),
 	    entt::resolve<Script::ScreenPressed>(),
 	    entt::resolve<Script::ScreenTyped>(),

@@ -69,6 +69,21 @@ void Settings::Load(Input::InputSystem &input)
 }
 
 
+void Settings::LoadModBindings(Input::InputSystem &input)
+{
+	try
+	{
+		input.LoadBindings(m_config, Input::kModContext);
+	}
+	catch (const std::runtime_error &error)
+	{
+		Core::Log(
+		    Core::Severity::Warning, kSettings, "The mods' actions are on nothing: {}", error.what());
+		m_unread = true;
+	}
+}
+
+
 void Settings::Save(const Input::InputSystem &input)
 {
 	if (m_unread)
@@ -98,22 +113,71 @@ void KeepUnread(const std::filesystem::path &file)
 }
 
 
+std::string DescribeBinding(
+    const Input::InputSystem &input, std::string_view context, const Input::NamedAction &action)
+{
+	const std::vector<Input::Binding> &bindings = input.Bindings(context, action.action);
+	std::string text = std::format(
+	    "{}.{} is {}", context, action.name,
+	    bindings.empty() ? "on nothing" : Input::FormatBindings(bindings));
+	if (context == Input::kModContext)
+		for (const Input::Binding &binding : bindings)
+			if (const std::optional<std::string> holder = input.GivesUpTo(action.action, binding))
+				text +=
+				    std::format(", and gives {} up to {}", Input::FormatBindings({binding}), *holder);
+	return text;
+}
+
+
+std::vector<std::string> ListBindings(const Input::InputSystem &input, std::string_view context)
+{
+	std::vector<std::string> contexts = input.Contexts();
+	if (!context.empty())
+	{
+		if (std::ranges::find(contexts, context) == contexts.end())
+			throw std::runtime_error{
+			    std::format("there is no context '{}': {}", context, Core::Join(contexts, ", "))};
+		contexts = {std::string{context}};
+	}
+	std::ranges::stable_partition(
+	    contexts, [](const std::string &each) { return each != Input::kModContext; });
+	std::vector<std::string> lines;
+	for (const std::string &each : contexts)
+		for (const Input::NamedAction &action : input.ActionsOf(each))
+			lines.push_back(DescribeBinding(input, each, action));
+	return lines;
+}
+
+
+std::vector<std::string> GivenUpBindings(const Input::InputSystem &input)
+{
+	std::vector<std::string> lines;
+	const std::vector<std::string> contexts = input.Contexts();
+	if (std::ranges::find(contexts, Input::kModContext) == contexts.end())
+		return lines;
+	for (const Input::NamedAction &action : input.ActionsOf(Input::kModContext))
+		if (std::ranges::any_of(
+		        input.Bindings(Input::kModContext, action.action), [&](const Input::Binding &binding)
+		        { return input.GivesUpTo(action.action, binding).has_value(); }))
+			lines.push_back(DescribeBinding(input, Input::kModContext, action));
+	return lines;
+}
+
+
 BindResult Bind(Input::InputSystem &input, std::span<const std::string> arguments)
 {
 	constexpr std::string_view kUsage = "bind <context> <action> [bindings...]";
 	const Input::ActionId action = Named(input, arguments, kUsage);
 	const std::string &context = arguments[0];
+	const Input::NamedAction named{action, arguments[1]};
 	if (arguments.size() == 2)
-		return {
-		    std::format(
-		        "{}.{} is {}", context, arguments[1],
-		        Input::FormatBindings(input.Bindings(context, action))),
-		    false};
+		return {DescribeBinding(input, context, named), false};
 
 	const std::string text = Core::Join(arguments.subspan(2), ",");
 	const std::optional<std::vector<Input::Binding>> bindings = Input::ParseBindings(text);
 	if (!bindings)
 		throw std::runtime_error{std::format("'{}' is not bindings", text)};
+	const std::vector<std::string> before = GivenUpBindings(input);
 	try
 	{
 		input.Rebind(context, action, *bindings);
@@ -122,7 +186,14 @@ BindResult Bind(Input::InputSystem &input, std::span<const std::string> argument
 	{
 		throw std::runtime_error{error.what()};
 	}
-	return {std::format("{}.{} is {}", context, arguments[1], Input::FormatBindings(*bindings)), true};
+	std::string message = DescribeBinding(input, context, named);
+
+	// A mod whose key the player has just given to the game stops hearing it, so that is said.
+	if (context != Input::kModContext)
+		for (const std::string &line : GivenUpBindings(input))
+			if (std::ranges::find(before, line) == before.end())
+				message += "; " + line;
+	return {std::move(message), true};
 }
 
 
@@ -132,10 +203,11 @@ BindResult Unbind(Input::InputSystem &input, std::span<const std::string> argume
 	if (arguments.size() != 2)
 		throw std::runtime_error{"usage: unbind <context> <action>"};
 	input.ResetBindings(arguments[0], action);
+	const std::vector<Input::Binding> &defaults = input.Bindings(arguments[0], action);
 	return {
 	    std::format(
 	        "{}.{} is back to {}", arguments[0], arguments[1],
-	        Input::FormatBindings(input.Bindings(arguments[0], action))),
+	        defaults.empty() ? "nothing" : Input::FormatBindings(defaults)),
 	    true};
 }
 } // namespace Jettison::App

@@ -12,6 +12,7 @@
 
 #include <jettison/app/PanelDefinition.h>
 #include <jettison/script/Screens.h>
+#include <jettison/script/ScriptEvents.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/ui/ValueModel.h>
 #include <jettison/vfs/FileSystem.h>
@@ -30,6 +31,13 @@ struct SimEvent;
 namespace Jettison::App
 {
 class HudPanels;
+
+// A mod's name as the player knows it, from its mount's: "copper" for "mod:copper".
+std::string_view ModName(std::string_view mount);
+
+// The values after a press from the console, as a document's own. Throws std::invalid_argument for more
+// than a press has.
+std::vector<Script::ScreenArgument> PressedValues(std::span<const std::string> values);
 
 // The place a script opens a panel of the HUD in, which no game gives another by.
 inline constexpr std::string_view kPanelPlace = "panel";
@@ -86,6 +94,10 @@ class ModScreens final : public Script::Screens
 	// A press the player makes without a window, by a script's name: Screen.Pressed with no document.
 	// Throws std::invalid_argument for a script that is not loaded or has no screens.
 	void Press(std::string_view script, std::string_view name, std::span<const std::string> values);
+
+	// An action of the mod's own, by its key or from the console: told to that script at the next
+	// Deliver, as the player's asking, so a window it opens has the keyboard at once.
+	void Act(std::string_view script, Script::ActionPressed pressed);
 
 	// A line for each document open, the front one first.
 	std::vector<std::string> Describe() const;
