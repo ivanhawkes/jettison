@@ -182,7 +182,9 @@ def tuft(name, seed, count, spread, height, reach, width, droop=1.0, heads=0, ne
 tuft('grass-tuft', 1, 16, 0.12, 0.26, 0.15, 0.012)
 tuft('grass-spread', 2, 14, 0.16, 0.18, 0.20, 0.013)
 tuft('long-grass', 3, 20, 0.16, 0.62, 0.40, 0.012, droop=2.6, near=5)
-tuft('long-grass-seeds', 4, 14, 0.14, 0.58, 0.36, 0.012, droop=2.4, heads=5, near=5)
+tuft('long-grass-seeds', 4, 14, 0.14, 0.58, 0.36, 0.012, droop=2.4, heads=5, near=5, crossed=True)
+tuft('long-grass-young', 19, 13, 0.13, 0.36, 0.22, 0.011, droop=1.6, near=4, edge=0.55)
+tuft('long-grass-sparse', 20, 7, 0.10, 0.78, 0.42, 0.011, droop=2.0, heads=3, near=5, crossed=True)
 
 
 def stem(shape, root, top, width, segments, turn):
