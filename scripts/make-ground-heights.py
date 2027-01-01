@@ -75,6 +75,19 @@ h += 12.0 * mound(-141, 12, 62, 28, 48, 48)
 # The dip, 14 degrees all round.
 h -= 8.0 * mound(52, 98, 40, 40, 40, 40)
 
+# Shoals to bathe from, 7.5 degrees down into the lake, off its shore's place and by the way out to its middle
+# (make-ground-paint.py lays their sand): their sides go down to its bed over so many metres, and so do their ends.
+for cx, cz, half in [(40.5, 76.9, 4.0), (36.0, 115.6, 3.0)]:
+    ox, oz = np.array([52 - cx, 98 - cz]) / np.hypot(52 - cx, 98 - cz)
+    out, across = (x - cx) * ox + (z - cz) * oz, np.abs((z - cz) * ox - (x - cx) * oz)
+    sand = -3.0 - 0.13 * out
+    h += np.maximum(sand - h, 0) * ease((half + 5 - across) / 5) * ease((23 - out) / 14) * (out > -6)
+
+# The sludge pool's dip, off the swells the tests drive over, in ground laid lower round it, its banks uneven.
+away = np.hypot(x + 62, z - 158)
+h *= 1 - 0.8 * ease((22 - away) / 6)
+h -= 2.3 * ease((17.5 - away - 2.2 * noise(8, 5) - 0.6 * noise(3, 6)) / 11)
+
 # The edge of the world rises into hills of uneven height, to steeper than a wheel grips, round its corners with no
 # crease.
 east, south = (np.maximum(np.abs(way) - 200, 0) / (HALF - 200) for way in (x, z))

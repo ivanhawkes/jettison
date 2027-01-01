@@ -84,6 +84,11 @@ TEST_CASE("Hills: their mesh goes over the bridge, through the tunnel, into the 
 	CHECK(way({-114.0, -1.6, 12.0}, above->point).cost > 40.0);
 	CHECK(way({0.0, 0.0, 30.0}, {-165.0, 0.0, 25.0}).cost < 260.0);
 
+	// Down the lake's two ways in from the start, no longer than it is straight by more than the road's
+	// bridge costs, to where the water is a metre deep.
+	CHECK(way({9.0, 0.0, 44.0}, {44.1, -4.0, 83.6}).cost < 60.0);
+	CHECK(way({9.0, 0.0, 44.0}, {41.4, -4.0, 109.8}).cost < 90.0);
+
 	// Over both joins of the clusters.
 	CHECK(way({-3.0, 0.0, 30.0}, {3.0, 0.0, 30.0}).cost < 6.5);
 	CHECK(way({30.0, 0.0, 3.0}, {30.0, 0.0, -3.0}).cost < 6.5);

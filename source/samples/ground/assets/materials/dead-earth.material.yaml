@@ -1,0 +1,18 @@
+# Earth that nothing grows in, round the sludge pool (docs/sample-game.md, "The sludge pool"): the dirt's own
+# images, so it takes no memory, gone grey and dark.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.5, 0.56, 0.58, 1]
+  - name: metallicRoughness
+    value: [0, 1, 0, 0]
+  - name: ground
+    value: [2, 0.03, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/ground/dirt/dirt-color.ktx2
+  - slot: orm
+    path: textures/ground/dirt/dirt-orm.ktx2
+  - slot: normal
+    path: textures/ground/dirt/dirt-normal.ktx2

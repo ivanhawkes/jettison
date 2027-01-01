@@ -1,0 +1,8 @@
+# What is left of the plants round the sludge pool (scripts/make-plant-models.py).
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.30, 0.23, 0.14, 1]
+  - name: metallicRoughness
+    value: [0, 0.95, 0, 0]

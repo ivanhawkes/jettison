@@ -108,7 +108,8 @@ configured, as it does the models and textures:
 | --- | --- | --- |
 | Level | x -78 to 110, z -122 to 40, and the straight to z -192 | The proving ground, the walker's steps and the lander's pad |
 | A hill, 12 high | x -141, z 12 | A run-up of 11 to 14 degrees from the start's side, and 28 at its back |
-| A dip, 8 deep | x 52, z 98 | 14 degrees all round; it can be [a lake](#the-lake) |
+| A dip, 8 deep | x 52, z 98 | 14 degrees all round, but for two shoals of 7; it is [a lake](#the-lake) |
+| A dip, 2 deep | x -62, z 158 | [The sludge pool](#the-sludge-pool) |
 | Rolling ground | about x -32, z 128 | Swells 46 apart, across a join |
 | A rough stretch | about x 156, z 10 | Bumps of some 20 cm, a metre and a half to three apart |
 | A bank, 2 high | along z -136, but for the straight | 17 degrees up and down, to cross |
@@ -266,18 +267,28 @@ build/clang-release/source/samples/ground/ground --run 'mist on' --run 'sequence
 ### The lake
 
 The hills' dip is filled to 3 m under the level ground, a [lake](rendering.md#water) 48 m across and 5 deep at its middle, with the second road's bridge over it. `lake off` drains it, and `lake on` fills it again. It is there from the
-start since 2027-01-01 (the user's): timings of the sample in these documents were taken without it unless they name the lake. It is a flat box where the hills' terrain has its [water](terrain.md#water), as wide as the dip, whose sides are in the ground (`DrawLake`), with three of the cave's boulders by its south shore. The ground at its edge is wet by a
-[decal](rendering.md#decals) as wide as the lake and 40 cm high, which so follows the shore wherever it goes. It is the scene's alone and in no save, so
-nothing floats in it and the rover drives along its bed.
+start since 2027-01-01 (the user's): timings of the sample in these documents were taken without it unless they name the lake. It is a flat box where the hills' terrain has its [water](terrain.md#water), as wide as the dip, whose sides are in the ground (`DrawWater`), with three of the cave's boulders by its south shore.
+It is the scene's alone and in no save, so nothing floats in it and the rover drives along its bed.
 
-**What grows there** (J222): reeds along its west and south shore (`defs/plants/reed.yaml`), painted; pale weed in drifts on its bed from 0.8 m down (`water-weed.yaml`), by itself; and nothing of dry land. It is settled as the ground is cooked, so with
+**Its edge is wet** by a [decal](rendering.md#decals) as wide as the lake, whose picture `scripts/make-ground-paint.py` makes from the heights: as far up as water soaks, from nothing to some 70 cm of height by noise, so that it is wide on flat ground, narrow on steep and nowhere a line; fainter on turf than on sand
+and earth; and as strong under the water as at its edge.
+
+**What grows there** (J222): reeds along its west and south shore and in two places across from there (`defs/plants/reed.yaml`), painted; olive weed in drifts on its bed from 0.8 m down (`water-weed.yaml`), by itself; and nothing of dry land. It is settled as the ground is cooked, so with
 the lake off the reeds and the weed stand in the dry, and no grass does.
+
+**Two ways in, to bathe from:** shoals of [sand](terrain.md#materials) some 8 m and 6 m wide, one on the north-west shore towards the start and the road (x 40, z 77), one among the reeds of the south-west shore (x 36, z 115). Each goes down at 7 degrees to where the water is 1.2 m deep.
+No weed grows on them, since it grows on the material grass, and the reeds thin out and are lower towards them.
 
 `sequence lake` looks over it from its south shore, and `lake-round` goes along that past the boulders and up over the bank, in twenty seconds.
 
 ```bash
 build/clang-release/source/samples/ground/ground --ray-reflections --run 'sequence lake'
 ```
+
+### The sludge pool
+
+In a dip of its own by the rolling ground (x -62, z 158), some 20 m across: muck that nothing lives in, a second [water](terrain.md#water) of the hills, of the kind `barren`. It is not seen through, so it is no water to draw: a flat box of the program `mesh`, with a picture of muck and scum and one of how dull
+each is. A decal lays the crust over its edge and out onto it. Round it up to 8 m of dead earth, which is the dirt's own images tinted grey, and dead stalks, which are models placed by hand, as the plants' rule lets none grow there. `sequence pool` looks over it from its south bank.
 
 ### Walkers
 

@@ -1,0 +1,12 @@
+# The skin of the sludge pool (docs/sample-game.md, "The sludge pool"): thick muck with scum on it, not seen through
+# (scripts/make-ground-paint.py). Rough as its orm map has it.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 1, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/water/pool-sludge/pool-sludge-color.ktx2
+  - slot: orm
+    path: textures/water/pool-sludge/pool-sludge-orm.ktx2

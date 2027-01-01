@@ -1,8 +1,9 @@
-# Weed on the lake's bed (scripts/make-plant-models.py), pale, so that it is made out through the water.
+# Weed on the lake's bed (scripts/make-plant-models.py): olive, and redder than it is to look, since the water takes the
+# red out of it.
 version: 1
 program: mesh
 parameters:
   - name: baseColor
-    value: [0.21, 0.30, 0.06, 1]
+    value: [0.32, 0.22, 0.05, 1]
   - name: metallicRoughness
     value: [0, 0.9, 0, 0]

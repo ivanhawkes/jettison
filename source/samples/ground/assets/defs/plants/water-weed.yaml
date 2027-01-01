@@ -1,19 +1,20 @@
 # Weed in drifts on the lake's bed, in the deeper part (docs/terrain.md, "Water").
 version: 1
-models: [models/plants/water-weed.glb]
+models: [models/plants/water-weed.glb, models/plants/water-weed-young.glb, models/plants/water-weed-sparse.glb]
 levels: [6, 14, 30]
 material: grass
-grows: [0.45, 0]
+grows: [0.6, 0]
 grouped: true
 depth: [0.8, 6]
 water: [fresh]
-density: 9
-scale: [0.7, 1.4]
+density: 14
+scale: [0.5, 1.5]
+young: 0.5
 lean: 16
 clumps: [4, 0]
 vary: [8, 0.3]
 distance: 50
 sway: 0.03
 tint: 0
-through: 0.5
+through: 0.4
 shade: 0

@@ -1,0 +1,8 @@
+# A still camera on the sludge pool's south bank (docs/sample-game.md, "The sludge pool"), for ten minutes: the
+# console's sequence pool.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-59, 0.9, 171.5]]
+    lookAt: [-62, -1.9, 158]
+    fov: [65]

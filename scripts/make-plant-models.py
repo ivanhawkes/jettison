@@ -139,9 +139,17 @@ def seeded(blades, heads, root, turn, height, reach, segments, broad, crossed):
 HEAD = 0.14
 
 
-def tuft(name, seed, count, spread, height, reach, width, droop=1.0, heads=0, near=3, leaf='grass-blade', crossed=False):
+def broken(shape, root, turn, height, width):
+    """A blade that has snapped part of the way up, its end hung over."""
+    way, across = ways(turn)
+    fold = root + UP * height * 0.62 + way * height * 0.06
+    shape.ribbon([root, fold, fold + way * height * 0.34 - UP * height * 0.22], [width, width, 0.0], across, Vector())
+
+
+def tuft(name, seed, count, spread, height, reach, width, droop=1.0, heads=0, near=3, leaf='grass-blade', crossed=False,
+         edge=0.35, snapped=0):
     """A clump of grass: each level's blades are the same ones, the last two's fewer of them and broader. The first of them
-    are stems with heads of seeds."""
+    are stems with heads of seeds. Those at its edge are shorter by a share, and so many of its blades are broken."""
     levels = []
     for segments, every, broad in ((near, 1, 1.0), (2, 1, 1.25), (1, 2, 2.4), (1, 5, 5.0)):
         rng = random.Random(seed)
@@ -158,11 +166,15 @@ def tuft(name, seed, count, spread, height, reach, width, droop=1.0, heads=0, ne
             out = spread * math.sqrt((index + 0.5) / count)
             root = Vector((math.cos(turn) * out, math.sin(turn) * out, 0.0))
             # The middle ones stand tallest.
-            tall = height * rng.uniform(0.6, 1.0) * (1.0 - 0.35 * out / spread)
+            tall = height * rng.uniform(0.6, 1.0) * (1.0 - edge * out / spread)
             over = reach * rng.uniform(0.4, 1.0) * (0.4 + 0.6 * out / spread)
             facing = turn + rng.uniform(-0.9, 0.9)
             if index % every == 0:
-                blade(shape, root, facing, tall, over, width * rng.uniform(0.8, 1.2) * broad, segments, droop=droop)
+                wide = width * rng.uniform(0.8, 1.2) * broad
+                if index * snapped % count < snapped:
+                    broken(shape, root, facing, tall, wide)
+                else:
+                    blade(shape, root, facing, tall, over, wide, segments, droop=droop)
         levels.append({leaf: shape, 'grass-seed': seeds} if heads else {leaf: shape})
     export(name, levels)
 
@@ -329,5 +341,11 @@ fern('fern', 7, 9, 0.55, 0.42)
 flower('poppy', 8, 4, 0.07, 0.42, 5, 'flower-red', 0.036, 0.8, 'flower-dark')
 flower('daisy', 9, 5, 0.09, 0.30, 11, 'flower-white', 0.026, 0.12, 'flower-yellow')
 shrub('shrub', 10, 15, 14, 0.38, 0.50)
-tuft('reed', 11, 15, 0.15, 1.35, 0.42, 0.022, droop=1.6, heads=4, near=5, crossed=True)
-tuft('water-weed', 12, 16, 0.16, 0.70, 0.40, 0.040, droop=1.2, near=5, leaf='water-weed')
+tuft('reed', 11, 15, 0.15, 1.35, 0.42, 0.022, droop=1.6, heads=4, near=5, crossed=True, edge=0.55)
+tuft('reed-young', 13, 11, 0.13, 0.85, 0.24, 0.018, droop=1.0, near=4, edge=0.6)
+tuft('reed-sparse', 14, 6, 0.10, 1.60, 0.34, 0.020, droop=1.0, heads=3, near=5, crossed=True)
+tuft('reed-broken', 15, 11, 0.16, 1.15, 0.46, 0.022, droop=1.6, heads=1, near=5, crossed=True, edge=0.5, snapped=5)
+tuft('water-weed', 12, 16, 0.16, 0.70, 0.40, 0.040, droop=1.2, near=5, leaf='water-weed', edge=0.6)
+tuft('water-weed-young', 16, 9, 0.13, 0.36, 0.26, 0.034, droop=1.0, near=4, leaf='water-weed', edge=0.6)
+tuft('water-weed-sparse', 17, 6, 0.12, 0.90, 0.34, 0.036, droop=0.6, near=5, leaf='water-weed')
+tuft('dead-stalks', 18, 9, 0.16, 0.90, 0.22, 0.016, droop=0.3, leaf='dead-stalk', edge=0.5, snapped=4)

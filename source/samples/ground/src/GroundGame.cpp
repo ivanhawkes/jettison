@@ -81,15 +81,14 @@ constexpr glm::vec3 kMistLight{420.0f, 450.0f, 490.0f};
 constexpr float kMistDensity = 0.02f;
 constexpr float kMistHeight = 6.0f;
 
-// The lake in the hills' dip, where their terrain has water: a flat box whose top is its surface, this
-// thick each way; the wet ground at its edge, a decal as wide, laid by so much of the height above and
-// below; and its boulders.
-constexpr const char *kLakeMaterial = "materials/lake.material.yaml";
-constexpr float kLakeHalfThickness = 0.01f;
-constexpr const char *kLakeEdgeMaterial = "materials/lake-edge.material.yaml";
-constexpr float kLakeEdgeHeight = 0.2f;
+// The waters of the hills, by their order in their terrain: each a flat box as wide as its bounds whose
+// top is its surface, this thick each way.
+constexpr std::size_t kLake = 0;
+constexpr std::size_t kPool = 1;
+constexpr float kWaterHalfThickness = 0.01f;
 
-struct LakeBoulder
+// What lies or stands in a water, by its place from the middle of the surface.
+struct WaterPiece
 {
 	const char *model{};
 	glm::dvec3 place{0.0};
@@ -97,11 +96,46 @@ struct LakeBoulder
 	float scale{1.0f};
 };
 
-constexpr std::array kLakeBoulders{
-    LakeBoulder{"models/landforms/boulder-2.glb", {-1.0, -0.3, 21.5}, 0.6f, 1.4f},
-    LakeBoulder{"models/landforms/boulder-1.glb", {9.0, 0.0, 22.5}, 2.1f, 1.0f},
-    LakeBoulder{"models/landforms/boulder-2.glb", {-8.0, -0.3, 22.0}, 3.9f, 0.8f},
+// How one is drawn: its surface; what it does to the ground at its edge, a decal as wide laid from
+// above, whose middle is so far over the surface and which reaches so far up and down from there; and
+// its pieces.
+struct WaterLook
+{
+	const char *surface{};
+	const char *edge{};
+	double edgeMiddle{0.0};
+	float edgeReach{0.0f};
+	std::span<const WaterPiece> pieces;
 };
+
+constexpr std::array kLakeBoulders{
+    WaterPiece{"models/landforms/boulder-2.glb", {-1.0, -0.3, 21.5}, 0.6f, 1.4f},
+    WaterPiece{"models/landforms/boulder-1.glb", {9.0, 0.0, 22.5}, 2.1f, 1.0f},
+    WaterPiece{"models/landforms/boulder-2.glb", {-8.0, -0.3, 22.0}, 3.9f, 0.8f},
+};
+constexpr WaterLook kLakeLook{
+    "materials/lake.material.yaml", "materials/lake-edge.material.yaml", -0.6, 2.3f, kLakeBoulders};
+
+constexpr const char *kStalks = "models/plants/dead-stalks.glb";
+constexpr std::array kPoolStalks{
+    WaterPiece{kStalks, {11.3, 0.12, -4.2}, 6.1f, 1.0f},
+    WaterPiece{kStalks, {-8.6, -0.01, -6.9}, 5.0f, 1.0f},
+    WaterPiece{kStalks, {8.5, -0.12, -8.9}, 5.6f, 1.5f},
+    WaterPiece{kStalks, {5.6, 0.39, 11.6}, 4.4f, 2.0f},
+    WaterPiece{kStalks, {-11.9, 0.43, 0.2}, 3.1f, 2.0f},
+    WaterPiece{kStalks, {-13.0, 0.71, -1.8}, 5.8f, 1.5f},
+    WaterPiece{kStalks, {-1.7, 0.64, 15.3}, 3.0f, 1.7f},
+    WaterPiece{kStalks, {-9.6, 0.05, 1.5}, 4.3f, 1.8f},
+    WaterPiece{kStalks, {4.2, -0.00, 10.9}, 2.2f, 1.0f},
+    WaterPiece{kStalks, {10.6, 0.16, -6.3}, 5.1f, 1.2f},
+    WaterPiece{kStalks, {-7.7, -0.01, 7.6}, 6.0f, 1.4f},
+    WaterPiece{kStalks, {-5.1, 0.62, 13.5}, 0.7f, 1.4f},
+    WaterPiece{kStalks, {3.0, 0.15, -12.6}, 1.5f, 1.5f},
+    WaterPiece{kStalks, {12.3, 0.22, 5.9}, 3.3f, 1.7f},
+};
+constexpr WaterLook kPoolLook{
+    "materials/pool-sludge.material.yaml", "materials/pool-crust.material.yaml", 0.0, 0.9f,
+    kPoolStalks};
 
 // How often ground that has been edited is looked for, in seconds.
 constexpr double kWatchSeconds = 0.5;
@@ -170,39 +204,39 @@ entt::entity Draw(
 }
 
 
-// The lake (docs/sample-game.md, "The lake").
-entt::entity DrawLake(
-    entt::registry &scene, const Geometry::TerrainWater &water, Resource::ResourceManager &resources)
+// The lake or the sludge pool (docs/sample-game.md, "The lake").
+entt::entity DrawWater(
+    entt::registry &scene, const Geometry::TerrainWater &water, const WaterLook &look,
+    Resource::ResourceManager &resources)
 {
 	const glm::vec2 half{water.size * 0.5};
-	const entt::entity lake = scene.create();
-	scene.emplace<Scene::BuiltComponent>(lake);
+	const entt::entity drawn = scene.create();
+	scene.emplace<Scene::BuiltComponent>(drawn);
 	scene.emplace<Scene::TransformComponent>(
-	    lake, glm::dvec3{water.middle.x, water.height, water.middle.y});
+	    drawn, glm::dvec3{water.middle.x, water.height, water.middle.y});
 	const entt::entity surface = Draw(
-	    scene, lake, Scene::Shape::Box, glm::vec3{1.0f},
-	    {{}, {}, glm::vec3{half.x, kLakeHalfThickness, half.y}});
-	scene.get<Scene::MeshComponent>(surface).material = kLakeMaterial;
+	    scene, drawn, Scene::Shape::Box, glm::vec3{1.0f},
+	    {{}, {}, glm::vec3{half.x, kWaterHalfThickness, half.y}});
+	scene.get<Scene::MeshComponent>(surface).material = look.surface;
 
-	// Laid from above.
 	const entt::entity edge = scene.create();
 	scene.emplace<Scene::BuiltComponent>(edge);
 	scene.emplace<Scene::TransformComponent>(
-	    edge, glm::dvec3{0.0}, glm::vec3{-glm::half_pi<float>(), 0.0f, 0.0f},
-	    glm::vec3{half.x, half.y, kLakeEdgeHeight});
-	scene.emplace<Scene::ParentComponent>(edge, lake);
-	scene.emplace<Scene::DecalComponent>(edge).material = kLakeEdgeMaterial;
-	for (const LakeBoulder &boulder : kLakeBoulders)
+	    edge, glm::dvec3{0.0, look.edgeMiddle, 0.0}, glm::vec3{-glm::half_pi<float>(), 0.0f, 0.0f},
+	    glm::vec3{half.x, half.y, look.edgeReach});
+	scene.emplace<Scene::ParentComponent>(edge, drawn);
+	scene.emplace<Scene::DecalComponent>(edge).material = look.edge;
+	for (const WaterPiece &piece : look.pieces)
 	{
-		const entt::entity drawn = Draw(
-		    scene, lake, Scene::Shape::Box, glm::vec3{1.0f},
-		    {boulder.place, {0.0f, boulder.turn, 0.0f}, glm::vec3{boulder.scale}});
-		Scene::MeshComponent &mesh = scene.get<Scene::MeshComponent>(drawn);
+		const entt::entity stood = Draw(
+		    scene, drawn, Scene::Shape::Box, glm::vec3{1.0f},
+		    {piece.place, {0.0f, piece.turn, 0.0f}, glm::vec3{piece.scale}});
+		Scene::MeshComponent &mesh = scene.get<Scene::MeshComponent>(stood);
 		mesh.shape.reset();
-		mesh.model = boulder.model;
-		scene.emplace<Scene::RigComponent>(drawn, resources.Load<Animation::Rig>(boulder.model));
+		mesh.model = piece.model;
+		scene.emplace<Scene::RigComponent>(stood, resources.Load<Animation::Rig>(piece.model));
 	}
-	return lake;
+	return drawn;
 }
 
 
@@ -510,8 +544,9 @@ void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    if (arguments[0] == "off")
 			    return;
 		    Sim::DefinitionRegistry definitions{shell.Assets()};
-		    m_lake = DrawLake(
-		        shell.Scene().Registry(), ReadHillsIndex(definitions).water.at(0), shell.Resources());
+		    m_lake = DrawWater(
+		        shell.Scene().Registry(), ReadHillsIndex(definitions).water.at(kLake), kLakeLook,
+		        shell.Resources());
 	    });
 	console.RegisterCommand(
 	    "ramblers",
@@ -864,7 +899,8 @@ void GroundGame::BindProxy(App::Shell &shell)
 	m_woodDrawn = entt::null;
 	KeepWood(shell);
 	m_mist = entt::null;
-	m_lake = DrawLake(scene, hills.water.at(0), shell.Resources());
+	m_lake = DrawWater(scene, hills.water.at(kLake), kLakeLook, shell.Resources());
+	DrawWater(scene, hills.water.at(kPool), kPoolLook, shell.Resources());
 	m_ramblers.clear();
 	KeepRamblers(shell);
 	m_vehicles.clear();

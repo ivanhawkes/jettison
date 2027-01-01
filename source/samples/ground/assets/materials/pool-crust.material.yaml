@@ -1,0 +1,10 @@
+# The stain the sludge pool leaves round its edge and out onto it (docs/sample-game.md, "The sludge pool"), laid as a
+# decal (scripts/make-ground-paint.py).
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.9, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/water/pool-crust/pool-crust-color.ktx2
