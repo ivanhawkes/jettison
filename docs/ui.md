@@ -689,7 +689,7 @@ and nothing for the game to grant. The engine's example is a speedometer, `sourc
 mods/gauge/mod.yaml                   name: Speedometer, side: client
 mods/gauge/ui/panels/speed.yaml       version: 1
                                       document: ui/gauge/speed.rml
-mods/gauge/ui/gauge/speed.rml         <body data-model="game" class="panel"> ... {{speed | decimal(0)}} km/h
+mods/gauge/ui/gauge/speed.rml         <body data-model="game" class="panel"> ... {{speed.now | decimal(0)}} km/h
 ```
 
 - **For a mod's author.** `<game> --describe` lists what the game publishes, each value with its type and a line on what it is. Every document
@@ -711,6 +711,22 @@ void MyGame::Publish(Ui::Published &values)
 ```
 
 Choose them early, as players build on what they are given. A value published is published with every field it has.
+
+#### The forms of what is published
+
+Three forms let a display of a mod's move, and say when it matters, with no code. A game's own documents and data models have them too.
+
+| What | In the game | What a document reads |
+| --- | --- | --- |
+| A value and its bounds | `Ui::Amount{now, least, most}` | `health.now`, `health.least`, `health.most`, and `health.share`: 0 at the least, 1 at the most |
+| A wait | `Ui::Wait{began, ends}` | `dash.left`, the seconds left, and `dash.share`: 1 as it begins, 0 as it ends or with none |
+| A list whose rows have a name that stays | A `std::vector` of a type with a text field `id` | `abilities.dash.wait.left`, wherever the row is; `abilities.dash` by itself is whether it is there |
+
+- **A wait is told once.** Its two times are of the game's clock, which is the world's, as far as it is shown (`Snapshot::time`). A document that reads one is brought up to date each frame while it runs, and costs nothing once it has ended. It stands
+  as the world does. A program without the shell tells the clock itself, by `UiSystem::SetGameTime`.
+- **A row that is not there** is nothing, 0 and false, and so is each field of it. A field that its type has not is a mistake, and the log says which there are.
+- **An `id`** is said in a document as it is, so it is made of letters, digits and underscores, begins with a letter, and is not `size`. It is not shown: a name the player reads is another field.
+- **Lists apart.** What changes is told by the name bound, so a list with a wait that runs is read whole each frame. Keep waits out of a long list that seldom changes.
 
 The model `mods` is the same for [what mods publish for each other](scripts.md#what-a-library-tells-and-publishes), and may be read before there is anything in it.
 
@@ -1291,7 +1307,7 @@ to be is in [history](history.md).
   (`JoystickMap`), `input/Midi.h` (`MidiInput`), `input/MidiFollower.h`, `input/MidiOutput.h`, `src/MidiSequencer.h` and `src/MidiSender.h` (the kernel's). Tests: `InputTests.cpp`, `JoystickTests.cpp`, `MidiTests.cpp`, `MidiFollowerTests.cpp`, `MidiOutputTests.cpp`, `MidiSenderTests.cpp`.
 - Rumble, in `app`: `app/Rumble.h` (`Shake`, `Rumble`), `src/PadMotors.h`. Tests: `RumbleTests.cpp`, `PadMotorsTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
-  `ui/DataModel.h`, `ui/Published.h` (what a game publishes for mods), `ui/PanelPlace.h` (where a panel stands), `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),
+  `ui/DataModel.h`, `ui/Published.h` (what a game publishes for mods), `ui/Amount.h` (a value with its bounds, and a wait), `ui/PanelPlace.h` (where a panel stands), `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),
   `ui/SubtitleText.h` (cutting a line, reading a film's); `src/KeyElement.cpp` (the `<key>` element),
   `src/RmlInterfaces.cpp` (RmlUi's file, system and
   render interfaces over the VFS, the log and the overlay). Tests: `UiTests.cpp`,

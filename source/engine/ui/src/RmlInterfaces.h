@@ -162,6 +162,17 @@ class SystemInterface final : public Rml::SystemInterface
 		m_time = seconds;
 	}
 
+	// The clock a game's waits end by (UiSystem::SetGameTime): the presentation's until it is set.
+	double GameSeconds() const
+	{
+		return m_gameTime.value_or(m_time);
+	}
+
+	void SetGameTime(double seconds)
+	{
+		m_gameTime = seconds;
+	}
+
 	// RmlUi's warnings and errors, and the string table's.
 	std::size_t Problems() const
 	{
@@ -172,6 +183,7 @@ class SystemInterface final : public Rml::SystemInterface
 	void CheckCovered(const Rml::String &text);
 
 	double m_time{0.0};
+	std::optional<double> m_gameTime;
 	std::size_t m_problems{0};
 	StringTable m_strings;
 	Clipboard m_clipboard;

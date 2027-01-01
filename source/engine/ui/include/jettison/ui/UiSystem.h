@@ -369,6 +369,11 @@ class UiSystem
 	std::string KeyName(
 	    std::string_view action, std::string_view way = "+", std::string_view component = "x") const;
 
+	// The game's clock, by which a wait it shows begins and ends (Ui::Wait): told before each Update,
+	// and the presentation's until it ever is. The shell tells its world's, as far as it is shown, so a
+	// wait stands while the world does.
+	void SetGameTime(double seconds);
+
 	// Once a frame, in the presentation phase: the data models' changes, layout, and the documents
 	// drawn into the overlay, which is cleared first. The time drives transitions and animations. A
 	// screen is laid out only when something its documents show may have changed.

@@ -664,6 +664,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   under `ui/panels/`, as `defs/` is the world's: a client's mod may hold none of that, and it would change the digest a server compares. Turned
   down: a grant a mod, as what is published is content for anyone; and reading the document alone for a mark of a panel, which would have
   every document of every mod read at the start. [UI](ui.md#a-hud-mod-with-no-code)
+- **What is worked out of a published value is a field of it** (2027-01-02, J228). `health.share` and `dash.left` are read as `health.now` is, so a text, a bar and a rule say the same thing by the same name, and what reads a wait is known to, which is how it is
+  brought up to date while it runs and left alone after. A wait is two times of the world's clock, so nothing is sent as it runs, and it stands when the world does. Turned down: a variable `now` in every model, which has every author work out
+  the rest and everything that names it read each frame for ever; and the functions `left(x)` and `share(x)`, as RmlUi hands a function values and not what they are of. [UI](ui.md#the-forms-of-what-is-published)
 - **A handler may ask for the time and an input may not** (2027-01-01, J225). An input is inside the step, where a clock would make the world
   another on another machine, so the import traps there; a handler's time reaches the world only in a command, which is recorded. A
   timer several times overdue is heard once, or a long frame would be followed by a longer one. Every script hears `Script.Ready`, with no

@@ -53,15 +53,19 @@ enum class Kind : std::uint8_t
 // RmlUi's view of one type, read through the reflection tables at the address RmlUi holds.
 class ReflectedDefinition;
 
-// The definitions a model's variables use, one a type, made the first time a variable reaches it and
-// kept as long as the model, since RmlUi holds them by pointer.
+// The definitions a model's variable uses, one a type, made as it is bound and kept as long as the
+// model, since RmlUi holds them by pointer. A variable has its own, which so know of a wait in it.
 class Definitions
 {
   public:
 	// Of values no document may write, where that is asked.
-	explicit Definitions(bool readOnly = false) : m_readOnly{readOnly}
-	{
-	}
+	explicit Definitions(bool readOnly = false);
+
+	~Definitions();
+
+	Definitions(const Definitions &) = delete;
+
+	Definitions &operator=(const Definitions &) = delete;
 
 	bool ReadOnly() const
 	{
@@ -72,9 +76,23 @@ class Definitions
 	// that cannot be.
 	Rml::VariableDefinition *For(const entt::meta_type &type, const std::string &path);
 
+	ReflectedDefinition *Reflected(const entt::meta_type &type, const std::string &path);
+
+	// A document has read a wait (Ui::Wait) that runs, so what it read is another next frame.
+	void NoteWaiting()
+	{
+		m_waiting = true;
+	}
+
+	bool TakeWaiting()
+	{
+		return std::exchange(m_waiting, false);
+	}
+
   private:
-	std::map<entt::id_type, std::unique_ptr<Rml::VariableDefinition>> m_definitions;
+	std::map<entt::id_type, std::unique_ptr<ReflectedDefinition>> m_definitions;
 	bool m_readOnly;
+	bool m_waiting{false};
 };
 
 struct Surface;
@@ -92,8 +110,9 @@ class DataModelState
 	Rml::DataModelConstructor constructor;
 	Rml::DataModelHandle handle;
 	Surface &surface;
-	Definitions definitions;
-	std::set<std::string, std::less<>> bound;
+
+	// The names taken, an event's with nothing in it.
+	std::map<std::string, Definitions, std::less<>> bound;
 };
 
 class PublishedState
@@ -102,6 +121,7 @@ class PublishedState
 	struct Bound
 	{
 		Published::Value value;
+		std::unique_ptr<Definitions> pDefinitions;
 		Rml::VariableDefinition *pDefinition;
 		void *pValue;
 	};
@@ -117,12 +137,13 @@ class PublishedState
 
 	void Detach(const Surface &surface);
 
+	void Dirty(const std::string &name);
+
 	static void BindOn(Rml::DataModelConstructor &constructor, const Bound &value);
 
 	static constexpr bool kReadOnly = true;
 	std::string model;
 	bool grows{false};
-	Definitions definitions{kReadOnly};
 	std::vector<Bound> values;
 	std::vector<Attachment> attachments;
 	bool given{false};
@@ -352,6 +373,9 @@ class UiState
 	void ReturnScreens();
 
 	void MarkAllDirty();
+
+	// What was read of a wait that runs is read again, as no one says that time has passed.
+	void MoveWaits();
 };
 
 // The element's border box, as it was last laid out.

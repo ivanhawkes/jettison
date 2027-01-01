@@ -21,6 +21,7 @@
 #include <jettison/sample/PadLamp.h>
 #include <jettison/sample/RoverInput.h>
 #include <jettison/scene/CameraRigs.h>
+#include <jettison/ui/Amount.h>
 
 namespace Jettison::Physics
 {
@@ -336,8 +337,7 @@ class GroundGame final : public App::Game
 	std::string m_displayLanguage;
 
 	// What mods may show, in kilometres an hour.
-	double m_shownSpeed{0.0};
-	double m_shownTopSpeed{0.0};
+	Ui::Amount m_shownSpeed;
 	Ui::Published *m_pPublished{nullptr};
 	const Ui::UiSystem *m_pUi{nullptr};
 	Ui::DataModel *m_pSettings{nullptr};

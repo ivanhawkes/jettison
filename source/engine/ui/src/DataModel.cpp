@@ -12,7 +12,9 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/ui/Amount.h>
 
 #include "UiState.h"
 
@@ -97,6 +99,73 @@ Kind KindOf(const entt::meta_type &type, const std::string &path)
 	    std::format(
 	        "DataModel: '{}' is of a type the UI cannot show (one Reflect has not registered)", path));
 }
+
+// The clock that waits end by. RmlUi has one system interface, which is the UI's.
+double GameSeconds()
+{
+	return static_cast<const SystemInterface *>(Rml::GetSystemInterface())->GameSeconds();
+}
+
+
+// The field a list's row is known by, whatever its place: {{abilities.dash.wait.left}}.
+constexpr std::string_view kRowName = "id";
+
+
+// What a document reads of a type that is worked out (Ui::WorkedOut).
+class WorkedOutDefinition final : public Rml::VariableDefinition
+{
+  public:
+	WorkedOutDefinition(const WorkedOut &what, bool ofWait, Definitions &definitions)
+	    : Rml::VariableDefinition{Rml::DataVariableType::Scalar}, m_what{what}, m_ofWait{ofWait},
+	      m_definitions{definitions}
+	{
+	}
+
+
+	bool Get(void *pValue, Rml::Variant &variant) override
+	{
+		const double seconds = GameSeconds();
+		variant = m_what.of(pValue, seconds);
+		if (m_ofWait && seconds < static_cast<const Wait *>(pValue)->ends)
+			m_definitions.NoteWaiting();
+		return true;
+	}
+
+  private:
+	const WorkedOut &m_what;
+	bool m_ofWait;
+	Definitions &m_definitions;
+};
+
+
+// A list's row that is not there: nothing, 0 and false, and so is all in it that its type has.
+class AbsentDefinition final : public Rml::VariableDefinition
+{
+  public:
+	explicit AbsentDefinition(ReflectedDefinition &of)
+	    : Rml::VariableDefinition{Rml::DataVariableType::Scalar}, m_of{of}
+	{
+	}
+
+
+	bool Get(void * /*pValue*/, Rml::Variant &variant) override
+	{
+		variant.Clear();
+		return true;
+	}
+
+
+	int Size(void * /*pValue*/) override
+	{
+		return 0;
+	}
+
+
+	Rml::DataVariable Child(void * /*pValue*/, const Rml::DataAddressEntry &address) override;
+
+  private:
+	ReflectedDefinition &m_of;
+};
 } // namespace
 
 class ReflectedDefinition final : public Rml::VariableDefinition
@@ -117,16 +186,28 @@ class ReflectedDefinition final : public Rml::VariableDefinition
 	void Resolve(const std::string &path)
 	{
 		if (m_kind == Kind::Class)
+		{
 			for (const entt::meta_data &field : Reflect::Fields(m_type))
 				m_fields.emplace_back(
-				    field, m_definitions.For(field.type(), path + "." + std::string{field.name()}));
+				    field,
+				    m_definitions.Reflected(field.type(), path + "." + std::string{field.name()}));
+			for (const WorkedOut &what : WorkedOutOf(m_type))
+				m_workedOut.emplace_back(
+				    what.name, std::make_unique<WorkedOutDefinition>(
+				                   what, m_type == entt::resolve<Wait>(), m_definitions));
+		}
 		else if (m_kind == Kind::Sequence)
 		{
 			const entt::meta_type element = m_type.template_arg(0);
 			if (!element)
 				throw std::logic_error(
 				    std::format("DataModel: '{}' is a sequence of an unknown type", path));
-			m_element = m_definitions.For(element, path + "[]");
+			m_element = m_definitions.Reflected(element, path + "[]");
+			if (const entt::meta_data id = element.is_class() && Reflect::RegisteredType(element)
+			                                   ? Reflect::FindField(element, kRowName)
+			                                   : entt::meta_data{};
+			    id && id.type() == entt::resolve<std::string>())
+				m_rowName = id;
 		}
 	}
 
@@ -144,6 +225,7 @@ class ReflectedDefinition final : public Rml::VariableDefinition
 			case Kind::Enum:
 				variant = Rml::String{Reflect::EnumName(m_type.from_void(pValue))};
 				return true;
+			case Kind::Class: variant = true; return true;
 			default: return false;
 		}
 	}
@@ -191,31 +273,51 @@ class ReflectedDefinition final : public Rml::VariableDefinition
 			for (const auto &[field, pDefinition] : m_fields)
 				if (address.name == field.name())
 					return Rml::DataVariable{pDefinition, Reflect::AddressOf(field, pValue)};
-			Rml::Log::Message(
-			    Rml::Log::LT_WARNING, "'%s' has no field '%s'", std::string{m_type.name()}.c_str(),
-			    address.name.c_str());
+			for (const auto &[name, pDefinition] : m_workedOut)
+				if (address.name == name)
+					return Rml::DataVariable{pDefinition.get(), pValue};
+			WarnNoField(address.name);
 			return {};
 		}
-		if (m_kind == Kind::Sequence)
+		if (m_kind != Kind::Sequence)
+			return {};
+		entt::meta_sequence_container container = m_type.from_void(pValue).as_sequence_container();
+
+		// A document asks an array its length by name, as RmlUi's own arrays answer it.
+		if (address.index < 0 && address.name == "size")
+			return Rml::MakeLiteralIntVariable(static_cast<int>(container.size()));
+		const std::optional<std::size_t> row = RowOf(container, address);
+		if (!row)
+			return m_rowName || address.index >= 0 ? m_element->Absent() : Rml::DataVariable{};
+		const entt::meta_any element = container[*row];
+
+		// The element is a reference into the bound value, which the model may write through.
+		return Rml::DataVariable{m_element, const_cast<void *>(element.base().data())};
+	}
+
+
+	// This type's, where there is none of it.
+	Rml::DataVariable Absent()
+	{
+		return Rml::DataVariable{&m_absent, nullptr};
+	}
+
+
+	Rml::DataVariable AbsentChild(const Rml::DataAddressEntry &address)
+	{
+		if (m_kind == Kind::Class)
 		{
-			entt::meta_sequence_container container = m_type.from_void(pValue).as_sequence_container();
-
-			// A document asks an array its length by name, as RmlUi's own arrays answer it.
-			if (address.index < 0 && address.name == "size")
-				return Rml::MakeLiteralIntVariable(static_cast<int>(container.size()));
-			if (address.index < 0 || static_cast<std::size_t>(address.index) >= container.size())
-			{
-				Rml::Log::Message(
-				    Rml::Log::LT_WARNING, "Index %d is past the %d elements", address.index,
-				    static_cast<int>(container.size()));
-				return {};
-			}
-			const entt::meta_any element = container[static_cast<std::size_t>(address.index)];
-
-			// The element is a reference into the bound value, which the model may write through.
-			return Rml::DataVariable{m_element, const_cast<void *>(element.base().data())};
+			for (const auto &[field, pDefinition] : m_fields)
+				if (address.name == field.name())
+					return pDefinition->Absent();
+			if (std::ranges::find(
+			        m_workedOut, address.name, [](const auto &each) { return each.first; }) !=
+			    m_workedOut.end())
+				return Absent();
+			WarnNoField(address.name);
+			return {};
 		}
-		return {};
+		return m_kind == Kind::Sequence ? m_element->Absent() : Rml::DataVariable{};
 	}
 
 
@@ -224,19 +326,83 @@ class ReflectedDefinition final : public Rml::VariableDefinition
 		Rml::StringList names;
 		for (const auto &[field, pDefinition] : m_fields)
 			names.emplace_back(field.name());
+		for (const auto &[name, pDefinition] : m_workedOut)
+			names.emplace_back(name);
 		return names;
 	}
 
   private:
+	void WarnNoField(const std::string &name)
+	{
+		Rml::Log::Message(
+		    Rml::Log::LT_WARNING, "'%s' has no field '%s': it has %s",
+		    std::string{m_type.name()}.c_str(), name.c_str(),
+		    Core::Join(ReflectMemberNames(), ", ").c_str());
+	}
+
+
+	// The row at the place, or of the name. None, and nothing said, for one that is not there: a list
+	// has now more and now fewer.
+	std::optional<std::size_t> RowOf(
+	    entt::meta_sequence_container &container, const Rml::DataAddressEntry &address) const
+	{
+		if (address.index >= 0)
+			return static_cast<std::size_t>(address.index) < container.size()
+			           ? std::optional{static_cast<std::size_t>(address.index)}
+			           : std::nullopt;
+		if (!m_rowName)
+		{
+			Rml::Log::Message(
+			    Rml::Log::LT_WARNING, "the rows of a list of '%s' have no '%s' to be found by, as '%s'",
+			    std::string{m_type.template_arg(0).name()}.c_str(), std::string{kRowName}.c_str(),
+			    address.name.c_str());
+			return std::nullopt;
+		}
+		for (std::size_t row = 0; row < container.size(); ++row)
+		{
+			const entt::meta_any element = container[row];
+			if (*static_cast<const std::string *>(
+			        Reflect::AddressOf(m_rowName, element.base().data())) == address.name)
+				return row;
+		}
+		return std::nullopt;
+	}
+
+
 	Kind m_kind;
 	entt::meta_type m_type;
 	Definitions &m_definitions;
-	std::vector<std::pair<entt::meta_data, Rml::VariableDefinition *>> m_fields;
-	Rml::VariableDefinition *m_element{nullptr};
+	std::vector<std::pair<entt::meta_data, ReflectedDefinition *>> m_fields;
+	std::vector<std::pair<std::string_view, std::unique_ptr<WorkedOutDefinition>>> m_workedOut;
+
+	// A sequence's elements, and the field that names one.
+	ReflectedDefinition *m_element{nullptr};
+	entt::meta_data m_rowName;
+	AbsentDefinition m_absent{*this};
 };
 
 
+Rml::DataVariable AbsentDefinition::Child(void * /*pValue*/, const Rml::DataAddressEntry &address)
+{
+	return address.name == "size" ? Rml::MakeLiteralIntVariable(0) : m_of.AbsentChild(address);
+}
+
+
+Definitions::Definitions(bool readOnly) : m_readOnly{readOnly}
+{
+}
+
+
+Definitions::~Definitions() = default;
+
+
 Rml::VariableDefinition *Definitions::For(const entt::meta_type &type, const std::string &path)
+{
+	return Reflected(type, path);
+}
+
+
+ReflectedDefinition *Definitions::Reflected(const entt::meta_type &type, const std::string &path)
 {
 	if (const auto found = m_definitions.find(type.info().hash()); found != m_definitions.end())
 		return found->second.get();
@@ -324,11 +490,18 @@ void DataModel::BindValue(std::string_view name, const entt::meta_type &type, vo
 	if (m_pState->bound.contains(key))
 		throw std::logic_error(
 		    std::format("DataModel '{}': '{}' is bound already", m_pState->name, name));
-	Rml::VariableDefinition *pDefinition = m_pState->definitions.For(type, key);
-	if (!m_pState->constructor.BindCustomDataVariable(key, Rml::DataVariable{pDefinition, pValue}))
-		throw std::logic_error(
-		    std::format("DataModel '{}': RmlUi refused the variable '{}'", m_pState->name, name));
-	m_pState->bound.insert(key);
+	try
+	{
+		Rml::VariableDefinition *pDefinition = m_pState->bound[key].For(type, key);
+		if (!m_pState->constructor.BindCustomDataVariable(key, Rml::DataVariable{pDefinition, pValue}))
+			throw std::logic_error(
+			    std::format("DataModel '{}': RmlUi refused the variable '{}'", m_pState->name, name));
+	}
+	catch (...)
+	{
+		m_pState->bound.erase(key);
+		throw;
+	}
 }
 
 
@@ -342,7 +515,7 @@ void DataModel::BindEvent(std::string_view name, std::function<void(const Rml::V
 	    key, [handler = std::move(handler)](
 	             Rml::DataModelHandle, Rml::Event &, const Rml::VariantList &arguments)
 	    { handler(arguments); });
-	m_pState->bound.insert(key);
+	m_pState->bound[key];
 }
 
 
@@ -350,5 +523,13 @@ void DataModel::Changed(std::string_view name)
 {
 	m_pState->handle.DirtyVariable(std::string{name});
 	m_pState->surface.dirty = true;
+}
+
+
+void DataModel::MoveWaits()
+{
+	for (auto &[name, definitions] : m_pState->bound)
+		if (definitions.TakeWaiting())
+			Changed(name);
 }
 } // namespace Jettison::Ui

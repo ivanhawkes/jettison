@@ -7,6 +7,7 @@
 #include <jettison/script/ScriptHost.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
+#include <jettison/ui/Amount.h>
 #include <jettison/ui/Published.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -34,8 +35,7 @@ struct Fixture
 	Vfs::FileSystem files;
 	Test::LogCapture log{{}, Core::Severity::Warning};
 	Core::Config &settings;
-	double speed{0.0};
-	double topSpeed{90.0};
+	Ui::Amount speed{.now = 0.0, .most = 90.0};
 	Ui::Published published;
 	std::optional<Ui::UiSystem> ui;
 	std::optional<Script::ScriptHost> scripts;
@@ -58,7 +58,6 @@ struct Fixture
 		files.AddMount({"mod:gauge", scratch.Path("gauge"), false});
 		files.AddMount({"mod:other", scratch.Path("other"), false});
 		published.Bind("speed", &speed, "How fast, in kilometres an hour");
-		published.Bind("top_speed", &topSpeed, "The fastest, in kilometres an hour");
 		ui.emplace(files, 1280, 720);
 		ui->LoadFont("fonts/Roboto-Medium.ttf");
 		ui->LoadFont("fonts/Hack-Regular.ttf");
@@ -123,7 +122,7 @@ TEST_CASE("Panel mods: one with no code shows what the game publishes, and stand
 		const std::string own = fixture.panels->Describe().front();
 		REQUIRE(fixture.ui->ShownDocuments() == Names{kGauge});
 		CHECK(fixture.Shown("speed") == "0");
-		fixture.speed = 42.4;
+		fixture.speed.now = 42.4;
 		fixture.published.Changed("speed");
 		fixture.Frame();
 		CHECK(fixture.Shown("speed") == "42");
@@ -257,13 +256,24 @@ TEST_CASE("Panel mods: what is published is listed for an author, with all that 
 		return true;
 	}();
 	(void)registered;
-	const double speed = 0.0;
+	const Ui::Amount speed;
+	const Ui::Wait docking;
 	const Ship ship;
 	Ui::Published published;
 	published.Bind("speed", &speed, "How fast, in kilometres an hour");
+	published.Bind("docking", &docking, "Until she is docked");
 	published.Bind("ship", &ship, "The one aboard");
 	CHECK(
-	    App::DescribePublished(published) == "  speed: double. How fast, in kilometres an hour\n"
+	    App::DescribePublished(published) == "  speed: Ui.Amount. How fast, in kilometres an hour\n"
+	                                         "    now: double\n"
+	                                         "    least: double\n"
+	                                         "    most: double\n"
+	                                         "    share: double, worked out\n"
+	                                         "  docking: Ui.Wait. Until she is docked\n"
+	                                         "    began: double\n"
+	                                         "    ends: double\n"
+	                                         "    left: double, worked out\n"
+	                                         "    share: double, worked out\n"
 	                                         "  ship: Test.Ship. The one aboard\n"
 	                                         "    name: string\n"
 	                                         "    tenders: list of Test.Ship\n");

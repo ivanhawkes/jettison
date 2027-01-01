@@ -769,7 +769,6 @@ void GroundGame::Publish(Ui::Published &values)
 {
 	m_pPublished = &values;
 	values.Bind("speed", &m_shownSpeed, "How fast the vehicle driven goes, in kilometres an hour");
-	values.Bind("top_speed", &m_shownTopSpeed, "The fastest it goes, in kilometres an hour");
 }
 
 
@@ -820,17 +819,13 @@ void GroundGame::UpdateUi(App::Shell &shell)
 	const auto *pProxy =
 	    pDriven != nullptr ? shell.Scene().Registry().try_get<Scene::SimProxyComponent>(pDriven->proxy)
 	                       : nullptr;
-	const auto show = [this](std::string_view name, double &shown, double now)
-	{
-		if (std::exchange(shown, now) != now)
-			m_pPublished->Changed(name);
-	};
-	show(
-	    "speed", m_shownSpeed,
-	    pProxy != nullptr && pProxy->velocity ? glm::length(*pProxy->velocity) * kKilometresAnHour
-	                                          : 0.0);
-	show(
-	    "top_speed", m_shownTopSpeed, pDriven != nullptr ? pDriven->topSpeed * kKilometresAnHour : 0.0);
+	Ui::Amount speed;
+	if (pProxy != nullptr && pProxy->velocity)
+		speed.now = glm::length(*pProxy->velocity) * kKilometresAnHour;
+	if (pDriven != nullptr)
+		speed.most = pDriven->topSpeed * kKilometresAnHour;
+	if (std::exchange(m_shownSpeed, speed) != speed)
+		m_pPublished->Changed("speed");
 }
 
 

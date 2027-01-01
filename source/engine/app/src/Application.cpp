@@ -2711,6 +2711,7 @@ void Application::UpdateGameUi(const entt::registry &registry, double deltaTime)
 	m_pModScreens->Deliver(presentationTime);
 	m_modSettings->Update(presentationTime);
 	m_pPanels->Update();
+	m_pUi->SetGameTime(m_shownTime);
 	m_pUi->Update(presentationTime);
 }
 

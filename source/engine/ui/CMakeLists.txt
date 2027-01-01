@@ -13,6 +13,7 @@ jettison_add_module(ui
 		scene
 		vfs
 	HEADERS
+		include/jettison/ui/Amount.h
 		include/jettison/ui/DataModel.h
 		include/jettison/ui/InputNames.h
 		include/jettison/ui/PanelPlace.h
@@ -23,6 +24,7 @@ jettison_add_module(ui
 		include/jettison/ui/UiSystem.h
 		include/jettison/ui/ValueModel.h
 	SOURCES
+		src/Amount.cpp
 		src/DataModel.cpp
 		src/DocumentElements.cpp
 		src/DocumentElements.h

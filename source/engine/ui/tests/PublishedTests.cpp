@@ -1,3 +1,4 @@
+#include <jettison/ui/Amount.h>
 #include <jettison/ui/Published.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/ui/ValueModel.h>
@@ -9,6 +10,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -22,6 +24,13 @@ struct PublishedRow
 {
 	std::string name;
 	double worth{0.0};
+};
+
+struct PublishedAbility
+{
+	std::string id;
+	Ui::Wait wait;
+	Ui::Amount charge;
 };
 
 constexpr const char *kDocument =
@@ -51,6 +60,11 @@ struct Fixture
 			Reflect::RegisterType<PublishedRow>("Test.PublishedRow")
 			    .Field<&PublishedRow::name>("name")
 			    .Field<&PublishedRow::worth>("worth");
+			Ui::RegisterAmountTypes();
+			Reflect::RegisterType<PublishedAbility>("Test.PublishedAbility")
+			    .Field<&PublishedAbility::id>("id")
+			    .Field<&PublishedAbility::wait>("wait")
+			    .Field<&PublishedAbility::charge>("charge");
 			return true;
 		}();
 		(void)registered;
@@ -111,6 +125,97 @@ TEST_CASE(
 	// Gone with the UI, and told of a change all the same.
 	fixture.ui.reset();
 	fixture.published.Changed("speed");
+}
+
+
+TEST_CASE("Published: a value is a share of its most, and a wait told once moves by the game's clock")
+{
+	Fixture fixture;
+	Ui::Amount health{.now = 30.0, .least = 10.0, .most = 90.0};
+	Ui::Wait dash;
+	fixture.published.Bind("health", &health, "What is left of the player");
+	fixture.published.Bind("dash", &dash, "Until the next dash");
+	fixture.scratch.Put(
+	    "mod/ui/b.rml",
+	    "<rml><head><style>* { display: block; font-family: Droid Sans; font-size: 16px; "
+	    "}</style></head><body data-model=\"game\"><p id=\"share\">{{health.share}}</p>"
+	    "<p id=\"most\">{{health.most}}</p><p id=\"left\">{{dash.left}}</p>"
+	    "<p id=\"swept\">{{dash.share}}</p></body></rml>");
+	Ui::UiSystem &ui = *fixture.ui;
+	ui.Publish(fixture.published);
+	const Ui::ModHandle mod = ui.AddMod({"copper", 1, {0}});
+	const Scene::ScreenHandle screen = ui.CreateScreen(300, 200);
+	const Ui::DocumentHandle panel = ui.OpenPanel(mod, "ui/b.rml");
+	const Ui::DocumentHandle placed = ui.OpenDocument(mod, "ui/b.rml", false, screen);
+	ui.SetGameTime(100.0);
+	fixture.Update();
+	CHECK(ui.ElementText(panel, "share") == "0.25");
+	CHECK(ui.ElementText(panel, "most") == "90");
+	CHECK(ui.ElementText(panel, "left") == "0");
+	CHECK(ui.ElementText(panel, "swept") == "0");
+
+	dash = {.began = 100.0, .ends = 108.0};
+	fixture.published.Changed("dash");
+	fixture.Update();
+	CHECK(ui.ElementText(panel, "left") == "8");
+	ui.SetGameTime(102.0);
+	fixture.Update();
+	for (const Ui::DocumentHandle each : {panel, placed})
+	{
+		CHECK(ui.ElementText(each, "left") == "6");
+		CHECK(ui.ElementText(each, "swept") == "0.75");
+	}
+
+	// It stands as the game does, and has nothing left once it has ended.
+	fixture.Update();
+	CHECK(ui.ElementText(panel, "left") == "6");
+	ui.SetGameTime(109.0);
+	fixture.Update();
+	CHECK(ui.ElementText(panel, "left") == "0");
+
+	// No value is told of again once nothing waits: this one has changed and was not said to.
+	fixture.Update();
+	dash.ends = 200.0;
+	fixture.Update();
+	CHECK(ui.ElementText(panel, "left") == "0");
+	CHECK(ui.Problems() == 0);
+}
+
+
+TEST_CASE("Published: a list's row is found by its id, wherever it is, and is nothing where it is not")
+{
+	Fixture fixture;
+	std::vector<PublishedAbility> abilities{
+	    {"dash", {}, {1.0, 0.0, 2.0}}, {"ward", {}, {2.0, 0.0, 2.0}}};
+	fixture.published.Bind("abilities", &abilities, "What the player can do");
+	fixture.scratch.Put(
+	    "mod/ui/b.rml",
+	    "<rml><head><style>* { display: block; font-family: Droid Sans; font-size: 16px; "
+	    "}</style></head><body data-model=\"game\"><p id=\"ward\">{{abilities.ward.charge.share}}</p>"
+	    "<p id=\"there\">{{abilities.ward ? 'yes' : 'no'}}</p>"
+	    "<p id=\"first\">{{abilities[1].charge.now}}</p></body></rml>");
+	Ui::UiSystem &ui = *fixture.ui;
+	ui.Publish(fixture.published);
+	const Ui::ModHandle mod = ui.AddMod({"copper", 1, {0}});
+	const Ui::DocumentHandle panel = ui.OpenPanel(mod, "ui/b.rml");
+	fixture.Update();
+	CHECK(ui.ElementText(panel, "ward") == "1");
+	CHECK(ui.ElementText(panel, "there") == "yes");
+	CHECK(ui.ElementText(panel, "first") == "2");
+
+	std::ranges::reverse(abilities);
+	fixture.published.Changed("abilities");
+	fixture.Update();
+	CHECK(ui.ElementText(panel, "ward") == "1");
+	CHECK(ui.ElementText(panel, "first") == "1");
+
+	abilities.erase(abilities.begin());
+	fixture.published.Changed("abilities");
+	fixture.Update();
+	CHECK(ui.ElementText(panel, "ward").empty());
+	CHECK(ui.ElementText(panel, "there") == "no");
+	CHECK(ui.ElementText(panel, "first").empty());
+	CHECK(ui.Problems() == 0);
 }
 
 

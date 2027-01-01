@@ -1,3 +1,4 @@
+#include <jettison/ui/Amount.h>
 #include <jettison/ui/Published.h>
 
 #include <RmlUi/Core/Context.h>
@@ -16,6 +17,7 @@ Published::Published(std::string_view model, bool grows)
 {
 	m_pState->model = model;
 	m_pState->grows = grows;
+	RegisterAmountTypes();
 }
 
 
@@ -41,10 +43,12 @@ void Published::BindValue(Value value, const void *pValue)
 		throw std::logic_error{std::format("Published: '{}' is bound already", value.name)};
 	if (value.about.empty())
 		throw std::logic_error{std::format("Published: nothing is said about '{}'", value.name)};
-	Rml::VariableDefinition *pDefinition = m_pState->definitions.For(value.type, value.name);
+	auto pDefinitions = std::make_unique<Detail::Definitions>(Detail::PublishedState::kReadOnly);
+	Rml::VariableDefinition *pDefinition = pDefinitions->For(value.type, value.name);
 
 	// RmlUi's pointers are not const; the definitions write through none of these.
-	m_pState->values.push_back({std::move(value), pDefinition, const_cast<void *>(pValue)});
+	m_pState->values.push_back(
+	    {std::move(value), std::move(pDefinitions), pDefinition, const_cast<void *>(pValue)});
 	for (Detail::PublishedState::Attachment &each : m_pState->attachments)
 		Detail::PublishedState::BindOn(each.constructor, m_pState->values.back());
 }
@@ -52,11 +56,7 @@ void Published::BindValue(Value value, const void *pValue)
 
 void Published::Changed(std::string_view name)
 {
-	for (Detail::PublishedState::Attachment &each : m_pState->attachments)
-	{
-		each.constructor.GetModelHandle().DirtyVariable(std::string{name});
-		each.pSurface->dirty = true;
-	}
+	m_pState->Dirty(std::string{name});
 }
 
 
@@ -78,6 +78,16 @@ void Detail::PublishedState::Attach(Surface &surface, const StringTable &strings
 	for (const Bound &each : values)
 		BindOn(constructor, each);
 	attachments.push_back({&surface, constructor});
+}
+
+
+void Detail::PublishedState::Dirty(const std::string &name)
+{
+	for (Attachment &each : attachments)
+	{
+		each.constructor.GetModelHandle().DirtyVariable(name);
+		each.pSurface->dirty = true;
+	}
 }
 
 

@@ -30,6 +30,7 @@
 #include <jettison/serialise/Describe.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SimWorld.h>
+#include <jettison/ui/Amount.h>
 #include <jettison/ui/Published.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -186,6 +187,8 @@ std::string PublishedText(
 	for (const entt::meta_data &field : Reflect::Fields(type))
 		text += std::format(
 		    "\n{}{}: {}", indent, field.name(), PublishedText(field.type(), indent + "  ", within));
+	for (const Ui::WorkedOut &what : Ui::WorkedOutOf(type))
+		text += std::format("\n{}{}: double, worked out", indent, what.name);
 	within.pop_back();
 	return text;
 }

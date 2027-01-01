@@ -337,7 +337,7 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the vehicles', the walker's, the lander's, the cones', the gate's and any trailer's proxies and draws the proving ground and any wood, takes the drive context |
 | `Loaded` | A save loaded into the world | [Mends](persistence.md#a-save-and-a-changed-level) the walker's steps, named content, to what the sample has now; finds the vehicles, the walker and the lander again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
-| `Publish` | Before the game UI's documents open | `speed` and `top_speed`, for a mod to show ([a HUD mod with no code](ui.md#a-hud-mod-with-no-code)) |
+| `Publish` | Before the game UI's documents open | `speed`, with the most it may be, for a mod to show ([a HUD mod with no code](ui.md#a-hud-mod-with-no-code)) |
 | `OpenUi` | Once the game UI is made | Its settings screen's data model, the player's palette and [display settings](app-shell.md#display-settings) (`ui/settings.rml`, shown by the console's `document ui/settings.rml`) |
 | `PollInput` | The input phase | Sends the driven vehicle's controls when the keys change, or gets into the next, the walker's when its stroll does, and the lander's as its height asks |
 | `Hears` | Each event: whether the player hears it | The physics events that name the vehicle driven; no sound of the sample's answers them |

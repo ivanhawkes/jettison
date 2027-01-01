@@ -22,6 +22,7 @@
 #include <jettison/profile/FrameEvents.h>
 #include <jettison/render/FontFile.h>
 #include <jettison/render/Overlay.h>
+#include <jettison/ui/Amount.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include "DocumentElements.h"
@@ -323,6 +324,24 @@ void Detail::UiState::MarkAllDirty()
 }
 
 
+void Detail::UiState::MoveWaits()
+{
+	for (PublishedState *pPublished : published)
+		for (const PublishedState::Bound &each : pPublished->values)
+			if (each.pDefinitions->TakeWaiting())
+				pPublished->Dirty(each.value.name);
+	const auto move = [](Surface &surface)
+	{
+		for (const auto &[name, pModel] : surface.models)
+			pModel->MoveWaits();
+	};
+	move(frame);
+	move(behind);
+	for (const std::unique_ptr<Surface> &pScreen : screens)
+		move(*pScreen);
+}
+
+
 UiSystem::UiSystem(
     const Vfs::FileSystem &files, int width, int height, Resource::ResourceManager *pResources)
 {
@@ -331,6 +350,7 @@ UiSystem::UiSystem(
 	if (pResources)
 		Detail::RegisterImageLoader(*pResources);
 	m_pState = std::make_unique<Detail::UiState>(files, pResources);
+	RegisterAmountTypes();
 	Rml::SetSystemInterface(&m_pState->system);
 	Rml::SetFileInterface(&m_pState->fileInterface);
 	Rml::SetRenderInterface(&m_pState->frame.render);
@@ -1015,9 +1035,16 @@ std::string UiSystem::KeyName(
 }
 
 
+void UiSystem::SetGameTime(double seconds)
+{
+	m_pState->system.SetGameTime(seconds);
+}
+
+
 void UiSystem::Update(double presentationSeconds)
 {
 	m_pState->system.SetTime(presentationSeconds);
+	m_pState->MoveWaits();
 
 	// From the back to the front, into the one overlay.
 	m_pState->frame.overlay.Clear();
