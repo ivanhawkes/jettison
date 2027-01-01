@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <exception>
 #include <format>
 #include <functional>
@@ -234,6 +235,17 @@ ModReason Reason(ModWhy why, std::vector<std::string> names, std::string told)
 }
 
 
+std::vector<std::string> MoreAsked(const ModEntry &entry, const FoundMod &mod)
+{
+	std::vector<std::string> more;
+	if (entry.asked)
+		std::ranges::copy_if(
+		    mod.asks, std::back_inserter(more), [&](const std::string &ask)
+		    { return std::ranges::find(*entry.asked, ask) == entry.asked->end(); });
+	return more;
+}
+
+
 std::optional<ModReason> KeyProblem(const Vfs::FileSystem &alone, const std::string &pinned)
 {
 	if (pinned.empty())
@@ -261,10 +273,20 @@ void RegisterModTypes()
 	static const bool registered = []
 	{
 		using Reflect::Attribute;
+		Reflect::RegisterEnum<Allowance>("Shell.Allowance")
+		    .Value<Allowance::Nothing>("nothing")
+		    .Value<Allowance::Look>("look")
+		    .Value<Allowance::Act>("act");
+		Reflect::RegisterType<AreaAllowance>("Shell.AreaAllowance")
+		    .Field<&AreaAllowance::area>("area", Attribute::Saved)
+		    .Field<&AreaAllowance::allow>("allow", Attribute::Saved);
 		Reflect::RegisterType<ModEntry>("Shell.ModEntry")
 		    .Field<&ModEntry::mod>("mod", Attribute::Saved)
 		    .Field<&ModEntry::enabled>("enabled", Attribute::Saved)
-		    .Field<&ModEntry::key>("key", Attribute::Saved);
+		    .Field<&ModEntry::key>("key", Attribute::Saved)
+		    .Field<&ModEntry::asked>("asked", Attribute::Saved)
+		    .Field<&ModEntry::areas>("areas", Attribute::Saved)
+		    .Field<&ModEntry::keyboard>("keyboard", Attribute::Saved);
 		Reflect::RegisterType<ModList>("Shell.ModList").Field<&ModList::mods>("mods", Attribute::Saved);
 		return true;
 	}();
@@ -327,6 +349,21 @@ void Mods::AddFound(ModList &list) const
 	for (const FoundMod &mod : m_found)
 		if (std::ranges::find(list.mods, mod.mod, &ModEntry::mod) == list.mods.end())
 			list.mods.push_back({mod.mod, true});
+}
+
+
+bool Mods::NoteAsked(ModList &list) const
+{
+	bool noted = false;
+	for (ModEntry &entry : list.mods)
+	{
+		const FoundMod *pMod = Find(entry.mod);
+		if (!entry.enabled || entry.asked || pMod == nullptr || pMod->problem)
+			continue;
+		entry.asked = pMod->asks;
+		noted = true;
+	}
+	return noted;
 }
 
 
@@ -406,6 +443,7 @@ void Mods::Read(
 		held[index]->Finish(files, others, m_found[index]);
 	}
 	AddFound(m_list);
+	m_noted = NoteAsked(m_list);
 }
 
 
@@ -536,6 +574,7 @@ void Mods::PlanOn(ModPlan &plan, std::string_view mod) const
 		if (!entry->enabled && name != mod)
 			plan.others.emplace_back(name);
 		entry->enabled = true;
+		entry->asked = Find(name)->asks;
 	}
 
 	// What is required by several goes before the first of them: the last needed are placed first.
@@ -658,7 +697,8 @@ void Mods::Pin(std::string_view mod, std::string key)
 
 void Mods::Keep()
 {
-	if (m_file.empty() || !m_readable || (m_listed == m_list.mods.size() && m_pinned.empty()))
+	if (m_file.empty() || !m_readable ||
+	    (m_listed == m_list.mods.size() && m_pinned.empty() && !m_noted))
 		return;
 	try
 	{
@@ -672,6 +712,7 @@ void Mods::Keep()
 			    m_file.string());
 		m_listed = m_list.mods.size();
 		m_pinned.clear();
+		m_noted = false;
 	}
 	catch (const std::exception &problem)
 	{
@@ -697,6 +738,7 @@ void Mods::Change(const std::function<void(ModList &)> &edit)
 			    "{} does not read, so it is not changed: {}", m_file.string(), problem.what())};
 		}
 		AddFound(list);
+		NoteAsked(list);
 	}
 	edit(list);
 	if (!m_file.empty())
@@ -706,8 +748,70 @@ void Mods::Change(const std::function<void(ModList &)> &edit)
 }
 
 
+void Mods::ChangeEntry(std::string_view mod, const std::function<void(ModEntry &)> &edit)
+{
+	Change(
+	    [&](ModList &list)
+	    {
+		    const auto entry = std::ranges::find(list.mods, mod, &ModEntry::mod);
+		    if (entry == list.mods.end())
+			    throw std::invalid_argument{std::format("there is no mod '{}'", mod)};
+		    edit(*entry);
+	    });
+}
+
+
+void Mods::Allow(std::string_view mod, std::string_view area, Allowance allow)
+{
+	ChangeEntry(
+	    mod,
+	    [&](ModEntry &entry)
+	    {
+		    const auto set = std::ranges::find(entry.areas, area, &AreaAllowance::area);
+		    if (set != entry.areas.end())
+			    set->allow = allow;
+		    else
+			    entry.areas.push_back({std::string{area}, allow});
+	    });
+}
+
+
+void Mods::LetKeyboard(std::string_view mod, bool let)
+{
+	ChangeEntry(mod, [let](ModEntry &entry) { entry.keyboard = let; });
+}
+
+
+void Mods::SeeAsks(std::string_view mod)
+{
+	if (const FoundMod *pMod = Find(mod))
+		ChangeEntry(mod, [pMod](ModEntry &entry) { entry.asked = pMod->asks; });
+}
+
+
 namespace
 {
+// Whether what the mod asks for has a type of the area's: a command, a component or an event.
+bool IsOf(const FoundMod &mod, const Area &area)
+{
+	return std::ranges::any_of(
+	    mod.asks,
+	    [&](const std::string &ask)
+	    {
+		    const std::size_t colon = ask.find(':');
+		    return colon != std::string::npos &&
+		           std::ranges::find(area.types, ask.substr(colon + 1)) != area.types.end();
+	    });
+}
+
+
+Allowance AllowedIn(const ModEntry &entry, const Area &area)
+{
+	const auto set = std::ranges::find(entry.areas, area.name, &AreaAllowance::area);
+	return std::min(set != entry.areas.end() ? set->allow : area.mods, area.modsMost);
+}
+
+
 // The mod's mount, or none where the file system does not show it.
 std::optional<std::size_t> ShownMount(const Vfs::FileSystem &files, std::string_view mod)
 {
@@ -751,7 +855,7 @@ std::vector<ModReason> ScriptLacks(const Script::ScriptHost &scripts, std::strin
 
 std::vector<ModStatus> DescribeMods(
     const Mods &mods, const Vfs::FileSystem &files, const Script::ScriptHost *pScripts,
-    const ModScreens *pScreens)
+    const ModScreens *pScreens, std::span<const Area> areas)
 {
 	const std::vector<std::optional<ModReason>> reasons = mods.Judge(mods.List());
 	std::vector<ModStatus> lines;
@@ -775,6 +879,12 @@ std::vector<ModStatus> DescribeMods(
 			line.live = pMod->live;
 			line.asks = pMod->asks;
 			line.required = own.required;
+			for (const Area &area : areas)
+				if (IsOf(*pMod, area))
+					line.areas.push_back({area.name, AllowedIn(entry, area)});
+			line.keyboard = entry.keyboard;
+			if (entry.enabled)
+				line.news = MoreAsked(entry, *pMod);
 			if (line.loaded)
 				line.lacks = pMod->lacks;
 		}
@@ -790,6 +900,32 @@ std::vector<ModStatus> DescribeMods(
 			line.why = Reason(ModWhy::GoesNextStart, {}, "it goes at the next start");
 	}
 	return lines;
+}
+
+
+void HoldMods(
+    const Mods &mods, std::span<const Area> areas, Script::ScriptHost &scripts, ModScreens *pScreens)
+{
+	std::set<std::string, std::less<>> keyboard;
+	for (const ModEntry &entry : mods.List().mods)
+	{
+		std::vector<std::string> sent;
+		std::vector<std::string> seen;
+		for (const Area &area : areas)
+		{
+			const Allowance allowed = AllowedIn(entry, area);
+			if (allowed != Allowance::Act)
+				sent.insert(sent.end(), area.types.begin(), area.types.end());
+			if (allowed == Allowance::Nothing)
+				seen.insert(seen.end(), area.types.begin(), area.types.end());
+		}
+		const std::string mount = std::string{Host::kModMountPrefix} + entry.mod;
+		scripts.Withhold(mount, sent, seen);
+		if (entry.keyboard)
+			keyboard.insert(mount);
+	}
+	if (pScreens != nullptr)
+		pScreens->LetKeyboard(std::move(keyboard));
 }
 
 
@@ -882,13 +1018,23 @@ std::vector<std::string> ModLines(const ModStatus &mod, const Ui::StringTable *p
 	if (mod.why && mod.why->why != ModWhy::Off)
 		lines.push_back(words(*mod.why));
 	std::ranges::transform(mod.lacks, std::back_inserter(lines), words);
+	if (!mod.news.empty())
+		lines.push_back(
+		    "  It asks for more than when it was turned on: " +
+		    (pStrings != nullptr ? Core::Join(AsksWorded(mod.news, *pStrings), "; ")
+		                         : Core::Join(mod.news, ", ")));
+	for (const AreaAllowance &area : mod.areas)
+		lines.push_back(
+		    std::format(
+		        "  {}: {}", area.area, kAllowanceNames.at(static_cast<std::size_t>(area.allow))));
+	if (mod.keyboard)
+		lines.emplace_back("  Its windows take the keyboard as they open by themselves");
 	return lines;
 }
 
 
 void RunModsCommand(
-    Console::Console &console, std::span<const std::string> arguments, Mods &mods,
-    const std::function<void()> &apply, const std::function<std::vector<ModStatus>()> &describe,
+    Console::Console &console, std::span<const std::string> arguments, Mods &mods, const ModWays &ways,
     const Ui::StringTable *pStrings)
 {
 	const auto print = [&](const ModStatus &mod)
@@ -898,10 +1044,60 @@ void RunModsCommand(
 	};
 	if (arguments.empty())
 	{
-		const std::vector<ModStatus> all = describe();
+		const std::vector<ModStatus> all = ways.describe();
 		if (all.empty())
 			console.Print("There are no mods");
 		std::ranges::for_each(all, print);
+		return;
+	}
+
+	// How far one may go: allow <name> <area> <nothing, look or act>, keyboard <name> <on or off>; and
+	// seen <name>, by which what is new in what it asks for is so no longer.
+	constexpr std::size_t kAllowWords = 4;
+	constexpr std::size_t kKeyboardWords = 3;
+	const auto printOne = [&](std::string_view name)
+	{
+		ways.apply();
+		for (const ModStatus &mod : ways.describe())
+			if (mod.mod == name)
+				print(mod);
+	};
+	if (arguments[0] == "allow" && arguments.size() == kAllowWords)
+	{
+		const auto level = std::ranges::find(kAllowanceNames, arguments[3]);
+		const auto area = std::ranges::find(ways.areas, arguments[2], &Area::name);
+		if (area == ways.areas.end())
+			throw std::invalid_argument{std::format(
+			    "the game has no area '{}'; it has {}", arguments[2],
+			    ways.areas.empty() ? std::string{"none"}
+			                       : Core::Join(
+			                             ways.areas, ", ", [](const Area &each)
+			                             { return std::string_view{each.name}; }))};
+		if (level == kAllowanceNames.end())
+			throw std::invalid_argument{"a mod may do nothing, look or act"};
+		if (level - kAllowanceNames.begin() > static_cast<std::ptrdiff_t>(area->modsMost))
+			throw std::invalid_argument{std::format(
+			    "the game lets mods do no more in '{}' than {}", area->name,
+			    kAllowanceNames.at(static_cast<std::size_t>(area->modsMost)))};
+		mods.Allow(arguments[1], arguments[2], static_cast<Allowance>(level - kAllowanceNames.begin()));
+		printOne(arguments[1]);
+		return;
+	}
+	if (arguments[0] == "seen" && arguments.size() == 2)
+	{
+		if (mods.Find(arguments[1]) == nullptr)
+			throw std::invalid_argument{std::format("there is no mod '{}'", arguments[1])};
+		mods.SeeAsks(arguments[1]);
+		printOne(arguments[1]);
+		return;
+	}
+	if (arguments[0] == "keyboard" && arguments.size() == kKeyboardWords)
+	{
+		const std::optional<bool> let = Core::ParseSwitch(arguments[2]);
+		if (!let)
+			throw std::invalid_argument{"its windows take the keyboard by themselves, on or off"};
+		mods.LetKeyboard(arguments[1], *let);
+		printOne(arguments[1]);
 		return;
 	}
 
@@ -924,7 +1120,9 @@ void RunModsCommand(
 	                   arguments[2] == "needs";
 	if (way == kWays.end() || (arguments.size() != 2 && !needs))
 		throw std::invalid_argument{
-		    "takes on <name> [needs], off <name>, up <name>, down <name>, all off or all back"};
+		    "takes on <name> [needs], off <name>, up <name>, down <name>, all off, all back, allow "
+		    "<name> "
+		    "<area> <nothing, look or act>, keyboard <name> <on or off>, or seen <name>"};
 	if (way->deed == ModDeed::AllBack && !mods.HasBack())
 		throw std::invalid_argument{"no mods were turned off at once in this run"};
 
@@ -939,8 +1137,8 @@ void RunModsCommand(
 		    "{0} needs {1}, off now: 'mods on {0} needs' turns on all of them", name,
 		    Core::Join(plan.others, ", "))};
 	mods.Carry(way->deed, name, plan);
-	apply();
-	for (const ModStatus &mod : describe())
+	ways.apply();
+	for (const ModStatus &mod : ways.describe())
 		if (all || mod.mod == name || std::ranges::find(plan.others, mod.mod) != plan.others.end())
 			print(mod);
 	if (!plan.moved.empty())

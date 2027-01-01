@@ -79,6 +79,7 @@ struct Run
 	std::optional<App::ModActions> actions;
 	std::optional<App::ModsScreen> screen;
 	double seconds{0.0};
+	std::vector<App::Area> areas{{"trade", {"Trade.Bid", "Trade.Sold"}}, {"flight", {"Flight.Turn"}}};
 
 
 	explicit Run(const Player &player, std::string_view language = "en")
@@ -109,13 +110,15 @@ struct Run
 		    { screens->Act(script, std::move(pressed)); });
 		screen.emplace(
 		    *ui, mods, files, input,
-		    App::ModsScreen::Ways{
+		    App::ModWays{
 		        [this]
 		        {
 			        App::FollowMods(
 			            App::ShowLiveMods(mods, files), files, *session, *actions, &*screens, &*ui);
 		        },
-		        [this] { return App::DescribeMods(mods, files, &session->Scripts(), &*screens); }});
+		        [this]
+		        { return App::DescribeMods(mods, files, &session->Scripts(), &*screens, areas); },
+		        areas});
 		screens->ReadPanels();
 		screen->Show(true);
 		Frames();
@@ -368,4 +371,45 @@ TEST_CASE("Mods screen: a list that does not read is left as it is, and the play
 	CHECK(run.Shown("message").starts_with("Nothing was changed: "));
 	CHECK(run.Rows() == Names{"Clock: Loaded"});
 	CHECK(run.HasPanel("clock"));
+}
+
+
+TEST_CASE("Mods screen: the player says how far a mod may go, and has seen what one newly asks for")
+{
+	const Player player;
+	player.Put("bids", "name: Bids\nside: client\n");
+	player.scratch.Put(
+	    "user/mods/bids/ui/scripts/bids.yaml",
+	    "version: 1\nmodule: ui/scripts/bids.wasm\ncapabilities: [ui, \"send:Trade.Bid\"]\n");
+	{
+		Run run{player};
+		CHECK(run.Rows() == Names{"Bids: Loaded in part"});
+		CHECK(run.Says("gives the game commands: Trade.Bid"));
+		CHECK(run.Says("it needs the command Trade.Bid, which is not in this game"));
+		CHECK(run.Shown("area-0-look") == "Look");
+		CHECK(run.Shown("area-1-look") == "none");
+		run.ui->Press("ui/mods.rml", "area-0-look");
+		run.ui->Press("ui/mods.rml", "keyboard");
+		run.Frames();
+		CHECK(run.Shown("keyboard") == "Yes");
+		CHECK(run.mods.List().mods[0].keyboard);
+		CHECK(
+		    run.mods.List().mods[0].areas ==
+		    std::vector<App::AreaAllowance>{{"trade", App::Allowance::Look}});
+	}
+	player.scratch.Put(
+	    "user/mods/bids/ui/scripts/bids.yaml",
+	    "version: 1\nmodule: ui/scripts/bids.wasm\ncapabilities: [ui, store, \"send:Trade.Bid\"]\n");
+	Run run{player};
+	CHECK(run.Rows() == Names{"Bids: Asks for more"});
+	CHECK(run.Says("New since you turned it on:"));
+	run.ui->Press("ui/mods.rml", "seen");
+	run.Frames();
+	CHECK(run.Rows() == Names{"Bids: Loaded in part"});
+	CHECK_FALSE(run.Says("New since you turned it on:"));
+
+	// And raised again as far as the game lets a mod go.
+	run.ui->Press("ui/mods.rml", "area-0-act");
+	run.Frames();
+	CHECK(run.mods.List().mods[0].areas.at(0).allow == App::Allowance::Act);
 }

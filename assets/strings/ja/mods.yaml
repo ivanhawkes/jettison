@@ -38,6 +38,12 @@ mods:
     answer: 'ゲームの判断のために {0} を計算します'
   # The screen itself (ui/mods.rml).
   screen:
+    news: 'オンにした後に増えた機能:'
+    seen: '確認しました'
+    may: '許可する範囲'
+    keyboard: '自動で開いたウィンドウにキーボードを渡す'
+    yes: 'はい'
+    no: 'いいえ'
     title: 'MOD一覧'
     find: '検索'
     all_off: 'すべてオフ'
@@ -49,6 +55,7 @@ mods:
       loaded: '使用中'
       part: '一部のみ使用中'
       off: 'オフ'
+      news: '機能が増えました'
       waits: '次回の起動時'
       failed: '読み込めません'
     on: 'オン'

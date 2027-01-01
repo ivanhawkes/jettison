@@ -540,8 +540,9 @@ Application::Application(
 	    "(with all that it needs), or off, moves it in the order, or turns all off at once and back "
 	    "on, "
 	    "at once for one that is only screens and at the next start for any other, or shows their "
-	    "screen: mods [on <name> [needs] | off <name> | up <name> | down <name> | all off | all back | "
-	    "show | hide]",
+	    "screen, or says how far one may go: mods [on <name> [needs] | off <name> | up <name> | down "
+	    "<name> | all off | all back | show | hide | allow <name> <area> <nothing, look or act> | "
+	    "keyboard <name> <on or off> | seen <name>]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    if (arguments.size() == 1 && (arguments[0] == "show" || arguments[0] == "hide"))
@@ -553,8 +554,7 @@ Application::Application(
 			    return;
 		    }
 		    RunModsCommand(
-		        console, arguments, m_modList, [this] { ApplyMods(); },
-		        [this] { return ModStatuses(); }, m_pUi ? &m_pUi->Strings() : nullptr);
+		        console, arguments, m_modList, WaysOfMods(), m_pUi ? &m_pUi->Strings() : nullptr);
 	    });
 	m_console.RegisterCommand(
 	    "panels",
@@ -2049,6 +2049,8 @@ void Application::InitResources()
 		options.refused = [this](const Serialise::FormatError &fault) { m_told(fault.what()); };
 	m_pSession = std::make_unique<Host::Session>(
 	    std::move(options), std::make_unique<ShellComposition>(std::move(m_pWorldGame)));
+	m_areas = m_pGame->Areas();
+	HoldMods(m_modList, m_areas, Scripts(), nullptr);
 	m_modSettings.emplace(m_userPaths.config / kModSettingsFile, Scripts());
 	m_modActions.emplace(
 	    m_input, *m_settings, m_console, Scripts().Actions(),
@@ -2231,9 +2233,8 @@ void Application::InitUi()
 		    }
 	    });
 	m_pModScreens = std::make_unique<ModScreens>(*m_pUi, m_assets, Scripts(), *m_pPanels);
-	m_pModsScreen = std::make_unique<ModsScreen>(
-	    *m_pUi, m_modList, m_assets, m_input,
-	    ModsScreen::Ways{[this] { ApplyMods(); }, [this] { return ModStatuses(); }});
+	m_pModsScreen = std::make_unique<ModsScreen>(*m_pUi, m_modList, m_assets, m_input, WaysOfMods());
+	HoldMods(m_modList, m_areas, Scripts(), m_pModScreens.get());
 	m_pGame->OpenUi(*m_pUi, *this);
 	m_pModScreens->ReadPanels();
 }
@@ -4961,6 +4962,7 @@ void Application::ModScreensCommand(Console::Console &console, std::span<const s
 
 void Application::ApplyMods()
 {
+	HoldMods(m_modList, m_areas, Scripts(), m_pModScreens.get());
 	const ModChange change = ShowLiveMods(m_modList, m_assets);
 	if (change.shown.empty() && change.hidden.empty())
 		return;
@@ -5005,7 +5007,14 @@ void Application::SetServerMods(const Host::WorldContent *pServer)
 
 std::vector<ModStatus> Application::ModStatuses()
 {
-	return DescribeMods(m_modList, m_assets, m_pSession ? &Scripts() : nullptr, m_pModScreens.get());
+	return DescribeMods(
+	    m_modList, m_assets, m_pSession ? &Scripts() : nullptr, m_pModScreens.get(), m_areas);
+}
+
+
+ModWays Application::WaysOfMods()
+{
+	return {[this] { ApplyMods(); }, [this] { return ModStatuses(); }, m_areas};
 }
 
 

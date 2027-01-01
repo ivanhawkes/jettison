@@ -31,6 +31,7 @@ jettison_add_module(app
 		video
 	HEADERS
 		include/jettison/app/AppArguments.h
+		include/jettison/app/Areas.h
 		include/jettison/app/DisplaySettings.h
 		include/jettison/app/Fonts.h
 		include/jettison/app/Footing.h

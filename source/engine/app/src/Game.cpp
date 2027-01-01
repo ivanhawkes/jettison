@@ -74,6 +74,12 @@ void Game::Publish(Ui::Published & /*values*/)
 }
 
 
+std::vector<Area> Game::Areas() const
+{
+	return {};
+}
+
+
 void Game::OpenUi(Ui::UiSystem & /*ui*/, Shell & /*shell*/)
 {
 }

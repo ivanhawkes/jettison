@@ -59,6 +59,7 @@ nothing by default, so a game overrides only those it needs. It reads and drives
 | `StepsBesideFrame` | Once, as the world starts | Returns true for the world to step on a thread of its own beside the frame, the frame then costing the longer of the two rather than their sum and showing the world a frame later; refused while a script is loaded ([the stepper](simulation.md#snapshots-and-the-stepper)) |
 | `Publish` | Before `OpenUi`, and for `--describe` | Binds the values any mod may show ([a HUD mod with no code](ui.md#a-hud-mod-with-no-code)) |
 | `OpenUi` | Once the game UI exists | Adds its data models and documents ([UI](ui.md)) |
+| `Areas` | Once, as the world is made | Names the parts of the game the player allows a mod or not ([how far a mod may go](files-and-mods.md#how-far-a-mod-may-go)) |
 | `PollInput`, `Back` | Each frame's input phase; on Escape | Reads its actions and sends commands; closes what it has open |
 | `UpdateUi` | Each frame's presentation phase | Refreshes its screens |
 | `Hears` | Each event of the steps | Says whether it is a [cue](cues.md), so whether its sound is heard |

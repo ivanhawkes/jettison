@@ -314,6 +314,13 @@ class ScriptHost
 	// loaded again.
 	std::size_t ReloadChanged();
 
+	// What the player keeps from a mod, by its mount's name and the types' registered names, from now
+	// on and whatever is loaded: a command it may not send is dropped, a component it may not see is on
+	// no entity, and an event of one is not told to it. Empty for nothing. A name of no type is passed
+	// over.
+	void Withhold(
+	    std::string_view mod, std::span<const std::string> sent, std::span<const std::string> seen);
+
 	// Those of every reach that the last LoadAll of it left out, in name order.
 	std::vector<ScriptRefusal> Refused() const;
 

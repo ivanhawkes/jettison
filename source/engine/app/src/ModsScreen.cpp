@@ -9,6 +9,7 @@
 #include <jettison/core/Text.h>
 #include <jettison/input/Actions.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/script/ScriptDefinition.h>
 #include <jettison/ui/StringTable.h>
 
 namespace Jettison::App
@@ -46,6 +47,12 @@ void RegisterModsScreenTypes()
 		Reflect::RegisterType<ModKey>("Shell.ModKey")
 		    .Field<&ModKey::name>("name")
 		    .Field<&ModKey::action>("action");
+		Reflect::RegisterType<ModAreaRow>("Shell.ModAreaRow")
+		    .Field<&ModAreaRow::area>("area")
+		    .Field<&ModAreaRow::name>("name")
+		    .Field<&ModAreaRow::allow>("allow")
+		    .Field<&ModAreaRow::mayLook>("mayLook")
+		    .Field<&ModAreaRow::mayAct>("mayAct");
 		Reflect::RegisterType<ModDetail>("Shell.ModDetail")
 		    .Field<&ModDetail::name>("name")
 		    .Field<&ModDetail::byline>("byline")
@@ -55,8 +62,12 @@ void RegisterModsScreenTypes()
 		    .Field<&ModDetail::asked>("asked")
 		    .Field<&ModDetail::live>("live")
 		    .Field<&ModDetail::needy>("needy")
+		    .Field<&ModDetail::windows>("windows")
+		    .Field<&ModDetail::keyboard>("keyboard")
+		    .Field<&ModDetail::areas>("areas")
 		    .Field<&ModDetail::lacks>("lacks")
 		    .Field<&ModDetail::asks>("asks")
+		    .Field<&ModDetail::news>("news")
 		    .Field<&ModDetail::required>("required")
 		    .Field<&ModDetail::keys>("keys");
 		Reflect::RegisterType<ModQuestion>("Shell.ModQuestion")
@@ -81,7 +92,7 @@ void RegisterModsScreenTypes()
 
 ModsScreen::ModsScreen(
     Ui::UiSystem &ui, Mods &mods, const Vfs::FileSystem &files, const Input::InputSystem &input,
-    Ways ways)
+    ModWays ways)
     : m_ui{ui}, m_mods{mods}, m_files{files}, m_input{input}, m_ways{std::move(ways)},
       m_model{ui.CreateDataModel("mods")}
 {
@@ -115,6 +126,33 @@ ModsScreen::ModsScreen(
 		       m_chosen);
 	    });
 	bind("put_right", [this](const Rml::VariantList &) { Do(ModDeed::On, m_chosen); });
+	bind(
+	    "allow",
+	    [this](const Rml::VariantList &arguments)
+	    {
+		    constexpr std::size_t kAreaAndLevel = 2;
+		    if (arguments.size() != kAreaAndLevel)
+			    return;
+		    const auto area = arguments[0].Get<std::string>();
+		    const auto level = std::ranges::find(kAllowanceNames, arguments[1].Get<std::string>());
+		    if (level == kAllowanceNames.end())
+			    return;
+		    const auto allow = static_cast<Allowance>(level - kAllowanceNames.begin());
+		    const auto game = std::ranges::find(m_ways.areas, area, &Area::name);
+		    if (game == m_ways.areas.end() || allow > game->modsMost)
+			    return;
+		    Set([&](Mods &list) { list.Allow(m_chosen, area, allow); });
+	    });
+	bind(
+	    "seen",
+	    [this](const Rml::VariantList &)
+	    {
+		    Set([this](Mods &list) { list.SeeAsks(m_chosen); });
+		    GiveKeys({});
+	    });
+	bind(
+	    "keyboard", [this](const Rml::VariantList &)
+	    { Set([this](Mods &list) { list.LetKeyboard(m_chosen, !m_view.detail.keyboard); }); });
 	bind("all_off", [this](const Rml::VariantList &) { Do(ModDeed::AllOff, {}); });
 	bind("all_back", [this](const Rml::VariantList &) { Do(ModDeed::AllBack, {}); });
 	bind("find", [this, named](const Rml::VariantList &arguments) { m_find = named(arguments); });
@@ -224,6 +262,21 @@ void ModsScreen::Carry(ModDeed deed, const std::string &mod, const ModPlan &plan
 }
 
 
+void ModsScreen::Set(const std::function<void(Mods &mods)> &set)
+{
+	m_message.clear();
+	try
+	{
+		set(m_mods);
+		m_ways.apply();
+	}
+	catch (const std::exception &problem)
+	{
+		m_message = Text("mods.screen.unchanged", problem.what());
+	}
+}
+
+
 void ModsScreen::Update()
 {
 	if (!m_shown)
@@ -310,10 +363,23 @@ void ModsScreen::FillDetail(const ModStatus &mod, ModDetail &detail) const
 		detail.failed = !Waits(mod);
 		detail.needy = mod.why->why == ModWhy::NeedsOff || mod.why->why == ModWhy::NeedsAfter;
 	}
+	detail.windows = std::ranges::find(mod.asks, Script::kScreenCapability) != mod.asks.end();
+	detail.keyboard = mod.keyboard;
+	for (const AreaAllowance &area : mod.areas)
+	{
+		const std::optional<std::string_view> name = m_ui.Strings().Find("areas.name." + area.area);
+		const auto game = std::ranges::find(m_ways.areas, area.area, &Area::name);
+		const Allowance most = game != m_ways.areas.end() ? game->modsMost : Allowance::Act;
+		detail.areas.push_back(
+		    {area.area, std::string{name.value_or(area.area)},
+		     std::string{kAllowanceNames.at(static_cast<std::size_t>(area.allow))},
+		     most >= Allowance::Look, most >= Allowance::Act});
+	}
 	std::ranges::transform(
 	    mod.lacks, std::back_inserter(detail.lacks),
 	    [this](const ModReason &reason) { return Words(reason); });
 	detail.asks = AsksWorded(mod.asks, m_ui.Strings());
+	detail.news = AsksWorded(mod.news, m_ui.Strings());
 	std::ranges::transform(
 	    mod.required, std::back_inserter(detail.required),
 	    [this](const std::string &required) { return Named(required); });
@@ -363,7 +429,9 @@ void ModsScreen::Fill()
 		if (Waits(*pMod))
 			state("waits", "warning");
 		else if (pMod->loaded)
-			pMod->lacks.empty() ? state("loaded", "") : state("part", "warning");
+			!pMod->news.empty()   ? state("news", "warning")
+			: pMod->lacks.empty() ? state("loaded", "")
+			                      : state("part", "warning");
 		else if (pMod->why && pMod->why->why == ModWhy::Off)
 			state("off", "faint");
 		else

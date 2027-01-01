@@ -857,6 +857,62 @@ TEST_CASE("Script: a handler reads an entity's component as the newest snapshot 
 }
 
 
+TEST_CASE("Script: what the player keeps from a mod is not sent, seen or told, and its scripts go on")
+{
+	for (const char *module : kReadModules)
+	{
+		CAPTURE(module);
+		World world;
+		const entt::entity ship = world.world.Registry().create();
+		world.world.Registry().emplace<ScriptTest::Hold>(ship, 40, "Ostra");
+		const Sim::Snapshot snapshot = Sim::Capture(world.world);
+		const Vfs::FileSystem files = Modules();
+		Script::ScriptHost host{files};
+		host.SendCommandsTo(world.world, kScripts);
+		host.ReadFrom(snapshot);
+		Script::ScriptDefinition definition;
+		definition.module = module;
+		definition.capabilities = {"send:Test.Pong", "read:Test.Hold"};
+		definition.events = {{"Test.Ping", "on_look"}};
+		definition.inputs = {{"reads", "reads"}};
+		host.Load("reads", definition);
+		Ping ping;
+		ping.ship = ship;
+		const auto totals = [&]
+		{
+			host.Dispatch(Sim::SimEvent{1, entt::meta_any{ping}});
+			std::vector<std::int64_t> sent;
+			for (const Pong &pong : Queued(world.world))
+				sent.push_back(pong.total);
+			return sent;
+		};
+		const std::string mod = host.Scripts().at(0).mod;
+		CHECK(mod == files.Mounts()[0].name);
+		const std::vector<std::string> hold{"Test.Hold", "Test.NoSuchType"};
+		const std::vector<std::string> pong{"Test.Pong"};
+		const std::vector<std::string> event{"Test.Ping"};
+		CHECK(totals() == std::vector<std::int64_t>{40});
+
+		// The component is on nothing, another mod's limits are not this one's, and the command goes
+		// nowhere.
+		host.Withhold(mod, {}, hold);
+		CHECK(totals() == std::vector<std::int64_t>{40, -1});
+		host.Withhold(mod, {}, {});
+		host.Withhold("mod:another", pong, event);
+		CHECK(totals() == std::vector<std::int64_t>{40, -1, 40});
+		host.Withhold(mod, pong, {});
+		CHECK(totals().size() == 3);
+		CHECK(host.Scripts().at(0).calls == 4);
+		host.Withhold(mod, {}, event);
+		CHECK(totals().size() == 3);
+		CHECK(host.Scripts().at(0).calls == 4);
+		host.Withhold(mod, {}, {});
+		CHECK(totals().size() == 4);
+		CHECK(Traps(host, "reads") == 0);
+	}
+}
+
+
 TEST_CASE("Script: a script whose module changes is loaded again, and one that no longer loads is kept")
 {
 	World world;

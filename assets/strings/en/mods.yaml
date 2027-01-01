@@ -40,6 +40,12 @@ mods:
     answer: 'works out {0} for the game’s decisions'
   # The screen itself (ui/mods.rml).
   screen:
+    news: 'New since you turned it on:'
+    seen: 'Seen it'
+    may: 'How far it may go'
+    keyboard: 'Its windows take the keyboard when they open by themselves'
+    yes: 'Yes'
+    no: 'No'
     title: 'Your mods'
     find: 'Find'
     all_off: 'Turn all off'
@@ -51,6 +57,7 @@ mods:
       loaded: 'Loaded'
       part: 'Loaded in part'
       off: 'Off'
+      news: 'Asks for more'
       waits: 'At the next start'
       failed: 'Not loaded'
     on: 'On'

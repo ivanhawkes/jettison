@@ -241,6 +241,23 @@ On a server, which the game tells it of (`App::Shell::SetServerMods`, with the `
 
 The words of a mod's maker are text: no markup in them is read, a name of the string tables' among them is not looked up, and each is cut to a length, on one line.
 
+#### How far a mod may go
+
+Mods are trusted until the player says otherwise ([decisions](decisions.md#files-packs-and-mods)). The list keeps what each asked for when it was turned on (`asked`), or at the first start with it. One that asks for more later stays on, and the screen and the console say what is new
+until the player has seen it, by `mods seen` or on the screen.
+
+A game may name its parts (`App::Game::Areas`), each with the commands, components and events that are of it, by their registered names. For each that a mod asks for anything of, the player lets it do nothing, look or act (`App::Allowance`). It begins at act, all that it
+asks for, unless the game begins the area lower (`Area::mods`), and a game may hold mods below act in one whatever the player says (`Area::modsMost`), or out of it. A mod that may only look has its commands dropped; one that may do nothing finds the components on no entity and hears of none of the events (`ScriptHost::Withhold`). Its scripts run on. The types of no area are not asked about, and what
+the game [publishes](ui.md#a-hud-mod-with-no-code) is every mod's. An area's name has its words in the game's string tables, `areas.name.<name>`.
+
+A mod's windows that open by themselves do not take the keyboard until the player says yes for that mod (`keyboard`).
+
+| Command | What it does |
+| --- | --- |
+| `mods allow <name> <area> <nothing, look or act>` | How far it may go in an area |
+| `mods keyboard <name> <on or off>` | Whether its windows take the keyboard as they open by themselves |
+| `mods seen <name>` | What it newly asks for is new no longer |
+
 Turning a mod off erases nothing: its settings, its keys and what it keeps in a save are there when it is back.
 
 The list is changed as its file has it at that moment (`App::Mods::Change`), so what the player changed by hand meanwhile is kept; a file that does not read is not written over. It is written whole, beside the old one and then in its place.

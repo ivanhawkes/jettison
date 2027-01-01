@@ -118,7 +118,7 @@ What is whose, proposed by the Oddkind session (its K33) and agreed here:
 - **The table of tools is a file,** and not code in a script, since the helper is one program for every game. The same file serves a client that starts the helper itself, and the game that starts it for the chat.
 - **The stop is in the game's own process:** it shuts the way in, whatever the helper is doing. The game also holds and lets go of the asking, since a model on the player's machine shares the graphics card (Oddkind's: between songs).
 - **The engine lacks two things for it** (looked for on 2027-01-01): a client for HTTP with TLS, and a way to start a helper and speak to it, as only the crash reporter starts a program. The first is a new dependency and so the user's to say; it is linked to the helper alone, never to the engine or a game.
-- **The panel** can share its text field, its copying and its scrolling with [the players' chat window](../../01-to-do/network-and-scripts/p6-ft-j227-a-chat-window.md), and the areas and their three settings with [the mods' screen](../content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md).
+- **The panel** can share its text field, its copying and its scrolling with [the players' chat window](../../01-to-do/network-and-scripts/p6-ft-j227-a-chat-window.md), and the areas and their three settings with [the mods' screen](../content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md): made, as `App::Area`, `App::Allowance` and `Game::Areas` (`app/Areas.h`), with their words in `areas.yaml`. Mods begin at act there; where a model begins is not settled by that, and is this card's.
 
 **Decided by the user,** 2027-01-01:
 

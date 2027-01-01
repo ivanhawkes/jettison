@@ -2,10 +2,12 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include <jettison/app/Areas.h>
 #include <jettison/sim/SaveGame.h>
 #include <jettison/vfs/Mount.h>
 
@@ -36,6 +38,16 @@ struct ModEntry
 	// The key its pack was signed by when it was first mounted (Vfs::PackKeyText), which it must be
 	// signed by from then on; empty for a mod not yet mounted signed.
 	std::string key{};
+
+	// What it asked for when the player turned it on, was first found on, or last saw it
+	// (App::FoundMod::asks): what it asks for beyond that is told as new.
+	std::optional<std::vector<std::string>> asked{};
+
+	// The player's own, over where each area begins for a mod.
+	std::vector<AreaAllowance> areas{};
+
+	// Whether its windows take the keyboard as they open by themselves.
+	bool keyboard{false};
 
 	bool operator==(const ModEntry &) const = default;
 };

@@ -45,6 +45,21 @@ struct ModKey
 	bool operator==(const ModKey &) const = default;
 };
 
+struct ModAreaRow
+{
+	std::string area;
+	std::string name;
+
+	// Of kAllowanceNames.
+	std::string allow;
+
+	// Whether the game lets a mod look, and act.
+	bool mayLook{true};
+	bool mayAct{true};
+
+	bool operator==(const ModAreaRow &) const = default;
+};
+
 struct ModDetail
 {
 	std::string name;
@@ -57,8 +72,14 @@ struct ModDetail
 
 	// What it needs is there and off, or after it.
 	bool needy{false};
+
+	// It opens windows, and whether they take the keyboard by themselves.
+	bool windows{false};
+	bool keyboard{false};
+	std::vector<ModAreaRow> areas;
 	std::vector<std::string> lacks;
 	std::vector<std::string> asks;
+	std::vector<std::string> news;
 	std::vector<std::string> required;
 	std::vector<ModKey> keys;
 
@@ -97,17 +118,10 @@ void RegisterModsScreenTypes();
 class ModsScreen
 {
   public:
-	// What the program has beside the list: a change of it done to the run, and the mods as they are.
-	struct Ways
-	{
-		std::function<void()> apply;
-		std::function<std::vector<ModStatus>()> describe;
-	};
-
 	// All outlive it; the types are registered first.
 	ModsScreen(
 	    Ui::UiSystem &ui, Mods &mods, const Vfs::FileSystem &files, const Input::InputSystem &input,
-	    Ways ways);
+	    ModWays ways);
 
 	ModsScreen(const ModsScreen &) = delete;
 
@@ -133,6 +147,9 @@ class ModsScreen
 
 	// The player's yes to the question, or what needs none.
 	void Carry(ModDeed deed, const std::string &mod, const ModPlan &plan);
+
+	// A setting of the chosen one's, by what sets it.
+	void Set(const std::function<void(Mods &mods)> &set);
 
 	void Choose(std::string mod);
 
@@ -165,7 +182,7 @@ class ModsScreen
 	Mods &m_mods;
 	const Vfs::FileSystem &m_files;
 	const Input::InputSystem &m_input;
-	Ways m_ways;
+	ModWays m_ways;
 	Ui::DataModel &m_model;
 	Ui::DocumentHandle m_document;
 	ModsView m_view;

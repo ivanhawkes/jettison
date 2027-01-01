@@ -637,7 +637,7 @@ A [script](scripts.md#a-screen-of-the-mods-own) opens documents of its mod's. `U
 - *Opened by the player,* it has the keyboard at once, in the field its document marks `autofocus`: from a press in one of
   the mod's own windows, from the console, or at an event the game says was the player's asking
   (`App::Game::AskedByPlayer`). The script cannot say so for itself.
-- *Opened by itself,* it is shown and waits, with a small sign naming the key. The player goes to it by a click or by
+- *Opened by itself,* it is shown and waits, with a small sign naming the key, unless the player [lets that mod's windows take the keyboard](files-and-mods.md#how-far-a-mod-may-go). The player goes to it by a click or by
   `take_window`; the same action, or a click on the game, gives the keyboard back.
 - *One that waits goes on waiting* beside another of its mod's that has the keyboard: as that one is read again, in
   another language say, it has its place and the keyboard as before, and as it closes the keyboard is the game's again.

@@ -38,6 +38,12 @@ mods:
     answer: 'rechnet {0} für die Entscheidungen des Spiels aus'
   # The screen itself (ui/mods.rml).
   screen:
+    news: 'Neu, seit du sie eingeschaltet hast:'
+    seen: 'Gesehen'
+    may: 'Wie weit sie gehen darf'
+    keyboard: 'Ihre Fenster nehmen die Tastatur, wenn sie von selbst aufgehen'
+    yes: 'Ja'
+    no: 'Nein'
     title: 'Deine Mods'
     find: 'Suchen'
     all_off: 'Alle ausschalten'
@@ -49,6 +55,7 @@ mods:
       loaded: 'Geladen'
       part: 'Teilweise geladen'
       off: 'Aus'
+      news: 'Will mehr'
       waits: 'Beim nächsten Start'
       failed: 'Nicht geladen'
     on: 'An'

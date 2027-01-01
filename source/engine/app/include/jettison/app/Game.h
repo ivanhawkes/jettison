@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/app/Areas.h>
 #include <jettison/app/DisplaySettings.h>
 #include <jettison/core/Handle.h>
 #include <jettison/scene/Components.h>
@@ -406,6 +407,11 @@ class Game
 	// mod's author. Before OpenUi, and for --describe, which has no UI; the values are presentation's,
 	// and last as long as the shell. None, the default.
 	virtual void Publish(Ui::Published &values);
+
+	// The parts of the game that the player says of, a mod at a time, whether it may look, act or
+	// neither (docs/files-and-mods.md, "How far a mod may go"). Asked once, after Register. None, the
+	// default: a mod has all that it asks for.
+	virtual std::vector<Area> Areas() const;
 
 	// Once the game UI is made: the game's data models and documents.
 	virtual void OpenUi(Ui::UiSystem &ui, Shell &shell);

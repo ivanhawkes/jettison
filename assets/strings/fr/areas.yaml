@@ -1,0 +1,7 @@
+# How far a mod, or an AI model, may go in a part of the game, in French. A game names its own, in areas.name.
+version: 1
+areas:
+  allow:
+    nothing: 'Rien'
+    look: 'Voir'
+    act: 'Agir'

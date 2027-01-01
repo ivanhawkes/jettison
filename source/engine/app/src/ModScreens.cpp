@@ -296,12 +296,15 @@ void ModScreens::CheckOwn(const Mod &mod, std::string_view document) const
 }
 
 
-bool ModScreens::TakesKeyboard(const Mod & /*mod*/) const
+void ModScreens::LetKeyboard(std::set<std::string, std::less<>> mounts)
 {
-	// Whether the player lets this mod's windows have the keyboard as they open by themselves is asked
-	// here, once there is a setting for it (J230).
-	constexpr bool kAllowed = false;
-	return m_asked || kAllowed;
+	m_keyboard = std::move(mounts);
+}
+
+
+bool ModScreens::TakesKeyboard(std::string_view mount) const
+{
+	return m_asked || m_keyboard.contains(mount);
 }
 
 
@@ -311,7 +314,7 @@ bool ModScreens::Open(
 	Owner &by = OwnerOf(owner);
 	const Mod &mod = ModOf(owner.mount);
 	CheckOwn(mod, document);
-	const bool keyboard = TakesKeyboard(mod);
+	const bool keyboard = TakesKeyboard(owner.mount);
 	if (const auto open = std::ranges::find(by.shown, document, &Shown::path);
 	    open != by.shown.end() && m_ui.IsOpen(open->handle))
 	{

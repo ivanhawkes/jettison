@@ -30,7 +30,7 @@ starts and changed by hand, and what was refused is said in the log alone.
   which is found from what it holds, not declared.
 - **How far it may go is the player's,** by the areas the game names, each at nothing, look or act: the same setting that a [model at the game](../runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md#for-every-player) has,
   made once for both. Beside it, whether its windows may take the keyboard when they open by themselves: no, until the player says yes.
-- **What it asks for,** from its scripts' definitions, in words: "shows its own windows", "sends the command Bid". A mod that asks for more than it did when it was turned on is off until the player says so again.
+- **What it asks for,** from its scripts' definitions, in words: "shows its own windows", "sends the command Bid". A mod that asks for more than it did when it was turned on stays on, and the screen says what is new until the player has seen it ([mods are trusted by default](../../../decisions.md#files-packs-and-mods), the user's, 2027-01-01).
 - **Found by typing,** as a list grows long; whole by a pad and by keys.
 - **A save's mods:** a save that names one that is off or absent offers to turn on what is there.
 - **In the console** too: `mods`, `mods on <name>`, `mods off <name>`.

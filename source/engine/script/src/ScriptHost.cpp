@@ -559,6 +559,21 @@ struct ScriptHost::Impl
 	std::map<std::string, std::unique_ptr<Script>, std::less<>> scripts;
 	std::map<std::string, Script *, std::less<>> answers;
 
+	// By the mods' mounts, types by their names' hashes: what the player does not let it send, or see.
+	struct Withheld
+	{
+		std::set<entt::id_type> sent;
+		std::set<entt::id_type> seen;
+	};
+	std::map<std::string, Withheld, std::less<>> withheld;
+
+
+	// Whether the player keeps the type from the mod the script is of.
+	bool Withholds(
+	    const Script &script, const entt::meta_type &type,
+	    std::set<entt::id_type> Withheld::*way) const;
+
+
 	// What LoadAll left out.
 	std::map<std::pair<std::string, Reach>, ScriptRefusal> left;
 
@@ -1997,6 +2012,27 @@ void ScriptHost::Impl::Remake(Script &script)
 }
 
 
+void ScriptHost::Withhold(
+    std::string_view mod, std::span<const std::string> sent, std::span<const std::string> seen)
+{
+	if (sent.empty() && seen.empty())
+	{
+		if (const auto own = m_pImpl->withheld.find(mod); own != m_pImpl->withheld.end())
+			m_pImpl->withheld.erase(own);
+		return;
+	}
+	const auto hashes = [](std::span<const std::string> names)
+	{
+		std::set<entt::id_type> types;
+		for (const std::string &name : names)
+			if (const entt::meta_type type = Reflect::Resolve(name))
+				types.insert(type.info().hash());
+		return types;
+	};
+	m_pImpl->withheld.insert_or_assign(std::string{mod}, Impl::Withheld{hashes(sent), hashes(seen)});
+}
+
+
 void ScriptHost::Dispatch(const Sim::SimEvent &event)
 {
 	if (!event.event)
@@ -2007,9 +2043,21 @@ void ScriptHost::Dispatch(const Sim::SimEvent &event)
 }
 
 
+bool ScriptHost::Impl::Withholds(
+    const Script &script, const entt::meta_type &type, std::set<entt::id_type> Withheld::*way) const
+{
+	if (withheld.empty())
+		return false;
+	const auto own = withheld.find(script.status.mod);
+	return own != withheld.end() && (own->second.*way).contains(type.info().hash());
+}
+
+
 void ScriptHost::Impl::Give(Script &script, const Sim::SimEvent &event, bool &asked)
 {
 	const entt::meta_type type = event.event.type();
+	if (Withholds(script, type, &Withheld::seen))
+		return;
 	for (const Script::Handler &handler : script.handlers)
 	{
 		if (handler.event != type.info().hash() || script.status.stopped)
@@ -2158,6 +2206,8 @@ void ScriptHost::Impl::Send(
 {
 	if (host.m_pWorld == nullptr)
 		throw std::logic_error{std::format("sent a '{}' with no world to send it to", type.name())};
+	if (Withholds(*CallingScript(environment), type, &Withheld::sent))
+		return;
 	const TypeLayout &layout = bindings.Layout(type);
 	wasm_memory_inst_t memory =
 	    wasm_runtime_get_default_memory(wasm_runtime_get_module_inst(environment));
@@ -2175,7 +2225,8 @@ void ScriptHost::Impl::Send(
 std::uint32_t ScriptHost::Impl::Read(
     const entt::meta_type &type, entt::entity entity, wasm_exec_env_t environment)
 {
-	if (host.m_pSnapshot == nullptr || host.m_pWorld == nullptr)
+	if (host.m_pSnapshot == nullptr || host.m_pWorld == nullptr ||
+	    Withholds(*CallingScript(environment), type, &Withheld::seen))
 		return 0;
 	const void *pComponent = host.m_pWorld->FindShown(*host.m_pSnapshot, type.info().hash(), entity);
 	if (pComponent == nullptr)
@@ -2208,7 +2259,8 @@ std::uint32_t ScriptHost::Impl::Find(
 		throw BindingError{std::format(
 		    "{}: an array of {} entities at {} is not within its memory", FindImport(type), capacity,
 		    offset)};
-	if (host.m_pSnapshot == nullptr || host.m_pWorld == nullptr)
+	if (host.m_pSnapshot == nullptr || host.m_pWorld == nullptr ||
+	    Withholds(*CallingScript(environment), type, &Withheld::seen))
 		return 0;
 	std::vector<entt::entity> found(std::min(capacity, Limits().found));
 	const std::size_t count =

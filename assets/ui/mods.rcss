@@ -35,7 +35,9 @@
 #detail h3 { margin-top: 12dp; font-size: 13dp; }
 #about { margin-top: 8dp; }
 #question p { margin-top: 8dp; }
-#put-right { margin: 8dp 0 0 0; }
+#put-right, #seen { margin: 8dp 0 0 0; }
+.may { display: flex; align-items: center; margin-top: 4dp; }
+.may .of { flex: 1; }
 .when { margin-top: 14dp; }
 #detail .line, #question .line { margin: 12dp 0 0 -4dp; }
 #help { margin-top: 12dp; font-size: 13dp; line-height: 22dp; flex-shrink: 0; }

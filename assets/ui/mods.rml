@@ -42,11 +42,32 @@
 				<p id="why" data-if="screen.detail.why != ''" data-class-warning="!screen.detail.failed"
 				   data-class-danger="screen.detail.failed">{{screen.detail.why}}</p>
 				<button id="put-right" data-if="screen.detail.needy" data-event-click="put_right()">[[mods.screen.put_right]]</button>
+				<div id="news" data-if="screen.detail.news.size > 0">
+					<p class="warning">[[mods.screen.news]]</p>
+					<p data-for="ask : screen.detail.news">{{ask}}</p>
+					<button id="seen" data-event-click="seen()">[[mods.screen.seen]]</button>
+				</div>
 				<p class="warning" data-for="lack : screen.detail.lacks">{{lack}}</p>
 				<h3 class="muted" data-if="screen.detail.asks.size > 0">[[mods.screen.asks]]</h3>
 				<p data-for="ask : screen.detail.asks">{{ask}}</p>
 				<h3 class="muted" data-if="screen.detail.required.size > 0">[[mods.screen.needs]]</h3>
 				<p data-for="need : screen.detail.required">{{need}}</p>
+				<h3 class="muted" data-if="screen.detail.areas.size > 0 || screen.detail.windows">[[mods.screen.may]]</h3>
+				<div class="may" data-for="area, i : screen.detail.areas">
+					<span class="of">{{area.name}}</span>
+					<button data-attr-id="'area-' + i + '-nothing'" data-class-chosen="area.allow == 'nothing'"
+					        data-event-click="allow(area.area, 'nothing')">[[areas.allow.nothing]]</button>
+					<button data-attr-id="'area-' + i + '-look'" data-class-chosen="area.allow == 'look'" data-class-disabled="!area.mayLook"
+					        data-event-click="allow(area.area, 'look')">[[areas.allow.look]]</button>
+					<button data-attr-id="'area-' + i + '-act'" data-class-chosen="area.allow == 'act'" data-class-disabled="!area.mayAct"
+					        data-event-click="allow(area.area, 'act')">[[areas.allow.act]]</button>
+				</div>
+				<div class="may" data-if="screen.detail.windows">
+					<span class="of">[[mods.screen.keyboard]]</span>
+					<button id="keyboard" data-class-chosen="screen.detail.keyboard" data-event-click="keyboard()"><span
+						data-if="screen.detail.keyboard">[[mods.screen.yes]]</span><span
+						data-if="!screen.detail.keyboard">[[mods.screen.no]]</span></button>
+				</div>
 				<h3 class="muted" data-if="screen.detail.keys.size > 0">[[mods.screen.keys]]</h3>
 				<p data-for="key : screen.detail.keys">{{key.name}} <key data-attr-action="key.action"/></p>
 				<p class="muted when"><span data-if="screen.detail.live">[[mods.screen.at_once]]</span><span

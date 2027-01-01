@@ -573,6 +573,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Why a mod is not loaded is what it lacks, by name** (2027-01-01, the user's, J230), and never that a server has not got it. Turning one on asks once for all it requires, and puts them in an order that works; turning one off leaves those
   that need it on in the list, so that they are back with it. [Files, packs and mods](files-and-mods.md#the-players-mod-list)
 
+- **Mods are trusted by default** (2027-01-01, the user's, J230): "yes, trust mods by default". Their authors and the players are trusted to behave, a bad mod is taken out by whoever has it, and guards are for what cannot be undone. So every area of a game's begins at act for a mod,
+  which the player may lower, and a mod that asks for more than when it was turned on stays on, with the screen saying what is new until the player has seen it. Turned down: that it is off until the player says yes again. What stays guarded: a window that opens by itself does not take the
+  keyboard until the player lets that mod's, a mod whose window the player closed opens none by itself for two seconds, and no mod reaches files outside its own. A game may begin an area lower for mods, or close it to them. It is of mods alone: what an AI model may do by default is
+  [J212](kanban/02-in-progress/runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md)'s to settle, with the same three settings. [Files, packs and mods](files-and-mods.md#how-far-a-mod-may-go)
+
 ## Scripts
 
 - **The engine facilitates mods, and each game restricts them** (2027-01-01, the user's). What a mod, a macro or an [AI model](kanban/02-in-progress/runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md)

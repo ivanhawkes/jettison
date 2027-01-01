@@ -422,6 +422,8 @@ class Application final : private Shell
 
 	std::vector<ModStatus> ModStatuses();
 
+	ModWays WaysOfMods();
+
 	bool ModsShown() const;
 
 	// A gamepad's presses to the mod's window that has the keyboard, and the two actions over any: the
@@ -663,6 +665,9 @@ class Application final : private Shell
 
 	// Every mod there is, and the player's list of them.
 	Mods m_modList;
+
+	// The game's parts that the player allows a mod or not (Game::Areas).
+	std::vector<Area> m_areas;
 
 	// Given each fault of the content as --check starts the world; none for any other run.
 	std::function<void(const std::string &fault)> m_told;

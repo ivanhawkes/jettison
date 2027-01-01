@@ -453,8 +453,10 @@ TEST_CASE("Mods: the console lists them, and turns one on and off, at once where
 	    {
 		    App::RunModsCommand(
 		        into, arguments, start.mods,
-		        [&] { change = App::ShowLiveMods(start.mods, start.files); },
-		        [&] { return App::DescribeMods(start.mods, start.files, nullptr, nullptr); }, &strings);
+		        App::ModWays{
+		            [&] { change = App::ShowLiveMods(start.mods, start.files); },
+		            [&] { return App::DescribeMods(start.mods, start.files, nullptr, nullptr); }},
+		        &strings);
 	    });
 	const auto say = [&](std::string_view line)
 	{
@@ -607,4 +609,101 @@ TEST_CASE("Mods: windows, panels, keys and texts come and go with a mod as the g
 	}
 	CHECK(ui.ShownDocuments() == meterAlone);
 	CHECK_FALSE(log.Contains(""));
+}
+
+
+TEST_CASE("Mods: one that asks for more than when it was turned on stays on, and what is new is said")
+{
+	const Player player;
+	player.Put("bids", "side: client\n");
+	player.PutScript("bids", "bids", "capabilities: [ui, \"send:Trade.Bid\"]\n");
+	CHECK(Start{player}.loaded.size() == 1);
+	CHECK(Start{player}.mods.List().mods[0].asked == std::optional{Names{"send:Trade.Bid", "ui"}});
+
+	// For less, or the same, there is nothing to say.
+	player.PutScript("bids", "bids", "capabilities: [ui]\n");
+	CHECK(Start{player}.Line("bids").news.empty());
+	player.PutScript(
+	    "bids", "bids", "capabilities: [ui, actions, \"send:Trade.Bid\", \"send:Trade.Ask\"]\n");
+	const Names news{"actions", "send:Trade.Ask"};
+	CHECK(Start{player}.Line("bids").news == news);
+
+	// It is loaded all the same, and is new at every start until the player has seen it.
+	Start start{player};
+	CHECK(start.Line("bids").loaded);
+	CHECK_FALSE(start.Line("bids").why);
+	CHECK(start.Line("bids").news == news);
+	Ui::StringTable strings;
+	strings.Load(start.files, "en");
+	CHECK(
+	    App::ModLines(start.Line("bids"), &strings).back() ==
+	    "  It asks for more than when it was turned on: has keys of its own, which you choose; gives "
+	    "the "
+	    "game commands: Trade.Ask");
+	start.mods.SeeAsks("bids");
+	CHECK(start.Line("bids").news.empty());
+	CHECK(Start{player}.Line("bids").news.empty());
+}
+
+
+TEST_CASE("Mods: how far one may go is the player's, in the game's areas that it asks for anything of")
+{
+	const Player player;
+	player.Put("bids", "side: client\n");
+	player.PutScript("bids", "bids", "capabilities: [ui, \"send:Trade.Bid\", \"read:Test.Hold\"]\n");
+	player.Put("plain", "side: client\n");
+	std::vector<App::Area> areas{{"trade", {"Trade.Bid", "Test.Hold"}}, {"flight", {"Flight.Turn"}}};
+	static_assert(App::kModsBegin == App::Allowance::Act);
+	Start start{player};
+	Console::Console console;
+	console.RegisterCommand(
+	    "mods", "",
+	    [&](Console::Console &into, std::span<const std::string> arguments)
+	    {
+		    App::RunModsCommand(
+		        into, arguments, start.mods,
+		        {[] {},
+		         [&] { return App::DescribeMods(start.mods, start.files, nullptr, nullptr, areas); },
+		         areas},
+		        nullptr);
+	    });
+	const auto status = [&](const Start &of, std::size_t place)
+	{ return App::DescribeMods(of.mods, of.files, nullptr, nullptr, areas)[place]; };
+
+	// All that it asks for, until the player says less; and no keyboard until they say so.
+	using Set = std::vector<App::AreaAllowance>;
+	CHECK(status(start, 0).areas == Set{{"trade", App::Allowance::Act}});
+	CHECK_FALSE(status(start, 0).keyboard);
+	CHECK(status(start, 1).areas.empty());
+	const auto last = [&](std::string_view line) { return console.Ask(line).back().text; };
+	CHECK(last("mods allow bids trade look") == "  trade: look");
+	CHECK(
+	    last("mods allow bids mining look").find("has no area 'mining'; it has trade, flight") !=
+	    std::string::npos);
+	CHECK(last("mods allow bids trade everything").find("nothing, look or act") != std::string::npos);
+	CHECK(last("mods allow nobody trade look").find("there is no mod 'nobody'") != std::string::npos);
+	CHECK(last("mods keyboard bids on").find("take the keyboard") != std::string::npos);
+	const Start next{player};
+	CHECK(status(next, 0).areas == Set{{"trade", App::Allowance::Look}});
+	CHECK(status(next, 0).keyboard);
+	CHECK(next.mods.List() == start.mods.List());
+
+	// A game may begin an area lower, and hold mods below what the player set or would set.
+	areas[0].modsMost = App::Allowance::Nothing;
+	CHECK(status(start, 0).areas == Set{{"trade", App::Allowance::Nothing}});
+	CHECK(
+	    last("mods allow bids trade look").find("lets mods do no more in 'trade' than nothing") !=
+	    std::string::npos);
+	areas[0].modsMost = App::Allowance::Act;
+	areas[0].mods = App::Allowance::Nothing;
+	CHECK(status(start, 0).areas == Set{{"trade", App::Allowance::Look}});
+
+	// Turning it off and on leaves them.
+	start.mods.Carry(App::ModDeed::Off, "bids", start.mods.Plan(App::ModDeed::Off, "bids"));
+	start.mods.Carry(App::ModDeed::On, "bids", start.mods.Plan(App::ModDeed::On, "bids"));
+	CHECK(status(start, 0).areas == Set{{"trade", App::Allowance::Look}});
+
+	// A list that has nothing of it begins where the game says.
+	std::filesystem::remove(player.list);
+	CHECK(status(Start{player}, 0).areas == Set{{"trade", App::Allowance::Nothing}});
 }

@@ -248,6 +248,18 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Mod screens: a window opened by itself has the keyboard where the player lets that mod's")
+{
+	Fixture fixture{"c"};
+	fixture.screens->LetKeyboard({"mod:another"});
+	fixture.Called(!kAsked);
+	CHECK_FALSE(fixture.ui->ModHasKeyboard());
+	fixture.screens->LetKeyboard({"mod:loot"});
+	fixture.Called(!kAsked);
+	CHECK(fixture.ui->ModHasKeyboard());
+}
+
+
 TEST_CASE(
     "Mod screens: the test mod shows a list, hears a press and a typed word, and closes its window")
 {

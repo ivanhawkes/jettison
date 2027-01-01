@@ -38,6 +38,12 @@ mods:
     answer: 'calcule {0} pour les décisions du jeu'
   # The screen itself (ui/mods.rml).
   screen:
+    news: 'Nouveau depuis que vous l’avez activé :'
+    seen: 'Vu'
+    may: 'Jusqu’où il peut aller'
+    keyboard: 'Ses fenêtres prennent le clavier quand elles s’ouvrent d’elles-mêmes'
+    yes: 'Oui'
+    no: 'Non'
     title: 'Vos mods'
     find: 'Chercher'
     all_off: 'Tout désactiver'
@@ -49,6 +55,7 @@ mods:
       loaded: 'Chargé'
       part: 'Chargé en partie'
       off: 'Désactivé'
+      news: 'Demande plus'
       waits: 'Au prochain démarrage'
       failed: 'Non chargé'
     on: 'Oui'

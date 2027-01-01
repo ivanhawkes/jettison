@@ -203,6 +203,15 @@ class Mods
 	// is then as the file has it, and the player asked again.
 	void Carry(ModDeed deed, std::string_view mod, const ModPlan &agreed);
 
+	// How far the mod may go in an area, and whether its windows take the keyboard by themselves. As
+	// Change, and std::invalid_argument for a mod that is not in the list.
+	void Allow(std::string_view mod, std::string_view area, Allowance allow);
+
+	void LetKeyboard(std::string_view mod, bool let);
+
+	// The player has seen what the mod asks for now (ModStatus::news).
+	void SeeAsks(std::string_view mod);
+
 	// Whether there is an AllBack: for this run alone.
 	bool HasBack() const
 	{
@@ -234,6 +243,11 @@ class Mods
 
 	void AddFound(ModList &list) const;
 
+	// What each mod on asks for, where the list has never had it. Whether any was noted.
+	bool NoteAsked(ModList &list) const;
+
+	void ChangeEntry(std::string_view mod, const std::function<void(ModEntry &)> &edit);
+
 	ModPlan Plan(const ModList &list, ModDeed deed, std::string_view mod) const;
 
 	void PlanOn(ModPlan &plan, std::string_view mod) const;
@@ -251,6 +265,7 @@ class Mods
 	ModList m_list;
 	bool m_readable{true};
 	std::vector<std::string> m_pinned;
+	bool m_noted{false};
 	std::size_t m_listed{0};
 	std::vector<std::string> m_back;
 };
@@ -274,7 +289,14 @@ struct ModStatus
 	// Loaded, but for these.
 	std::vector<ModReason> lacks;
 	std::vector<std::string> asks;
+
+	// Of those, what it did not ask for when the player turned it on, until they have seen it.
+	std::vector<std::string> news;
 	std::vector<std::string> required;
+
+	// The game's areas that what it asks for is of, and how far the player lets it go in each.
+	std::vector<AreaAllowance> areas;
+	bool keyboard{false};
 
 	bool operator==(const ModStatus &) const = default;
 };
@@ -283,7 +305,21 @@ struct ModStatus
 // less what the scripts' host left out or stopped, and the panels refused; either may be null.
 std::vector<ModStatus> DescribeMods(
     const Mods &mods, const Vfs::FileSystem &files, const Script::ScriptHost *pScripts,
-    const ModScreens *pScreens);
+    const ModScreens *pScreens, std::span<const Area> areas = {});
+
+// What the player lets each mod do and see, given to what holds it to that: again whenever the list
+// changes. The screens may be null.
+void HoldMods(
+    const Mods &mods, std::span<const Area> areas, Script::ScriptHost &scripts, ModScreens *pScreens);
+
+// What the program does with the list: a change of it done to the run, the mods as they are, and the
+// game's areas.
+struct ModWays
+{
+	std::function<void()> apply;
+	std::function<std::vector<ModStatus>()> describe;
+	std::vector<Area> areas{};
+};
 
 // Whether the order in the list is another than the one the mounts have, which waits for the next
 // start.
@@ -316,8 +352,7 @@ std::vector<std::string> ModLines(const ModStatus &mod, const Ui::StringTable *p
 // turned on with others that are off, naming them, unless "needs" follows the name. Apply is called
 // once the list is written, and describe after it.
 void RunModsCommand(
-    Console::Console &console, std::span<const std::string> arguments, Mods &mods,
-    const std::function<void()> &apply, const std::function<std::vector<ModStatus>()> &describe,
+    Console::Console &console, std::span<const std::string> arguments, Mods &mods, const ModWays &ways,
     const Ui::StringTable *pStrings);
 
 // The mods loaded now, in mount order, with their versions: what a save records.

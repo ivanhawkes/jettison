@@ -88,6 +88,10 @@ class ModScreens final : public Script::Screens
 	// and then what waits is told to them, with the time the UI is updated by.
 	void Deliver(double presentationSeconds);
 
+	// The mods, by their mounts' names, whose windows take the keyboard as they open by themselves:
+	// none, until the player says so of one.
+	void LetKeyboard(std::set<std::string, std::less<>> mounts);
+
 	// The front window of the mods' closed by the player. False where there is none.
 	bool CloseFront();
 
@@ -206,8 +210,8 @@ class ModScreens final : public Script::Screens
 
 	void OpenPanel(Defined &panel);
 
-	// Whether a window of the mod's that opens now has the keyboard.
-	bool TakesKeyboard(const Mod &mod) const;
+	// Whether a window of the mount's that opens now has the keyboard.
+	bool TakesKeyboard(std::string_view mount) const;
 
 	void Wait(std::string_view script, entt::meta_any event, bool asked);
 
@@ -223,6 +227,7 @@ class ModScreens final : public Script::Screens
 	std::map<std::string, Owner, std::less<>> m_owners;
 	std::map<std::string, Scene::ScreenHandle, std::less<>> m_places;
 	std::vector<Defined> m_defined;
+	std::set<std::string, std::less<>> m_keyboard;
 	std::vector<Waiting> m_waiting;
 	double m_seconds{0.0};
 
