@@ -21,6 +21,11 @@ namespace Jettison::App
 {
 namespace
 {
+// The panel's place, beside the Cues and the Animation panels, until the player moves it; what the
+// colours mean is at its left while the panels are shown.
+constexpr ImVec2 kPanelPlace{1230.0f, 24.0f};
+
+
 const char *GroupTitle(Render::ViewGroup group)
 {
 	switch (group)
@@ -305,10 +310,8 @@ std::optional<glm::vec2> PointerShare(bool without)
 bool DrawViewsPanel(
     ViewList &views, ViewsPanelState &state, std::span<const Render::TextureUse> textures)
 {
-	// Beside the Cues and the Animation panels, until the player moves it.
-	constexpr ImVec2 kPlace{1230.0f, 24.0f};
 	constexpr ImVec2 kSize{400.0f, 640.0f};
-	ImGui::SetNextWindowPos(kPlace, ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowPos(kPanelPlace, ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSize(kSize, ImGuiCond_FirstUseEver);
 	bool changed = false;
 	if (ImGui::Begin("Views"))
@@ -333,7 +336,7 @@ bool DrawViewsPanel(
 }
 
 
-void DrawViewKeys(const ViewList &views, const std::string &atPointer)
+void DrawViewKeys(const ViewList &views, const std::string &atPointer, bool besidePanels)
 {
 	if (!views.showKey)
 		return;
@@ -347,8 +350,10 @@ void DrawViewKeys(const ViewList &views, const std::string &atPointer)
 	constexpr float kMargin = 12.0f;
 	constexpr float kBacking = 0.7f;
 	const ImGuiViewport *pViewport = ImGui::GetMainViewport();
+	const float right =
+	    besidePanels ? std::min(kPanelPlace.x, pViewport->WorkSize.x) : pViewport->WorkSize.x;
 	ImGui::SetNextWindowPos(
-	    {pViewport->WorkPos.x + pViewport->WorkSize.x - kMargin,
+	    {pViewport->WorkPos.x + right - kMargin,
 	     pViewport->WorkPos.y + pViewport->WorkSize.y - kMargin},
 	    ImGuiCond_Always, {1.0f, 1.0f});
 	ImGui::SetNextWindowBgAlpha(kBacking);

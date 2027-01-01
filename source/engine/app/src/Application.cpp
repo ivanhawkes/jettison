@@ -3009,7 +3009,7 @@ void Application::DrawUI()
 	else if (m_devTools.showConsole)
 		DevTools::DrawConsole(m_console, m_devTools.console, m_theme, &m_devTools.showConsole);
 	DrawPicked();
-	DrawViewKeys(m_views, DescribeCost());
+	DrawViewKeys(m_views, DescribeCost(), m_showUI);
 	m_pRenderer->EndUi();
 }
 

@@ -43,8 +43,8 @@ std::string DescribeCostAt(
 // not over it, and the middle where there is none: in a run without one, or while the game has it.
 std::optional<glm::vec2> PointerShare(bool without);
 
-// Inside an ImGui frame. What the colours on the picture mean, over its lower right corner, for what of
-// the list is on, with what is at the pointer; nothing where that has no colours to tell of, or the
-// list's key is off.
-void DrawViewKeys(const ViewList &views, const std::string &atPointer = {});
+// Inside an ImGui frame. What the colours on the picture mean, at its foot, in the right corner or,
+// while the panels are shown, at the left of those that are there, for what of the list is on, with
+// what is at the pointer; nothing where that has no colours to tell of, or the list's key is off.
+void DrawViewKeys(const ViewList &views, const std::string &atPointer = {}, bool besidePanels = false);
 } // namespace Jettison::App

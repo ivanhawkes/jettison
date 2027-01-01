@@ -664,7 +664,6 @@ class Renderer : private GradeTables
 	void SkipFrame(const Scene::Scene &scene, double presentationTime);
 
   private:
-	// What the CPU writes for a frame that every view reads, and the commands that draw them all.
 	// What the views of cost read and write in a frame: their constants, a word beside each slot of
 	// each material's block (cost.glsl), what is at the pointer, and a number for each draw; and whose
 	// the draws were, until that is read: the model of each batch's primitive, and the view's draws'
@@ -680,6 +679,7 @@ class Renderer : private GradeTables
 		bool pending{false};
 	};
 
+	// What the CPU writes for a frame that every view reads, and the commands that draw them all.
 	struct FrameData
 	{
 		Owned<VkCommandBuffer> commandBuffer;

@@ -31,7 +31,8 @@ Render::ThingCost Thing(
 }
 
 
-// Of things that are much alike, one with four times the textures, and one with ten times the triangles.
+// Of things that are much alike, one with four times the textures, and one with ten times the
+// triangles.
 Render::SceneCosts Faults()
 {
 	Render::SceneCosts costs;
@@ -78,18 +79,20 @@ TEST_CASE("Cost list: what has too much is first, by its share of the whole or b
 }
 
 
-TEST_CASE("Cost list: the scene's totals come first against their marks, then as many lines as are asked for")
+TEST_CASE(
+    "Cost list: the scene's totals come first against their marks, then as many lines as are asked for")
 {
 	Render::SceneCosts costs = Faults();
 	SortWorst(costs, Render::kCostKinds.data());
 	const std::vector<std::string> lines = DescribeCosts(costs, kMarks, Named, 1);
 	CHECK(
-	    lines == std::vector<std::string>{
-	                 "Textures: 5.0 MiB of 100.0 MiB, 5.00%", "Triangles: 12 thousand of 100 thousand, 12%",
-	                 "Draws: 105 of 100, 105%", "For rays: 3.0 MiB of 100.0 MiB, 3.00%",
-	                 "1. crate-fine (a box of crate-fine): textures 4.0 MiB, triangles 12, draws 1, rays "
-	                 "0.0 MiB",
-	                 "and 3 more"});
+	    lines ==
+	    std::vector<std::string>{
+	        "Textures: 5.0 MiB of 100.0 MiB, 5.00%", "Triangles: 12 thousand of 100 thousand, 12%",
+	        "Draws: 105 of 100, 105%", "For rays: 3.0 MiB of 100.0 MiB, 3.00%",
+	        "1. crate-fine (a box of crate-fine): textures 4.0 MiB, triangles 12, draws 1, rays "
+	        "0.0 MiB",
+	        "and 3 more"});
 }
 
 

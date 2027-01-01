@@ -20,15 +20,16 @@ using NameOf = std::function<std::optional<std::string>(entt::entity)>;
 // A model in words: a file as it is, and a shape as what it is.
 std::string SayModel(const std::string &model);
 
-// What costs the most first: by one kind of cost, or for null by its largest share of any of what the whole
-// scene comes to, so that the worst of each kind are all near the top.
+// What costs the most first: by one kind of cost, or for null by its largest share of any of what the
+// whole scene comes to, so that the worst of each kind are all near the top.
 void SortWorst(Render::SceneCosts &costs, const Render::CostKind *pBy);
 
 // An amount of a kind, with its unit.
 std::string SayAmount(const Render::CostKind &kind, std::uint64_t amount);
 
 // What a line of the list is of: its name where it is one of a name, else how many of what. Without its
-// model's whole path, the last of it comes first, for a narrow column: what is beside it may share its name.
+// model's whole path, the last of it comes first, for a narrow column: what is beside it may share its
+// name.
 std::string SayThing(const Render::ThingCost &thing, const NameOf &nameOf, bool wholePath = true);
 
 // The scene's totals against the marks, a line a kind, then the things in their order, at most so many.

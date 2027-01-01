@@ -19,7 +19,8 @@ namespace
 constexpr double kPercent = 100.0;
 
 
-double Share(const Render::CostTotals &costs, const Render::CostTotals &marks, const Render::CostKind &kind)
+double Share(
+    const Render::CostTotals &costs, const Render::CostTotals &marks, const Render::CostKind &kind)
 {
 	return static_cast<double>(costs.*kind.pAmount) /
 	       static_cast<double>(std::max<std::uint64_t>(marks.*kind.pAmount, 1));
@@ -223,8 +224,8 @@ void DrawCostsPanel(CostsPanelState &state, const Render::CostTotals &marks, con
 					if (ImGui::Selectable(
 					        SayThing(thing, nameOf, false).c_str(), lit,
 					        ImGuiSelectableFlags_SpanAllColumns))
-						state.lit = lit ? std::nullopt
-						                : std::optional{std::pair{thing.model, thing.material}};
+						state.lit =
+						    lit ? std::nullopt : std::optional{std::pair{thing.model, thing.material}};
 					ImGui::SetItemTooltip("%s", SayThing(thing, nameOf).c_str());
 					ImGui::PopID();
 					for (const Render::CostKind &kind : Render::kCostKinds)
@@ -233,7 +234,8 @@ void DrawCostsPanel(CostsPanelState &state, const Render::CostTotals &marks, con
 						ImGui::TextUnformatted(SayAmount(kind, thing.costs.*kind.pAmount).c_str());
 					}
 					ImGui::TableNextColumn();
-					ImGui::TextUnformatted(SayPercent(LargestShare(thing.costs, state.costs.all)).c_str());
+					ImGui::TextUnformatted(
+					    SayPercent(LargestShare(thing.costs, state.costs.all)).c_str());
 				}
 			ImGui::EndTable();
 		}

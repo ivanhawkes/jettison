@@ -79,7 +79,6 @@ struct TextureStream
 	std::uint32_t first{0};
 	std::uint32_t wanted{~std::uint32_t{0}};
 	std::uint64_t lastWant{0};
-
 	std::uint32_t planned{0};
 	bool reading{false};
 
