@@ -54,6 +54,7 @@
 #include <jettison/host/WorldContent.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
+#include <jettison/math/Bounds.h>
 #include <jettison/math/Vector.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
@@ -261,21 +262,22 @@ constexpr std::string_view kUiPlaces = "-";
 // door it was laid on slides behind.
 constexpr float kLaidDecalDepth = 0.25f;
 
-// The names the console's view command takes, divided by the separator the usage shows.
-constexpr char kViewNameSeparator = '|';
+// The overlays the shell lays over the picture (ViewList), as the console has them.
+constexpr std::string_view kLightsOverlay = "lights";
+constexpr std::string_view kBodiesOverlay = "bodies";
+constexpr std::string_view kNavigationOverlay = "navigation";
+constexpr std::string_view kRoomsOverlay = "rooms";
+constexpr std::string_view kPickedOverlay = "picked";
 
+// How far off bodies' lines are drawn, in metres, unless it is turned down: past any body a game
+// shows the shapes of.
+constexpr float kBodiesDrawnTo = 100'000.0f;
 
-std::string DebugViewNames()
-{
-	std::string names;
-	for (const auto &[name, view] : Render::kDebugViews)
-	{
-		if (!names.empty())
-			names += kViewNameSeparator;
-		names += name;
-	}
-	return names;
-}
+// The Views panel's, in the settings: the sets, whether the last views are back at the next start, and
+// what they are.
+constexpr std::string_view kViewSetsKey = "views.sets";
+constexpr std::string_view kViewsAgainKey = "views.again";
+constexpr std::string_view kLastViewsKey = "views.last";
 
 // The shell's music, played from the content where it has it.
 constexpr std::string_view kMusic = "audio/music/drift.flac";
@@ -400,6 +402,7 @@ constexpr std::array<glm::vec4, 3> kNavigationLines{{
     {1.0f, 0.8f, 0.1f, 1.0f},
 }};
 constexpr glm::vec4 kNavigationWay{1.0f, 1.0f, 1.0f, 1.0f};
+constexpr glm::vec4 kPickedBounds{1.0f, 0.8f, 0.2f, 1.0f};
 constexpr double kNavigationLift = 0.05;
 
 // Up to how much the Renderer panel's sliders go of what the water's materials say.
@@ -826,16 +829,29 @@ Application::Application(
 	    });
 	m_console.RegisterCommand(
 	    "view",
-	    "Shows the shaded scene or a debug view of it, those cycle_debug_view steps through: view " +
-	        DebugViewNames(),
-	    [this](Console::Console &, std::span<const std::string> arguments)
+	    "Paints the surfaces by a view or lays an overlay over the picture, as the Views panel and "
+	    "cycle_debug_view do; alone, lists them all: view [<name> [on|off] | next | off | set "
+	    "<overlay> "
+	    "<setting> <number> | key <on|off>]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
-		    const auto found = std::ranges::find_if(
-		        Render::kDebugViews,
-		        [&](const auto &view) { return !arguments.empty() && view.first == arguments[0]; });
-		    if (found == Render::kDebugViews.end())
-			    throw std::invalid_argument{"takes one of " + DebugViewNames()};
-		    m_pRenderer->SetDebugView(found->second);
+		    const std::vector<std::string> lines = m_views.Command(arguments);
+		    KeepViews();
+		    for (const std::string &line : lines)
+			    console.Print(line);
+	    });
+	m_console.RegisterCommand(
+	    "views",
+	    "Keeps the views and overlays that are on as a set by a name, shows a set or forgets it, or "
+	    "has "
+	    "the last ones there again at the next start; alone, lists the sets: views [keep <set> | use "
+	    "<set> | forget <set> | again <on|off>]; what changes is kept in the settings",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    const std::vector<std::string> lines = m_views.SetsCommand(arguments);
+		    KeepViews();
+		    for (const std::string &line : lines)
+			    console.Print(line);
 	    });
 	m_console.RegisterCommand(
 	    "lod_threshold",
@@ -1004,32 +1020,18 @@ Application::Application(
 	m_console.RegisterCommand(
 	    "bodies",
 	    "Draws the physics bodies of the frame the game picks in as Jolt has their shapes, as the "
-	    "Scene panel's Physics bodies does, or stops: bodies [on|off]",
+	    "Views panel's Physics shapes does, or stops: bodies [on|off]",
 	    [this](Console::Console &, std::span<const std::string> arguments)
-	    {
-		    const std::optional<bool> on =
-		        arguments.empty() ? std::optional{!m_showBodies} : Core::ParseSwitch(arguments[0]);
-		    if (!on)
-			    throw std::invalid_argument{"takes on or off"};
-		    m_showBodies = *on;
-	    });
+	    { SwitchOverlay(kBodiesOverlay, arguments); });
 	m_console.RegisterCommand(
 	    "navigation",
 	    "Draws where walkers may go in the frame the game picks in, round what stands there, and their "
 	    "ways, or stops: navigation [on|off]",
 	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
-		    const std::optional<bool> on =
-		        arguments.empty() ? std::optional{!m_showNavigation} : Core::ParseSwitch(arguments[0]);
-		    if (!on)
-			    throw std::invalid_argument{"takes on or off"};
-		    if (*on && !m_navigation)
-		    {
-			    Ai::RegisterTypes();
-			    Sim::DefinitionRegistry definitions{m_assets};
-			    m_navigation = Ai::LoadNavigation(m_assets, definitions);
-		    }
-		    m_showNavigation = *on;
+		    SwitchOverlay(kNavigationOverlay, arguments);
+		    if (m_views.OverlayOn(kNavigationOverlay))
+			    LoadNavigation();
 	    });
 	m_console.RegisterCommand(
 	    "sequence",
@@ -1186,6 +1188,7 @@ Application::Application(
 	RegisterArrangeScreenTypes();
 	RegisterModsScreenTypes();
 	RegisterPanelTypes();
+	AddOverlays();
 	m_pGame->Register(*this);
 	m_pGame->AddCommands(m_console, *this);
 	RegisterFrameSystems();
@@ -1464,50 +1467,11 @@ void Application::RegisterFrameSystems()
 	     {"pads.shake"},
 	     [this](entt::registry &registry, double deltaTime) { UpdateAudio(registry, deltaTime); }});
 	m_frame.Register(
-	    {"scene.debug",
-	     TickPhase::Presentation,
-	     Access::Of<WorldTransformComponent, MeshComponent, LightComponent, Scene::RoomComponent>(),
-	     {"audio.update"},
-	     [this](entt::registry &registry, double)
-	     {
-		     if (m_showRooms)
-		     {
-			     Audio::RoomBoxes boxes;
-			     Audio::FindRoomBoxes(registry, m_pResources.get(), boxes);
-			     DrawBoxes(m_debugDraw, boxes.rooms, kRoomBox);
-			     DrawBoxes(m_debugDraw, boxes.doors, kDoorBox);
-		     }
-		     if (!m_showSceneDebug)
-			     return;
-		     for (const auto [entity, world] :
-		          registry.view<const WorldTransformComponent>(entt::exclude<Scene::HiddenComponent>)
-		              .each())
-		     {
-			     const glm::dvec3 origin{world.matrix[3]};
-
-			     // The rotation without the scale: a mesh scaled twelve times would otherwise
-			     // draw axes twelve times as long.
-			     const glm::dmat3 basis{
-			         glm::normalize(glm::dvec3{world.matrix[0]}),
-			         glm::normalize(glm::dvec3{world.matrix[1]}),
-			         glm::normalize(glm::dvec3{world.matrix[2]})};
-			     if (registry.all_of<MeshComponent>(entity))
-				     m_debugDraw.Axes(origin, glm::quat_cast(basis), 0.3, Render::DebugDepth::Overlay);
-			     if (const auto *light = registry.try_get<LightComponent>(entity))
-				     DrawLight(m_debugDraw, *light, origin, -basis[2]);
-		     }
-	     }});
-
-	m_frame.Register(
-	    {"shell.bodies",
+	    {"shell.overlays",
 	     TickPhase::Presentation,
 	     {},
-	     {"scene.debug"},
-	     [this](entt::registry &, double)
-	     {
-		     DrawBodies();
-		     DrawNavigation();
-	     }});
+	     {"audio.update"},
+	     [this](entt::registry &, double) { m_views.Draw(m_debugDraw); }});
 
 	// Before the render, so a texture or material that finished loading, or reloaded, draws this
 	// frame.
@@ -1515,7 +1479,7 @@ void Application::RegisterFrameSystems()
 	    {"resource.update",
 	     TickPhase::Presentation,
 	     {},
-	     {"shell.bodies"},
+	     {"shell.overlays"},
 	     [this](entt::registry &, double)
 	     {
 		     m_pResources->Update(
@@ -1593,6 +1557,7 @@ void Application::RegisterFrameSystems()
 		     static const Render::Overlay kNoOverlay;
 		     HoldForModels();
 		     ApplyFade();
+		     m_pRenderer->SetDebugView(m_views.Painted());
 		     std::vector<Render::ScreenSource> screens =
 		         m_pUi ? m_pUi->Screens() : std::vector<Render::ScreenSource>{};
 		     if (m_pFilms)
@@ -1808,6 +1773,7 @@ void Application::Init()
 	// Before the UI, where a game's screen first lists the settings: rumble is one if there are shakes.
 	InitRumble();
 	InitRenderer();
+	ReadViews();
 	InitWindow();
 	InitUi();
 	InitAudio();
@@ -1817,7 +1783,8 @@ void Application::Init()
 	m_showUI = m_arguments.smokeTest;
 	m_devTools.showDemo = m_arguments.smokeTest;
 	m_devTools.showConsole = m_arguments.smokeTest;
-	m_showSceneDebug = m_arguments.smokeTest;
+	if (m_arguments.smokeTest)
+		m_views.TurnOverlay(kLightsOverlay, true);
 #ifndef NDEBUG
 	if (m_arguments.listen)
 		m_pConsoleSocket = std::make_unique<ConsoleSocket>(m_userPaths.state / kConsoleSocketFile);
@@ -3020,10 +2987,13 @@ void Application::DrawUI()
 		DrawScenePanel();
 		DrawCuesPanel();
 		DrawAnimationPanel();
+		if (DrawViewsPanel(m_views, m_viewsPanel))
+			KeepViews();
 	}
 	else if (m_devTools.showConsole)
 		DevTools::DrawConsole(m_console, m_devTools.console, m_theme, &m_devTools.showConsole);
 	DrawPicked();
+	DrawViewKeys(m_views);
 	m_pRenderer->EndUi();
 }
 
@@ -3046,7 +3016,6 @@ void Application::DrawScenePanel()
 		if (ImGui::Checkbox(name, &visible))
 			m_pScene->SetLayerVisible(layer, visible);
 	}
-	ImGui::Checkbox("Physics bodies", &m_showBodies);
 	ImGui::End();
 }
 
@@ -3375,11 +3344,12 @@ void Application::PollInput()
 	if (m_input.WasPressedThisFrame(m_actions.toggleUi))
 		m_showUI = !m_showUI;
 	if (m_input.WasPressedThisFrame(m_actions.toggleDebugDraw))
-		m_showSceneDebug = !m_showSceneDebug;
-
-	// The debug key steps through the views and, past the last, back to the shaded scene.
+		m_views.TurnOverlay(kLightsOverlay, !m_views.OverlayOn(kLightsOverlay));
 	if (m_input.WasPressedThisFrame(m_actions.cycleDebugView))
-		m_pRenderer->SetDebugView(Render::NextDebugView(m_pRenderer->GetDebugView()));
+		m_views.Step();
+	if (m_input.WasPressedThisFrame(m_actions.toggleDebugDraw) ||
+	    m_input.WasPressedThisFrame(m_actions.cycleDebugView))
+		KeepViews();
 	if (m_input.WasPressedThisFrame(m_actions.cameraNext))
 		NextCameraTarget(m_pScene->Registry());
 	if (m_input.WasPressedThisFrame(m_actions.quickSave))
@@ -3774,7 +3744,7 @@ void Application::ShowRooms(Console::Console &console, std::span<const std::stri
 		const std::optional<bool> on = Core::ParseSwitch(arguments[0]);
 		if (!on || arguments.size() > 1)
 			throw std::invalid_argument{"takes on, off, or reflections and how many"};
-		m_showRooms = *on;
+		SwitchOverlay(kRoomsOverlay, arguments);
 		return;
 	}
 	if (!m_rooms)
@@ -4630,6 +4600,18 @@ void Application::TakeEvents()
 }
 
 
+entt::entity Application::ProxyOf(const entt::registry &registry, entt::entity simEntity)
+{
+	entt::entity proxy = entt::null;
+	if (simEntity == entt::null)
+		return proxy;
+	for (const auto [entity, sim] : registry.view<const Scene::SimProxyComponent>().each())
+		if (sim.simEntity == simEntity)
+			proxy = entity;
+	return proxy;
+}
+
+
 void Application::MarkScene(entt::registry &registry)
 {
 	// The outline the shell placed last frame comes off, and this frame's goes on: the proxies of the
@@ -4641,20 +4623,9 @@ void Application::MarkScene(entt::registry &registry)
 			registry.remove<Scene::OutlineComponent>(*pOutlined);
 		*pOutlined = entt::null;
 	}
-	const auto proxyOf = [&registry](entt::entity simEntity)
-	{
-		entt::entity proxy = entt::null;
-		if (simEntity == entt::null)
-			return proxy;
-		for (const auto [entity, sim] : registry.view<const Scene::SimProxyComponent>().each())
-			if (sim.simEntity == simEntity)
-				proxy = entity;
-		return proxy;
-	};
-
 	// What the cursor is over, a fainter, narrower line than a selection's, unless it is what is
 	// picked, which has its own.
-	if (const entt::entity hovered = proxyOf(m_hovered);
+	if (const entt::entity hovered = ProxyOf(registry, m_hovered);
 	    hovered != entt::null && (!m_picked || m_picked->entity != m_hovered) &&
 	    !registry.all_of<Scene::OutlineComponent>(hovered))
 	{
@@ -4666,7 +4637,7 @@ void Application::MarkScene(entt::registry &registry)
 	}
 	if (!m_picked)
 		return;
-	const entt::entity proxy = proxyOf(m_picked->entity);
+	const entt::entity proxy = ProxyOf(registry, m_picked->entity);
 	if (proxy == entt::null || registry.all_of<Scene::OutlineComponent>(proxy))
 		return;
 
@@ -4711,9 +4682,180 @@ void Application::DrawPicked()
 }
 
 
-void Application::DrawBodies()
+void Application::AddOverlays()
 {
-	if (!m_showBodies || !m_pPicker)
+	// The colours are those the lines are drawn in.
+	const auto colour = [](const glm::vec4 &drawn, std::string_view means)
+	{ return Render::ViewColour{glm::vec3{drawn}, means}; };
+	m_views.AddOverlay(
+	    {.name = std::string{kLightsOverlay},
+	     .title = "Axes and lights' reach",
+	     .shows = "Each mesh's own axes, and how far each light reaches, in its colour.",
+	     .key = {{{1.0f, 0.1f, 0.1f}, "X"}, {{0.1f, 1.0f, 0.1f}, "Y, up"}, {{0.2f, 0.4f, 1.0f}, "Z"}},
+	     .settings = {},
+	     .missing = {},
+	     .draw = [this](Render::DebugDraw &, std::span<const ViewSetting>) { DrawLights(); }});
+	m_views.AddOverlay(
+	    {.name = std::string{kBodiesOverlay},
+	     .title = "Physics shapes",
+	     .shows =
+	         "The shapes things are bumped into and stood on by, which are simpler than what is drawn.",
+	     .key =
+	         {colour(kStaticBody, "Ground and walls"), colour(kKinematicBody, "Moved by the game"),
+	          colour(kDynamicBody, "Moved by physics"), colour(kCharacterBody, "A character"),
+	          colour(kSensorBody, "Only notices what is in it")},
+	     .settings = {{"distance", "metres away", kBodiesDrawnTo, 1.0f, kBodiesDrawnTo}},
+	     .missing = {},
+	     .draw = [this](Render::DebugDraw &, std::span<const ViewSetting> settings)
+	     { DrawBodies(settings[0].value); }});
+	m_views.AddOverlay(
+	    {.name = std::string{kNavigationOverlay},
+	     .title = "Walkers' ground",
+	     .shows = "Where those who walk by themselves may go, round what stands there, and their ways.",
+	     .key =
+	         {colour(kNavigationLines[0], "Where their ground ends"),
+	          colour(kNavigationLines[1], "Between its pieces"),
+	          colour(kNavigationLines[2], "A link, such as a jump or a door"),
+	          colour(kNavigationWay, "The way a walker is going")},
+	     .settings = {},
+	     .missing = []
+	     { return Reflect::Resolve("Ai.Walker") ? "" : "nobody in this game walks by themselves"; },
+	     .draw = [this](Render::DebugDraw &, std::span<const ViewSetting>) { DrawNavigation(); }});
+	m_views.AddOverlay(
+	    {.name = std::string{kRoomsOverlay},
+	     .title = "Rooms for sound",
+	     .shows = "The boxes that give a place its echo, and the doors sound goes through.",
+	     .key = {colour(kRoomBox, "A room"), colour(kDoorBox, "A door")},
+	     .settings = {},
+	     .missing = {},
+	     .draw = [this](Render::DebugDraw &draw, std::span<const ViewSetting>)
+	     {
+		     Audio::RoomBoxes boxes;
+		     Audio::FindRoomBoxes(m_pScene->Registry(), m_pResources.get(), boxes);
+		     DrawBoxes(draw, boxes.rooms, kRoomBox);
+		     DrawBoxes(draw, boxes.doors, kDoorBox);
+	     }});
+	m_views.AddOverlay(
+	    {.name = std::string{kPickedOverlay},
+	     .title = "Bounds of what was clicked",
+	     .shows = "The ball round each part of the thing last clicked: it is drawn while any of the "
+	              "ball is in view.",
+	     .key = {colour(kPickedBounds, "A part's ball")},
+	     .settings = {},
+	     .missing = {},
+	     .draw = [this](Render::DebugDraw &draw, std::span<const ViewSetting>)
+	     {
+		     if (!m_picked || !m_pRenderer)
+			     return;
+		     for (const Math::DSphere &ball :
+		          m_pRenderer->DrawnBounds(ProxyOf(m_pScene->Registry(), m_picked->entity)))
+			     draw.Sphere(ball.centre, ball.radius, kPickedBounds);
+	     }});
+}
+
+
+void Application::AddOverlay(ViewOverlay overlay)
+{
+	m_views.AddOverlay(std::move(overlay));
+}
+
+
+void Application::SwitchOverlay(std::string_view name, std::span<const std::string> arguments)
+{
+	const std::optional<bool> on =
+	    arguments.empty() ? std::optional{!m_views.OverlayOn(name)} : Core::ParseSwitch(arguments[0]);
+	if (!on)
+		throw std::invalid_argument{"takes on or off"};
+	m_views.TurnOverlay(name, *on);
+	KeepViews();
+}
+
+
+std::string Application::WhyNoView(const Render::DebugViewInfo &view) const
+{
+	if (view.pNeeds == nullptr || !m_pRenderer)
+		return {};
+	const Render::PathState path = m_pRenderer->Paths().*view.pNeeds;
+	return path.enabled ? std::string{} : path.why;
+}
+
+
+void Application::ReadViews()
+{
+	const Core::Config &values = m_settings->Values();
+	m_views.ReadSets(values.GetString(kViewSetsKey).value_or(""));
+	m_views.again = values.GetBool(kViewsAgainKey).value_or(false);
+
+	// A test's picture, or a film's, has nothing over it but what it asks for.
+	if (!m_views.again || m_arguments.smokeTest || m_arguments.frameStep > 0.0)
+		return;
+	for (const std::string &name : SplitNames(values.GetString(kLastViewsKey).value_or("")))
+		try
+		{
+			m_views.Show(name);
+		}
+		catch (const std::invalid_argument &why)
+		{
+			Core::Log(
+			    Core::Severity::Info, kShell, "A view of the last run is not back: {}", why.what());
+		}
+}
+
+
+void Application::KeepViews()
+{
+	if (!m_settings)
+		return;
+	Core::Config &values = m_settings->Values();
+	bool changed = false;
+	const auto keep = [&](std::string_view key, const std::string &value, std::string_view unset)
+	{
+		if (values.GetString(key).value_or(std::string{unset}) == value)
+			return;
+		values.Set(key, value);
+		changed = true;
+	};
+	keep(kViewSetsKey, m_views.SetsText(), "");
+	keep(kViewsAgainKey, m_views.again ? "true" : "false", "false");
+	keep(kLastViewsKey, m_views.again ? JoinNames(m_views.On()) : std::string{}, "");
+	if (!changed)
+		return;
+	try
+	{
+		SaveSettings();
+	}
+	catch (const std::exception &e)
+	{
+		Core::Log(Core::Severity::Warning, kShell, "The views are not kept: {}", e.what());
+	}
+}
+
+
+void Application::DrawLights()
+{
+	const entt::registry &registry = m_pScene->Registry();
+	for (const auto [entity, world] :
+	     registry.view<const Scene::WorldTransformComponent>(entt::exclude<Scene::HiddenComponent>)
+	         .each())
+	{
+		const glm::dvec3 origin{world.matrix[3]};
+
+		// The rotation without the scale: a mesh scaled twelve times would otherwise draw axes twelve
+		// times as long.
+		const glm::dmat3 basis{
+		    glm::normalize(glm::dvec3{world.matrix[0]}), glm::normalize(glm::dvec3{world.matrix[1]}),
+		    glm::normalize(glm::dvec3{world.matrix[2]})};
+		if (registry.all_of<Scene::MeshComponent>(entity))
+			m_debugDraw.Axes(origin, glm::quat_cast(basis), 0.3, Render::DebugDepth::Overlay);
+		if (const auto *light = registry.try_get<Scene::LightComponent>(entity))
+			DrawLight(m_debugDraw, *light, origin, -basis[2]);
+	}
+}
+
+
+void Application::DrawBodies(float distance)
+{
+	if (!m_pPicker)
 		return;
 	const std::optional<PickSpace> space = m_pGame->PickIn(*this);
 	if (!space)
@@ -4721,18 +4863,40 @@ void Application::DrawBodies()
 
 	// The frame the game picks in is the scene's coordinates, as a pick's ray is cast in them; the
 	// snapshots and alpha are the ones the sync phase placed the proxies at.
+	const glm::dvec3 camera = Render::ActiveCameraView(m_pScene->Registry()).position;
 	m_pPicker->DrawBodies(
-	    m_simStepper->Previous(), m_simStepper->Current(), m_simStepper->Alpha(), space->frame,
-	    Render::ActiveCameraView(m_pScene->Registry()).position,
-	    [this](entt::entity, const Physics::Body &body, const glm::dvec3 &from, const glm::dvec3 &to)
-	    { m_debugDraw.Line(from, to, BodyColour(body), Render::DebugDepth::Overlay); });
+	    m_simStepper->Previous(), m_simStepper->Current(), m_simStepper->Alpha(), space->frame, camera,
+	    [&](entt::entity, const Physics::Body &body, const glm::dvec3 &from, const glm::dvec3 &to)
+	    {
+		    if (glm::distance(from, camera) <= double{distance})
+			    m_debugDraw.Line(from, to, BodyColour(body), Render::DebugDepth::Overlay);
+	    });
+}
+
+
+void Application::LoadNavigation()
+{
+	if (m_navigation)
+		return;
+	Ai::RegisterTypes();
+	Sim::DefinitionRegistry definitions{m_assets};
+	m_navigation = Ai::LoadNavigation(m_assets, definitions);
 }
 
 
 void Application::DrawNavigation()
 {
-	const std::optional<PickSpace> space =
-	    m_showNavigation ? m_pGame->PickIn(*this) : std::optional<PickSpace>{};
+	try
+	{
+		LoadNavigation();
+	}
+	catch (const std::exception &e)
+	{
+		Core::Log(Core::Severity::Error, kShell, "Walkers' ground is not shown: {}", e.what());
+		m_views.TurnOverlay(kNavigationOverlay, false);
+		return;
+	}
+	const std::optional<PickSpace> space = m_pGame->PickIn(*this);
 	if (!space)
 		return;
 

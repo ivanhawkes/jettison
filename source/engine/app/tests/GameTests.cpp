@@ -209,10 +209,21 @@ struct ApplicationProbe
 	}
 
 
+	static ViewList &Views(Application &shell)
+	{
+		return shell.m_views;
+	}
+
+
+	static void ReadViews(Application &shell)
+	{
+		shell.ReadViews();
+	}
+
+
 	static void DrawOverlays(Application &shell)
 	{
-		shell.DrawBodies();
-		shell.DrawNavigation();
+		shell.m_views.Draw(shell.m_debugDraw);
 	}
 
 
@@ -2371,6 +2382,83 @@ TEST_CASE("Game: the overlays that are off do not wait for the steps beside the 
 	CHECK(App::ApplicationProbe::FinishedWorld(shell).Clock().Step() == 1);
 	CHECK_FALSE(App::ApplicationProbe::Stepping(shell));
 	App::ApplicationProbe::Shutdown(shell);
+}
+
+
+// A game that lays something of its own over the picture.
+class WellsGame final : public App::Game
+{
+  public:
+	void Register(App::Shell &shell) override
+	{
+		shell.AddOverlay(
+		    {.name = "wells",
+		     .title = "Wells",
+		     .shows = "Where the water is.",
+		     .key = {},
+		     .settings = {},
+		     .missing = {},
+		     .draw = [this](Render::DebugDraw &, std::span<const App::ViewSetting>) { ++drawn; }});
+	}
+
+	int drawn{0};
+};
+
+
+TEST_CASE("Game: its own overlay is among the engine's, and the old commands turn the same ones on")
+{
+	const Test::Scratch user{"game-views-tests"};
+	WellsGame game;
+	App::Application shell{WindowlessArguments(user.Directory()), "Views", &game};
+	App::ApplicationProbe::Start(shell);
+	App::ViewList &views = App::ApplicationProbe::Views(shell);
+	std::vector<std::string> names;
+	for (const App::ViewOverlay &overlay : views.Overlays())
+		names.push_back(overlay.name);
+	CHECK(
+	    names ==
+	    std::vector<std::string>{"lights", "bodies", "navigation", "rooms", "picked", "wells"});
+	CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "navigation on"));
+	for (const std::string command : {"bodies", "rooms"})
+	{
+		CAPTURE(command);
+		App::ApplicationProbe::RunLine(shell, command + " on");
+		CHECK(views.On() == std::vector{command});
+		App::ApplicationProbe::RunLine(shell, command + " off");
+		CHECK(views.On().empty());
+	}
+	App::ApplicationProbe::DrawOverlays(shell);
+	CHECK(game.drawn == 0);
+	CHECK(App::ApplicationProbe::Ask(shell, "view wells") == "on: wells");
+	App::ApplicationProbe::DrawOverlays(shell);
+	CHECK(game.drawn == 1);
+	CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "view nothing"));
+	App::ApplicationProbe::Shutdown(shell);
+}
+
+
+TEST_CASE("Game: the sets of views are there at the next start, and the last views only if asked for")
+{
+	const Test::Scratch user{"game-view-sets-tests"};
+	const auto start = [&](const std::vector<std::string> &lines)
+	{
+		App::Application shell{WindowlessArguments(user.Directory()), "Views"};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::ReadViews(shell);
+		const App::ViewList &views = App::ApplicationProbe::Views(shell);
+		const std::vector<std::string> on = views.On();
+		const std::size_t sets = views.Sets().size();
+		for (const std::string &line : lines)
+			App::ApplicationProbe::RunLine(shell, line);
+		App::ApplicationProbe::Shutdown(shell);
+		return std::pair{on, sets};
+	};
+	using Names = std::vector<std::string>;
+	CHECK(start({"view normals", "view bodies", "views keep level"}) == std::pair{Names{}, 0UL});
+	CHECK(start({"views use level", "views again on"}) == std::pair{Names{}, 1UL});
+	CHECK(start({"view bodies off"}) == std::pair{Names{"normals", "bodies"}, 1UL});
+	CHECK(start({"views again off"}) == std::pair{Names{"normals"}, 1UL});
+	CHECK(start({}) == std::pair{Names{}, 1UL});
 }
 
 

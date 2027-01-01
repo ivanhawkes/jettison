@@ -22,6 +22,7 @@ jettison_add_module(render
 		include/jettison/render/ColourGrade.h
 		include/jettison/render/Culling.h
 		include/jettison/render/DebugDraw.h
+		include/jettison/render/DebugViews.h
 		include/jettison/render/Decals.h
 		include/jettison/render/DepthPyramid.h
 		include/jettison/render/DisplayState.h

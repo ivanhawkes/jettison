@@ -23,7 +23,7 @@ files through the virtual file system, and the rule that a screen never reads th
 | Subtitle, caption | A line of speech in words, and a sound named in words ([subtitles](#subtitles)). |
 | Problem | A warning or error RmlUi logged, a key no table has, a translation refused, a `<key>` of no action, or a character in a document's text that no font loaded has. The [smoke test](glossary.md#smoke-test) holds the count at none. |
 | Console | The developer's command line: the log, commands, and variables bound through reflection. |
-| Dev tools | The ImGui windows F1 opens: the Dev tools window (checkboxes for the console, ImGui's demo and metrics and the game UI's debugger, and the theme's palette, console mono face and scale), and the Renderer and Scene panels. |
+| Dev tools | The ImGui windows F1 opens: the Dev tools window (checkboxes for the console, ImGui's demo and metrics and the game UI's debugger, and the theme's palette, console mono face and scale), and the Renderer, Scene, Cues, Animation and [Views](rendering.md#the-debug-views) panels. |
 
 Two UI libraries are in use, each for one audience. The game UI, which a player sees, is
 [RmlUi](https://github.com/mikke89/RmlUi): HTML-like documents and CSS-like stylesheets, which a
@@ -168,11 +168,11 @@ check of their own bindings beside the shell's is checked against the shell's:
 
 | Action | Type | Default | Context | What it does |
 | --- | --- | --- | --- | --- |
-| `toggle_ui` | Button | F1 | `shell`, `console` | Shows or hides the dev tools: the Dev tools window (the console, ImGui's demo and metrics, the theme), the Renderer and Scene panels (the scene's layers, and Physics bodies), and the game's panels |
+| `toggle_ui` | Button | F1 | `shell`, `console` | Shows or hides the dev tools: the Dev tools window (the console, ImGui's demo and metrics, the theme), the Renderer and Scene panels (the scene's layers), the [Views](rendering.md#the-debug-views) panel, and the game's panels |
 | `toggle_console` | Button | ` (grave accent) | `shell`, `console` | Opens or closes the console |
 | `back` | Button | Escape | `shell`, `console` | Closes the first that is open: the console, the dev tools, the saves screen, the mods', the arranging of the panels, a mod's front window, the game's (`Game::Back`), a cinematic; otherwise ends the run |
-| `toggle_debug_draw` | Button | F2 | `shell` | Shows or hides the scene's debug lines |
-| `cycle_debug_view` | Button | F3 | `shell` | The next debug view, and the shaded scene after the last ([the views](rendering.md#the-debug-views)) |
+| `toggle_debug_draw` | Button | F2 | `shell` | Shows or hides the axes and the lights' reach, the overlay `lights` ([the views](rendering.md#the-debug-views)) |
+| `cycle_debug_view` | Button | F3 | `shell` | The next debug view, then each overlay by itself, and then the shaded scene ([the views](rendering.md#the-debug-views)) |
 | `camera_orbit` | Vector | x: D, A; y: W, S | `shell` | Turns the orbit camera |
 | `camera_zoom` | Axis | E, Q | `shell` | Zooms the orbit camera in and out |
 | `camera_next` | Button | C | `shell` | Moves the orbit camera to the next target (`App::OrbitTarget`) |

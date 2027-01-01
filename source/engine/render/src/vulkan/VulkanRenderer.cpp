@@ -183,6 +183,12 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	std::vector<Math::DSphere> DrawnBounds(entt::entity entity) const override
+	{
+		return m_pRenderer->DrawnBounds(entity);
+	}
+
+
 	std::vector<Scene::ScreenHandle> SeenScreens() const override
 	{
 		return m_pRenderer->SeenScreens();

@@ -266,6 +266,9 @@ class Renderer : private GradeTables
 	// IRenderer::DrawnLevel.
 	std::optional<std::uint32_t> DrawnLevel(entt::entity entity) const;
 
+	// IRenderer::DrawnBounds.
+	std::vector<Math::DSphere> DrawnBounds(entt::entity entity) const;
+
 	// IRenderer::SeenScreens.
 	std::vector<Scene::ScreenHandle> SeenScreens() const;
 

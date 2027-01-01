@@ -164,7 +164,7 @@ flowchart LR
     end
     subgraph Presentation
         p0["scene.reload"] --> p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> pw["scene.clothes"] --> pt["terrain.stream"] --> pc["cues.deliver"] --> pr["pads.shake"] --> p4["audio.update"]
-        p4 --> p5["scene.debug"] --> p6["shell.bodies"] --> p7["resource.update"]
+        p4 --> p5["shell.overlays"] --> p7["resource.update"]
         p7 --> p8["scripts.reload"] --> p9["render.reload"] --> p10["shell.ui"] --> p11["shell.marks"]
         p11 --> p12["ui.update"]
     end
@@ -189,8 +189,7 @@ flowchart LR
 | `cues.deliver` | The listener at the camera and the [rooms](audio.md#rooms) it is in, the clips' and sequences' events sent as cues, and every cue sent so far answered ([when](cues.md#when-cues-are-delivered)) |
 | `pads.shake` | The gamepads' motors given what is [under way](ui.md#rumble), nothing without the focus or while the world stands still |
 | `audio.update` | Loops, sources, driven sounds and the mixer ([audio](audio.md)); a game sets a driven sound's drive before it |
-| `scene.debug` | Each mesh's axes and each light, when F2 shows them, and the rooms' and the doors' boxes, when `rooms on` does |
-| `shell.bodies` | The bodies of the frame the game picks in, as Jolt has their shapes, when the Scene panel's Physics bodies or `bodies on` shows them ([seeing the bodies](physics.md#seeing-the-bodies)) |
+| `shell.overlays` | What the dev tools lay over the picture, of what is on, the engine's and the game's ([the debug views](rendering.md#the-debug-views)) |
 | `resource.update` | Finishes loads and hot reloads, some [a frame](rendering.md#placing-textures), so a reloaded file draws this frame |
 | `scripts.reload` | Loads again a script whose module changed, where resources hot-reload ([scripts](scripts.md#loading-again)) |
 | `render.reload` | Builds again the pipelines of a program whose SPIR-V changed, where resources hot-reload ([programs reloaded](rendering.md#programs-reloaded)) |
@@ -280,6 +279,7 @@ and ends the program with failure.
 | `--record-careful` | Waits for the graphics card after every sample, for a stretch in which one was found wanting late ([recording](recording.md#what-the-engine-does)) |
 | `--record-samples <n>`, `--record-shutter <share>` | Draws this many frames for each picture, which is their mean, over this share of its step, 0.5 ([recording](recording.md#many-drawn-for-each-written)) |
 | `--run [@<frame> or @<seconds>s] <line>` | Runs a console line before the first frame, at a frame, or at a run time, the seconds the frames before have moved the run on (the frame step each, or the frame's real seconds): not any world's clock, so a world the game shows, which joins at a server's time, does not fire later lines early. In a recording a line is in [its own picture](recording.md#what-the-engine-does) |
+| `--view <name>[,<name>]...` | Shows these [debug views and overlays](rendering.md#the-debug-views) from the first frame, as `--run "view <name>"` for each |
 | `--benchmark <frames>` | Times this many frames after a warm-up, prints each pass's GPU time, and closes |
 | `--smoke-test` | Runs the headless render test's sequence ([below](#the-render-test)), whose frames, and those of `--run`, are counted only while nothing loads |
 
@@ -470,7 +470,10 @@ dot, as `ui.press` has. The shell's own:
 | `music [on or off]` | Fades the music in or out ([audio](audio.md#in-the-shell)) |
 | `language [tag]` | Reads the screens in another language and keeps it in the settings, or lists the languages |
 | `screenshot <file.png> [width]` | Writes the next frame, UI and all, without ending the run, brought down to that many pixels wide if it is wider |
-| `view <name>` | Shows the shaded scene or a debug view by name, the names F3 steps through ([the views](rendering.md#the-debug-views)) |
+| `view [name] [on or off]` | Paints the surfaces by a debug view or lays an overlay over the picture, or lists them all, with which are on and why this run cannot have one ([the views](rendering.md#the-debug-views)) |
+| `view next`, `view off`, `view key <on or off>` | The next one, as F3; none of them; whether what the colours mean is written on the picture |
+| `view set <overlay> <setting> <number>` | Sets a number of an overlay's own, as `view set bodies distance 50` |
+| `views [keep, use or forget <set>]`, `views again <on or off>` | Keeps what is on as a set by a name, shows a set or forgets it, or has the last ones there at the next start; alone, lists the sets |
 | `lod_threshold [pixels]` | Sets the pixels a level of detail's error may cover where it is drawn, or says it ([rendering](rendering.md#collecting-and-culling)) |
 | `occlusion_culling [on or off]` | Leaves out the meshlets hidden behind what the view draws, as by default, or draws them, or says which; the frame is the same ([occlusion culling](rendering.md#occlusion-culling)) |
 | `gpu_stills [on or off]` | Has the GPU choose the [still things](rendering.md#still-things-chosen-by-the-gpu) the view draws, as by default, or the CPU, or says which; the frame is the same but for a few pixels |
@@ -497,7 +500,7 @@ dot, as `ui.press` has. The shell's own:
 | `sequence <name> [seconds]`, `sequence stop` | Plays a cinematic from `cinematics/` on the active camera, or stops it |
 | `grade <name> [strength] [blend]`, `grade off` | Grades the frame by a `.cube` table in `grades/`, cross-faded from the grade before over the blend, in seconds (none by default) |
 | `layer <environment, traffic or effects> [on or off]` | Draws a layer of the scene or stops, as the Scene panel's Layers do, or says whether it is drawn |
-| `bodies [on or off]` | Draws the physics bodies as Jolt has their shapes, as the Scene panel's Physics bodies does ([physics](physics.md#seeing-the-bodies)) |
+| `bodies [on or off]` | Draws the physics bodies as Jolt has their shapes, as `view bodies` does ([physics](physics.md#seeing-the-bodies)) |
 | `navigation [on or off]` | Draws where walkers may go, light where their ground ends and dark between its polygons, with links in yellow and the walkers' ways in white ([AI](ai.md#navigation-meshes)) |
 | `scripts` | Lists the loaded scripts, their calls, traps and fuel ([scripts](scripts.md)) |
 | `script_bindings <directory>` | Writes the C and Rust bindings for this build's types, and for what the mods loaded offer each other |

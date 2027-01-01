@@ -2588,6 +2588,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A screen in the world may be 3840 pixels a side** (2026-12-27, J159; 2048 before). A film on one that fills a 4K frame was soft. No
   size is a default, so only what asks for it pays its 42 MiB. The same limit holds for a mod's film, whose pictures are then 12 MiB
   each, four at a time. [A screen in the world](rendering.md#a-screen-in-the-world)
+- **Every debug view and overlay is in one list, which the panel, F3, the console and a run's option read** (2027-01-02, J238; the
+  user's). They had been a table of names, two commands, a box and F2's switch, each with a part of them. F3 goes on from the views to
+  each overlay alone, so that it has all of them. What shows is `view`, which a model may be given, and what writes the player's
+  settings is `views`. [The debug views](rendering.md#the-debug-views)
 
 ## Build and platform
 

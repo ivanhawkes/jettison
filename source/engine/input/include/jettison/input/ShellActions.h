@@ -13,7 +13,7 @@ struct ShellActions
 	ActionId back;
 	ActionId toggleDebugDraw;
 
-	// The next debug view (Render::NextDebugView).
+	// The next debug view, then each overlay by itself (App::ViewList::Step).
 	ActionId cycleDebugView;
 
 	// The orbit camera: the keys turn it and zoom it, a drag and the wheel do too, and the last moves

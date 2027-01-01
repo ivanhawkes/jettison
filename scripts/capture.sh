@@ -232,7 +232,8 @@ for name in "${names[@]}"; do
 		program="$ground"
 		args=("${args[@]:1}")
 	fi
-	capture "$program" "$PWD/$out_dir/$name.png" "$out_dir/$name.log" "${args[@]}" &
+	# What a debug view's colours mean is not written on a picture that is compared.
+	capture "$program" "$PWD/$out_dir/$name.png" "$out_dir/$name.log" "${args[@]}" --run "view key off" &
 	pids+=($!)
 done
 status=0

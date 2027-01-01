@@ -1234,8 +1234,8 @@ game whose `PickSpace` sets `statics` false picks and hovers only what moves.
 
 ### Seeing the bodies
 
-The dev tools draw the bodies as Jolt has their shapes: the Scene panel's Physics bodies (F1), or
-the console's `bodies on`. Each body of the frame the game picks in (`Game::PickIn`) is drawn by
+The dev tools draw the bodies as Jolt has their shapes: the overlay `bodies`, Physics shapes in the
+[Views panel](rendering.md#the-debug-views) (F1), or the console's `bodies on`. Each body of the frame the game picks in (`Game::PickIn`) is drawn by
 Jolt's own debug renderer in wireframe, every edge of its shape's triangles, compound parts and
 offsets included, over the scene: static bodies grey, kinematic amber, dynamic green and sensors
 violet, and characters cyan. A game that picks in no frame draws none.

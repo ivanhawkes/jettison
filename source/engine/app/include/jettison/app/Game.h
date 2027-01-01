@@ -13,6 +13,7 @@
 
 #include <jettison/app/Areas.h>
 #include <jettison/app/DisplaySettings.h>
+#include <jettison/app/ViewOverlay.h>
 #include <jettison/core/Handle.h>
 #include <jettison/scene/Components.h>
 #include <jettison/sim/Controller.h>
@@ -280,6 +281,14 @@ class Shell
 	// (Host::DescribeWorldContent), by which that screen says which mods the server asks for; null once
 	// the player has left it.
 	virtual void SetServerMods(const Host::WorldContent * /*pServer*/)
+	{
+	}
+
+	// An overlay of the game's own among the dev tools' (docs/rendering.md, "The debug views"), which
+	// the Views panel, the debug key, the console and a run's --view have as they have the engine's.
+	// From Game::Register on. Throws std::invalid_argument for a name that is none or is taken. Nothing
+	// in a shell with no dev tools, as a test's.
+	virtual void AddOverlay(ViewOverlay /*overlay*/)
 	{
 	}
 

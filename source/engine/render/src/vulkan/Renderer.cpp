@@ -6076,6 +6076,16 @@ std::optional<std::uint32_t> Renderer::DrawnLevel(entt::entity entity) const
 }
 
 
+std::vector<Math::DSphere> Renderer::DrawnBounds(entt::entity entity) const
+{
+	std::vector<Math::DSphere> balls;
+	for (const SceneDrawCommand &draw : m_view.drawCollection.draws)
+		if (draw.entity == entity && ThingOf(draw.part) == 0)
+			balls.push_back({draw.bounds.centre + m_view.cameraView.position, draw.bounds.radius});
+	return balls;
+}
+
+
 std::size_t Renderer::ReloadChangedPrograms()
 {
 	const std::vector<std::string> rebuilt = m_pPipelines->ReloadChanged();

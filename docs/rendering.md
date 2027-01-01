@@ -3658,24 +3658,58 @@ is measured with the benchmark and recorded in [history](history.md).
 
 ### The debug views
 
-The debug views make a lighting problem visible rather than inferred.
+The debug views make a fault visible rather than inferred. They are of two kinds: a **view** is what the surfaces are
+painted with in place of their light, one at a time, and an **overlay** is lines laid over the picture, any number together.
+All of them are in one list, `App::ViewList`, its views those of `Render::kDebugViews`, each with its name, its group, what it
+shows in plain words, what its colours mean and the path it needs. Everything that shows them reads that list, and a test holds
+each to it, so a view added to it is in them all:
 
-F3 steps through the views in this order, from the shaded scene to the last and back to the shaded
-scene; `view <name>` selects one at once. The order and the names are `Render::kDebugViews`.
+- **The Views panel,** which F1 opens with the rest: a drop-down by groups, with next and back, and a box to tick for each overlay,
+  with its settings under it while it is on. What this run cannot have is greyed, with why under the mouse: `rays` on a card
+  that traces none.
+- **F3** (`cycle_debug_view`), through the views in the list's order, then each overlay by itself, then back to the shaded scene.
+  What was ticked by hand stays on.
+- **The console:** `view <name> [on|off]`, and the [rest](app-shell.md#the-console) of `view`.
+- **A run's option:** `--view <name>[,<name>]...`.
+
+**All off** is a press, or `view off`. What is on can be kept as a **set** by a name (`views keep <set>`), in the settings as
+`views.sets`, and the last ones are there at the next start only where that is asked for (`views.again`), never in a run by a
+fixed step.
+
+**What the colours mean** is written over the lower right of the picture, with the panel shut too, for what is on, unless it is
+turned off (`view key off`), as the reference frames have it.
 
 | View | Console | Shows |
 | --- | --- | --- |
 | `DebugView::Shaded` | `view shaded` | The normal frame. |
+| `DebugView::Linear` | `view linear` | The shaded scene exposed and clamped, with no tonemap, for comparing with another renderer's frame. |
 | `DebugView::ClusterHeat` | `view clusters` | Lights per cluster as a heat map, in place of the shaded surfaces. |
+| `DebugView::ShadowRays` | `view shadow-rays` | How many rays each surface traces for the [local lights' shadows](#local-shadows-by-rays), on the light heat map's colours: dark blue for none, red for the most, and magenta for more, which there never is. |
 | `DebugView::ShadowCascades` | `view cascades` | Each surface in its cascade's colour, cyan in the close map, lit by the sun alone and shadowed. The frame draws the cascades, whatever shadows the sun otherwise. |
+| `DebugView::SunShadow` | `view sun-shadow` | The share of the sun that reaches each surface, as grey, whatever shadows it. |
 | `DebugView::AmbientAccess` | `view occlusion` | The share of ambient light ambient occlusion leaves each surface, as grey. |
 | `DebugView::Normals` | `view normals` | The normal each surface is shaded with, its [normal map](#normal-maps) applied, in the world's axes as colour (n * 0.5 + 0.5), unlit. |
 | `DebugView::Wrinkles` | `view wrinkles` | Where `mesh`'s wrinkles variant draws, each wrinkle map's weight at the pixel (its masks' regions times their weights) as red, green and blue, unlit, black for none, a blended surface's covering its alpha of what is behind it; other surfaces shaded ([wrinkle maps](characters.md#wrinkle-maps)). |
-| `DebugView::Linear` | `view linear` | The shaded scene exposed and clamped, with no tonemap, for comparing with another renderer's frame. |
 | `DebugView::Rays` | `view rays` | What a ray through each pixel [hits](#ray-tracing): its material's base colour, brighter the squarer it is seen, all of it fetched through the hit; dark blue for nothing. The shaded scene where the ray-tracing path is off. |
-| `DebugView::ShadowRays` | `view shadow-rays` | How many rays each surface traces for the [local lights' shadows](#local-shadows-by-rays), on the light heat map's colours: dark blue for none, red for the most, and magenta for more, which there never is. |
 | `DebugView::Motion` | `view motion` | How far each pixel moved over the last frame, by which [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing) finds it there, right as red and down as green: a half is still, and an eighth is a pixel. |
-| `DebugView::SunShadow` | `view sun-shadow` | The share of the sun that reaches each surface, as grey, whatever shadows it. |
+
+| Overlay | Console | Shows |
+| --- | --- | --- |
+| Axes and lights' reach | `view lights`, F2 | Each mesh's axes, and how far each light reaches, in its colour |
+| Physics shapes | `view bodies`, `bodies` | The bodies as Jolt has their shapes ([physics](physics.md#seeing-the-bodies)), to `distance` metres from the camera |
+| Walkers' ground | `view navigation`, `navigation` | Where walkers may go, and their ways ([AI](ai.md#navigation-meshes)) |
+| Rooms for sound | `view rooms`, `rooms on` | The [rooms'](audio.md#rooms) boxes and the doors' |
+| Bounds of what was clicked | `view picked` | The ball each part of the picked thing is culled by (`IRenderer::DrawnBounds`) |
+
+A game adds its own with `App::Shell::AddOverlay`, in `Game::Register`, and it is then in the panel, F3, the console and `--view`
+as the engine's are:
+
+```cpp
+shell.AddOverlay({.name = "wells", .title = "Wells", .shows = "Where the water is.",
+                  .key = {{{0.1f, 0.4f, 1.0f}, "Water"}}, .settings = {{"depth", "metres down", 10.0f, 1.0f, 50.0f}},
+                  .missing = {}, .draw = [this](Render::DebugDraw &draw, std::span<const App::ViewSetting> settings)
+                  { DrawWells(draw, settings[0].value); }});
+```
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the
 frame, in double precision, their colours in the [display's whites](#light-units). The renderer makes them camera-relative and draws them into the HDR

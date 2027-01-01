@@ -15,7 +15,9 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/math/Bounds.h>
 #include <jettison/render/Clusters.h>
+#include <jettison/render/DebugViews.h>
 #include <jettison/render/DisplayState.h>
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/LightShafts.h>
@@ -61,54 +63,6 @@ struct ScreenSource;
 inline constexpr std::uint32_t kRendererLightIndicesPerCluster = 32;
 inline constexpr std::uint32_t kRendererLightIndexCapacity =
     kClusterCount * kRendererLightIndicesPerCluster;
-
-// What the lit programs show: the shaded scene, the lights-per-cluster heat map, the sun's shadow
-// cascades, each in its own colour, the share of the ambient light ambient occlusion leaves each
-// opaque surface, as grey, the normal each surface is shaded with, its normal map applied, as
-// colour, the weight of each wrinkle map where mesh's WRINKLES variant draws, as red, green and blue,
-// the shaded scene exposed and clamped with no tonemap, for comparing with another renderer's, the
-// surfaces rays hit, by their materials' base colour lit from the camera, which is the shaded scene
-// where the ray-tracing path is off, how many rays each surface traces for the local lights' shadows,
-// or how far each pixel moved over the last frame
-// (debug_view.glsl's kDebugView*, which Renderer.cpp holds to these values).
-enum class DebugView : std::uint32_t
-{
-	Shaded = 0,
-	ClusterHeat = 1,
-	ShadowCascades = 2,
-	AmbientAccess = 3,
-	Normals = 4,
-	Wrinkles = 5,
-	Linear = 6,
-	Rays = 7,
-	ShadowRays = 8,
-	Motion = 9,
-	SunShadow = 10
-};
-
-// The views in the order the shell's debug key steps through them, with the name the console's
-// "view" command takes: the one list both read.
-inline constexpr std::array<std::pair<std::string_view, DebugView>, 11> kDebugViews{
-    {{"shaded", DebugView::Shaded},
-     {"clusters", DebugView::ClusterHeat},
-     {"cascades", DebugView::ShadowCascades},
-     {"occlusion", DebugView::AmbientAccess},
-     {"normals", DebugView::Normals},
-     {"wrinkles", DebugView::Wrinkles},
-     {"linear", DebugView::Linear},
-     {"rays", DebugView::Rays},
-     {"shadow-rays", DebugView::ShadowRays},
-     {"motion", DebugView::Motion},
-     {"sun-shadow", DebugView::SunShadow}}};
-
-// The view after the one given in kDebugViews, and the shaded scene after the last.
-constexpr DebugView NextDebugView(DebugView view)
-{
-	for (std::size_t index = 0; index < kDebugViews.size(); ++index)
-		if (kDebugViews[index].second == view)
-			return kDebugViews[(index + 1) % kDebugViews.size()].second;
-	return DebugView::Shaded;
-}
 
 // How long a model drawn for the first time after its scene is shown takes to fade in, in seconds
 // (docs/rendering.md, "Fading in what loads late"): long enough to read as the world settling, short
@@ -334,6 +288,13 @@ class IRenderer
 	// the last frame drew, none for an entity it drew none of: the level the shell has its control
 	// rigs evaluate at next (docs/characters.md, "RigLogic in the engine").
 	virtual std::optional<std::uint32_t> DrawnLevel(entt::entity entity) const = 0;
+
+	// The spheres the last frame's view culled the entity's own meshes by, in the scene's coordinates.
+	// None for what it did not draw, nor for a still thing the GPU chooses.
+	virtual std::vector<Math::DSphere> DrawnBounds(entt::entity /*entity*/) const
+	{
+		return {};
+	}
 
 	// The screens in the world the last frame's view had (render/Screen.h), drawn again or not: a film
 	// on one it had not decodes no picture (docs/video.md, "A screen no one sees").

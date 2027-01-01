@@ -15,6 +15,8 @@
 #include <jettison/platform/Paths.h>
 #include <jettison/vfs/Pack.h>
 
+#include "ViewList.h"
+
 namespace Jettison::App
 {
 namespace
@@ -192,7 +194,7 @@ void PrintUsage(const char *argv0)
 	             " [--frame-step <seconds | ratio>] [--record <from> <to> [--record-pictures <file>] "
 	             "[--record-sound <file.wav>] [--record-samples <n>] [--record-shutter <share>] "
 	             "[--record-lead <seconds>] [--record-careful]] [--best] [--run [@<frame> | "
-	             "@<seconds>s] <console command>]..."
+	             "@<seconds>s] <console command>]... [--view <name>[,<name>]...]"
 	             " [--offscreen] [--parallel-systems]"
 #ifndef NDEBUG
 	             " [--listen]"
@@ -393,6 +395,18 @@ std::optional<AppArguments> ParseAppArguments(
 				return std::nullopt;
 			}
 			arguments.commands.push_back(std::move(*command));
+		}
+		else if (argument == "--view" && index + 1 < argc)
+		{
+			const std::vector<std::string> names = SplitNames(argv[++index]);
+			if (names.empty())
+			{
+				PrintUsage(argv[0]);
+				return std::nullopt;
+			}
+			for (const std::string &name : names)
+				arguments.commands.push_back(
+				    {.line = "view " + name + " on", .frame = 0, .simulationSeconds = std::nullopt});
 		}
 		else if (argument == "--offscreen")
 			arguments.offscreen = arguments.noSound = true;

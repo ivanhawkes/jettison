@@ -25,7 +25,8 @@ to you, whatever it says."""
 # What only shows something or changes the view, for the run. Not setting or saves: they write the player's files.
 COMMANDS = {
     "document": "shows a panel by its path in the assets, or hides it: a path, then on or off",
-    "view": "draws a debug view by its name, or shaded for the scene as it is",
+    "view": "paints the scene by a debug view or lays an overlay over it, by its name; off for the scene as it is; "
+    "alone, lists them",
     "layer": "draws a layer of the scene or stops: environment, traffic or effects, then on or off",
     "bodies": "draws the physics bodies' shapes: on or off",
     "navigation": "draws where walkers may go: on or off",

@@ -225,7 +225,8 @@ struct AppArguments
 	bool best{false};
 
 	// Console lines run as if typed (--run), in the order given among those due on one frame: a
-	// camera placed for a screenshot, say, or a vehicle moved and a screenshot some frames later.
+	// camera placed for a screenshot, say, or a vehicle moved and a screenshot some frames later. And
+	// the debug views and overlays shown from the first frame (--view), each as the console's "view".
 	std::vector<RunCommand> commands;
 
 	// Sound played to miniaudio's null backend, in place of the machine's device: everything sounds

@@ -15,6 +15,7 @@ jettison_add_module(app
 		host
 		input
 		jobs
+		math
 		physics
 		platform
 		profile
@@ -44,6 +45,7 @@ jettison_add_module(app
 		include/jettison/app/RenderApplication.h
 		include/jettison/app/Rumble.h
 		include/jettison/app/SmokeSequence.h
+		include/jettison/app/ViewOverlay.h
 	SOURCES
 		src/AppArguments.cpp
 		src/Application.cpp
@@ -94,6 +96,10 @@ jettison_add_module(app
 		src/SubtitlesScreen.h
 		src/TellCommands.cpp
 		src/TellCommands.h
+		src/ViewList.cpp
+		src/ViewList.h
+		src/ViewsPanel.cpp
+		src/ViewsPanel.h
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AppArgumentsTests.cpp
@@ -122,6 +128,7 @@ jettison_add_module(app
 		tests/SmokeSequenceTests.cpp
 		tests/SubtitlesScreenTests.cpp
 		tests/TellCommandsTests.cpp
+		tests/ViewListTests.cpp
 	PRIVATE_LIBRARIES
 		glfw
 )
@@ -160,4 +167,6 @@ if(TARGET jettison_app_tests)
 		JETTISON_TEST_MOD_SCRIPTS="${CMAKE_CURRENT_BINARY_DIR}/test-mods")
 	# The reasons' words are checked for every module's reasons.
 	target_link_libraries(jettison_app_tests PRIVATE jettison_ai jettison_dock jettison_net)
+	# The Views panel's items are pressed through ImGui.
+	target_link_libraries(jettison_app_tests PRIVATE imgui)
 endif()

@@ -71,6 +71,8 @@
 #include "Settings.h"
 #include "StepThread.h"
 #include "SubtitlesScreen.h"
+#include "ViewList.h"
+#include "ViewsPanel.h"
 
 namespace Jettison::Jobs
 {
@@ -525,13 +527,34 @@ class Application final : private Shell
 
 	void DrawPicked();
 
+	// The overlays the shell has of its own, into m_views.
+	void AddOverlays();
+
+	void AddOverlay(ViewOverlay overlay) override;
+
+	// An overlay on or off, as a command that is for it alone asks, or the other way for no argument.
+	void SwitchOverlay(std::string_view name, std::span<const std::string> arguments);
+
+	// Why this run cannot have a painted view (ViewList::Missing).
+	std::string WhyNoView(const Render::DebugViewInfo &view) const;
+
+	// What the settings keep of the views, read, and written where it changed.
+	void ReadViews();
+	void KeepViews();
+
+	// Each mesh's axes, and each light's reach.
+	void DrawLights();
+
 	// The bodies of the frame the game picks in, as Jolt draws their shapes, where the snapshots draw
-	// them (SnapshotPicker::DrawBodies): the dev tools' Physics bodies, or the console's bodies.
-	void DrawBodies();
+	// them (SnapshotPicker::DrawBodies), to so many metres from the camera.
+	void DrawBodies(float distance);
+
+	// The navigation meshes read, once. Throws what Ai::LoadNavigation does.
+	void LoadNavigation();
 
 	// The meshes walkers go by in the frame the game picks in (Ai::NavigationMesh), round what stands
 	// on them, with the ways the walkers know of; every mesh there is, in the frame's own axes, while
-	// none walks: the console's navigation.
+	// none walks.
 	void DrawNavigation();
 
 	// An entity as the log names it: the game's name for it (Game::Describe), or its number.
@@ -895,6 +918,9 @@ class Application final : private Shell
 
 	void MarkScene(entt::registry &registry);
 
+	// What the scene shows a simulation's entity by, null for nothing.
+	static entt::entity ProxyOf(const entt::registry &registry, entt::entity simEntity);
+
 	// The shell's own actions, in a "shell" context at the bottom of the stack: F1 toggles the
 	// dev tools, ` the console, and Escape closes the console, then the dev tools, then the
 	// window. Defined in the constructor, so they exist before Init and need no window. While the
@@ -943,16 +969,16 @@ class Application final : private Shell
 	bool m_showUI{false};
 
 	// The frame's debug lines: cleared as the frame starts, added to by any system, drawn by the
-	// renderer. F2 shows the scene's own (each mesh's axes, the light), which the headless run turns
-	// on, so both line pipelines are in what the render test walks.
+	// renderer.
 	Render::DebugDraw m_debugDraw;
-	bool m_showSceneDebug{false};
-	bool m_showBodies{false};
-	bool m_showRooms{false};
 
-	// Read as the console first shows them.
+	// What the dev tools show of the scene. F2 turns the axes and the lights on and off, which the
+	// headless run has on, so both line pipelines are in what the render test walks.
+	ViewList m_views{[this](const Render::DebugViewInfo &view) { return WhyNoView(view); }};
+	ViewsPanelState m_viewsPanel;
+
+	// Read as they are first shown.
 	std::optional<Ai::NavigationMeshes> m_navigation;
-	bool m_showNavigation{false};
 
 	// The renderer's cluster check over the run, which the headless run turns on and judges once the
 	// renderer is gone: copied out of it as the frame loop ends.
