@@ -6,21 +6,7 @@ The shell has strong windowless tests for world composition, restoration and fra
 
 ## Findings
 
-### 15. [speed] [medium] Disabled navigation drawing still waits for the simulation every frame
-
-- **Where:** `source/engine/app/src/Application.cpp:1220-1229,1453-1473,4584-4592,4661-4665,4700-4712`
-  (step launch, `shell.bodies`, `DrawNavigation`, `World` and `FinishStep`).
-- **Now:** The shell asks for the live world and its physics service before checking whether there
-  is a space to draw. With navigation off, this still joins any outstanding step ahead of resource
-  updates, UI and rendering. The belt benchmark opts into overlapping those steps with drawing at
-  `source/test/belt_benchmark.cpp:220-223` and pays for a wait it never requested.
-- **Better:** Return on an empty pick space before calling `World()`. Keep the wait when the overlay
-  needs the live registry. Extend the side-thread test to check that a disabled draw leaves the step
-  outstanding for its normal owner, without asserting elapsed time.
-- **Checked:** Ran the simulation and sync phases of a windowless shell with `StepsBesideFrame` on.
-  Calling `DrawNavigation` with navigation off changed `m_stepping` from true to false. Traced the
-  wait against `source/engine/app/include/jettison/app/Game.h:366-374`. No frame speedup measured.
-- **Effort:** small, in the overlay and the game tests.
+None open: 11 to 17 were fixed on 2027-01-02.
 
 ## Looked at and sound
 

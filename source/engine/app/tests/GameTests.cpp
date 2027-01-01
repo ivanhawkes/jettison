@@ -200,6 +200,20 @@ struct ApplicationProbe
 	}
 
 
+	// Whether the steps begun beside the frame are still to be taken in.
+	static bool Stepping(const Application &shell)
+	{
+		return shell.m_stepping;
+	}
+
+
+	static void DrawOverlays(Application &shell)
+	{
+		shell.DrawBodies();
+		shell.DrawNavigation();
+	}
+
+
 	// Ends a frame as Tick does, the last of so many of a benchmark's. It is said to have taken so
 	// long, all of it one event's, and not timed: a machine that is busy makes any frame a slow one.
 	static void FinishFrameOf(
@@ -2258,6 +2272,23 @@ TEST_CASE(
 	CHECK(besideShown.front() == 0.0);
 	CHECK(std::equal(inShown.begin(), inShown.end() - 1, besideShown.begin() + 1));
 	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: the overlays that are off do not wait for the steps beside the frame")
+{
+	const Test::Scratch scratch{"game-overlay-tests"};
+	BesideGame game{true};
+	App::Application shell{
+	    WindowlessArguments(scratch.Path("user")), "Beside", &game, std::make_unique<BallsWorld>()};
+	App::ApplicationProbe::Start(shell);
+	App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+	REQUIRE(App::ApplicationProbe::Stepping(shell));
+	App::ApplicationProbe::DrawOverlays(shell);
+	CHECK(App::ApplicationProbe::Stepping(shell));
+	CHECK(App::ApplicationProbe::FinishedWorld(shell).Clock().Step() == 1);
+	CHECK_FALSE(App::ApplicationProbe::Stepping(shell));
+	App::ApplicationProbe::Shutdown(shell);
 }
 
 

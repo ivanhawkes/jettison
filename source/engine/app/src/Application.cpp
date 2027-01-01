@@ -4674,10 +4674,14 @@ void Application::DrawNavigation()
 {
 	const std::optional<PickSpace> space =
 	    m_showNavigation ? m_pGame->PickIn(*this) : std::optional<PickSpace>{};
+	if (!space)
+		return;
+
+	// Waits for the steps under way beside the frame.
 	Sim::SimWorld &world = World();
 	const auto *pPhysics = dynamic_cast<const Physics::PhysicsWorld *>(
 	    world.FindService(Physics::PhysicsWorld::kServiceName));
-	if (!space || pPhysics == nullptr)
+	if (pPhysics == nullptr)
 		return;
 	const entt::registry &registry = world.Registry();
 	const auto line = [&](const Sim::Transform &on, const glm::dvec3 &from, const glm::dvec3 &to,
