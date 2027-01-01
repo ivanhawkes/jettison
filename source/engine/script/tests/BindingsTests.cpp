@@ -5,6 +5,7 @@
 #include <jettison/reflect/Reflect.h>
 #include <jettison/script/Screens.h>
 #include <jettison/script/ScriptDefinition.h>
+#include <jettison/script/ScriptEvents.h>
 
 #include <doctest/doctest.h>
 
@@ -219,8 +220,12 @@ TEST_CASE(
 	Script::RegisterTypes();
 	Script::Bindings bindings;
 	const std::array types{
-	    entt::resolve<Ping>(), entt::resolve<Script::ScreenReady>(),
-	    entt::resolve<Script::ScreenPressed>(), entt::resolve<Script::ScreenTyped>(),
+	    entt::resolve<Ping>(),
+	    entt::resolve<Script::ScriptReady>(),
+	    entt::resolve<Script::TimerDue>(),
+	    entt::resolve<Script::ScreenReady>(),
+	    entt::resolve<Script::ScreenPressed>(),
+	    entt::resolve<Script::ScreenTyped>(),
 	    entt::resolve<Script::ScreenClosed>()};
 	const std::array commands{entt::resolve<Pong>()};
 	const std::array reads{entt::resolve<ScriptTest::Hold>()};

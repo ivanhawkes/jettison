@@ -634,6 +634,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   under `ui/panels/`, as `defs/` is the world's: a client's mod may hold none of that, and it would change the digest a server compares. Turned
   down: a grant a mod, as what is published is content for anyone; and reading the document alone for a mark of a panel, which would have
   every document of every mod read at the start. [UI](ui.md#a-hud-mod-with-no-code)
+- **A handler may ask for the time and an input may not** (2027-01-01, J225). An input is inside the step, where a clock would make the world
+  another on another machine, so the import traps there; a handler's time reaches the world only in a command, which is recorded. A
+  timer several times overdue is heard once, or a long frame would be followed by a longer one. Every script hears `Script.Ready`, with no
+  grant: `Screen.Ready` is only for one that has screens, and a timer has to be started by something.
+  [Scripts](scripts.md#time-and-timers)
 
 ## Networking
 

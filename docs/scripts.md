@@ -27,7 +27,7 @@ mod's grants or fuel with a [patch](glossary.md#patch)
 | `module` | none | The `.wasm`'s virtual path, read through the VFS, usually from the same mod |
 | `fuel` | 100,000 | The interpreter's instructions one call may run before it traps |
 | `memoryPages` | 16 | The most the module's memory may grow to, in 64 KiB pages |
-| `capabilities` | none | What the module may import: `log`, `store`, `send:<Command>`, `read:<Component>` |
+| `capabilities` | none | What the module may import: `log`, `store`, `time`, `ui`, `send:<Command>`, `read:<Component>` |
 | `events` | none | Handlers: `{event: <registered name>, function: <export>}` |
 | `inputs` | none | Inputs it answers: `{input: <name>, function: <export>}` |
 
@@ -86,6 +86,7 @@ the definition:
 | `log` | `log` | A line in the game's log, under the script's name |
 | `store` | `store`, `load` | Keep bytes under a key, and read them back (below) |
 | `send:<Command>` | `send:<Command>` | Put a command of that registered type into the world's queue |
+| `time` | `time_seconds`, `time_step`, `timer_start`, `timer_stop` | Read the time, and be called after a while or every so often ([below](#time-and-timers)) |
 | `ui` | `ui_open`, `ui_close`, `ui_text`, `ui_number`, `ui_flag`, `ui_rows` | Open a document of the script's own mod, and set what it shows ([below](#a-screen-of-the-mods-own)) |
 | `read:<Component>` | `read:<Component>` | Read an entity's copy of a component from the newest snapshot (below) |
 | (answering inputs) | `input` | Ask the game for one of the option's other inputs |
@@ -139,7 +140,21 @@ The host calls a script from two places, one outside the step and one inside it
 - **Inputs** run inside the [simulation](glossary.md#simulation). A utility-AI consideration names
   an input ([utility AI](ai.md#utility-ai)), and a script that answers the name works the value out.
   Each input call is made on a fresh instance, so its answer depends only on the option's inputs.
-  An input call may not `send`, `store` or `load`.
+  An input call may ask for nothing else that the host gives: see the table.
+
+The two are kept apart so that the world comes out the same from the same inputs, whoever plays it and on whatever
+machine. What presentation or the player knows reaches the simulation in one way, as a command a handler sends, which is
+queued, recorded and replayed as the player's own are. So, by the kind of call:
+
+| What | A handler | An input |
+| --- | --- | --- |
+| The option's other inputs (`input`) | No: it traps | Yes |
+| `log` | Yes | Yes |
+| Commands, components, `store` and `load`, screens | Yes, as granted | No: it traps |
+| The time and timers (`time`) | Yes, as granted | No: it traps |
+
+A script may have both kinds, and its inputs still learn nothing of what its handlers do: an input call has an instance of
+its own, fresh from the module.
 
 Neither the `ai` module nor a decision knows scripts exist. The game wraps its own inputs with
 `ScriptHost::WithScripts`, which routes an input a script answers to the script and any other to
@@ -156,6 +171,25 @@ its own [format version](glossary.md#format-version) ([the save
 game](persistence.md#the-save-game)). They are not in the world's state, its hash or a replay, since
 handlers run outside the step. The host keeps a script's keys whether it is loaded or not, so a
 script left out of one run finds them in the next.
+
+### Time and timers
+
+A script granted `time` reads presentation's seconds since the run began (`time_seconds`), which are the same all through a
+frame, and the [step](glossary.md#step) its newest snapshot is after (`time_step`). What should follow the world, as a rate of
+trade in the game's hours, counts steps: the seconds go on while the world is paused.
+
+`timer_start(name, seconds, repeats)` starts a timer, and `Time.Due` tells the script alone when it is due, by its name. Starting one
+again sets it back; `timer_stop` ends it. A timer is of 0.1 seconds to a day, and a script has eight at most; one past that, or of a
+length out of those, traps. It is looked at once a frame, so it is due at the first frame after its time, and one several
+intervals overdue, after a frame that took long, is heard once: count by `time_seconds` and not by the events.
+
+Timers are not saved, and go with the script's instance. So a script starts them at `Script.Ready`, which any script may
+hear, with no grant:
+
+| Event | When | Holds |
+| --- | --- | --- |
+| `Script.Ready` | The first frame after the instance was made: as the script loads, as its module is loaded again and as a save is loaded. Not after a trap, or it would trap again | Nothing |
+| `Time.Due` | A timer of its own is due | The name |
 
 ### A screen of the mod's own
 
@@ -203,6 +237,7 @@ since players build on what they are given and a grant taken back takes their mo
 | `documents` | 4 | Documents a script may have open at once |
 | `values`, `rows` | 64, 256 | Names a script may set, a list's columns each one, and rows in a list |
 | `textBytes` | 64 KiB | All the text a script's documents show together |
+| `timers` | 8 | Timers a script may have running at once |
 | `time` | 250 ms | A call's wall time, the host's alone |
 
 Fuel is WAMR's instruction metering, counted the same on every run, so a call out of fuel traps at
@@ -543,7 +578,8 @@ m_simStepper.emplace(m_pSession->World());
 m_pSession->Scripts().ReadFrom(m_simStepper->Current());
 ```
 
-It gives the host every event it takes from the simulation (`Dispatch`), writes the keys into
+It gives the host every event it takes from the simulation (`Dispatch`) and the time once a frame (`Advance`), from which the scripts
+hear `Script.Ready` and their timers; a server's loop does both as well, with seconds of its own. It writes the keys into
 each save (`AddSection(Script::kStoreSection, Script::WriteStore(...))`), and restores them on a
 load (`SetStore(Script::ReadStore(...))`). A game reaches the host through
 `Host::Session::Scripts()`. The script suite starts a
@@ -605,6 +641,7 @@ The settled choices are in [decisions](decisions.md#scripts).
 | `source/engine/script/include/jettison/script/ScriptHost.h` | `ScriptHost`, `HostLimits`, `ScriptStore`, `ScriptStatus`, `ScriptError` |
 | `source/engine/script/include/jettison/script/Screens.h` | `Screens`, what shows the scripts' documents, and the `Screen.` events |
 | `source/engine/app/src/ModScreens.h` | The scripts' screens joined to the game UI |
+| `source/engine/script/include/jettison/script/ScriptEvents.h` | `Script.Ready`, `Time.Due` |
 | `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction` |
 | `source/external/wamr/fuel-left.patch` | The change to WAMR that hands back the fuel a call left |
 | `source/engine/script/src/Bindings.h` | The layouts, `Header` and `RustModule`, private to the module: the host's `WriteHeader` and `WriteRustModule` generate the bindings |

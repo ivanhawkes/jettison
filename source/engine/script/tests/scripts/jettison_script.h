@@ -62,6 +62,17 @@ void jettison_store(const char *key, uint32_t key_size, const void *data, uint32
 JETTISON_IMPORT("load")
 int32_t jettison_load(const char *key, uint32_t key_size, void *buffer, uint32_t capacity);
 
+/* Granted by "time", for a handler: presentation's seconds since the run began, the same all through a
+ * frame, and the step the newest snapshot is after. */
+JETTISON_IMPORT("time_seconds") double jettison_time_seconds(void);
+JETTISON_IMPORT("time_step") uint64_t jettison_time_step(void);
+/* Granted by "time", for a handler: starts a timer of that name, or starts it again, heard as Time.Due once
+ * that many seconds have gone, 0.1 at the least, and again each time they have if it repeats. One past
+ * the timers a script may have traps. */
+JETTISON_IMPORT("timer_start")
+void jettison_timer_start(const char *name, uint32_t size, double seconds, int32_t repeats);
+JETTISON_IMPORT("timer_stop") void jettison_timer_stop(const char *name, uint32_t size);
+
 /* Granted by "ui", for a handler: a screen of this script's own mod, a document in the mod's own files,
  * read for what the script sets by a data model of the script's name. A refusal traps.
  *
@@ -143,6 +154,13 @@ _Static_assert(offsetof(Screen_Typed, row) == 8, "Screen.Typed.row");
 _Static_assert(offsetof(Screen_Typed, text) == 12, "Screen.Typed.text");
 _Static_assert(offsetof(Screen_Typed, number) == 24, "Screen.Typed.number");
 _Static_assert(offsetof(Screen_Typed, flag) == 32, "Screen.Typed.flag");
+
+/* Script.Ready */
+typedef struct Script_Ready
+{
+	uint8_t unused_;
+} Script_Ready;
+_Static_assert(sizeof(Script_Ready) == 1, "Script.Ready is laid out as the host lays it out");
 
 /* Test.Hold */
 typedef struct Test_Hold
@@ -296,6 +314,14 @@ _Static_assert(offsetof(Test_Pong, order) == 40, "Test.Pong.order");
 _Static_assert(offsetof(Test_Pong, orders) == 52, "Test.Pong.orders");
 _Static_assert(offsetof(Test_Pong, why) == 60, "Test.Pong.why");
 
+/* Time.Due */
+typedef struct Time_Due
+{
+	jettison_string name;
+} Time_Due;
+_Static_assert(sizeof(Time_Due) == 8, "Time.Due is laid out as the host lays it out");
+_Static_assert(offsetof(Time_Due, name) == 0, "Time.Due.name");
+
 /* Granted by "send:Test.Pong": the command, into the game's queue, applied at the start of the next
  * step and recorded with the player's. */
 JETTISON_IMPORT("send:Test.Pong") void jettison_send_Test_Pong(const Test_Pong *command);
@@ -312,7 +338,9 @@ __asm__(".section .custom_section.jettison_layouts,\"\",@\n"
         "\t.ascii \"Screen.Pressed 45177724424aaee9\\n\"\n"
         "\t.ascii \"Screen.Ready a071eec22e8bf34f\\n\"\n"
         "\t.ascii \"Screen.Typed 73356e698c10f7f3\\n\"\n"
+        "\t.ascii \"Script.Ready 124959d335a33e84\\n\"\n"
         "\t.ascii \"Test.Hold f76533c0b959c634\\n\"\n"
         "\t.ascii \"Test.Ping d872d931b586c16b\\n\"\n"
         "\t.ascii \"Test.Pong 8cbf7cf4ae90bf3b\\n\"\n"
+        "\t.ascii \"Time.Due 42855418864b5c6b\\n\"\n"
         "\t.text\n");

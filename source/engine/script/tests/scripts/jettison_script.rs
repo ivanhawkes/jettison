@@ -143,6 +143,14 @@ const _: () = assert!(offset_of!(Screen_Typed, text) == 12);
 const _: () = assert!(offset_of!(Screen_Typed, number) == 24);
 const _: () = assert!(offset_of!(Screen_Typed, flag) == 32);
 
+/// Script.Ready
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Script_Ready {
+    pub unused_: u8,
+}
+const _: () = assert!(size_of::<Script_Ready>() == 1);
+
 /// Test.Hold
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -347,6 +355,15 @@ const _: () = assert!(offset_of!(Test_Pong, order) == 40);
 const _: () = assert!(offset_of!(Test_Pong, orders) == 52);
 const _: () = assert!(offset_of!(Test_Pong, why) == 60);
 
+/// Time.Due
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Time_Due<'a> {
+    pub name: jettison_string<'a>,
+}
+const _: () = assert!(size_of::<Time_Due>() == 8);
+const _: () = assert!(offset_of!(Time_Due, name) == 0);
+
 #[link(wasm_import_module = "jettison")]
 unsafe extern "C" {
     /// Granted by "log": a line in the game's log, under the script's name.
@@ -365,6 +382,15 @@ unsafe extern "C" {
     /// fits, and returns how many bytes are kept, or -1 for none.
     #[link_name = "load"]
     pub fn jettison_load(key: *const u8, key_size: u32, buffer: *mut u8, capacity: u32) -> i32;
+    /// Granted by "time", for a handler: see time_seconds and the rest below.
+    #[link_name = "time_seconds"]
+    pub fn jettison_time_seconds() -> f64;
+    #[link_name = "time_step"]
+    pub fn jettison_time_step() -> u64;
+    #[link_name = "timer_start"]
+    pub fn jettison_timer_start(name: *const u8, size: u32, seconds: f64, repeats: i32);
+    #[link_name = "timer_stop"]
+    pub fn jettison_timer_stop(name: *const u8, size: u32);
     /// Granted by "ui", for a handler: see ui_open and the rest below.
     #[link_name = "ui_open"]
     pub fn jettison_ui_open(document: *const u8, size: u32, place: *const u8, place_size: u32) -> i32;
@@ -406,6 +432,28 @@ pub fn load(key: &str, buffer: &mut [u8]) -> Option<usize> {
         jettison_load(key.as_ptr(), key.len() as u32, buffer.as_mut_ptr(), buffer.len() as u32)
     };
     if kept < 0 { None } else { Some(kept as usize) }
+}
+
+/// Granted by "time", for a handler: presentation's seconds since the run began, the same all through a
+/// frame.
+pub fn time_seconds() -> f64 {
+    unsafe { jettison_time_seconds() }
+}
+
+/// The step the newest snapshot is after.
+pub fn time_step() -> u64 {
+    unsafe { jettison_time_step() }
+}
+
+/// Starts a timer of that name, or starts it again, heard as Time.Due once that many seconds have gone,
+/// 0.1 at the least, and again each time they have if it repeats. One past the timers a script may have
+/// traps.
+pub fn timer_start(name: &str, seconds: f64, repeats: bool) {
+    unsafe { jettison_timer_start(name.as_ptr(), name.len() as u32, seconds, repeats as i32) }
+}
+
+pub fn timer_stop(name: &str) {
+    unsafe { jettison_timer_stop(name.as_ptr(), name.len() as u32) }
 }
 
 /// Granted by "ui", for a handler: opens a document of this script's own mod, in the mod's own files,
@@ -456,12 +504,14 @@ pub fn read_Test_Hold<R>(entity: jettison_entity, f: impl for<'a> FnOnce(&'a Tes
 /// built against other bindings is refused for a type it uses whose layout has changed.
 #[used]
 #[unsafe(link_section = "jettison_layouts")]
-static JETTISON_LAYOUTS: [u8; 204] = *b"\
+static JETTISON_LAYOUTS: [u8; 260] = *b"\
     Screen.Closed 99471096f38206fd\n\
     Screen.Pressed 45177724424aaee9\n\
     Screen.Ready a071eec22e8bf34f\n\
     Screen.Typed 73356e698c10f7f3\n\
+    Script.Ready 124959d335a33e84\n\
     Test.Hold f76533c0b959c634\n\
     Test.Ping d872d931b586c16b\n\
     Test.Pong 8cbf7cf4ae90bf3b\n\
+    Time.Due 42855418864b5c6b\n\
 ";

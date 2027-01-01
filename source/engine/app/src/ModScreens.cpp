@@ -426,6 +426,7 @@ void ModScreens::Dispatch(const Sim::SimEvent &event, bool asked)
 void ModScreens::Deliver(double presentationSeconds)
 {
 	m_seconds = presentationSeconds;
+	m_scripts.Advance(presentationSeconds);
 	m_scripts.TellReady();
 
 	// Gone with the screen it was on, or closed by the UI.

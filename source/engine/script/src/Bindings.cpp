@@ -629,6 +629,17 @@ void jettison_store(const char *key, uint32_t key_size, const void *data, uint32
 JETTISON_IMPORT("load")
 int32_t jettison_load(const char *key, uint32_t key_size, void *buffer, uint32_t capacity);
 
+/* Granted by "time", for a handler: presentation's seconds since the run began, the same all through a
+ * frame, and the step the newest snapshot is after. */
+JETTISON_IMPORT("time_seconds") double jettison_time_seconds(void);
+JETTISON_IMPORT("time_step") uint64_t jettison_time_step(void);
+/* Granted by "time", for a handler: starts a timer of that name, or starts it again, heard as Time.Due once
+ * that many seconds have gone, 0.1 at the least, and again each time they have if it repeats. One past
+ * the timers a script may have traps. */
+JETTISON_IMPORT("timer_start")
+void jettison_timer_start(const char *name, uint32_t size, double seconds, int32_t repeats);
+JETTISON_IMPORT("timer_stop") void jettison_timer_stop(const char *name, uint32_t size);
+
 /* Granted by "ui", for a handler: a screen of this script's own mod, a document in the mod's own files,
  * read for what the script sets by a data model of the script's name. A refusal traps.
  *
@@ -907,6 +918,42 @@ constexpr std::string_view kRustScreenImports =
     pub fn jettison_ui_rows(list: *const u8, size: u32, count: u32);
 )";
 
+constexpr std::string_view kRustTimeImports =
+    R"(    /// Granted by "time", for a handler: see time_seconds and the rest below.
+    #[link_name = "time_seconds"]
+    pub fn jettison_time_seconds() -> f64;
+    #[link_name = "time_step"]
+    pub fn jettison_time_step() -> u64;
+    #[link_name = "timer_start"]
+    pub fn jettison_timer_start(name: *const u8, size: u32, seconds: f64, repeats: i32);
+    #[link_name = "timer_stop"]
+    pub fn jettison_timer_stop(name: *const u8, size: u32);
+)";
+
+constexpr std::string_view kRustTimeFunctions = R"(
+/// Granted by "time", for a handler: presentation's seconds since the run began, the same all through a
+/// frame.
+pub fn time_seconds() -> f64 {
+    unsafe { jettison_time_seconds() }
+}
+
+/// The step the newest snapshot is after.
+pub fn time_step() -> u64 {
+    unsafe { jettison_time_step() }
+}
+
+/// Starts a timer of that name, or starts it again, heard as Time.Due once that many seconds have gone,
+/// 0.1 at the least, and again each time they have if it repeats. One past the timers a script may have
+/// traps.
+pub fn timer_start(name: &str, seconds: f64, repeats: bool) {
+    unsafe { jettison_timer_start(name.as_ptr(), name.len() as u32, seconds, repeats as i32) }
+}
+
+pub fn timer_stop(name: &str) {
+    unsafe { jettison_timer_stop(name.as_ptr(), name.len() as u32) }
+}
+)";
+
 constexpr std::string_view kRustScreenFunctions = R"(
 /// Granted by "ui", for a handler: opens a document of this script's own mod, in the mod's own files,
 /// over the game, for an empty place, or in the place the game gives by that name. True once it is
@@ -1058,6 +1105,7 @@ std::string RustModule(
 	        "    #[link_name = \"load\"]\n"
 	        "    pub fn jettison_load(key: *const u8, key_size: u32, buffer: *mut u8, capacity: u32) "
 	        "-> i32;\n";
+	text += kRustTimeImports;
 	text += kRustScreenImports;
 	for (const TypeLayout *pLayout : sent)
 		text += std::format(
@@ -1089,6 +1137,7 @@ std::string RustModule(
 	    "u32)\n"
 	    "    };\n"
 	    "    if kept < 0 { None } else { Some(kept as usize) }\n}\n";
+	text += kRustTimeFunctions;
 	text += kRustScreenFunctions;
 	for (const TypeLayout *pLayout : sent)
 		text += std::format(

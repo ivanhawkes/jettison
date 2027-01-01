@@ -8,12 +8,14 @@
 #include <jettison/platform/Crash.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/script/Screens.h>
+#include <jettison/script/ScriptEvents.h>
 #include <jettison/serialise/Binary.h>
 #include <jettison/sim/CommandQueue.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/Events.h>
 #include <jettison/sim/Reason.h>
 #include <jettison/sim/SimWorld.h>
+#include <jettison/sim/Snapshot.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <jettison_wamr_print.h>
@@ -198,6 +200,20 @@ std::int32_t LoadNative(
     std::uint32_t capacity);
 
 
+double TimeSecondsNative(wasm_exec_env_t environment);
+
+
+std::uint64_t TimeStepNative(wasm_exec_env_t environment);
+
+
+void TimerStartNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t size, double seconds,
+    std::int32_t repeats);
+
+
+void TimerStopNative(wasm_exec_env_t environment, const char *pName, std::uint32_t size);
+
+
 std::int32_t ScreenOpenNative(
     wasm_exec_env_t environment, const char *pDocument, std::uint32_t documentSize, const char *pPlace,
     std::uint32_t placeSize);
@@ -313,6 +329,10 @@ class Runtime
 	          {kInputImport, reinterpret_cast<void *>(&InputNative), "(*~)F", nullptr},
 	          {kStoreImport, reinterpret_cast<void *>(&StoreNative), "(*~*~)", nullptr},
 	          {kLoadImport, reinterpret_cast<void *>(&LoadNative), "(*~*~)i", nullptr},
+	          {kTimeSecondsImport, reinterpret_cast<void *>(&TimeSecondsNative), "()F", nullptr},
+	          {kTimeStepImport, reinterpret_cast<void *>(&TimeStepNative), "()I", nullptr},
+	          {kTimerStartImport, reinterpret_cast<void *>(&TimerStartNative), "(*~Fi)", nullptr},
+	          {kTimerStopImport, reinterpret_cast<void *>(&TimerStopNative), "(*~)", nullptr},
 	          {kScreenOpenImport, reinterpret_cast<void *>(&ScreenOpenNative), "(*~*~)i", nullptr},
 	          {kScreenCloseImport, reinterpret_cast<void *>(&ScreenCloseNative), "(*~)", nullptr},
 	          {kScreenTextImport, reinterpret_cast<void *>(&ScreenTextNative), "(*~i*~)", nullptr},
@@ -326,7 +346,7 @@ class Runtime
 	int m_users{0};
 
 	// WAMR keeps these pointers: the arrays live as long as the process.
-	std::array<NativeSymbol, 10> m_fixed;
+	std::array<NativeSymbol, 14> m_fixed;
 	std::map<std::string_view, std::unique_ptr<Typed>, std::less<>> m_typed;
 };
 
@@ -556,8 +576,9 @@ struct ScriptHost::Impl
 	void Remake(Script &script);
 
 
-	// What the script shows closed and forgotten, as its instance is lost.
-	void LoseScreens(const Script &script);
+	// What its instance had under way, as the instance is lost: what the script shows is closed and
+	// forgotten, and its timers are gone.
+	void Lose(Script &script);
 
 
 	~Impl()
@@ -615,6 +636,17 @@ struct ScriptHost::Script
 	// What a host function refused, in full; WAMR keeps 128 bytes of a trap's message.
 	std::string refusal;
 	ScriptStatus status;
+
+	struct Timer
+	{
+		double due{0.0};
+		double seconds{0.0};
+		bool repeats{false};
+	};
+	std::map<std::string, Timer, std::less<>> timers;
+
+	// Whether it has heard ScriptReady since its instance was made.
+	bool begun{false};
 
 	// Granted "ui"; whether it has heard ScreenReady since its instance was made, and whether it has
 	// been told that there is nothing to show a screen on.
@@ -865,6 +897,72 @@ std::uint32_t ReadNative(wasm_exec_env_t environment, std::uint32_t entity)
 }
 
 
+// The script that calls, where its call is a handler's. Null, and the call trapped, for one that
+// answers an input: that call is inside the step, where a clock or what the player has set would make
+// the world another on another machine.
+HostScript *HandlerCalling(wasm_exec_env_t environment, std::string_view import)
+{
+	HostScript *pScript = CallingScript(environment);
+	if (pScript == nullptr || pScript->pGame == nullptr)
+		return pScript;
+	Refuse(environment, *pScript, std::format("{} while answering an input", import));
+	return nullptr;
+}
+
+
+double TimeSecondsNative(wasm_exec_env_t environment)
+{
+	const HostScript *pScript = HandlerCalling(environment, kTimeSecondsImport);
+	return pScript != nullptr ? pScript->pHost->host.Seconds() : 0.0;
+}
+
+
+std::uint64_t TimeStepNative(wasm_exec_env_t environment)
+{
+	const HostScript *pScript = HandlerCalling(environment, kTimeStepImport);
+	return pScript != nullptr ? pScript->pHost->host.Step() : 0;
+}
+
+
+void TimerStartNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t size, double seconds,
+    std::int32_t repeats)
+{
+	HostScript *pScript = HandlerCalling(environment, kTimerStartImport);
+	if (pScript == nullptr)
+		return;
+	const std::string_view name = Text(pName, size);
+	if (const auto bad = BadKey(name))
+		return Refuse(environment, *pScript, std::format("{}: {}", kTimerStartImport, *bad));
+
+	// Written so that a seconds that is no number is refused too.
+	if (!(seconds >= kLeastTimerSeconds && seconds <= kMostTimerSeconds))
+		return Refuse(
+		    environment, *pScript,
+		    std::format(
+		        "{}: '{}' is of {} s, and a timer is of {} to {}", kTimerStartImport, name, seconds,
+		        kLeastTimerSeconds, kMostTimerSeconds));
+	const std::uint32_t most = pScript->pHost->Limits().timers;
+	if (!pScript->timers.contains(name) && pScript->timers.size() >= most)
+		return Refuse(
+		    environment, *pScript,
+		    std::format("{}: '{}' would be a timer past its {}", kTimerStartImport, name, most));
+	pScript->timers.insert_or_assign(
+	    std::string{name},
+	    HostScript::Timer{pScript->pHost->host.Seconds() + seconds, seconds, repeats != 0});
+}
+
+
+void TimerStopNative(wasm_exec_env_t environment, const char *pName, std::uint32_t size)
+{
+	HostScript *pScript = HandlerCalling(environment, kTimerStopImport);
+	if (pScript == nullptr)
+		return;
+	if (const auto found = pScript->timers.find(Text(pName, size)); found != pScript->timers.end())
+		pScript->timers.erase(found);
+}
+
+
 // Whether every text a script passed to a ui import is UTF-8, which RmlUi takes for granted.
 template <typename... Texts> bool AllUtf8(Texts... texts)
 {
@@ -878,11 +976,9 @@ template <typename... Texts> bool AllUtf8(Texts... texts)
 template <typename Act>
 void OnScreens(wasm_exec_env_t environment, std::string_view import, bool utf8, Act &&act)
 {
-	HostScript *pScript = CallingScript(environment);
+	HostScript *pScript = HandlerCalling(environment, import);
 	if (pScript == nullptr)
 		return;
-	if (pScript->pGame != nullptr)
-		return Refuse(environment, *pScript, std::format("{} while answering an input", import));
 	if (!utf8)
 		return Refuse(environment, *pScript, std::format("{}: a text that is not UTF-8", import));
 	Screens *pScreens = pScript->pHost->host.ShownOn();
@@ -1266,6 +1362,13 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 			allowed.emplace(kLoadImport);
 			continue;
 		}
+		if (capability == kTimeCapability)
+		{
+			for (const char *pImport :
+			     {kTimeSecondsImport, kTimeStepImport, kTimerStartImport, kTimerStopImport})
+				allowed.emplace(pImport);
+			continue;
+		}
 		if (capability == kScreenCapability)
 		{
 			shows = true;
@@ -1291,7 +1394,8 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 		if (!capability.starts_with(kSendPrefix))
 			throw fail(
 			    std::format(
-			        "'{}' is not a capability: log, store, ui, send:<command> or read:<component>",
+			        "'{}' is not a capability: log, store, time, ui, send:<command> or "
+			        "read:<component>",
 			        capability));
 		const entt::meta_type type =
 		    Reflect::Resolve(std::string_view{capability}.substr(kSendPrefix.size()));
@@ -1462,9 +1566,9 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	// A script loaded again for the same mod keeps its screens open, and hears ScreenReady again.
 	if (const auto found = m_pImpl->scripts.find(name); found != m_pImpl->scripts.end())
 	{
-		const Script &before = *found->second;
+		Script &before = *found->second;
 		if (!pScript->shows || before.moduleInfo->mount != pScript->moduleInfo->mount)
-			m_pImpl->LoseScreens(before);
+			m_pImpl->Lose(before);
 		m_pImpl->Remove(found);
 	}
 	Script &loaded = *m_pImpl->scripts.emplace(std::string{name}, std::move(pScript)).first->second;
@@ -1566,7 +1670,7 @@ void ScriptHost::Unload(std::string_view name)
 	const auto found = m_pImpl->scripts.find(name);
 	if (found == m_pImpl->scripts.end())
 		return;
-	m_pImpl->LoseScreens(*found->second);
+	m_pImpl->Lose(*found->second);
 	m_pImpl->Remove(found);
 }
 
@@ -1595,6 +1699,44 @@ void ScriptHost::TellReady()
 }
 
 
+void ScriptHost::Advance(double seconds)
+{
+	m_seconds = seconds;
+	for (const auto &[name, pScript] : m_pImpl->scripts)
+	{
+		if (!std::exchange(pScript->begun, true))
+			Tell(name, ScriptReady{});
+
+		// By name, since a handler that hears one may stop or start any of them.
+		std::vector<std::string> due;
+		for (const auto &[timer, running] : pScript->timers)
+			if (running.due <= seconds)
+				due.push_back(timer);
+		for (std::string &timer : due)
+		{
+			const auto found = pScript->timers.find(timer);
+			if (found == pScript->timers.end() || found->second.due > seconds)
+				continue;
+			if (Script::Timer &running = found->second; running.repeats)
+			{
+				running.due += running.seconds;
+				if (running.due <= seconds)
+					running.due = seconds + running.seconds;
+			}
+			else
+				pScript->timers.erase(found);
+			Tell(name, TimerDue{std::move(timer)});
+		}
+	}
+}
+
+
+std::uint64_t ScriptHost::Step() const
+{
+	return m_pSnapshot != nullptr ? m_pSnapshot->step : 0;
+}
+
+
 void ScriptHost::Tell(std::string_view script, entt::meta_any event)
 {
 	const auto found = m_pImpl->scripts.find(script);
@@ -1612,8 +1754,9 @@ void ScriptHost::Impl::Remove(decltype(scripts)::iterator script)
 }
 
 
-void ScriptHost::Impl::LoseScreens(const Script &script)
+void ScriptHost::Impl::Lose(Script &script)
 {
+	script.timers.clear();
 	if (script.shows && host.m_pScreens != nullptr)
 		host.m_pScreens->Forget(script.name);
 }
@@ -1677,7 +1820,7 @@ void ScriptHost::Impl::Give(Script &script, const Sim::SimEvent &event, bool &as
 
 		// A trap leaves the shadow stack where it was and the heap as it was: the handlers start
 		// again from the module, and what they had kept is lost.
-		LoseScreens(script);
+		Lose(script);
 		if (!script.status.stopped)
 			Remake(script);
 	}
@@ -1723,7 +1866,7 @@ double ScriptHost::Input(std::string_view input, const Inputs &game)
 	    Run(script, *pInstance, *m_pImpl->pWatchdog, m_limits.time, answer->function, cells, 0);
 	script.pGame = enclosingGame;
 	if (script.status.stopped)
-		m_pImpl->LoseScreens(script);
+		m_pImpl->Lose(script);
 	if (!returned)
 		return 0.0;
 	double value = 0.0;
@@ -1776,7 +1919,7 @@ std::optional<std::vector<std::int32_t>> ScriptHost::Call(
 	        script, instance, *m_pImpl->pWatchdog, m_limits.time, function, cells,
 	        static_cast<std::uint32_t>(arguments.size())))
 	{
-		m_pImpl->LoseScreens(script);
+		m_pImpl->Lose(script);
 		if (!script.status.stopped)
 			m_pImpl->Remake(script);
 		return std::nullopt;
@@ -1863,8 +2006,9 @@ void ScriptHost::SetStore(ScriptStore store)
 		Script &script = *pScript;
 		if (script.status.stopped)
 			continue;
-		m_pImpl->LoseScreens(script);
+		m_pImpl->Lose(script);
 		script.ready = false;
+		script.begun = false;
 		m_pImpl->Remake(script);
 	}
 }

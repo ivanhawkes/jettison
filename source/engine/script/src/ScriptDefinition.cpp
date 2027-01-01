@@ -3,6 +3,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/script/Screens.h>
+#include <jettison/script/ScriptEvents.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/sim/DefinitionRegistry.h>
 
@@ -33,6 +34,8 @@ void RegisterTypes()
 		    .Field<&ScriptDefinition::capabilities>("capabilities", kDefined)
 		    .Field<&ScriptDefinition::events>("events", kDefined)
 		    .Field<&ScriptDefinition::inputs>("inputs", kDefined);
+		RegisterType<ScriptReady>("Script.Ready", Attribute::Script);
+		RegisterType<TimerDue>("Time.Due", Attribute::Script).Field<&TimerDue::name>("name");
 		RegisterType<ScreenReady>("Screen.Ready", Attribute::Script);
 		RegisterType<ScreenArgument>("Screen.Argument")
 		    .Field<&ScreenArgument::text>("text")

@@ -76,8 +76,8 @@ class ModScreens final : public Script::Screens
 	// player asked for has the keyboard at once; any other waits for the player to go to it.
 	void Dispatch(const Sim::SimEvent &event, bool asked);
 
-	// Once a frame, before the UI lays out: what waits is told to the scripts, with the time the UI is
-	// updated by.
+	// Once a frame, before the UI lays out: the scripts' time and timers (Script::ScriptHost::Advance),
+	// and then what waits is told to them, with the time the UI is updated by.
 	void Deliver(double presentationSeconds);
 
 	// The front window of the mods' closed by the player. False where there is none.

@@ -55,8 +55,9 @@ struct ScriptDefinition
 	std::uint32_t memoryPages{16};
 
 	// What the module may import beyond answering inputs: "log"; "store", for the imports store and
-	// load, which keep bytes by key in the game's saves; "ui", for screens of its own mod's (Screens);
-	// and "send:<Command>" for each command it may send, by the command's registered name.
+	// load, which keep bytes by key in the game's saves; "time", for presentation's seconds, the step
+	// and timers; "ui", for screens of its own mod's (Screens); and "send:<Command>" for each command
+	// it may send, by the command's registered name.
 	std::vector<std::string> capabilities;
 	std::vector<EventHandler> events;
 	std::vector<InputFunction> inputs;
@@ -71,6 +72,11 @@ inline constexpr char kStoreCapability[] = "store";
 inline constexpr char kStoreImport[] = "store";
 inline constexpr char kLoadImport[] = "load";
 inline constexpr char kInputImport[] = "input";
+inline constexpr char kTimeCapability[] = "time";
+inline constexpr char kTimeSecondsImport[] = "time_seconds";
+inline constexpr char kTimeStepImport[] = "time_step";
+inline constexpr char kTimerStartImport[] = "timer_start";
+inline constexpr char kTimerStopImport[] = "timer_stop";
 inline constexpr char kScreenCapability[] = "ui";
 inline constexpr char kScreenOpenImport[] = "ui_open";
 inline constexpr char kScreenCloseImport[] = "ui_close";

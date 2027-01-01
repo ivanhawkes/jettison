@@ -11,6 +11,7 @@ jettison_add_module(script
 	HEADERS
 		include/jettison/script/Screens.h
 		include/jettison/script/ScriptDefinition.h
+		include/jettison/script/ScriptEvents.h
 		include/jettison/script/ScriptHost.h
 	SOURCES
 		src/Bindings.cpp
@@ -23,6 +24,7 @@ jettison_add_module(script
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/BindingsTests.cpp
+		tests/EverydayTests.cpp
 		tests/ScriptTests.cpp
 )
 
@@ -35,7 +37,8 @@ if(TARGET jettison_script_tests)
 	# Rust, as scripts are written for the shell, and the host API's module in C as well, the same
 	# calls made from each: <module> <source>.
 	set(modules limits limits.rs rogue rogue.rs events events.c events_rs events.rs keys keys.c keys_rs
-		keys.rs reads reads.c reads_rs reads.rs screens screens.c screens_rs screens.rs)
+		keys.rs reads reads.c reads_rs reads.rs screens screens.c screens_rs screens.rs time time.c
+		time_rs time.rs)
 	while(modules)
 		list(POP_FRONT modules name source)
 		jettison_add_script(jettison_script_test_${name} ALL

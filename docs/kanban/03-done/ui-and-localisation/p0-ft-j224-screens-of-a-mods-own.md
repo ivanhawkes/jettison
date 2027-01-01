@@ -33,7 +33,7 @@ World of Warcraft's addons are the measure the user gave (2027-01-01): HUD graph
 2026 Blizzard [took the live combat values from them](https://news.blizzard.com/en-us/article/24246290/combat-philosophy-and-addon-disarmament-in-midnight), and [WeakAuras left the game's main
 version](https://www.wowhead.com/news/still-no-plans-for-weakauras-in-midnight-update-from-weakauras-379433). Here a game grants each thing, and decides early, since players build on what they are given and a grant taken back takes
 their mods with it. Blizzard's rules against macro play "don't apply to us" (the user, 2027-01-01), who leans towards letting Manifest's players drive much of it by AI: an engine that forbids playing by a mod is
-not what is wanted, so no import and no check demands that a press came first. The guide says so to a game's maker. The everyday extras are [J225](../../01-to-do/network-and-scripts/p2-ft-j225-what-mods-need-every-day.md), and what players' mods say to each other
+not what is wanted, so no import and no check demands that a press came first. The guide says so to a game's maker. The everyday extras are [J225](../../02-in-progress/network-and-scripts/p2-ft-j225-what-mods-need-every-day.md), and what players' mods say to each other
 [J226](../../01-to-do/network-and-scripts/p6-ft-j226-messages-between-players-mods.md).
 
 ## Who asks

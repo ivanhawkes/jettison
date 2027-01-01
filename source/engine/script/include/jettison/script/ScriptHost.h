@@ -77,6 +77,9 @@ struct HostLimits
 	std::uint32_t rows{256};
 	std::uint32_t textBytes{64 * 1024};
 
+	// Timers a script may have running at once (Advance).
+	std::uint32_t timers{8};
+
 	// A call's wall time. Fuel bounds what a script does; this bounds what fuel cannot see (a
 	// machine stalled, a definition with fuel enough for seconds), well past what the most fuel
 	// takes in a sanitised Debug build.
@@ -95,6 +98,11 @@ using ScriptStore = std::map<std::string, ScriptKeys, std::less<>>;
 inline constexpr std::string_view kStoreSection = "Script.Store";
 inline constexpr std::uint32_t kStoreVersion = 1;
 inline constexpr std::size_t kMaxKeyBytes = 64;
+
+// How long a timer may run, in seconds: the shortest is as often as a reading is worth reading anew,
+// and keeps a script from being called every frame; the longest, a day, past any run that matters.
+inline constexpr double kLeastTimerSeconds = 0.1;
+inline constexpr double kMostTimerSeconds = 86'400.0;
 
 // The store as a binary archive of the format kStoreSection, at kStoreVersion.
 std::vector<std::byte> WriteStore(const ScriptStore &store);
@@ -186,6 +194,21 @@ class ScriptHost
 	// Gives an event to that script alone, if it has a handler for its type; nothing for a script not
 	// loaded. What it sends is from whom the game's Sender says for the event, as in Dispatch.
 	void Tell(std::string_view script, entt::meta_any event);
+
+	// Presentation's seconds, which never go back, given once a frame by what drives the host, before
+	// the scripts' screens: each script whose handlers have not heard ScriptReady since their instance
+	// was made hears it, and then TimerDue for each of its timers that is due. One several times
+	// overdue, as after a long frame, is heard once. What a script granted "time" reads is the seconds
+	// given last.
+	void Advance(double seconds);
+
+	double Seconds() const
+	{
+		return m_seconds;
+	}
+
+	// The step the snapshot handlers read is after (ReadFrom), 0 without one.
+	std::uint64_t Step() const;
 
 	const HostLimits &Limits() const
 	{
@@ -280,6 +303,7 @@ class ScriptHost
 	Sender m_sender;
 	const Sim::Snapshot *m_pSnapshot{nullptr};
 	Screens *m_pScreens{nullptr};
+	double m_seconds{0.0};
 
 	// The sender the call running now sends as.
 	std::optional<Sim::Controller> m_calling;
