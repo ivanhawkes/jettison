@@ -276,7 +276,16 @@ and earth; and as strong under the water as at its edge.
 **What grows there** (J222): reeds along its west and south shore and in two places across from there (`defs/plants/reed.yaml`), painted, and drawn to 150 m, so that those on the far bank are seen; olive weed in drifts on its bed from 0.8 m down (`water-weed.yaml`), by itself; and nothing of dry land. It is settled as the ground is cooked, so with
 the lake off the reeds and the weed stand in the dry, and no grass does.
 
-**What it costs,** rough figures at 2560 by 1440 on the RTX 5070 Ti in Release, other work running (2027-01-01, medians of five): reeds to 150 m and not 90 are 0.05 ms of 2.65 over the marsh and 0.19 of 2.83 from the north bank, a third of it their placing and their shapes. That reeds come in four shapes and weed in three, and not
+**What it costs,** the whole frame on the GPU at 2560 by 1440 in milliseconds, two runs of each within 1% (2027-01-01, commit 1c86abdb, Release, Ryzen 9 3900X, NVIDIA 620.85.02, the other lanes frozen), `--ray-shadows --ray-reflections --frame-step 1/600 --benchmark 400`:
+
+| | 5060 Ti, `--plants off` | `on` | 5070 Ti, `off` | `on` |
+| --- | --- | --- | --- | --- |
+| `sequence lake` | 4.86 | 5.12 | 2.70 | 2.97 |
+| `sequence pool` | 3.29 | 3.66 | 1.87 | 2.20 |
+| `sequence grass-eye` | 4.47 | 4.94 | 2.47 | 2.95 |
+| `sequence grass-cover` | 4.83 | 5.11 | 2.64 | 2.89 |
+
+In `lake`, reeds to 150 m and not 90 are 0.03 ms on the 5060 Ti and 0.05 on the 5070 Ti. Rough, from other views with other work running (5070 Ti, medians of five): 0.05 ms of 2.65 over the marsh and 0.19 of 2.83 from the north bank, a third of it their placing and their shapes. That reeds come in four shapes and weed in three, and not
 in one each, is not to be measured.
 
 **Two ways in, to bathe from:** shoals of [sand](terrain.md#materials) some 8 m and 6 m wide, one on the north-west shore towards the start and the road (x 40, z 77), one among the reeds of the south-west shore (x 36, z 115). Each goes down at 7 degrees to where the water is 1.2 m deep.
