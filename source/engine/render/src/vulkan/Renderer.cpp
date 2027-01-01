@@ -6590,7 +6590,7 @@ bool Renderer::Render(
 		PlaceMaterials(presentationTime);
 		ForOtherViews([&](ViewState &) { PlaceMaterials(presentationTime); });
 		WriteMaterials(frame, scene.Registry(), presentationTime);
-		WriteCosts(frame, draws);
+		MakeCosts(frame);
 	}
 	if (sceneReplaced)
 	{
@@ -6635,6 +6635,7 @@ bool Renderer::Render(
 		    if (!view.half)
 			    m_pScreens->PrepareView(m_currentFrame, view.screen);
 	    });
+	WriteCosts(frame, draws);
 	m_testedLineVertices = WriteLines(frame, debugDraw, camera.position);
 	if (m_checkClusters && viewFrame.gridReadback.handle == VK_NULL_HANDLE)
 	{

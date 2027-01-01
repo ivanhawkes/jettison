@@ -1,3 +1,5 @@
+#include <jettison/animation/Components.h>
+#include <jettison/animation/RigLoader.h>
 #include <jettison/render/DebugViews.h>
 
 #include <doctest/doctest.h>
@@ -27,6 +29,7 @@ struct Crates : Stage
 		if (!pRenderer)
 			return;
 		files.AddMount({"test", JETTISON_COOKED_CONTENT_DIR, false});
+		Animation::RegisterRigLoader(resources);
 		entt::registry &registry = scene.Registry();
 		registry.get<Scene::MeshComponent>(box).material =
 		    "materials/debug/cost-crate-fine.material.yaml";
@@ -145,6 +148,57 @@ TEST_CASE("Views of cost: a texture is larger than was wanted until something co
 }
 
 
+TEST_CASE("Views of cost: triangles are counted on the screen and on a square metre, at any scale")
+{
+	Crates stage;
+	if (!stage.pRenderer)
+		return;
+
+	// Half of the box's near face, whichever pass drew it.
+	const std::optional<CostAtPointer> drawn = stage.At(DebugView::Triangles, 0.0);
+	REQUIRE(drawn);
+	const double face = 2.0 / Stage::kFaceDistance * Stage::kFocal;
+	CHECK(drawn->entity == stage.box);
+	CHECK(drawn->amount == doctest::Approx(face * face / 2.0).epsilon(0.01));
+	CHECK(drawn->texture.empty());
+
+	// Twelve triangles over six faces of four square metres, and then of sixteen.
+	entt::registry &registry = stage.scene.Registry();
+	const std::optional<CostAtPointer> box = stage.At(DebugView::TrianglesAMetre, 0.0);
+	REQUIRE(box);
+	CHECK(box->amount == doctest::Approx(0.5).epsilon(0.001));
+	registry.get<Scene::WorldTransformComponent>(stage.box).matrix =
+	    glm::scale(glm::dmat4{1.0}, glm::dvec3{2.0});
+	const std::optional<CostAtPointer> large = stage.At(DebugView::TrianglesAMetre, 0.0);
+	REQUIRE(large);
+	CHECK(large->amount == doctest::Approx(0.125).epsilon(0.001));
+
+	// The two balls, by their files: the one has ten times the other's triangles.
+	const auto ball = [&](const char *model)
+	{
+		Scene::MeshComponent mesh;
+		mesh.model = model;
+		registry.replace<Scene::MeshComponent>(stage.box, mesh);
+		const auto rig = stage.resources.Load<Animation::Rig>(model);
+		stage.worker.WaitIdle();
+		stage.resources.Update();
+		const Animation::Rig *pRig = stage.resources.TryGet(rig);
+		REQUIRE(pRig != nullptr);
+		pRig->EvaluatePose(
+		    "", 0.0f, registry.emplace_or_replace<Animation::SkeletonComponent>(stage.box).meshes);
+
+		// It fades in once it is loaded.
+		stage.Frames(Stage::kSettled);
+		const std::optional<CostAtPointer> at = stage.At(DebugView::TrianglesAMetre, 0.0);
+		REQUIRE(at);
+		CHECK(at->model == model);
+		return at->amount;
+	};
+	const float plain = ball("models/debug/cost-ball.glb");
+	CHECK(ball("models/debug/cost-ball-dense.glb") == doctest::Approx(10.0 * plain).epsilon(0.02));
+}
+
+
 TEST_CASE("Views of cost: the picture is the same once one has been on and off as with none")
 {
 	Crates stage;
@@ -188,6 +242,9 @@ TEST_CASE("Views of cost: a mark's colours are at its amounts")
 {
 	const std::array<float, kCostSteps> steps = CostSteps({512.0f, 4.0f});
 	CHECK(steps == std::array<float, kCostSteps>{128.0f, 256.0f, 512.0f, 1024.0f, 2048.0f});
+	CHECK(
+	    CostSteps({16.0f, 4.0f}, true) ==
+	    std::array<float, kCostSteps>{64.0f, 32.0f, 16.0f, 8.0f, 4.0f});
 	for (const DebugViewInfo &view : kDebugViews)
 	{
 		CAPTURE(view.name);

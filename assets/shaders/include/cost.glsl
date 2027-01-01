@@ -9,6 +9,8 @@
 const uint kCostTexels = 11u;
 const uint kCostTexelsAMetre = 12u;
 const uint kCostTexelsEver = 13u;
+const uint kCostTriangles = 14u;
+const uint kCostTrianglesAMetre = 15u;
 
 // The colours from much less than is right to much more, the right one in the middle.
 const uint kCostSteps = 5u;
@@ -24,6 +26,20 @@ const uint kCostLevelMask = 15u;
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer CostWords
 {
 	uvec4 at[];
+};
+
+// A draw of the frame's.
+struct CostDraw
+{
+	// How many triangles its finest level has on a square unit of its own space.
+	float triangles;
+	// 1 where its alpha cuts it out.
+	uint masked;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer CostDraws
+{
+	CostDraw at[];
 };
 
 // What is at the pointer, for the CPU to read once the frame is done.
@@ -52,7 +68,22 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Co
 	uvec2 pointer;
 	uint view;
 	uint unused;
+	CostDraws draws;
+	uvec2 unusedToo;
 };
+
+// What a triangle covers of the picture, whose sides are 2, as gl_PrimitiveID's bits: the one number of a triangle's
+// that a geometry stage and a mesh stage both hand on. One that reaches behind the eye covers all there is.
+int CostTriangle(vec4 a, vec4 b, vec4 c)
+{
+	const float kWholePicture = 4.0;
+	if (min(a.w, min(b.w, c.w)) <= 0.0)
+		return floatBitsToInt(kWholePicture);
+	vec2 corner = a.xy / a.w;
+	vec2 first = b.xy / b.w - corner;
+	vec2 second = c.xy / c.w - corner;
+	return floatBitsToInt(min(0.5 * abs(first.x * second.y - first.y * second.x), kWholePicture));
+}
 #endif
 
 #endif

@@ -43,6 +43,20 @@ constexpr std::string_view kModelEvents{"models"};
 constexpr float kSliverArea = 1e-6f;
 
 
+// The square units of the triangles together.
+float Surface(std::span<const Vertex> vertices, std::span<const std::uint32_t> indices)
+{
+	double twice = 0.0;
+	for (std::size_t first = 0; first + 2 < indices.size(); first += 3)
+	{
+		const glm::vec3 p0 = vertices[indices[first]].pos;
+		twice += glm::length(
+		    glm::cross(vertices[indices[first + 1]].pos - p0, vertices[indices[first + 2]].pos - p0));
+	}
+	return static_cast<float>(twice * 0.5);
+}
+
+
 // How many texture coordinates of the set a unit of length spans over the triangles as a whole.
 float MeanCoordinatesPerUnit(
     std::span<const Vertex> vertices, std::span<const std::uint32_t> indices,
@@ -670,10 +684,13 @@ void Model::Finish()
 	}
 	MeasureLevels();
 	for (ModelPrimitive &primitive : m_primitives)
+	{
+		const auto indices = std::span{m_indices}.subspan(primitive.firstIndex, primitive.indexCount);
+		primitive.surface = Surface(m_vertices, indices);
 		if (primitive.baseColorTexCoord < m_texCoordSets.size())
 			primitive.texCoordDensity = MeanCoordinatesPerUnit(
-			    m_vertices, std::span{m_indices}.subspan(primitive.firstIndex, primitive.indexCount),
-			    m_texCoordSets[primitive.baseColorTexCoord]);
+			    m_vertices, indices, m_texCoordSets[primitive.baseColorTexCoord]);
+	}
 	m_texCoordDensity.clear();
 	for (const VertexSetStream &set : m_texCoordSets)
 		m_texCoordDensity.push_back(FewestCoordinatesPerUnit(m_vertices, m_indices, set));

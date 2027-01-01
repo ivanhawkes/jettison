@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -32,13 +33,15 @@ enum class DebugView : std::uint32_t
 	// Those of cost, which a pass of their own draws over the frame (cost.glsl's kCost*).
 	Texels = 11,
 	TexelsAMetre = 12,
-	TexelsEver = 13
+	TexelsEver = 13,
+	Triangles = 14,
+	TrianglesAMetre = 15
 };
 
 // Whether a view is one of those of cost (docs/rendering.md, "The views of cost").
 constexpr bool IsCostView(DebugView view)
 {
-	return view >= DebugView::Texels && view <= DebugView::TexelsEver;
+	return view >= DebugView::Texels && view <= DebugView::TrianglesAMetre;
 }
 
 // Whether a view is painted over the finished frame by a pass of its own, and not by the lit programs.
@@ -80,6 +83,13 @@ struct CostMarks
 
 	// Along a metre of a surface.
 	CostMark texelsAMetre{512.0f, 2.0f};
+
+	// The pixels a triangle covers as it is drawn: a quarter of this, and a card shades more pixels for
+	// its edges than are seen.
+	CostMark triangles{16.0f, 4.0f};
+
+	// On a square metre of a surface, of the finest level there is.
+	CostMark trianglesAMetre{500.0f, 4.0f};
 };
 
 struct DebugViewInfo
@@ -101,6 +111,9 @@ struct DebugViewInfo
 	// each of kCostSteps.
 	CostMark CostMarks::*pMark{nullptr};
 	std::string_view unit{};
+
+	// Whether a smaller amount is the one that costs more.
+	bool lessCostsMore{false};
 };
 
 // The keys' colours are those of the shaders' (lighting.glsl's HeatColor and CascadeColor,
@@ -173,19 +186,37 @@ inline constexpr std::array<ViewColour, 4> kTexelsEverKey{
      {kCostColours[4], "Four times as wide, or more"},
      {kUnmeasuredColour, "Not known: no texture, or one too small to load in parts"}}};
 
+inline constexpr std::array<ViewColour, 6> kTrianglesKey{
+    {{kCostColours[0], "large and cheap"},
+     {kCostColours[1], ""},
+     {kCostColours[2], "right"},
+     {kCostColours[3], ""},
+     {kCostColours[4], "too small to see, and dear to draw"},
+     {kUnmeasuredColour, "Not measured: sky, water, plants, smoke, far trees"}}};
+inline constexpr std::array<ViewColour, 6> kTrianglesAMetreKey{
+    {{kCostColours[0], "plainer than the rest"},
+     {kCostColours[1], ""},
+     {kCostColours[2], "right"},
+     {kCostColours[3], ""},
+     {kCostColours[4], "finer than the rest"},
+     {kUnmeasuredColour, "Not measured: sky, water, plants, smoke, far trees"}}};
+
 // The amount each of the colours stands for.
-inline std::array<float, kCostSteps> CostSteps(const CostMark &mark)
+inline std::array<float, kCostSteps> CostSteps(const CostMark &mark, bool lessCostsMore = false)
 {
 	// Halfway, by doublings.
 	const float half = std::sqrt(mark.span);
-	return {
+	std::array<float, kCostSteps> steps{
 	    mark.right / mark.span, mark.right / half, mark.right, mark.right * half,
 	    mark.right * mark.span};
+	if (lessCostsMore)
+		std::ranges::reverse(steps);
+	return steps;
 }
 
 // The views there are, in the order they are stepped through: the one list that the Views panel, the
 // debug key, the console's "view" and a run's --view read (App::ViewList).
-inline constexpr std::array<DebugViewInfo, 14> kDebugViews{
+inline constexpr std::array<DebugViewInfo, 16> kDebugViews{
     {{"shaded", DebugView::Shaded, ViewGroup::Picture, "Shaded", "The picture as it is played.", {}},
      {"linear",
       DebugView::Linear,
@@ -205,19 +236,24 @@ inline constexpr std::array<DebugViewInfo, 14> kDebugViews{
       "How much of the light from all around each place is open to.", kOcclusionKey},
      {"texels", DebugView::Texels, ViewGroup::Cost, "Texels, from here",
       "How many texels of its finest texture lie across each pixel. Walk up to a thing before you "
-      "judge "
-      "it: from far off everything has too many.",
+      "judge it: from far off everything has too many.",
       kTexelsKey, &RenderPaths::costViews, &CostMarks::texels, "texels a pixel"},
      {"texels-metre", DebugView::TexelsAMetre, ViewGroup::Cost, "Texels, in the world",
       "How many texels of its finest texture lie along a metre of each surface, wherever you stand. "
-      "Things "
-      "that are seen together should match.",
+      "Things that are seen together should match.",
       kTexelsAMetreKey, &RenderPaths::costViews, &CostMarks::texelsAMetre, "texels a metre"},
      {"texels-ever", DebugView::TexelsEver, ViewGroup::Cost, "Texels, ever wanted",
-      "Which textures are larger than anything in this run has needed. Walk all over the place first, "
-      "and "
-      "close to things.",
+      "Which textures are larger than anything in this run has needed. Walk all over the place "
+      "first, and close to things.",
       kTexelsEverKey, &RenderPaths::costViews},
+     {"triangles", DebugView::Triangles, ViewGroup::Cost, "Triangles, as drawn",
+      "How many pixels each triangle covers, at the level of detail that is drawn from here.",
+      kTrianglesKey, &RenderPaths::costViews, &CostMarks::triangles, "pixels a triangle", true},
+     {"triangles-metre", DebugView::TrianglesAMetre, ViewGroup::Cost, "Triangles, in the world",
+      "How many triangles each thing has on a square metre, at its finest level of detail, wherever "
+      "you stand.",
+      kTrianglesAMetreKey, &RenderPaths::costViews, &CostMarks::trianglesAMetre,
+      "triangles a square metre"},
      {"normals", DebugView::Normals, ViewGroup::Surface, "Normals",
       "Which way each surface faces, with its normal map.", kNormalsKey},
      {"wrinkles", DebugView::Wrinkles, ViewGroup::Surface, "Wrinkles",

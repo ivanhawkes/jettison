@@ -26,6 +26,8 @@ using namespace glm;
 static_assert(Glsl::kCostTexels == static_cast<std::uint32_t>(DebugView::Texels));
 static_assert(Glsl::kCostTexelsAMetre == static_cast<std::uint32_t>(DebugView::TexelsAMetre));
 static_assert(Glsl::kCostTexelsEver == static_cast<std::uint32_t>(DebugView::TexelsEver));
+static_assert(Glsl::kCostTriangles == static_cast<std::uint32_t>(DebugView::Triangles));
+static_assert(Glsl::kCostTrianglesAMetre == static_cast<std::uint32_t>(DebugView::TrianglesAMetre));
 static_assert(Glsl::kCostSteps == kCostSteps);
 
 // cost.glsl's Costs, std430.
@@ -39,14 +41,17 @@ struct GpuCosts
 	glm::uvec2 pointer{0u};
 	std::uint32_t view{0};
 	std::uint32_t unused{0};
+	VkDeviceAddress draws{0};
+	glm::uvec2 unusedToo{0u};
 };
-static_assert(sizeof(GpuCosts) == 144);
+static_assert(sizeof(GpuCosts) == 160);
 static_assert(offsetof(GpuCosts, unmeasured) == 80);
 static_assert(offsetof(GpuCosts, mark) == 96);
 static_assert(offsetof(GpuCosts, words) == 112);
 static_assert(offsetof(GpuCosts, under) == 120);
 static_assert(offsetof(GpuCosts, pointer) == 128);
 static_assert(offsetof(GpuCosts, view) == 136);
+static_assert(offsetof(GpuCosts, draws) == 144);
 
 // cost.glsl's CostUnder, std430.
 struct GpuCostUnder
@@ -59,7 +64,24 @@ struct GpuCostUnder
 static_assert(sizeof(GpuCostUnder) == 16);
 static_assert(offsetof(GpuCostUnder, amount) == 12);
 
+// cost.glsl's CostDraw, std430.
+struct GpuCostDraw
+{
+	float triangles{0.0f};
+	std::uint32_t masked{0};
+};
+static_assert(sizeof(GpuCostDraw) == 8);
+static_assert(offsetof(GpuCostDraw, masked) == 4);
+
+// How much nearer than they are the triangles that a geometry stage handed on are taken to be: a device
+// may set one up from another of its corners than the prepass did, which moves its depths by a few of
+// their last bits.
+constexpr float kCostDepthBias = 16.0f;
+constexpr float kCostSlopeBias = 0.01f;
+
 constexpr const char *kCostProgram = "cost";
+constexpr VkBufferUsageFlags kByAddress =
+    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 constexpr glm::uvec2 kNowhere{~0u};
 
 
@@ -107,11 +129,13 @@ void Renderer::PlanCosts()
 	if (VkPipeline{m_costPipeline} != VK_NULL_HANDLE)
 		return;
 
-	// Where the frame laid its depth, as the opaque pass has it; and both faces, since a pixel whose
-	// depth a back face laid shows that.
+	// Where the frame laid its depth; and both faces, since a pixel whose depth a back face laid shows
+	// that.
 	RenderState state;
 	state.cullMode = VK_CULL_MODE_NONE;
-	state.depthCompare = VK_COMPARE_OP_EQUAL;
+	state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
+	state.depthBiasConstant = kCostDepthBias;
+	state.depthBiasSlope = kCostSlopeBias;
 	state.depthWrite = false;
 	state.colorFormat = kHdrFormat;
 	state.depthFormat = m_depthFormat;
@@ -121,14 +145,21 @@ void Renderer::PlanCosts()
 	{
 		RenderState meshlets = state;
 		meshlets.vertices = VertexLayout::Meshlets;
+		meshlets.depthCompare = VK_COMPARE_OP_EQUAL;
+		meshlets.depthBiasConstant = meshlets.depthBiasSlope = 0.0f;
 		m_costMeshletPipeline = m_pPipelines->Ask({kCostProgram, meshlets, m_meshLayout});
 	}
-	state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
-	m_costTransparentPipelines[1] = m_pPipelines->Ask({kCostProgram, state, m_meshLayout});
 	state.cullMode = VK_CULL_MODE_BACK_BIT;
-	m_costTransparentPipelines[0] = m_pPipelines->Ask({kCostProgram, state, m_meshLayout});
+	m_costFrontsPipeline = m_pPipelines->Ask({kCostProgram, state, m_meshLayout});
 	if (m_pPipelines->Settled())
 		m_pPipelines->Wait();
+}
+
+
+void Renderer::MakeCosts(FrameData &frame)
+{
+	if (IsCostView(m_debugView))
+		EnsureCapacity(frame.costs.constants, sizeof(GpuCosts), kByAddress, "costs");
 }
 
 
@@ -136,15 +167,47 @@ void Renderer::WriteCosts(FrameData &frame, const std::vector<SceneDrawCommand> 
 {
 	if (!IsCostView(m_debugView))
 		return;
-	constexpr VkBufferUsageFlags kByAddress =
-	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 	CostSlot &slot = frame.costs;
+	slot.entities.resize(draws.size());
+	std::ranges::transform(draws, slot.entities.begin(), &SceneDrawCommand::entity);
+
+	// As RecordCosts goes through them.
+	slot.models.clear();
+	std::vector<GpuCostDraw> numbers;
+	const auto number = [&](const DrawBatch &batch)
+	{
+		const Model &model = *batch.key.model;
+		const ModelLod &lod = model.m_lods[batch.key.lod];
+		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
+		{
+			// A level's primitives are in the order of the finest's.
+			const ModelPrimitive &finest = model.m_primitives[index];
+			slot.models.push_back(model.Name());
+			numbers.push_back(
+			    {finest.surface > 0.0f ? static_cast<float>(finest.indexCount / 3) / finest.surface
+			                           : 0.0f,
+			     VkPipeline{CostMaterial(batch, lod.firstPrimitive + index).shadowPipeline} !=
+			             VK_NULL_HANDLE
+			         ? 1u
+			         : 0u});
+		}
+	};
+	for (const DrawBatch &batch : m_pView->viewBatches)
+		number(batch);
+	for (const SortedBatch &sorted : m_pView->transparentBatches)
+		if (!sorted.particles)
+			number(sorted.batch);
+	EnsureCapacity(
+	    slot.draws, std::max<std::size_t>(numbers.size(), 1) * sizeof(GpuCostDraw), kByAddress,
+	    "cost-draws");
+	if (!numbers.empty())
+		m_pDeviceContext->WriteBuffer(slot.draws, numbers.data(), numbers.size() * sizeof(GpuCostDraw));
+
 	const std::vector<glm::uvec4> &words = m_pMaterials->CostWords();
 	const VkDeviceSize bytes = std::max<std::size_t>(words.size(), 1) * sizeof(glm::uvec4);
 	EnsureCapacity(slot.words, bytes, kByAddress, "cost-words");
 	if (!words.empty())
 		m_pDeviceContext->WriteBuffer(slot.words, words.data(), words.size() * sizeof(glm::uvec4));
-	EnsureCapacity(slot.constants, sizeof(GpuCosts), kByAddress, "costs");
 	EnsureCapacity(
 	    slot.under, sizeof(GpuCostUnder), kByAddress | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 	    "cost-at-pointer", MemoryUse::Readback);
@@ -157,7 +220,8 @@ void Renderer::WriteCosts(FrameData &frame, const std::vector<SceneDrawCommand> 
 	if (const DebugViewInfo &info = InfoOf(m_debugView); info.pMark != nullptr)
 	{
 		const CostMark &mark = m_costMarks.*info.pMark;
-		costs.mark = {std::log2(mark.right), std::log2(mark.span), 1.0f, 0.0f};
+		costs.mark = {
+		    std::log2(mark.right), std::log2(mark.span), info.lessCostsMore ? -1.0f : 1.0f, 0.0f};
 	}
 	costs.words = m_pDeviceContext->GetBufferAddress(slot.words);
 	costs.under = m_pDeviceContext->GetBufferAddress(slot.under);
@@ -168,11 +232,8 @@ void Renderer::WriteCosts(FrameData &frame, const std::vector<SceneDrawCommand> 
 	                                                      static_cast<float>(extent.height)}}
 	                    : kNowhere;
 	costs.view = static_cast<std::uint32_t>(m_debugView);
+	costs.draws = m_pDeviceContext->GetBufferAddress(slot.draws);
 	m_pDeviceContext->WriteBuffer(slot.constants, &costs, sizeof(costs));
-
-	slot.entities.resize(draws.size());
-	std::ranges::transform(draws, slot.entities.begin(), &SceneDrawCommand::entity);
-	slot.models.clear();
 }
 
 
@@ -242,11 +303,12 @@ void Renderer::RecordCosts(const ViewFrame &frame, VkCommandBuffer commandBuffer
 		vkCmdBindDescriptorSets(
 		    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
 		    static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
+		std::uint32_t draw = 0;
 		for (const DrawBatch &batch : m_pView->viewBatches)
-			RecordCostBatch(commandBuffer, batch, slot);
+			RecordCostBatch(commandBuffer, batch, draw);
 		for (const SortedBatch &sorted : m_pView->transparentBatches)
 			if (!sorted.particles)
-				RecordCostBatch(commandBuffer, sorted.batch, slot);
+				RecordCostBatch(commandBuffer, sorted.batch, draw);
 	}
 	RecordLines(frame, commandBuffer);
 	vkCmdEndRendering(commandBuffer);
@@ -259,7 +321,17 @@ void Renderer::RecordCosts(const ViewFrame &frame, VkCommandBuffer commandBuffer
 }
 
 
-void Renderer::RecordCostBatch(VkCommandBuffer commandBuffer, const DrawBatch &batch, CostSlot &slot)
+MaterialBinding Renderer::CostMaterial(const DrawBatch &batch, std::uint32_t primitive) const
+{
+	const Model &model = *batch.key.model;
+	const auto *pNamed = static_cast<const MaterialBinding *>(batch.key.material);
+	return pNamed != nullptr ? *pNamed
+	                         : m_pMaterials->Ensure(model, model.MaterialPrimitive(primitive));
+}
+
+
+void Renderer::RecordCostBatch(
+    VkCommandBuffer commandBuffer, const DrawBatch &batch, std::uint32_t &nextDraw)
 {
 	const Model &model = *batch.key.model;
 	if (!batch.key.meshlets)
@@ -269,31 +341,27 @@ void Renderer::RecordCostBatch(VkCommandBuffer commandBuffer, const DrawBatch &b
 		vkCmdBindIndexBuffer(commandBuffer, model.m_indexBuffer.handle, 0, VK_INDEX_TYPE_UINT32);
 	}
 	vkCmdSetFrontFace(commandBuffer, FrontFace(batch.key));
-	const auto *pNamed = static_cast<const MaterialBinding *>(batch.key.material);
 	const ModelLod &lod = model.m_lods[batch.key.lod];
 	for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
 	{
+		const std::uint32_t draw = nextDraw++;
 		const std::uint32_t primitiveIndex = lod.firstPrimitive + index;
-		const MaterialBinding material =
-		    pNamed != nullptr ? *pNamed
-		                      : m_pMaterials->Ensure(model, model.MaterialPrimitive(primitiveIndex));
+		const MaterialBinding material = CostMaterial(batch, primitiveIndex);
 		if (batch.key.primitives != BatchPrimitives::All &&
 		    material.transparent != (batch.key.primitives == BatchPrimitives::Transparent))
 			continue;
 
 		// Water's vertices are by programs of its own.
-		const PipelineRef &pipeline = material.transparent
-		                                  ? m_costTransparentPipelines[material.doubleSided ? 1 : 0]
-		                              : batch.key.meshlets ? m_costMeshletPipeline
-		                                                   : m_costPipeline;
+		const PipelineRef &pipeline = batch.key.meshlets ? m_costMeshletPipeline
+		                              : material.transparent && !material.doubleSided
+		                                  ? m_costFrontsPipeline
+		                                  : m_costPipeline;
 		if (material.waves || (material.transparent && batch.key.meshlets) ||
 		    VkPipeline{pipeline} == VK_NULL_HANDLE)
 			continue;
 		vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 
 		// Its place among the frame's draws goes where a shadow's cascade does.
-		const auto draw = static_cast<std::uint32_t>(slot.models.size());
-		slot.models.push_back(model.Name());
 		if (batch.key.meshlets)
 		{
 			RecordMeshlets(

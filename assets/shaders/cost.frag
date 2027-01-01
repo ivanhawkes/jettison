@@ -9,17 +9,20 @@
 // The views of cost (docs/rendering.md, "The views of cost"): the scene drawn once more over the finished frame, at the
 // depths it has, each pixel in the colour of how far what it costs is from what is right.
 
+#include "alpha_test.glsl"
 #include "draw.glsl"
 #include "frame.glsl"
 #include "material.glsl"
 #include "mesh_tex_coords.glsl"
 #include "view.glsl"
 
-// Its pixels are those the depth test lets through, and what is at the pointer is what is seen there.
+// Its pixels are those the depth test lets through, and what is at the pointer is what is seen there; but what is not
+// drawn by meshlets passes a little behind what the frame has, so that what is cut out of it is left out here too.
 layout(early_fragment_tests) in;
 
 // Its object ID.
 layout(location = 1) flat in uint fragObject;
+layout(location = 2) flat in float fragSpread;
 layout(location = 0) out vec4 outColor;
 
 // An empty slot's fallback is a texel; nothing so small is worth a colour.
@@ -30,12 +33,22 @@ const float kNeverStep = 0.25;
 
 const float kUnmeasured = -1.0;
 
+// The picture's, which a triangle's share is of (CostTriangle).
+const float kPictureArea = 4.0;
+
 // How bright a surface seen edge on is, of one seen square on: enough for a shape to be told by.
 const float kEdge = 0.55;
 
 void main()
 {
 	Costs costs = Costs(frame.costs);
+	CostDraw drawn = costs.draws.at[draw.shadowCascade];
+	if (drawn.masked != 0u)
+	{
+		vec4 texel = MaterialTexture(kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture));
+		if (!CoversOneSample(MaterialMaskedCoverage(texel, vec4(1.0)), MaterialParameter(kAlphaTestCutoff).xy))
+			discard;
+	}
 	vec3 at = ViewPointAtDepth(
 	    gl_FragCoord.xy, frame.clusterTile.zw, vec2(frame.projection[0][0], frame.projection[1][1]),
 	    ViewDepthOfReversed(gl_FragCoord.z, frame.clusterDepth.x));
@@ -55,7 +68,12 @@ void main()
 	// Of its textures the one that costs the most.
 	float amount = kUnmeasured;
 	uint element = 0u;
-	for (uint slot = 0u; slot < kMaterialTextureSlots; ++slot)
+	if (costs.view == kCostTriangles)
+		amount = intBitsToFloat(gl_PrimitiveID) * frame.clusterTile.z * frame.clusterTile.w / kPictureArea;
+	else if (costs.view == kCostTrianglesAMetre)
+		amount = drawn.triangles / fragSpread;
+	bool textures = costs.view < kCostTriangles;
+	for (uint slot = 0u; textures && slot < kMaterialTextureSlots; ++slot)
 	{
 		uint word = costs.words.at[draw.materialOffset + slot / 4u][slot % 4u];
 		float repeats = unpackHalf2x16(word).x;

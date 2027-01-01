@@ -86,6 +86,7 @@ VkShaderStageFlagBits StageBit(ShaderStage stage)
 	switch (stage)
 	{
 		case ShaderStage::Vertex: return VK_SHADER_STAGE_VERTEX_BIT;
+		case ShaderStage::Geometry: return VK_SHADER_STAGE_GEOMETRY_BIT;
 		case ShaderStage::Fragment: return VK_SHADER_STAGE_FRAGMENT_BIT;
 		case ShaderStage::Compute: return VK_SHADER_STAGE_COMPUTE_BIT;
 		case ShaderStage::Task: return VK_SHADER_STAGE_TASK_BIT_EXT;
@@ -416,7 +417,11 @@ std::shared_ptr<PipelineBuild> PipelineCache::Start(const PipelineKey &key, bool
 		AddStage(build, key.program, ShaderStage::Mesh);
 	}
 	else
+	{
 		AddStage(build, key.program, ShaderStage::Vertex);
+		if (m_files.Has(key.program, ShaderStage::Geometry))
+			AddStage(build, key.program, ShaderStage::Geometry);
+	}
 	if (key.state.colorFormat != VK_FORMAT_UNDEFINED || m_files.Has(key.program, ShaderStage::Fragment))
 		AddStage(build, key.program, ShaderStage::Fragment);
 	const auto lights = [](const PipelineBuild::Stage &stage)

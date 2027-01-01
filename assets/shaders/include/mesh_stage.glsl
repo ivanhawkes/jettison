@@ -24,7 +24,7 @@
 // as shadow_depth_masked and depth_prepass_masked, for an alpha-tested material, whose fragment stage
 // reads its base colour's alpha through the sets and colour the lit stages are given.
 //
-// Built as cost with COSTS, for cost.frag: the position, the sets and the object's ID.
+// Built as cost with COSTS, for cost.frag: the position, the sets, the object's ID and how much its instance spreads it.
 #if defined(SHADOW_DEPTH) || defined(DEPTH_PREPASS) || defined(COSTS)
 #define DEPTH_ONLY
 #endif
@@ -49,6 +49,15 @@ invariant gl_Position;
 #define PULLS_SETS
 #ifdef COSTS
 layout(location = 1) flat out uint fragObject PER_VERTEX;
+// How many square metres a square unit of the model's surface is, a box's sides exactly.
+layout(location = 2) flat out float fragSpread PER_VERTEX;
+
+float Spread(Instance instance)
+{
+	vec3 axes = vec3(
+	    length(instance.model[0].xyz), length(instance.model[1].xyz), length(instance.model[2].xyz));
+	return (axes.x * axes.y + axes.y * axes.z + axes.z * axes.x) / 3.0;
+}
 #else
 layout(location = 0) out vec4 fragColor PER_VERTEX;
 #endif
@@ -164,6 +173,7 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 #ifdef COSTS
 	// Less the mark of its outline.
 	VERTEX_OUT(fragObject) = instance.skin.w & 0xffffu;
+	VERTEX_OUT(fragSpread) = Spread(instance);
 #else
 	VERTEX_OUT(fragColor) = sets.y == 0u ? vec4(1.0) : FetchColor(streams, sets.y - 1u, vertex);
 #endif

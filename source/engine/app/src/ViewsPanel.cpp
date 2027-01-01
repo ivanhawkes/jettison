@@ -61,19 +61,19 @@ void Tip(const std::string &text)
 // Against a view's mark the colours have the amounts they stand for.
 void DrawKey(
     std::span<const Render::ViewColour> key, const Render::CostMark *pMark = nullptr,
-    std::string_view unit = {})
+    std::string_view unit = {}, bool lessCostsMore = false)
 {
 	const std::array<float, Render::kCostSteps> steps =
-	    Render::CostSteps(pMark != nullptr ? *pMark : Render::CostMark{});
+	    Render::CostSteps(pMark != nullptr ? *pMark : Render::CostMark{}, lessCostsMore);
 	for (std::size_t index = 0; index < key.size(); ++index)
 	{
 		const Render::ViewColour &line = key[index];
 		std::string means{line.means};
 		if (pMark != nullptr && index < steps.size())
 		{
-			const std::string_view end = index == 0                  ? " or fewer"
-			                             : index + 1 == steps.size() ? " or more"
-			                                                         : "";
+			const bool least = index == (lessCostsMore ? steps.size() - 1 : 0);
+			const bool most = index == (lessCostsMore ? 0 : steps.size() - 1);
+			const std::string_view end = least ? " or fewer" : most ? " or more" : "";
 			means = std::format(
 			    "{} {}{}{}{}", Rounded(steps[index]), unit, end, means.empty() ? "" : ": ", means);
 		}
@@ -296,10 +296,12 @@ std::string DescribeCostAt(
 }
 
 
-std::optional<glm::vec2> PointerShare()
+std::optional<glm::vec2> PointerShare(bool without)
 {
 	const ImGuiIO &io = ImGui::GetIO();
-	if (!ImGui::IsMousePosValid(&io.MousePos) || !(io.DisplaySize.x > 0.0f && io.DisplaySize.y > 0.0f))
+	if (without || !ImGui::IsMousePosValid(&io.MousePos))
+		return glm::vec2{0.5f};
+	if (!(io.DisplaySize.x > 0.0f && io.DisplaySize.y > 0.0f))
 		return std::nullopt;
 	const glm::vec2 share{io.MousePos.x / io.DisplaySize.x, io.MousePos.y / io.DisplaySize.y};
 	const bool inside = share.x >= 0.0f && share.x < 1.0f && share.y >= 0.0f && share.y < 1.0f;
@@ -367,10 +369,10 @@ void DrawViewKeys(const ViewList &views, const std::string &atPointer)
 			ImGui::TextUnformatted(std::string{painted.title}.c_str());
 			DrawKey(
 			    painted.key, painted.pMark != nullptr ? &(views.marks.*painted.pMark) : nullptr,
-			    painted.unit);
+			    painted.unit, painted.lessCostsMore);
 			if (!atPointer.empty())
 			{
-				ImGui::SeparatorText("At the pointer, a moment ago");
+				ImGui::SeparatorText("At the pointer, or in the middle without one");
 				ImGui::TextUnformatted(atPointer.c_str());
 			}
 		}

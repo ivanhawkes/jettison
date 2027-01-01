@@ -1573,7 +1573,7 @@ void Application::RegisterFrameSystems()
 		     ApplyFade();
 		     m_pRenderer->SetDebugView(m_views.Painted());
 		     if (Render::IsCostView(m_views.Painted()))
-			     m_pRenderer->SetCosts(m_views.marks, PointerShare());
+			     m_pRenderer->SetCosts(m_views.marks, PointerShare(m_arguments.offscreen));
 		     std::vector<Render::ScreenSource> screens =
 		         m_pUi ? m_pUi->Screens() : std::vector<Render::ScreenSource>{};
 		     if (m_pFilms)

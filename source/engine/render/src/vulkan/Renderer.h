@@ -664,13 +664,15 @@ class Renderer : private GradeTables
   private:
 	// What the CPU writes for a frame that every view reads, and the commands that draw them all.
 	// What the views of cost read and write in a frame: their constants, a word beside each slot of
-	// each material's block (cost.glsl), and what is at the pointer; and whose the draws were, until
-	// that is read: the model of each batch's primitive, and the view's draws' entities.
+	// each material's block (cost.glsl), what is at the pointer, and a number for each draw; and whose
+	// the draws were, until that is read: the model of each batch's primitive, and the view's draws'
+	// entities.
 	struct CostSlot
 	{
 		Buffer constants{};
 		Buffer words{};
 		Buffer under{};
+		Buffer draws{};
 		std::vector<std::string> models;
 		std::vector<entt::entity> entities;
 		bool pending{false};
@@ -865,7 +867,9 @@ class Renderer : private GradeTables
 	// begins: their pass is in the plans, and their programs are made, only for a view that needs them.
 	void PlanCosts();
 
-	// Once the materials are placed.
+	// The buffer the frame's block names, before that is written; and what is in it, once the view's
+	// batches are made.
+	void MakeCosts(FrameData &frame);
 	void WriteCosts(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
 
 	// The slot's last frame's, once its fence is waited on.
@@ -874,7 +878,11 @@ class Renderer : private GradeTables
 	// The window's view painted over, and the debug lines again over what paints the whole of it.
 	void RecordCosts(const ViewFrame &frame, VkCommandBuffer commandBuffer);
 
-	void RecordCostBatch(VkCommandBuffer commandBuffer, const DrawBatch &batch, CostSlot &slot);
+	// What a primitive of the batch's model is drawn with.
+	MaterialBinding CostMaterial(const DrawBatch &batch, std::uint32_t primitive) const;
+
+	void RecordCostBatch(
+	    VkCommandBuffer commandBuffer, const DrawBatch &batch, std::uint32_t &nextDraw);
 
 	// Within a rendering to the frame with its depth and stencil.
 	void RecordLines(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
@@ -1844,7 +1852,7 @@ class Renderer : private GradeTables
 	bool m_costsPlanned{false};
 	PipelineRef m_costPipeline;
 	PipelineRef m_costMeshletPipeline;
-	std::array<PipelineRef, 2> m_costTransparentPipelines;
+	PipelineRef m_costFrontsPipeline;
 	bool m_checkClusters{false};
 	bool m_checkMeshlets{false};
 	MeshletCheckTotals m_meshletChecks;

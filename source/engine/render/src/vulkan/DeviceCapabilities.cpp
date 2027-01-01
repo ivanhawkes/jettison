@@ -237,6 +237,7 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 	capabilities.hostImageCopy = features14.hostImageCopy == VK_TRUE;
 	capabilities.multiDrawIndirect = features.features.multiDrawIndirect == VK_TRUE;
 	capabilities.fragmentStoresAndAtomics = features.features.fragmentStoresAndAtomics == VK_TRUE;
+	capabilities.geometryShader = features.features.geometryShader == VK_TRUE;
 	capabilities.drawIndirectCount = features12.drawIndirectCount == VK_TRUE;
 	capabilities.bufferDeviceAddress = features12.bufferDeviceAddress == VK_TRUE;
 	capabilities.descriptorIndexing = features12.descriptorIndexing == VK_TRUE;
@@ -354,7 +355,10 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	    capabilities.clusterAccelerationStructure ? OffWith(paths.rayTracing, PathOff::RayTracing)
 	                                              : PathOff::Device);
 	paths.costViews = Decide(
-	    true, "", Lacking({{"fragmentStoresAndAtomics", capabilities.fragmentStoresAndAtomics}}),
+	    true, "",
+	    Lacking(
+	        {{"fragmentStoresAndAtomics", capabilities.fragmentStoresAndAtomics},
+	         {"geometryShader", capabilities.geometryShader}}),
 	    PathOff::Device);
 	ChooseUiStencil(capabilities, settings.uiStencil, paths);
 	return paths;

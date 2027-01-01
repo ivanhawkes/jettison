@@ -40,8 +40,8 @@ std::string DescribeCostAt(
     const std::optional<std::string> &name);
 
 // Inside an ImGui frame. Where over the window the pointer is, each from 0 to 1; nothing where it is
-// not over it.
-std::optional<glm::vec2> PointerShare();
+// not over it, and the middle where there is none: in a run without one, or while the game has it.
+std::optional<glm::vec2> PointerShare(bool without);
 
 // Inside an ImGui frame. What the colours on the picture mean, over its lower right corner, for what of
 // the list is on, with what is at the pointer; nothing where that has no colours to tell of, or the

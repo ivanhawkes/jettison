@@ -46,6 +46,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/deform.comp
 	shaders/depth_pyramid.comp
 	shaders/cost.frag
+	shaders/cost.geom
 	shaders/depth_of_field.frag
 	shaders/depth_of_field_circles.frag
 	shaders/depth_of_field_mix.frag

@@ -721,6 +721,7 @@ void DeviceContext::CreateLogicalDevice()
 	m_deviceName = properties.deviceName;
 	deviceFeatures.features.textureCompressionBC = m_blockCompression ? VK_TRUE : VK_FALSE;
 	deviceFeatures.features.fragmentStoresAndAtomics = m_paths.costViews.enabled ? VK_TRUE : VK_FALSE;
+	deviceFeatures.features.geometryShader = m_paths.costViews.enabled ? VK_TRUE : VK_FALSE;
 
 	// The meshlet path's task and mesh stages, where the path is on (DeviceCapabilities.h).
 	std::vector<const char *> extensions;

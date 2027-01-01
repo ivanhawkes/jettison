@@ -21,6 +21,7 @@ constexpr std::uint32_t kOpEntryPoint = 15;
 constexpr std::uint32_t kOpcodeMask = 0xffff;
 constexpr unsigned kWordCountShift = 16;
 constexpr std::uint32_t kExecutionModelVertex = 0;
+constexpr std::uint32_t kExecutionModelGeometry = 3;
 constexpr std::uint32_t kExecutionModelFragment = 4;
 constexpr std::uint32_t kExecutionModelGlCompute = 5;
 constexpr std::uint32_t kExecutionModelTaskExt = 5364;
@@ -50,6 +51,7 @@ std::uint32_t ExecutionModel(ShaderStage stage)
 	switch (stage)
 	{
 		case ShaderStage::Vertex: return kExecutionModelVertex;
+		case ShaderStage::Geometry: return kExecutionModelGeometry;
 		case ShaderStage::Fragment: return kExecutionModelFragment;
 		case ShaderStage::Compute: return kExecutionModelGlCompute;
 		case ShaderStage::Task: return kExecutionModelTaskExt;
@@ -142,6 +144,7 @@ std::string ProgramFilePath(const std::string &program, ShaderStage stage)
 	switch (stage)
 	{
 		case ShaderStage::Vertex: return "shaders/" + program + ".vert.spv";
+		case ShaderStage::Geometry: return "shaders/" + program + ".geom.spv";
 		case ShaderStage::Fragment: return "shaders/" + program + ".frag.spv";
 		case ShaderStage::Compute: return "shaders/" + program + ".comp.spv";
 		case ShaderStage::Task: return "shaders/" + program + ".task.spv";

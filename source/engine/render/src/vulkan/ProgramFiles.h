@@ -15,6 +15,9 @@ namespace Jettison::Render
 enum class ShaderStage
 {
 	Vertex,
+
+	// The views of cost's alone.
+	Geometry,
 	Fragment,
 	Compute,
 

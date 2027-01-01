@@ -39,6 +39,7 @@ struct DeviceCapabilities
 	bool descriptorIndexing{false};
 	bool samplerFilterMinmax{false};
 	bool fragmentStoresAndAtomics{false};
+	bool geometryShader{false};
 
 	// The bytes one storage buffer binding reaches.
 	std::uint64_t maxStorageBufferRange{0};

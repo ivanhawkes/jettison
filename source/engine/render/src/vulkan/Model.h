@@ -251,6 +251,9 @@ struct ModelPrimitive
 	// the root of the one's area over the other's. What a ray picks its texture's level by (rays.glsl).
 	float texCoordDensity{0.0f};
 
+	// How many square units its triangles are together, at rest.
+	float surface{0.0f};
+
 	// The library material its glTF material binds, by virtual path, as a cooked file's material
 	// extras name it (Geometry::GltfFile::LibraryMaterial): drawn in place of the base colour image,
 	// which it then has none of. Empty for a primitive that binds none.

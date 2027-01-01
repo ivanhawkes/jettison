@@ -228,7 +228,7 @@ TEST_CASE("Device paths: soft shadows are asked for, on the traced shadows")
 }
 
 
-TEST_CASE("Device paths: the views of cost need a fragment that can write, and nothing else does")
+TEST_CASE("Device paths: the views of cost need what a device may lack, and nothing else does")
 {
 	DeviceCapabilities capabilities = Lavapipe();
 	const DevicePaths without = ChoosePaths(capabilities, {});
@@ -236,6 +236,8 @@ TEST_CASE("Device paths: the views of cost need a fragment that can write, and n
 	CHECK(without.costViews.why.find("fragmentStoresAndAtomics") != std::string::npos);
 	CHECK(without.meshlets.enabled);
 	capabilities.fragmentStoresAndAtomics = true;
+	CHECK(ChoosePaths(capabilities, {}).costViews.why.find("geometryShader") != std::string::npos);
+	capabilities.geometryShader = true;
 	CHECK(ChoosePaths(capabilities, {}).costViews.enabled);
 }
 
