@@ -74,6 +74,7 @@ the game's ([Process](#process)).
   `source/engine/spatial/tests/SpatialBenchmark.cpp`; the grid it was measured against is at commit
   64d5488. [Scenes](scene.md) Its smallest leaf is 32 m on a side (2027-01-01, the user's; 256 m before),
   for a town's crowd and so that several are seen from above at once; where fewer than 64 are about, leaves are larger.
+  The benchmark's ships, spread out as they are, cost the same to 1,000, 10,000 and 100,000 of them; a town's crowd is not measured.
 - **The spatial index is made from the components each step** (2026-11-12). It is not state: a save
   does not hold it, and a loaded world has it from its next step. One system builds it as the step
   begins (`Spatial::FrameIndices`, an index a frame), so steering, a sensor and a game system read
