@@ -993,7 +993,7 @@ copy of `orbit.png`.
 ### What fails the stage
 
 The gate's stage (`capture.sh --references`) captures every view on one display, as many at once as
-the machine has cores (`CTEST_PARALLEL_LEVEL` overrides) and no more than the free memory holds, at up to three gigabytes a view. One such
+the machine has cores (`CTEST_PARALLEL_LEVEL` overrides) and no more than the free memory holds, at five gigabytes a view. One such
 run draws at a time on the machine: another lane's waits for it, on `references.lock` in
 `~/.cache/jettison`. The stage fails if, for any view:
 

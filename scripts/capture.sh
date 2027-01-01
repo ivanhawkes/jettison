@@ -177,11 +177,11 @@ done <"$frames_dir/views.txt"
 
 # A view a core at once, on the one display: a run spends most of its start-up transcoding the
 # planet's maps on one thread. Not all of them, and one run at a time on the machine, whatever
-# JETTISON_HEAVY_HELD says: a view holds up to three gigabytes (2026-12-29), and two lanes' runs of
-# every view together took all of its memory (2026-12-24). So no more at once than the memory that is
-# free holds, whatever is asked. Locked after the Xvfb started, so one left running does not hold the
-# lock.
-view_kib=$((3 * 1024 * 1024))
+# JETTISON_HEAVY_HELD says: many a view holds four gigabytes and one held nearly six (2027-01-02, when
+# a gate of every view was killed, at three allowed each), and two lanes' runs of every view together
+# took all of the machine's memory (2026-12-24). So no more at once than the memory that is free holds,
+# whatever is asked. Locked after the Xvfb started, so one left running does not hold the lock.
+view_kib=$((5 * 1024 * 1024))
 # One drawn on a card holds less, up to 1.4 GB (2026-12-30).
 card_view_kib=$((3 * 1024 * 1024 / 2))
 lock="${XDG_CACHE_HOME:-$HOME/.cache}/jettison/references.lock"
