@@ -28,7 +28,7 @@ A recording is made once, from perfect pictures, at the smallest size that keeps
    pictures change (a zoom, another speed, words or captions on it, a wipe, another size or rate) is drawn whole, by the same settings.
    Tried on 2027-01-01 by ffmpeg's `concat`: three pieces of two films, each cut inside a group at both ends, 290 pictures with none lost and even times. The 180 copied were the same to the bit; the 110 drawn, at quality 16, were 51 to 55 dB from the film. A piece merely copied to inside a group lost three pictures at its end, so the
    end is drawn too. Players other than ffmpeg are still to be tried.
-6. **Made again from what is written** (the user's): a film's `film.yaml` and `script.md`, in git, are its edit list. `film/cut` learns the size and the kind of file to write, which are fixed in it now, at 1920x1080 and H.264. And each recording carries in itself the command and the commit it was made by, so that a clip, too, can be made again, larger or
+6. **Made again from what is written** (the user's): a film's `film.yaml` and `script.md`, in git, are its edit list; no EDL files are written (the user's, 2027-01-01). `film/cut` learns the size and the kind of file to write, which are fixed in it now, at 1920x1080 and H.264. And each recording carries in itself the command and the commit it was made by, so that a clip, too, can be made again, larger or
    otherwise.
 
 `--quality` by hand stays, and the lossless copy can be kept by asking.
