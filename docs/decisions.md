@@ -2598,6 +2598,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   open to change: 1 texel a pixel with a span of 4, 512 texels a metre with a span of 2, 16 pixels a triangle and 500 triangles a
   square metre with a span of 4.
   [The views of cost](rendering.md#the-views-of-cost)
+- **A level of detail is in a colour a level, red for the finest, and what has one alone is white** (2027-01-02, J240; the white is the
+  user's). The finest costs the most, so red says what it says in the other views. What is drawn by meshlets is coloured meshlet by meshlet, each by how
+  deep it is in its hierarchy, since the whole has no one level. [The views of cost](rendering.md#the-views-of-cost)
 - **How much of a texture was ever wanted is kept for each path, whatever its file** (2027-01-02, J238), not only for those that are
   loaded by levels: a colour map packed the smallest way is always loaded whole, so it is the one that most needs saying.
 - **What costs most is listed by a thing's largest share of any of the scene's totals** (2027-01-02, J238), not of the marks: a small

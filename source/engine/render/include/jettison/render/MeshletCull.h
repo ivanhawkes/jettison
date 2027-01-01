@@ -59,6 +59,7 @@ static_assert(sizeof(GpuMeshletCull) == 48);
 // A group's entry, as MeshletGroupEntry: its sphere in the mesh's space, its error in x, in y 1
 // where it is resident and 0 where it is not (MarkResidentGroups), and in z y as it was before its
 // model's last pages came, while the model cross-fades from that cut (MeshletResidency).
+// Its w is how deep it is in the hierarchy, 0 for the finest, which only the view of levels shows.
 struct GpuMeshletGroup
 {
 	glm::vec4 sphere{0.0f};

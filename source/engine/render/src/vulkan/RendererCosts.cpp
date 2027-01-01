@@ -39,6 +39,7 @@ static_assert(Glsl::kCostTexelsAMetre == static_cast<std::uint32_t>(DebugView::T
 static_assert(Glsl::kCostTexelsEver == static_cast<std::uint32_t>(DebugView::TexelsEver));
 static_assert(Glsl::kCostTriangles == static_cast<std::uint32_t>(DebugView::Triangles));
 static_assert(Glsl::kCostTrianglesAMetre == static_cast<std::uint32_t>(DebugView::TrianglesAMetre));
+static_assert(Glsl::kCostLevels == static_cast<std::uint32_t>(DebugView::Levels));
 static_assert(Glsl::kCostSteps == kCostSteps);
 
 // cost.glsl's Costs, std430.
@@ -54,8 +55,9 @@ struct GpuCosts
 	std::uint32_t unused{0};
 	VkDeviceAddress draws{0};
 	glm::uvec2 unusedToo{0u};
+	glm::vec4 oneLevel{0.0f};
 };
-static_assert(sizeof(GpuCosts) == 160);
+static_assert(sizeof(GpuCosts) == 176);
 static_assert(offsetof(GpuCosts, unmeasured) == 80);
 static_assert(offsetof(GpuCosts, mark) == 96);
 static_assert(offsetof(GpuCosts, words) == 112);
@@ -63,6 +65,7 @@ static_assert(offsetof(GpuCosts, under) == 120);
 static_assert(offsetof(GpuCosts, pointer) == 128);
 static_assert(offsetof(GpuCosts, view) == 136);
 static_assert(offsetof(GpuCosts, draws) == 144);
+static_assert(offsetof(GpuCosts, oneLevel) == 160);
 
 // cost.glsl's CostUnder, std430.
 struct GpuCostUnder
@@ -79,10 +82,14 @@ static_assert(offsetof(GpuCostUnder, amount) == 12);
 struct GpuCostDraw
 {
 	float triangles{0.0f};
-	std::uint32_t masked{0};
+	std::uint32_t flags{0};
+	std::uint32_t level{0};
+	std::uint32_t levels{1};
 };
-static_assert(sizeof(GpuCostDraw) == 8);
-static_assert(offsetof(GpuCostDraw, masked) == 4);
+static_assert(sizeof(GpuCostDraw) == 16);
+static_assert(offsetof(GpuCostDraw, flags) == 4);
+static_assert(offsetof(GpuCostDraw, level) == 8);
+static_assert(offsetof(GpuCostDraw, levels) == 12);
 
 // How much nearer than they are the triangles that a geometry stage handed on are taken to be: a device
 // may set one up from another of its corners than the prepass did, which moves its depths by a few of
@@ -127,6 +134,40 @@ std::uint64_t FinestTriangles(const Model *pModel)
 		for (std::uint32_t index = 0; index < pModel->m_lods.front().primitiveCount; ++index)
 			triangles += pModel->m_primitives[index].indexCount / 3;
 	return triangles;
+}
+
+
+// How deep the hierarchy of a model's meshlets is: each of them is at a level of its own.
+std::uint32_t MeshletLevels(const Model &model)
+{
+	float deepest = 0.0f;
+	if (model.m_meshletTables)
+		for (const GpuMeshletGroup &group : model.m_meshletTables->groups)
+			deepest = std::max(deepest, group.error.w);
+	return static_cast<std::uint32_t>(deepest) + 1;
+}
+
+
+// The level of detail a batch is drawn at, the finest 0, and of how many (GpuCostDraw).
+struct LevelOf
+{
+	std::uint32_t level{0};
+	std::uint32_t levels{1};
+};
+LevelOf LevelOfBatch(const BatchKey &key)
+{
+	const Model &model = *key.model;
+	if (!model.m_groupLods.empty())
+		return {model.m_groupLevel, static_cast<std::uint32_t>(model.m_groupLods.size())};
+	if (!key.meshlets)
+		return {key.lod, static_cast<std::uint32_t>(model.m_lods.size())};
+
+	// A tree's own meshlets are what its parts are changed for, and go on from theirs.
+	LevelOf of{0, MeshletLevels(model)};
+	for (const Model *pPart : model.m_parts)
+		of.level = std::max(of.level, MeshletLevels(*pPart));
+	of.levels += of.level + (model.m_places.empty() ? 0 : 1);
+	return of;
 }
 
 
@@ -313,18 +354,20 @@ void Renderer::WriteCosts(FrameData &frame, const std::vector<SceneDrawCommand> 
 	{
 		const Model &model = *batch.key.model;
 		const ModelLod &lod = model.m_lods[batch.key.lod];
+		const LevelOf of = m_debugView == DebugView::Levels ? LevelOfBatch(batch.key) : LevelOf{};
 		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
 		{
 			// A level's primitives are in the order of the finest's.
 			const ModelPrimitive &finest = model.m_primitives[index];
+			const bool masked =
+			    VkPipeline{CostMaterial(batch, lod.firstPrimitive + index).shadowPipeline} !=
+			    VK_NULL_HANDLE;
 			slot.models.push_back(model.Name());
 			numbers.push_back(
 			    {finest.surface > 0.0f ? static_cast<float>(finest.indexCount / 3) / finest.surface
 			                           : 0.0f,
-			     VkPipeline{CostMaterial(batch, lod.firstPrimitive + index).shadowPipeline} !=
-			             VK_NULL_HANDLE
-			         ? 1u
-			         : 0u});
+			     (masked ? Glsl::kCostMasked : 0u) | (batch.key.meshlets ? Glsl::kCostByMeshlets : 0u),
+			     of.level, of.levels});
 		}
 	};
 	for (const DrawBatch &batch : m_pView->viewBatches)
@@ -352,6 +395,7 @@ void Renderer::WriteCosts(FrameData &frame, const std::vector<SceneDrawCommand> 
 	    kCostColours, costs.ramp.begin(),
 	    [](const glm::vec3 &colour) { return glm::vec4{colour, 1.0f}; });
 	costs.unmeasured = glm::vec4{kUnmeasuredColour, 1.0f};
+	costs.oneLevel = glm::vec4{kOneLevelColour, 1.0f};
 	if (const DebugViewInfo &info = InfoOf(m_debugView); info.pMark != nullptr)
 	{
 		const CostMark &mark = m_costMarks.*info.pMark;
@@ -389,7 +433,9 @@ void Renderer::ReadCosts(FrameData &frame)
 	if (under.object != 0 && under.object <= slot.entities.size())
 		at.entity = slot.entities[under.object - 1];
 	at.amount = under.amount;
-	if (under.amount >= 0.0f)
+	if (slot.levels)
+		at.levels = under.element;
+	else if (under.amount >= 0.0f)
 		at.texture = m_pMaterials->TexturePath(under.element);
 }
 
@@ -453,6 +499,7 @@ void Renderer::RecordCosts(const ViewFrame &frame, VkCommandBuffer commandBuffer
 	    commandBuffer, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
 	    VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
 	slot.pending = true;
+	slot.levels = m_debugView == DebugView::Levels;
 }
 
 

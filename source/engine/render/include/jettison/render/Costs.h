@@ -23,8 +23,12 @@ struct CostAtPointer
 	// The texture the amount is of, by its path; empty for none, or for one the model's own file holds.
 	std::string texture;
 
-	// In the view's unit; below 0 where there is nothing to measure.
+	// In the view's unit; below 0 where there is nothing to measure. In the view of levels of detail
+	// the level it is drawn at, from 0 for the finest.
 	float amount{-1.0f};
+
+	// And how many it has, in that view alone.
+	std::uint32_t levels{0};
 };
 
 // A texture of a file, and what of it this run has wanted.

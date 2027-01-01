@@ -112,7 +112,7 @@ GpuMeshletCull MeshletCullEntry(const Geometry::Meshlet &meshlet)
 
 GpuMeshletGroup MeshletGroupEntry(const Geometry::MeshletGroup &group)
 {
-	return {Sphere(group.bounds), {group.bounds.error, 1.0f, 1.0f, 0.0f}};
+	return {Sphere(group.bounds), {group.bounds.error, 1.0f, 1.0f, static_cast<float>(group.depth)}};
 }
 
 

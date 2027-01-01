@@ -347,4 +347,11 @@ TEST_CASE(
 	CHECK(
 	    DescribeCostAt(metre, {entt::null, "models/crate.glb", "", -1.0f}, std::nullopt) ==
 	    "models/crate.glb: nothing to measure");
+	const Render::DebugViewInfo &levels = Render::InfoOf(Render::DebugView::Levels);
+	CHECK(
+	    DescribeCostAt(levels, {entt::null, "models/crate.glb", "", 2.0f, 5}, std::nullopt) ==
+	    "models/crate.glb: level 3 of 5, 1 the finest");
+	CHECK(
+	    DescribeCostAt(levels, {entt::null, "models/crate.glb", "", 0.0f, 1}, std::nullopt) ==
+	    "models/crate.glb: one level of detail alone");
 }

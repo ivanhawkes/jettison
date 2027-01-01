@@ -278,7 +278,11 @@ std::string DescribeCostAt(
     const std::optional<std::string> &name)
 {
 	std::string amount = "nothing to measure";
-	if (at.amount >= 0.0f && view.pMark != nullptr)
+	if (at.levels == 1)
+		amount = "one level of detail alone";
+	else if (at.levels != 0)
+		amount = std::format("level {:.0f} of {}, 1 the finest", at.amount + 1.0f, at.levels);
+	else if (at.amount >= 0.0f && view.pMark != nullptr)
 		amount = std::format("{} {}", Rounded(at.amount), view.unit);
 	else if (at.amount > 0.0f)
 		amount = std::format("{:.0f} times as wide as was wanted", std::exp2(at.amount));

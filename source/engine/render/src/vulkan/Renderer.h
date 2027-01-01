@@ -677,6 +677,9 @@ class Renderer : private GradeTables
 		std::vector<std::string> models;
 		std::vector<entt::entity> entities;
 		bool pending{false};
+
+		// Whether it is the view of levels' that is pending.
+		bool levels{false};
 	};
 
 	// What the CPU writes for a frame that every view reads, and the commands that draw them all.

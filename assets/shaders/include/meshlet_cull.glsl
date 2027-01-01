@@ -51,7 +51,7 @@ struct MeshletCullEntry
 // (Render::MarkResidentGroups): its meshlets' pages are in the pool, and so is every coarser group
 // that a meshlet simplified from it is in. Its z is y as it was before the model's last pages came,
 // while the model cross-fades from that cut to the one y makes, and y otherwise
-// (Render::MeshletResidency).
+// (Render::MeshletResidency). Its w is how deep it is in the hierarchy, 0 for the finest, which no test reads.
 struct MeshletGroupEntry
 {
 	vec4 sphere;

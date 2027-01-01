@@ -43,7 +43,7 @@ void main()
 {
 	Costs costs = Costs(frame.costs);
 	CostDraw drawn = costs.draws.at[draw.shadowCascade];
-	if (drawn.masked != 0u)
+	if ((drawn.flags & kCostMasked) != 0u)
 	{
 		vec4 texel = MaterialTexture(kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture));
 		if (!CoversOneSample(MaterialMaskedCoverage(texel, vec4(1.0)), MaterialParameter(kAlphaTestCutoff).xy))
@@ -72,6 +72,11 @@ void main()
 		amount = intBitsToFloat(gl_PrimitiveID) * frame.clusterTile.z * frame.clusterTile.w / kPictureArea;
 	else if (costs.view == kCostTrianglesAMetre)
 		amount = drawn.triangles / fragSpread;
+	else if (costs.view == kCostLevels)
+	{
+		element = drawn.levels;
+		amount = float(drawn.level + ((drawn.flags & kCostByMeshlets) != 0u ? uint(gl_PrimitiveID) : 0u));
+	}
 	bool textures = costs.view < kCostTriangles;
 	for (uint slot = 0u; textures && slot < kMaterialTextureSlots; ++slot)
 	{
@@ -103,6 +108,9 @@ void main()
 	float step_ = clamp(share, 0.0, 1.0) * float(kCostSteps - 1u);
 	uint below = min(uint(step_), kCostSteps - 2u);
 	vec3 colour = mix(costs.ramp[below].rgb, costs.ramp[below + 1u].rgb, step_ - float(below));
+	if (costs.view == kCostLevels)
+		colour = drawn.levels > 1u ? costs.ramp[kCostSteps - 1u - min(uint(amount), kCostSteps - 1u)].rgb
+		                           : costs.oneLevel.rgb;
 	float facing = abs(dot(face, at)) / max(metres * length(at), 1e-20);
 	outColor = vec4((amount < 0.0 ? costs.unmeasured.rgb : colour) * mix(kEdge, 1.0, facing), 1.0);
 

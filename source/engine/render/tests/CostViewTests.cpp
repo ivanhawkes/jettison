@@ -58,6 +58,25 @@ struct Crates : Stage
 		Frames(kLoaded);
 	}
 
+	// A model in the box's place.
+	void PutModel(const char *model)
+	{
+		entt::registry &registry = scene.Registry();
+		Scene::MeshComponent mesh;
+		mesh.model = model;
+		registry.replace<Scene::MeshComponent>(box, mesh);
+		const auto rig = resources.Load<Animation::Rig>(model);
+		worker.WaitIdle();
+		resources.Update();
+		const Animation::Rig *pRig = resources.TryGet(rig);
+		REQUIRE(pRig != nullptr);
+		pRig->EvaluatePose(
+		    "", 0.0f, registry.emplace_or_replace<Animation::SkeletonComponent>(box).meshes);
+
+		// It fades in once it is loaded.
+		Frames(kSettled);
+	}
+
 	static constexpr int kUntilSaid = 4;
 	entt::entity beside{entt::null};
 };
@@ -176,19 +195,7 @@ TEST_CASE("Views of cost: triangles are counted on the screen and on a square me
 	// The two balls, by their files: the one has ten times the other's triangles.
 	const auto ball = [&](const char *model)
 	{
-		Scene::MeshComponent mesh;
-		mesh.model = model;
-		registry.replace<Scene::MeshComponent>(stage.box, mesh);
-		const auto rig = stage.resources.Load<Animation::Rig>(model);
-		stage.worker.WaitIdle();
-		stage.resources.Update();
-		const Animation::Rig *pRig = stage.resources.TryGet(rig);
-		REQUIRE(pRig != nullptr);
-		pRig->EvaluatePose(
-		    "", 0.0f, registry.emplace_or_replace<Animation::SkeletonComponent>(stage.box).meshes);
-
-		// It fades in once it is loaded.
-		stage.Frames(Stage::kSettled);
+		stage.PutModel(model);
 		const std::optional<CostAtPointer> at = stage.At(DebugView::TrianglesAMetre, 0.0);
 		REQUIRE(at);
 		CHECK(at->model == model);
@@ -196,6 +203,52 @@ TEST_CASE("Views of cost: triangles are counted on the screen and on a square me
 	};
 	const float plain = ball("models/debug/cost-ball.glb");
 	CHECK(ball("models/debug/cost-ball-dense.glb") == doctest::Approx(10.0 * plain).epsilon(0.02));
+}
+
+
+TEST_CASE("Views of cost: each thing is in its level's colour, and white where it has one alone")
+{
+	Crates stage;
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+
+	// A box has one, of which the white says so.
+	const std::optional<CostAtPointer> box = stage.At(DebugView::Levels, 0.0);
+	REQUIRE(box);
+	CHECK(box->entity == stage.box);
+	CHECK(box->levels == 1);
+	CHECK(box->texture.empty());
+	const TextureData white = stage.Shot();
+	CHECK(Shows(white, kOneLevelColour, white.width / 2));
+
+	// A sphere's are what SelectLod picks.
+	registry.get<Scene::MeshComponent>(stage.box).shape = Scene::Shape::Sphere;
+	stage.Nearer(4.0);
+	const std::optional<CostAtPointer> near = stage.At(DebugView::Levels, 0.0);
+	REQUIRE(near);
+	CHECK(near->levels == 5);
+	stage.Nearer(150.0);
+	const std::optional<CostAtPointer> far = stage.At(DebugView::Levels, 0.0);
+	REQUIRE(far);
+	CHECK(far->amount > near->amount);
+	REQUIRE(far->amount < static_cast<float>(kCostSteps));
+	const TextureData shot = stage.Shot();
+	CHECK(Shows(
+	    shot, kCostColours[kCostSteps - 1 - static_cast<std::size_t>(far->amount)], shot.width / 2));
+
+	// What is drawn by meshlets has them at one each, and the whole by how deep they go.
+	stage.Nearer(4.0);
+	stage.PutModel("models/debug/cost-ball-dense.glb");
+	const std::optional<CostAtPointer> fine = stage.At(DebugView::Levels, 0.0);
+	REQUIRE(fine);
+	CHECK(fine->levels > 1);
+	stage.Nearer(150.0);
+	const std::optional<CostAtPointer> coarse = stage.At(DebugView::Levels, 0.0);
+	REQUIRE(coarse);
+	CHECK(coarse->levels == fine->levels);
+	CHECK(coarse->amount > fine->amount);
+	CHECK(coarse->amount < static_cast<float>(coarse->levels));
 }
 
 

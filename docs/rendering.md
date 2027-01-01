@@ -3696,6 +3696,7 @@ turned off (`view key off`), as the reference frames have it.
 | `DebugView::TexelsEver` | `view texels-ever` | How much larger each texture is than anything in the run has wanted |
 | `DebugView::Triangles` | `view triangles` | [Pixels a triangle](#the-views-of-cost), at the level that is drawn |
 | `DebugView::TrianglesAMetre` | `view triangles-metre` | Triangles on a square metre of the surface, of the finest level there is, the same from anywhere |
+| `DebugView::Levels` | `view levels` | The [level of detail](#the-views-of-cost) each thing is drawn at, and white what has one alone |
 | `DebugView::Motion` | `view motion` | How far each pixel moved over the last frame, by which [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing) finds it there, right as red and down as green: a half is still, and an eighth is a pixel. |
 
 | Overlay | Console | Shows |
@@ -3746,12 +3747,17 @@ texels a metre with a span of 2; 16 pixels a triangle and 500 triangles a square
 - **Triangles, in the world** is a model's own: its finest level's triangles over that level's surface, by the scale it stands at, so
   a thing that is far more finely made than its neighbours is plain from anywhere. A part with a material of its own is measured by itself.
 
+- **Levels of detail** has a colour a level, from red for the finest to blue for the fifth and any coarser, and white for what has one alone, whose
+  every triangle is drawn from any distance. At the pointer it says which, and of how many. An [artist's levels](#the-cooked-model) count as
+  they are numbered. What is drawn by [meshlets](#culling-meshlets) changes piece by piece, so its far side may be in another colour than its near one: a
+  meshlet's level is how many times what it is of was simplified, and the whole has as many as the deepest. A tree's whole mesh goes on from its parts, which it is changed for.
+
 Of a surface's textures the one that is finest over it is measured, base colour, normal map and the rest alike.
 
 **How they are drawn.** The lit programs know nothing of them. While one is on, the pass `view-of-cost` clears the finished frame to
 the dark grey of what is not measured and draws the scene's draws once more with `cost.frag`, at the depths that are there
 (`RendererCosts.cpp`); the vertex and mesh stages are the lit ones built with `COSTS`, which hand on which thing it is, and how much of
-the picture a triangle covers is its `gl_PrimitiveID`, from the mesh stage or a geometry stage (`cost.geom`), which is no lit program's.
+the picture a triangle covers, or a meshlet's level, is its `gl_PrimitiveID`, from the mesh stage or a geometry stage (`cost.geom`), which is no lit program's.
 What has been through that stage is drawn a hair nearer than it is, since a device may not give it the same depth to the last bit. With none on
 the pass is not in the frame's plan, no word is written and no program of theirs is made. Temporal anti-aliasing's jitter, bloom,
 the lens, the grade and the tonemap are off under one, so a colour is the key's.

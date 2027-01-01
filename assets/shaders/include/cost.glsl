@@ -11,6 +11,7 @@ const uint kCostTexelsAMetre = 12u;
 const uint kCostTexelsEver = 13u;
 const uint kCostTriangles = 14u;
 const uint kCostTrianglesAMetre = 15u;
+const uint kCostLevels = 16u;
 
 // The colours from much less than is right to much more, the right one in the middle.
 const uint kCostSteps = 5u;
@@ -21,6 +22,10 @@ const uint kCostSteps = 5u;
 const uint kCostLoadedShift = 16u;
 const uint kCostNeverShift = 20u;
 const uint kCostLevelMask = 15u;
+
+// A draw's: its alpha cuts it out; it is drawn by meshlets.
+const uint kCostMasked = 1u;
+const uint kCostByMeshlets = 2u;
 
 #ifndef __cplusplus
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer CostWords
@@ -33,8 +38,11 @@ struct CostDraw
 {
 	// How many triangles its finest level has on a square unit of its own space.
 	float triangles;
-	// 1 where its alpha cuts it out.
-	uint masked;
+	uint flags;
+	// The level of detail it is drawn at, the finest 0, and of how many. Each of its meshlets is at one of its own, by
+	// kCostByMeshlets, which comes as gl_PrimitiveID and is added.
+	uint level;
+	uint levels;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer CostDraws
@@ -49,7 +57,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer C
 	uint draw;
 	// Its object ID, 0 for one the GPU chose.
 	uint object;
-	// The texture table's element the amount is of.
+	// The texture table's element the amount is of; in the view of levels, how many there are.
 	uint element;
 	// Below 0 where there is nothing to measure.
 	float amount;
@@ -70,6 +78,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Co
 	uint unused;
 	CostDraws draws;
 	uvec2 unusedToo;
+	// What has one level of detail alone.
+	vec4 oneLevel;
 };
 
 // What a triangle covers of the picture, whose sides are 2, as gl_PrimitiveID's bits: the one number of a triangle's

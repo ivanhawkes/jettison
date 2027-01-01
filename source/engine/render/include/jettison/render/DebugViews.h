@@ -35,13 +35,14 @@ enum class DebugView : std::uint32_t
 	TexelsAMetre = 12,
 	TexelsEver = 13,
 	Triangles = 14,
-	TrianglesAMetre = 15
+	TrianglesAMetre = 15,
+	Levels = 16
 };
 
 // Whether a view is one of those of cost (docs/rendering.md, "The views of cost").
 constexpr bool IsCostView(DebugView view)
 {
-	return view >= DebugView::Texels && view <= DebugView::TrianglesAMetre;
+	return view >= DebugView::Texels && view <= DebugView::Levels;
 }
 
 // Whether a view is painted over the finished frame by a pass of its own, and not by the lit programs.
@@ -236,6 +237,18 @@ inline constexpr std::array<ViewColour, 6> kTrianglesAMetreKey{
      {kCostColours[4], "finer than the rest"},
      {kUnmeasuredColour, "Not measured: sky, water, plants, smoke, far trees"}}};
 
+// The colour of what has one level of detail alone. The finest level of what has more is in the dearest
+// of a cost's colours, and each coarser one in the next, as far as there are any.
+inline constexpr glm::vec3 kOneLevelColour{0.85f, 0.85f, 0.85f};
+inline constexpr std::array<ViewColour, 7> kLevelsKey{
+    {{kCostColours[4], "The finest level, as from near"},
+     {kCostColours[3], "The second"},
+     {kCostColours[2], "The third"},
+     {kCostColours[1], "The fourth"},
+     {kCostColours[0], "The fifth, and any coarser"},
+     {kOneLevelColour, "One level alone: as dear from far off as from near"},
+     {kUnmeasuredColour, "Not shown: sky, water, plants, smoke, far trees"}}};
+
 // The amount each of the colours stands for.
 inline std::array<float, kCostSteps> CostSteps(const CostMark &mark, bool lessCostsMore = false)
 {
@@ -251,7 +264,7 @@ inline std::array<float, kCostSteps> CostSteps(const CostMark &mark, bool lessCo
 
 // The views there are, in the order they are stepped through: the one list that the Views panel, the
 // debug key, the console's "view" and a run's --view read (App::ViewList).
-inline constexpr std::array<DebugViewInfo, 16> kDebugViews{
+inline constexpr std::array<DebugViewInfo, 17> kDebugViews{
     {{"shaded", DebugView::Shaded, ViewGroup::Picture, "Shaded", "The picture as it is played.", {}},
      {"linear",
       DebugView::Linear,
@@ -289,6 +302,11 @@ inline constexpr std::array<DebugViewInfo, 16> kDebugViews{
       "you stand.",
       kTrianglesAMetreKey, &RenderPaths::costViews, &CostMarks::trianglesAMetre,
       "triangles a square metre"},
+     {"levels", DebugView::Levels, ViewGroup::Cost, "Levels of detail",
+      "Which level of detail each thing is drawn at from here. Walk away from a thing: its colour "
+      "should "
+      "change, and what stays white has nothing coarser to change to.",
+      kLevelsKey, &RenderPaths::costViews},
      {"normals", DebugView::Normals, ViewGroup::Surface, "Normals",
       "Which way each surface faces, with its normal map.", kNormalsKey},
      {"wrinkles", DebugView::Wrinkles, ViewGroup::Surface, "Wrinkles",
