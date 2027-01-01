@@ -17,7 +17,7 @@ What [J204c](../../03-done/characters/p0-ft-j204c-cloth-layers-wind-and-two-leve
 
 <!--more-->
 
-The user closed the coats on 2026-12-31: "that's good enough for a strong wind and we can revisit it later when some artists have scathing things to say". So nothing here is begun before that, and what they say goes before this list.
+The user closed the coats on 2026-12-31: "that's good enough for a strong wind and we can revisit it later when some artists have scathing things to say". The epic is closed, and this card stands on its own. So nothing here is begun before that, and what they say goes before this list.
 
 ## What remains
 
