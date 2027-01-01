@@ -108,6 +108,38 @@ pub extern "C" fn asks() -> f64 {
     count() as f64
 }
 
+struct Heard(UnsafeCell<(i32, i32, i32)>);
+
+// The host calls one function at a time, on one thread.
+unsafe impl Sync for Heard {}
+
+static HEARD: Heard = Heard(UnsafeCell::new((0, 0, 0)));
+
+/// What the library tells, each answered by adding as many times as it was told to.
+#[unsafe(export_name = "on_changed")]
+pub extern "C" fn on_changed(event: &Script_Values) {
+    let (count, last, echo) = unsafe { &mut *HEARD.0.get() };
+    *count += 1;
+    *last = event.values.as_slice()[0].number as i32;
+    if *echo > 0 {
+        *echo -= 1;
+        add(*last + 1);
+    }
+}
+
+#[unsafe(export_name = "echo")]
+pub extern "C" fn echo(times: i32) -> i32 {
+    unsafe { (*HEARD.0.get()).2 = times };
+    times
+}
+
+/// How many it heard, in hundreds, and the last's number.
+#[unsafe(export_name = "heard")]
+pub extern "C" fn heard() -> i32 {
+    let (count, last, _) = unsafe { *HEARD.0.get() };
+    count * 100 + last
+}
+
 /// More than a mod may hand another.
 #[unsafe(export_name = "much")]
 pub extern "C" fn much() -> i32 {

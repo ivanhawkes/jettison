@@ -712,6 +712,8 @@ void MyGame::Publish(Ui::Published &values)
 
 Choose them early, as players build on what they are given. A value published is published with every field it has.
 
+The model `mods` is the same for [what mods publish for each other](scripts.md#what-a-library-tells-and-publishes), and may be read before there is anything in it.
+
 ### Data models: the screen and the simulation
 
 A document never reads the world. It reads a data model (`ui/DataModel.h`), whose variables are

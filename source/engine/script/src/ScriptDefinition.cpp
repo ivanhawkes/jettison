@@ -32,6 +32,9 @@ void RegisterTypes()
 		    .Field<&FunctionOffer::function>("function", kDefined)
 		    .Field<&FunctionOffer::takes>("takes", kDefined)
 		    .Field<&FunctionOffer::answers>("answers", kDefined);
+		RegisterType<NamedShape>("Script.NamedShape")
+		    .Field<&NamedShape::name>("name", kDefined)
+		    .Field<&NamedShape::type>("type", kDefined);
 		RegisterType<ScriptDefinition>("Script.ScriptDefinition")
 		    .Field<&ScriptDefinition::module>("module", kDefined)
 		    .Field<&ScriptDefinition::fuel>("fuel", kDefined)
@@ -40,7 +43,9 @@ void RegisterTypes()
 		    .Field<&ScriptDefinition::events>("events", kDefined)
 		    .Field<&ScriptDefinition::inputs>("inputs", kDefined)
 		    .Field<&ScriptDefinition::actions>("actions", kDefined)
-		    .Field<&ScriptDefinition::offers>("offers", kDefined);
+		    .Field<&ScriptDefinition::offers>("offers", kDefined)
+		    .Field<&ScriptDefinition::tells>("tells", kDefined)
+		    .Field<&ScriptDefinition::publishes>("publishes", kDefined);
 		RegisterType<ScriptReady>("Script.Ready", Attribute::Script);
 		RegisterType<TimerDue>("Time.Due", Attribute::Script).Field<&TimerDue::name>("name");
 		RegisterType<ScreenReady>("Screen.Ready", Attribute::Script);

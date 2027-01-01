@@ -56,14 +56,17 @@ pub fn call_tally_round<R>(f: impl for<'a> FnOnce(&'a Script_Values<'a>) -> R) -
     unsafe { jettison_call_tally_round(core::ptr::null()).as_ref() }.map(f)
 }
 
+// "tally/changed", an event of the mod's own: extern "C" fn handler(event: &Script_Values)
+
 /// The shapes of each, which the host checks as it loads what was built against them.
 #[used]
 #[unsafe(link_section = "jettison_layouts")]
-static JETTISON_LAYOUTS: [u8; 195] = *b"\
+static JETTISON_LAYOUTS: [u8; 231] = *b"\
     call:tally/add 6b2b10aea9ae46d3\n\
     call:tally/all e19840e4dde764a3\n\
     call:tally/bid 2aad7986784d94d2\n\
     call:tally/hold b7a96b4923024723\n\
     call:tally/odd f3ed8c7f3c9adc39\n\
     call:tally/round e19840e4dde764a3\n\
+    hear:tally/changed 6b2b10aea9ae46d3\n\
 ";

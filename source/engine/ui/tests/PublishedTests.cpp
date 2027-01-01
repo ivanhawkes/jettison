@@ -152,6 +152,53 @@ TEST_CASE("Published: no document writes it, by a control or by an event")
 }
 
 
+TEST_CASE("Published: what one mod shares every mod's documents show, there before it is or after")
+{
+	Fixture fixture;
+	fixture.scratch.Put(
+	    "mod/ui/shared.rml",
+	    "<rml><head/><body data-model=\"mods\"><p id=\"total\">{{tally_total.worth}}</p>"
+	    "<p id=\"gone\" data-if=\"tally_total.name == 'ore'\">{{tally_total.name}}</p>"
+	    "<div id=\"rows\"><p data-for=\"row : tally_rows\">{{row.name}} {{row.worth}}</p></div>"
+	    "<div id=\"write\" data-event-click=\"tally_total.worth = 99\">x</div></body></rml>");
+	Ui::UiSystem &ui = *fixture.ui;
+	ui.Publish(fixture.published);
+	const Ui::ModHandle copper = ui.AddMod({"copper", 1, {0}});
+	const Ui::DocumentHandle early = ui.OpenDocument(copper, "ui/shared.rml", false);
+	fixture.Update();
+	CHECK(ui.ElementText(early, "total").empty());
+
+	ui.Share("tally_total", entt::meta_any{PublishedRow{"ore", 12.0}});
+	ui.Share("tally_rows", entt::meta_any{std::vector<PublishedRow>{{"ore", 12.0}, {"tin", 2.0}}});
+	const Ui::ModHandle tin = ui.AddMod({"tin", 1, {0}});
+	const Ui::DocumentHandle late = ui.OpenPanel(tin, "ui/shared.rml");
+	fixture.Update();
+	CHECK(ui.ElementText(late, "total") == "12");
+	CHECK(ui.ElementText(late, "rows").find("tin 2") != std::string::npos);
+
+	// As it changes, and none of it once the mod is gone.
+	ui.Share("tally_total", entt::meta_any{PublishedRow{"ore", 15.0}});
+	fixture.Update();
+	CHECK(ui.ElementText(late, "total") == "15");
+	CHECK(ui.ElementText(early, "total") == "15");
+	ui.Unshare("tally_total");
+	ui.Unshare("tally_rows");
+	ui.Unshare("never");
+	fixture.Update();
+	CHECK(ui.ElementText(late, "total") == "0");
+	CHECK(ui.ElementText(late, "rows").find("tin") == std::string::npos);
+
+	CHECK(
+	    Test::Refusal([&] { ui.Share("tally_total", entt::meta_any{2.0}); }) ==
+	    "'tally_total' is shown as a 'Test.PublishedRow' until the next start, and not as another "
+	    "type");
+	CHECK_FALSE(Test::Refusal([&] { ui.Share("no-dash", entt::meta_any{2.0}); }).empty());
+	CHECK(
+	    Test::Refusal([&] { ui.Values(tin, "mods"); }) ==
+	    "'mods' is the name of what the mods publish");
+}
+
+
 TEST_CASE("Published: what cannot be published is refused, and a script cannot take the name")
 {
 	Fixture fixture;

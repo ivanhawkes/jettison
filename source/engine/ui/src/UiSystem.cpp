@@ -357,8 +357,8 @@ UiSystem::~UiSystem()
 	// The documents and the data models go with the context, before the interfaces and the
 	// definitions the models read through.
 	Rml::Shutdown();
-	if (m_pState->pPublished != nullptr)
-		m_pState->pPublished->attachments.clear();
+	for (Detail::PublishedState *pPublished : m_pState->published)
+		pPublished->attachments.clear();
 	g_live = false;
 }
 
@@ -459,8 +459,8 @@ void UiSystem::DestroyScreen(Scene::ScreenHandle screen)
 	for (const std::unique_ptr<Detail::Mod> &pMod : m_pState->mods)
 		for (const auto &[name, pValues] : pMod->values)
 			pValues->State().Detach(*pSurface);
-	if (m_pState->pPublished != nullptr)
-		m_pState->pPublished->Detach(*pSurface);
+	for (Detail::PublishedState *pPublished : m_pState->published)
+		pPublished->Detach(*pSurface);
 	pSurface->SetReach(nullptr);
 	pSurface->pContext = nullptr;
 	pSurface->transforms = false;
@@ -603,8 +603,8 @@ void TakeScreen(Detail::UiState &state, Detail::Surface &screen, Detail::Mod &mo
 	screen.SetReach(&mod.reach);
 	for (const auto &[name, pValues] : mod.values)
 		pValues->State().Attach(screen, state.system.Strings());
-	if (state.pPublished != nullptr)
-		state.pPublished->Attach(screen, state.system.Strings());
+	for (Detail::PublishedState *pPublished : state.published)
+		pPublished->Attach(screen, state.system.Strings());
 }
 } // namespace
 
@@ -629,10 +629,10 @@ void Detail::UiState::ReturnScreens()
 					pValues->State().Detach(*pScreen);
 					pScreen->pContext->RemoveDataModel(name);
 				}
-		if (pPublished != nullptr)
+		for (PublishedState *pPublished : published)
 		{
 			pPublished->Detach(*pScreen);
-			pScreen->pContext->RemoveDataModel(std::string{kPublishedModel});
+			pScreen->pContext->RemoveDataModel(pPublished->model);
 		}
 		pScreen->SetReach(nullptr);
 		pScreen->dirty = true;
@@ -670,9 +670,9 @@ ModHandle UiSystem::AddMod(ModFiles mod)
 		if (!m_pState->theme.empty())
 			pSurface->pContext->ActivateTheme(m_pState->theme, true);
 	}
-	if (m_pState->pPublished != nullptr)
+	for (Detail::PublishedState *pPublished : m_pState->published)
 		for (Detail::Surface *pSurface : {&pMod->surface, &pMod->panels})
-			m_pState->pPublished->Attach(*pSurface, m_pState->system.Strings());
+			pPublished->Attach(*pSurface, m_pState->system.Strings());
 	m_pState->order.push_back(pMod.get());
 	m_pState->mods.push_back(std::move(pMod));
 	return {static_cast<std::uint32_t>(m_pState->mods.size() - 1), 1};
@@ -681,19 +681,55 @@ ModHandle UiSystem::AddMod(ModFiles mod)
 
 void UiSystem::Publish(Published &values)
 {
-	if (m_pState->pPublished != nullptr || !m_pState->mods.empty())
+	if (m_pState->published.size() > 1 || !m_pState->mods.empty())
 		throw std::logic_error(
 		    "UiSystem: what the game publishes is given once, before any mod is added");
-	m_pState->pPublished = &values.State();
-	m_pState->pPublished->given = true;
+	m_pState->published.push_back(&values.State());
+	values.State().given = true;
+}
+
+
+void UiSystem::Share(std::string_view name, const entt::meta_any &value)
+{
+	auto &values = m_pState->sharedValues;
+	const auto before = values.find(name);
+	if (before == values.end())
+	{
+		const auto made = values.emplace(name, value).first;
+		try
+		{
+			m_pState->shared.BindValue(
+			    {made->first, "A mod's", value.type()}, made->second.base().data());
+		}
+		catch (...)
+		{
+			values.erase(made);
+			throw;
+		}
+	}
+	else if (!value || before->second.type() != value.type())
+		throw std::invalid_argument{std::format(
+		    "'{}' is shown as a '{}' until the next start, and not as another type", name,
+		    before->second.type().name())};
+	else
+		before->second.assign(value);
+	m_pState->shared.Changed(name);
+}
+
+
+void UiSystem::Unshare(std::string_view name)
+{
+	if (const auto found = m_pState->sharedValues.find(name); found != m_pState->sharedValues.end())
+		Share(name, found->second.type().construct());
 }
 
 
 ValueModel &UiSystem::Values(ModHandle mod, std::string_view name)
 {
-	if (name == kPublishedModel)
-		throw std::invalid_argument{
-		    std::format("'{}' is the name of what the game publishes", kPublishedModel)};
+	if (name == kPublishedModel || name == kSharedModel)
+		throw std::invalid_argument{std::format(
+		    "'{}' is the name of what {}", name,
+		    name == kPublishedModel ? "the game publishes" : "the mods publish")};
 	Detail::Mod &of = m_pState->Get(mod);
 	if (const auto found = of.values.find(name); found != of.values.end())
 		return *found->second;

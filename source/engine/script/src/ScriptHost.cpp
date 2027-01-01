@@ -258,6 +258,14 @@ void ScreenFlagNative(
 void ScreenRowsNative(
     wasm_exec_env_t environment, const char *pList, std::uint32_t listSize, std::uint32_t count);
 
+
+void TellNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t size, std::uint32_t offset);
+
+
+void PublishNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t size, std::uint32_t offset);
+
 // The process's runtime, started by the first host and destroyed with the last. WAMR's natives are
 // the process's too, registered by name under the module "jettison": the fixed ones as the runtime
 // starts, and a send for each command as the first script granted it loads, its attachment the
@@ -377,6 +385,8 @@ class Runtime
 	          {kScreenNumberImport, reinterpret_cast<void *>(&ScreenNumberNative), "(*~iF)", nullptr},
 	          {kScreenFlagImport, reinterpret_cast<void *>(&ScreenFlagNative), "(*~ii)", nullptr},
 	          {kScreenRowsImport, reinterpret_cast<void *>(&ScreenRowsNative), "(*~i)", nullptr},
+	          {kTellImport, reinterpret_cast<void *>(&TellNative), "(*~i)", nullptr},
+	          {kPublishImport, reinterpret_cast<void *>(&PublishNative), "(*~i)", nullptr},
 	      }}
 	{
 	}
@@ -384,7 +394,7 @@ class Runtime
 	int m_users{0};
 
 	// WAMR keeps these pointers: the arrays live as long as the process.
-	std::array<NativeSymbol, 16> m_fixed;
+	std::array<NativeSymbol, 18> m_fixed;
 	std::map<std::string_view, std::unique_ptr<Typed>, std::less<>> m_typed;
 };
 
@@ -576,10 +586,12 @@ struct Offered
 	std::string function;
 };
 
-// A function of another mod's, by its import, and what meets it now (ScriptHost::Impl::Wire).
+// A function of another mod's, by its import, or an event of its own, by the same with what hears it;
+// and what meets it now (ScriptHost::Impl::Wire).
 struct Need
 {
 	std::string import;
+	std::string handler;
 	ScriptHost::Script *pLibrary{nullptr};
 	const Offered *pOffer{nullptr};
 };
@@ -665,6 +677,32 @@ struct ScriptHost::Impl
 	// answer's offset in that script's heap, or 1 for none to give; 0 where it could not be.
 	std::uint32_t CallOffer(
 	    const std::string &import, std::uint32_t offset, wasm_exec_env_t environment);
+
+
+	// An event of the calling script's own, by its name, which waits for DeliverTold.
+	void TellOthers(std::string_view name, std::uint32_t offset, wasm_exec_env_t environment);
+
+
+	// What the documents of every mod show from now on by the calling script's mod and the name.
+	void Publish(std::string_view name, std::uint32_t offset, wasm_exec_env_t environment);
+
+
+	// What the calling script lists of the kind by that name. Throws std::invalid_argument for none.
+	static const OfferLayout &OwnOffer(const Script &script, OfferKind kind, std::string_view name);
+
+
+	// The events the scripts told of their own, to those that hear them. What is told meanwhile waits
+	// for the next time, so two that answer each other take a frame for each.
+	void DeliverTold();
+
+	struct Told
+	{
+		const Script *pBy{nullptr};
+		std::string import;
+		const TypeLayout *pLayout{nullptr};
+		entt::meta_any value;
+	};
+	std::vector<Told> waiting;
 
 
 	// What meets the script's need among those loaded that it may reach, null for nothing.
@@ -1111,6 +1149,40 @@ std::uint32_t CallNative(wasm_exec_env_t environment, std::uint32_t offset)
 	{
 		Refuse(environment, *pScript, error.what());
 		return 0;
+	}
+}
+
+
+void TellNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t size, std::uint32_t offset)
+{
+	HostScript *pScript = HandlerCalling(environment, kTellImport);
+	if (pScript == nullptr)
+		return;
+	try
+	{
+		pScript->pHost->TellOthers(Text(pName, size), offset, environment);
+	}
+	catch (const std::exception &error)
+	{
+		Refuse(environment, *pScript, error.what());
+	}
+}
+
+
+void PublishNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t size, std::uint32_t offset)
+{
+	HostScript *pScript = HandlerCalling(environment, kPublishImport);
+	if (pScript == nullptr)
+		return;
+	try
+	{
+		pScript->pHost->Publish(Text(pName, size), offset, environment);
+	}
+	catch (const std::exception &error)
+	{
+		Refuse(environment, *pScript, error.what());
 	}
 }
 
@@ -1665,7 +1737,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 			if (!allowed.insert(capability).second)
 				throw fail(std::format("it is granted '{}' twice", capability));
 			Runtime::Get().EnsureCall(capability);
-			needs.push_back({capability});
+			needs.push_back({.import = capability, .handler = {}});
 			continue;
 		}
 		const bool finds = capability.starts_with(kFindPrefix);
@@ -1728,6 +1800,18 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 
 	for (const EventHandler &handler : definition.events)
 	{
+		if (const std::size_t slash = handler.event.find('/'); slash != std::string::npos)
+		{
+			if (slash == 0 || slash + 1 == handler.event.size() || handler.function.empty())
+				throw fail(
+				    std::format(
+				        "its handler '{}' of '{}' is not one of another mod's event: <mod>/<event>",
+				        handler.function, handler.event));
+			pScript->needs.push_back(
+			    {.import = std::format("{}{}", kHearPrefix, handler.event),
+			     .handler = handler.function});
+			continue;
+		}
 		const entt::meta_type type = Reflect::Resolve(handler.event);
 		if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
 			throw lacks(
@@ -1772,29 +1856,42 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 		if (!actions.insert(action).second)
 			throw fail(std::format("it declares the action '{}' twice", action));
 	}
-	for (const FunctionOffer &offer : definition.offers)
+	const auto shaped = [&](const std::string &offer, const std::string &name) -> const TypeLayout *
 	{
-		if (!Core::Config::IsKeySegment(offer.name) || offer.name.size() > kMaxKeyBytes)
+		const entt::meta_type type = Reflect::Resolve(name);
+		if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
+			throw fail(
+			    std::format(
+			        "it offers '{}' with a '{}', a type this game does not give scripts", offer, name));
+		used.push_back(&m_pImpl->bindings.Layout(type));
+		return used.back();
+	};
+	for (const FunctionOffer &offer : definition.offers)
+		pScript->offers.push_back(
+		    {{offer.name, offer.takes.empty() ? nullptr : shaped(offer.name, offer.takes),
+		      offer.answers.empty() ? nullptr : shaped(offer.name, offer.answers)},
+		     offer.function});
+	for (const auto &[kind, shapes] :
+	     {std::pair{OfferKind::Event, &definition.tells},
+	      std::pair{OfferKind::Value, &definition.publishes}})
+		for (const NamedShape &shape : *shapes)
+			pScript->offers.push_back(
+			    {{shape.name, shaped(shape.name, shape.type), nullptr, kind}, {}});
+	for (const Offered &offer : pScript->offers)
+		if (!Core::Config::IsKeySegment(offer.layout.name) || offer.layout.name.size() > kMaxKeyBytes)
 			throw fail(
 			    std::format(
 			        "what it offers as '{}' is not a name of 1 to {} letters, digits and underscores",
-			        offer.name, kMaxKeyBytes));
-		const auto shaped = [&](const std::string &name) -> const TypeLayout *
-		{
-			if (name.empty())
-				return nullptr;
-			const entt::meta_type type = Reflect::Resolve(name);
-			if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
-				throw fail(
-				    std::format(
-				        "it offers '{}' with a '{}', a type this game does not give scripts",
-				        offer.name, name));
-			used.push_back(&m_pImpl->bindings.Layout(type));
-			return used.back();
-		};
-		pScript->offers.push_back(
-		    {{offer.name, shaped(offer.takes), shaped(offer.answers)}, offer.function});
-	}
+			        offer.layout.name, kMaxKeyBytes));
+	if (!definition.tells.empty())
+		allowed.emplace(kTellImport);
+	if (!definition.publishes.empty())
+		allowed.emplace(kPublishImport);
+	if (definition.publishes.size() > m_limits.values)
+		throw fail(
+		    std::format(
+		        "it publishes {} values, more than the {} a script may", definition.publishes.size(),
+		        m_limits.values));
 	pScript->moduleInfo = m_fileSystem.Find(definition.module);
 	const std::optional<std::vector<std::byte>> bytes = m_fileSystem.Read(definition.module);
 	if (!bytes || !pScript->moduleInfo)
@@ -1802,7 +1899,8 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 	pScript->status.mod = MountOf(pScript->moduleInfo->mount);
 	for (auto offer = pScript->offers.begin(); offer != pScript->offers.end(); ++offer)
 	{
-		const auto same = [&](const Offered &other) { return other.layout.name == offer->layout.name; };
+		const auto same = [&](const Offered &other)
+		{ return other.layout.name == offer->layout.name && other.layout.kind == offer->layout.kind; };
 		if (std::any_of(pScript->offers.begin(), offer, same))
 			throw fail(std::format("it offers '{}' twice", offer->layout.name));
 		for (const auto &[other, pOther] : m_pImpl->scripts)
@@ -1927,8 +2025,21 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 			        "its input '{}' is not exported as double {}(void)", input.function,
 			        input.function));
 	}
+	for (const Need &need : pScript->needs)
+	{
+		if (need.handler.empty())
+			continue;
+		wasm_function_inst_t pFunction =
+		    wasm_runtime_lookup_function(pScript->pHandlers->instance, need.handler.c_str());
+		if (pFunction == nullptr || !HasSignature(pFunction, pScript->pHandlers->instance, kOneI32, {}))
+			throw fail(
+			    std::format(
+			        "its handler '{0}' is not exported as void {0}(const <type> *)", need.handler));
+	}
 	for (const Offered &offer : pScript->offers)
 	{
+		if (offer.layout.kind != OfferKind::Function)
+			continue;
 		wasm_function_inst_t pFunction =
 		    wasm_runtime_lookup_function(pScript->pHandlers->instance, offer.function.c_str());
 		const TypeLayout *pTakes = offer.layout.pTakes;
@@ -2177,6 +2288,7 @@ void ScriptHost::Advance(double seconds)
 			Tell(name, TimerDue{std::move(timer)});
 		}
 	}
+	m_pImpl->DeliverTold();
 }
 
 
@@ -2207,7 +2319,7 @@ void ScriptHost::Impl::Remove(decltype(scripts)::iterator script)
 void ScriptHost::Impl::Lose(Script &script)
 {
 	script.timers.clear();
-	if (script.shows && host.m_pScreens != nullptr)
+	if ((script.shows || !script.definition.publishes.empty()) && host.m_pScreens != nullptr)
 		host.m_pScreens->Forget(script.name);
 }
 
@@ -2365,7 +2477,8 @@ void ScriptHost::Impl::Meet(const Script &script, Need &need) const
 		if (name == script.name || (script.reach == Reach::World && pLibrary->reach != Reach::World))
 			continue;
 		for (const Offered &offer : pLibrary->offers)
-			if (CallImport(ModName(pLibrary->status.mod), offer.layout.name) == need.import)
+			if (offer.layout.kind != OfferKind::Value &&
+			    OfferImport(ModName(pLibrary->status.mod), offer.layout) == need.import)
 			{
 				need.pLibrary = pLibrary.get();
 				need.pOffer = &offer;
@@ -2407,7 +2520,8 @@ std::optional<ScriptError> ScriptHost::Impl::Misfit(const Script &script) const
 	{
 		Need need = wanted;
 		Meet(script, need);
-		const std::string_view function = std::string_view{need.import}.substr(kCallPrefix.size());
+		const std::string_view function =
+		    std::string_view{need.import}.substr(need.import.find(':') + 1);
 		const std::string_view mod = function.substr(0, function.find('/'));
 		const auto fail = [&](Lack lack, std::string_view what)
 		{
@@ -2453,6 +2567,69 @@ entt::meta_any ScriptHost::Impl::Take(
 		    "{}: a '{}' of {} bytes, past the {} one script may hand another", what, layout.name, size,
 		    Limits().handedBytes)};
 	return value;
+}
+
+
+const OfferLayout &ScriptHost::Impl::OwnOffer(
+    const Script &script, OfferKind kind, std::string_view name)
+{
+	const auto own = std::ranges::find_if(
+	    script.offers,
+	    [&](const Offered &offer) { return offer.layout.kind == kind && offer.layout.name == name; });
+	if (own == script.offers.end())
+		throw std::invalid_argument{std::format(
+		    "its definition does not list '{}' among what it {}", name,
+		    kind == OfferKind::Event ? "tells" : "publishes")};
+	return own->layout;
+}
+
+
+void ScriptHost::Impl::TellOthers(
+    std::string_view name, std::uint32_t offset, wasm_exec_env_t environment)
+{
+	const Script &script = *CallingScript(environment);
+	const OfferLayout &event = OwnOffer(script, OfferKind::Event, name);
+	if (std::ranges::count(waiting, &script, &Told::pBy) >= Limits().told)
+		throw std::invalid_argument{
+		    std::format("it told more than the {} events a script may in a frame", Limits().told)};
+	std::string import = OfferImport(ModName(script.status.mod), event);
+	entt::meta_any value =
+	    Take(*event.pTakes, wasm_runtime_get_module_inst(environment), offset, import);
+	if (!WithholdsNow(value.type(), &Withheld::seen))
+		waiting.push_back({&script, std::move(import), event.pTakes, std::move(value)});
+}
+
+
+void ScriptHost::Impl::Publish(std::string_view name, std::uint32_t offset, wasm_exec_env_t environment)
+{
+	const Script &script = *CallingScript(environment);
+	const OfferLayout &value = OwnOffer(script, OfferKind::Value, name);
+	const entt::meta_any shown =
+	    Take(*value.pTakes, wasm_runtime_get_module_inst(environment), offset, name);
+	if (host.m_pScreens != nullptr && !WithholdsNow(shown.type(), &Withheld::seen))
+		host.m_pScreens->Publish({script.name, script.status.mod}, name, shown);
+}
+
+
+void ScriptHost::Impl::DeliverTold()
+{
+	for (const Told &told : std::exchange(waiting, {}))
+	{
+		bool asked = false;
+		for (const auto &[name, pScript] : scripts)
+			for (const Need &need : pScript->needs)
+			{
+				if (need.import != told.import || need.pLibrary == nullptr ||
+				    need.pOffer->layout.pTakes != told.pLayout || pScript->status.stopped ||
+				    Withholds(*pScript, told.value.type(), &Withheld::seen))
+					continue;
+
+				// Asked with no type, as the event may be of a type of the game's that it did not tell.
+				if (!std::exchange(asked, true))
+					host.m_calling = host.m_sender ? host.m_sender(Sim::SimEvent{}) : std::nullopt;
+				Hand(*pScript, need.handler, *told.pLayout, ObjectOf(told.value));
+			}
+	}
 }
 
 
@@ -2775,6 +2952,7 @@ void ScriptHost::SetSettings(ScriptStore settings)
 void ScriptHost::SetStore(ScriptStore store)
 {
 	m_pImpl->store = std::move(store);
+	m_pImpl->waiting.clear();
 	for (const auto &[name, pScript] : m_pImpl->scripts)
 	{
 		Script &script = *pScript;
@@ -2888,7 +3066,7 @@ std::vector<ScriptOffer> ScriptHost::Offers() const
 		for (const Offered &offer : pScript->offers)
 			offers.push_back(
 			    {std::string{ModName(pScript->status.mod)}, name, offer.layout.name,
-			     named(offer.layout.pTakes), named(offer.layout.pAnswers)});
+			     named(offer.layout.pTakes), named(offer.layout.pAnswers), offer.layout.kind});
 	return offers;
 }
 
@@ -2898,7 +3076,8 @@ std::vector<LibraryBindings> ScriptHost::WriteLibraries() const
 	std::map<std::string, std::vector<OfferLayout>> mods;
 	for (const auto &[name, pScript] : m_pImpl->scripts)
 		for (const Offered &offer : pScript->offers)
-			mods[std::string{ModName(pScript->status.mod)}].push_back(offer.layout);
+			if (offer.layout.kind != OfferKind::Value)
+				mods[std::string{ModName(pScript->status.mod)}].push_back(offer.layout);
 	std::vector<LibraryBindings> libraries;
 	for (const auto &[mod, offers] : mods)
 		libraries.push_back({mod, LibraryHeader(mod, offers), LibraryRustModule(mod, offers)});

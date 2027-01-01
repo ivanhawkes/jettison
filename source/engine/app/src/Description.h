@@ -58,7 +58,7 @@ std::string DescribeRun(const DescribedRun &run);
 // The values, each by its name, its type and what it is, and a class's fields under it.
 std::string DescribePublished(const Ui::Published &published);
 
-// The capability that asks for it, and its shapes' names: "call:tally/add, which takes Script.Values".
+// What a mod's author names it by, and its shapes' names: "call:tally/add, which takes Script.Values".
 std::string DescribeOffer(const Script::ScriptOffer &offer);
 
 // Tells everything wrong with the files of those kinds: each scene, with the groups it places and the

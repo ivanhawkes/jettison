@@ -686,6 +686,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   bytes with a number, as in World of Warcraft's shared tables and libraries, where a mismatch is found by a player; shapes that a mod declares for itself, which would want a second
   reflection whose layouts no build checks, where `Script.Values` will do for what no type fits; and sharing memory, which would end what keeps one mod from another.
   [Scripts](scripts.md#mods-that-serve-other-mods)
+- **What a library tells waits for the end of the frame, and its values are the documents' alone** (2027-01-01, J233). Told at once, an event would call into scripts at work, or round for ever; waiting, two
+  that answer each other take a frame for each. Values go to documents and to no script, which has the event and the call for that. They are one model for all mods, `mods`, as `game` is, so what a mod publishes is
+  every mod's to show whatever its areas say: turned down, a model a mod with what it may not see left out, as what is published is for anyone to show. [Scripts](scripts.md#what-a-library-tells-and-publishes)
 - **A library runs on its own fuel, and its caller pays** (2027-01-01, J233). On the caller's alone, one with little left would have the library trap midway and lose what it keeps for every other
   mod; on its own alone, a mod would get more fuel by calling. So a caller may overdraw by one call at the most. The time limit is the caller's, as it is the caller that the host called.
   [Scripts](scripts.md#mods-that-serve-other-mods)

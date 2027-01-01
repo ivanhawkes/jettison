@@ -10,6 +10,7 @@ static uint32_t s_count;
 static int32_t s_begun;
 static char s_huge[kHuge];
 static Script_Values s_answer;
+static double s_sum;
 
 JETTISON_EXPORT("on_begun") void on_begun(const Script_Ready *event)
 {
@@ -26,8 +27,16 @@ JETTISON_EXPORT("add") void add(const Script_Values *value, const jettison_strin
 			s_names[s_count][at] = caller->data[at];
 		s_entries[s_count].text = (jettison_string){s_names[s_count], size};
 		s_entries[s_count].number = value->values.data[index].number;
+		s_sum += s_entries[s_count].number;
 		++s_count;
 	}
+	if (s_count == 0)
+		return;
+	const Script_Values changed = {{&s_entries[s_count - 1], 1}};
+	jettison_tell("changed", 7, &changed);
+	Screen_Argument total = {.number = s_sum};
+	const Script_Values values = {{&total, 1}};
+	jettison_publish("total", 5, &values);
 }
 
 JETTISON_EXPORT("all") const Script_Values *all(const void *none, const jettison_string *caller)
@@ -68,6 +77,12 @@ JETTISON_EXPORT("odd") const Script_Values *odd(const Script_Values *value, cons
 		case 4:
 			for (volatile int32_t turn = 0;; ++turn)
 				;
+		case 6:
+			for (int32_t time = 0; time < 1000; ++time)
+				jettison_tell("changed", 7, value);
+			return value;
+		case 7: jettison_tell("gone", 4, value); return value;
+		case 8: jettison_publish("gone", 4, value); return value;
 		default:
 			for (volatile int32_t turn = 0; turn < 1000; ++turn)
 				;

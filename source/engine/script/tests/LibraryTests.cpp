@@ -3,6 +3,7 @@
 #include "TestTypes.h"
 
 #include <jettison/core/File.h>
+#include <jettison/script/Screens.h>
 #include <jettison/script/ScriptDefinition.h>
 #include <jettison/script/ScriptEvents.h>
 #include <jettison/script/ScriptHost.h>
@@ -25,6 +26,7 @@
 #include <fstream>
 #include <functional>
 #include <initializer_list>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -58,6 +60,8 @@ Script::ScriptDefinition Library(const std::string &language = "")
 	    {"hold", "hold", "Test.Ping", "Test.Hold"},
 	    {"odd", "odd", "Script.Values", "Script.Values"},
 	    {"round", "come_round", "", "Script.Values"}};
+	definition.tells = {{"changed", "Script.Values"}};
+	definition.publishes = {{"total", "Script.Values"}};
 	return definition;
 }
 
@@ -185,6 +189,8 @@ TEST_CASE("Script library: the bindings checked in are the ones the suite's two 
 		std::vector<Script::OfferLayout> offers;
 		for (const Script::FunctionOffer &offer : definition.offers)
 			offers.push_back({offer.name, shaped(offer.takes), shaped(offer.answers)});
+		for (const Script::NamedShape &event : definition.tells)
+			offers.push_back({event.name, shaped(event.type), nullptr, Script::OfferKind::Event});
 		for (const auto &[name, text] :
 		     {std::pair{std::format("{}.h", mod), Script::LibraryHeader(mod, offers)},
 		      std::pair{std::format("{}.rs", mod), Script::LibraryRustModule(mod, offers)}})
@@ -509,6 +515,23 @@ TEST_CASE(
 	refused(
 	    [](auto &each) { each.offers[0].name = "a/b"; }, "offers as 'a/b' is not a name of 1 to 64");
 	refused([](auto &each) { each.offers[1].name = "add"; }, "it offers 'add' twice");
+	refused([](auto &each) { each.tells[0].type = ""; }, "it offers 'changed' with a '', a type");
+	refused(
+	    [](auto &each) { each.publishes[0].name = "my total"; }, "offers as 'my total' is not a name");
+	refused([](auto &each) { each.tells.push_back(each.tells[0]); }, "it offers 'changed' twice");
+	refused([](auto &each) { each.tells.clear(); }, "it imports 'tell', which it is not granted");
+	refused(
+	    [](auto &each) { each.publishes.clear(); }, "it imports 'publish', which it is not granted");
+	refused(
+	    [](auto &each) { each.publishes.resize(Script::HostLimits{}.values + 1, each.publishes[0]); },
+	    "it publishes 65 values, more than the 64");
+	for (const char *wrong : {"/changed", "tally/"})
+		refused(
+		    [&](auto &each) { each.events.push_back({wrong, "on_begun"}); },
+		    "is not one of another mod's event: <mod>/<event>");
+	refused(
+	    [](auto &each) { each.events.push_back({"user/heard", "none"}); },
+	    "its handler 'none' is not exported as void none(const <type> *)");
 	refused(
 	    [](auto &each) { each.offers[0].takes = "Test.Inner"; },
 	    "it offers 'add' with a 'Test.Inner', a type this game does not give scripts");
@@ -532,12 +555,16 @@ TEST_CASE(
 	    doctest::Contains("its mod's script 'tally' offers 'add' already"), Script::ScriptError);
 
 	const std::vector<Script::ScriptOffer> offers = host.Offers();
-	REQUIRE(offers.size() == 6);
+	REQUIRE(offers.size() == 8);
 	CHECK(offers[3].mod == "tally");
 	CHECK(offers[3].script == "tally");
 	CHECK(offers[3].name == "hold");
 	CHECK(offers[3].takes == "Test.Ping");
 	CHECK(offers[3].answers == "Test.Hold");
+	CHECK(offers[6].name == "changed");
+	CHECK(offers[6].kind == Script::OfferKind::Event);
+	CHECK(offers[7].takes == "Script.Values");
+	CHECK(offers[7].kind == Script::OfferKind::Value);
 }
 
 
@@ -561,7 +588,9 @@ TEST_CASE("Script library: definitions load in any order, and what one left out 
 	    "  - {name: hold, function: hold, takes: Test.Ping, answers: Test.Hold}\n"
 	    "  - {name: odd, function: odd, takes: Script.Values, answers: Script.Values}\n"
 	    "  - {name: round, function: come_round, answers: Script.Values}\n";
-	put("tally", "tally", library + "  - {name: all, function: all, answers: Script.Values}\n");
+	const std::string more = "tells: [{name: changed, type: Script.Values}]\n"
+	                         "publishes: [{name: total, type: Script.Values}]\n";
+	put("tally", "tally", library + "  - {name: all, function: all, answers: Script.Values}\n" + more);
 	Script::ScriptHost host{mods.files};
 	mods.Serve(host);
 	Sim::DefinitionRegistry definitions{mods.files};
@@ -571,7 +600,7 @@ TEST_CASE("Script library: definitions load in any order, and what one left out 
 	CHECK(Ask(host, "a-first", "add", {1}) == 1);
 
 	// An update of the library without one of them: both that call it are left out, and it stays.
-	put("tally", "tally", library);
+	put("tally", "tally", library + more);
 	Sim::DefinitionRegistry later{mods.files};
 	Script::LoadDefinitions(later);
 	CHECK(host.LoadAll(later) == 1);
@@ -583,4 +612,237 @@ TEST_CASE("Script library: definitions load in any order, and what one left out 
 	CHECK(refusals[1].lacking == "tally/all");
 	CHECK(host.LoadAll(definitions) == 3);
 	CHECK(host.Refused().empty());
+}
+
+
+namespace
+{
+// The caller that hears what the library tells.
+Script::ScriptDefinition Hearing(const std::string &language = "", const std::string &module = "caller")
+{
+	Script::ScriptDefinition definition = Caller(language, module);
+	definition.events = {{"tally/changed", "on_changed"}};
+	return definition;
+}
+
+
+// What is published, by the script and the name.
+struct Board final : Script::Screens
+{
+	std::map<std::string, entt::meta_any, std::less<>> values;
+
+
+	bool Open(const Script::ScreenOwner &, std::string_view, std::string_view) override
+	{
+		return false;
+	}
+
+
+	void Close(const Script::ScreenOwner &, std::string_view) override
+	{
+	}
+
+
+	void SetText(
+	    const Script::ScreenOwner &, std::string_view, std::uint32_t, std::string_view) override
+	{
+	}
+
+
+	void SetNumber(const Script::ScreenOwner &, std::string_view, std::uint32_t, double) override
+	{
+	}
+
+
+	void SetFlag(const Script::ScreenOwner &, std::string_view, std::uint32_t, bool) override
+	{
+	}
+
+
+	void SetRows(const Script::ScreenOwner &, std::string_view, std::uint32_t) override
+	{
+	}
+
+
+	void Publish(
+	    const Script::ScreenOwner &owner, std::string_view name, const entt::meta_any &value) override
+	{
+		values.insert_or_assign(std::format("{}.{}", owner.mount, name), value);
+	}
+
+
+	void Forget(std::string_view script) override
+	{
+		std::erase_if(
+		    values,
+		    [&](const auto &each) { return each.first.starts_with(std::format("mod:{}.", script)); });
+	}
+};
+} // namespace
+
+
+TEST_CASE("Script library: what it tells is heard by each that asks, after the frame's other events")
+{
+	for (const char *language : kLanguages)
+	{
+		CAPTURE(language);
+		Mods mods;
+		Script::ScriptHost host{mods.files};
+		mods.Serve(host);
+
+		// In no particular order, and by one that was there before the library.
+		host.Load("another", Hearing(language, "another"));
+		host.Load("tally", Library(language));
+		host.Load("user", Hearing(language));
+		host.Advance(0.0);
+		REQUIRE(Ask(host, "user", "add", {7}) == 1);
+		REQUIRE(Ask(host, "user", "add", {8}) == 1);
+		CHECK(Ask(host, "user", "heard") == 0);
+		host.Advance(1.0);
+		CHECK(Ask(host, "user", "heard") == 208);
+		CHECK(Ask(host, "another", "heard") == 208);
+		host.Advance(2.0);
+		CHECK(Ask(host, "user", "heard") == 208);
+
+		// An answer to it that tells another waits a frame, so no two can hold one up.
+		REQUIRE(Ask(host, "another", "echo", {2}) == 2);
+		REQUIRE(Ask(host, "user", "add", {1}) == 1);
+		for (const std::int32_t heard : {301, 402, 503, 503})
+		{
+			host.Advance(3.0);
+			CHECK(Ask(host, "user", "heard") == heard);
+		}
+
+		// One that is off hears none of it, and a library that is off tells nothing.
+		REQUIRE(Ask(host, "user", "add", {1}) == 1);
+		host.Unload("another");
+		host.Advance(4.0);
+		CHECK(Ask(host, "user", "heard") == 601);
+		REQUIRE(Ask(host, "user", "add", {1}) == 1);
+		host.Unload("tally");
+		host.Advance(5.0);
+		CHECK(Ask(host, "user", "heard") == 601);
+
+		// Nor is anything told of a game that was left for another.
+		host.Load("tally", Library(language));
+		REQUIRE(Ask(host, "user", "add", {1}) == 1);
+		host.SetStore({});
+		host.Advance(6.0);
+		CHECK(Ask(host, "user", "heard") == 0);
+	}
+}
+
+
+TEST_CASE("Script library: who an event of its own is from is never the game's to be fooled about")
+{
+	// A game that gives each event's commands a sender by what the event is of.
+	Mods mods;
+	Script::ScriptHost host{mods.files};
+	bool named = false;
+	host.SendCommandsTo(
+	    mods.world,
+	    [&](const Sim::SimEvent &event) -> std::optional<Sim::Controller>
+	    {
+		    named =
+		        named || (event.event && event.event.type() == entt::resolve<Script::ScriptValues>());
+		    return std::nullopt;
+	    });
+	host.ReadFrom(mods.snapshot);
+	host.Load("tally", Library());
+	host.Load("user", Hearing());
+	REQUIRE(Ask(host, "user", "add", {7}) == 1);
+	host.Advance(0.0);
+	CHECK(Ask(host, "user", "heard") == 107);
+	CHECK_FALSE(named);
+
+	// A type the player keeps from the hearer is not heard of by this way either.
+	const std::vector<std::string> values{"Script.Values"};
+	host.Withhold("mod:user", {}, values);
+	REQUIRE(Ask(host, "user", "add", {8}) == 1);
+	host.Advance(1.0);
+	CHECK(Ask(host, "user", "heard") == 107);
+}
+
+
+TEST_CASE("Script library: it tells and publishes what its definition lists, so much and no more")
+{
+	for (const char *language : kLanguages)
+	{
+		CAPTURE(language);
+		Mods mods;
+		Script::ScriptHost host{mods.files};
+		mods.Serve(host);
+		host.Load("tally", Library(language));
+		host.Load("user", Hearing(language));
+		const Said said;
+		CHECK(Ask(host, "user", "odd", {7}) == -1);
+		CHECK(said.Contains("its definition does not list 'gone' among what it tells"));
+		CHECK(Ask(host, "user", "odd", {8}) == -1);
+		CHECK(said.Contains("its definition does not list 'gone' among what it publishes"));
+		CHECK(Ask(host, "user", "odd", {6}) == -1);
+		CHECK(said.Contains("it told more than the 64 events a script may in a frame"));
+		host.Advance(0.0);
+		CHECK(Ask(host, "user", "heard") == 6406);
+	}
+}
+
+
+TEST_CASE("Script library: an event that is not there is refused by name")
+{
+	Mods mods;
+	Script::ScriptHost host{mods.files};
+	mods.Serve(host);
+	Script::ScriptDefinition silent = Library();
+	silent.tells[0].name = "altered";
+	host.Load("tally", silent);
+	try
+	{
+		host.Load("user", Hearing());
+		FAIL("it loaded");
+	}
+	catch (const Script::ScriptError &error)
+	{
+		CHECK(
+		    std::string_view{error.what()} ==
+		    "Script 'user': it needs 'hear:tally/changed', which that mod does not offer");
+		CHECK(error.Lacking() == "tally/changed");
+	}
+	Script::ScriptDefinition other = Library();
+	other.tells[0].type = "Test.Ping";
+	host.Load("tally", other);
+	CHECK_THROWS_WITH_AS(
+	    host.Load("user", Hearing()),
+	    doctest::Contains("it needs 'hear:tally/changed', and its module was not built against what"),
+	    Script::ScriptError);
+}
+
+
+TEST_CASE("Script library: a value it publishes is shown by its mod and name, and goes with it")
+{
+	for (const char *language : kLanguages)
+	{
+		CAPTURE(language);
+		Mods mods;
+		Script::ScriptHost host{mods.files};
+		mods.Serve(host);
+		host.Load("tally", Library(language));
+		host.Load("user", Caller(language));
+
+		// A server has nothing to show it on.
+		REQUIRE(Ask(host, "user", "add", {3}) == 1);
+		Board board;
+		host.ShowOn(&board);
+		REQUIRE(Ask(host, "user", "add", {4}) == 1);
+		REQUIRE(board.values.size() == 1);
+		const auto *pTotal = board.values.at("mod:tally.total").try_cast<const Script::ScriptValues>();
+		REQUIRE(pTotal != nullptr);
+		CHECK(*pTotal == Script::ScriptValues{{{"", 7.0}}});
+		CHECK(Ask(host, "user", "odd", {1}) == -1);
+		CHECK(board.values.empty());
+		REQUIRE(Ask(host, "user", "add", {4}) == 1);
+		CHECK(board.values.size() == 1);
+		host.Unload("tally");
+		CHECK(board.values.empty());
+		host.ShowOn(nullptr);
+	}
 }

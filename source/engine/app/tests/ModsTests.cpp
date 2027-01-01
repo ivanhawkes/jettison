@@ -316,7 +316,9 @@ TEST_CASE("Mods: a script that calls for what another mod does not offer is left
 	    "  - {name: add, function: add, takes: Script.Values}\n"
 	    "  - {name: bid, function: bid, takes: Test.Ping}\n"
 	    "  - {name: hold, function: hold, takes: Test.Ping, answers: Test.Hold}\n"
-	    "  - {name: round, function: come_round, answers: Script.Values}\n";
+	    "  - {name: round, function: come_round, answers: Script.Values}\n"
+	    "tells: [{name: changed, type: Script.Values}]\n"
+	    "publishes: [{name: total, type: Script.Values}]\n";
 	player.Put("tally", "side: client\n");
 	player.PutScript("tally", "tally", offers);
 	module("tally", "library");
@@ -335,12 +337,14 @@ TEST_CASE("Mods: a script that calls for what another mod does not offer is left
 	Script::LoadDefinitions(definitions, Script::kScreenScriptDirectory);
 	CHECK(scripts.LoadAll(definitions, {}, Script::Reach::Screen) == 1);
 	const std::vector<Script::ScriptOffer> offered = scripts.Offers();
-	REQUIRE(offered.size() == 4);
+	REQUIRE(offered.size() == 6);
 	CHECK(App::DescribeOffer(offered[0]) == "call:tally/add, which takes Script.Values");
 	CHECK(
 	    App::DescribeOffer(offered[2]) ==
 	    "call:tally/hold, which takes Test.Ping and answers Test.Hold");
 	CHECK(App::DescribeOffer(offered[3]) == "call:tally/round, which answers Script.Values");
+	CHECK(App::DescribeOffer(offered[4]) == "tally/changed, an event of Script.Values");
+	CHECK(App::DescribeOffer(offered[5]) == "{{tally_total}}, a value of Script.Values");
 
 	// The caller's module imports more than its definition asks for, which is another reason.
 	REQUIRE(start.Line("shopper", &scripts).lacks.size() == 1);

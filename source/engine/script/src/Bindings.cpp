@@ -677,6 +677,12 @@ void jettison_ui_flag(const char *name, uint32_t size, uint32_t row, int32_t fla
 /* How many rows a list has: those past it go, and those it gains are empty. */
 JETTISON_IMPORT("ui_rows") void jettison_ui_rows(const char *list, uint32_t size, uint32_t count);
 
+/* For a handler of a script whose definition lists what it tells: an event of its own by its name, of the
+ * type listed, to each script that hears it, after every other event of the frame. Its value is copied. */
+JETTISON_IMPORT("tell") void jettison_tell(const char *name, uint32_t size, const void *value);
+/* The same for what its definition publishes: what every mod's documents show from now on by its name. */
+JETTISON_IMPORT("publish") void jettison_publish(const char *name, uint32_t size, const void *value);
+
 )";
 } // namespace
 
@@ -932,6 +938,11 @@ constexpr std::string_view kRustScreenImports =
     pub fn jettison_ui_flag(name: *const u8, size: u32, row: u32, flag: i32);
     #[link_name = "ui_rows"]
     pub fn jettison_ui_rows(list: *const u8, size: u32, count: u32);
+    /// For a handler of a script whose definition lists what it tells or publishes: see below.
+    #[link_name = "tell"]
+    pub fn jettison_tell(name: *const u8, size: u32, value: *const u8);
+    #[link_name = "publish"]
+    pub fn jettison_publish(name: *const u8, size: u32, value: *const u8);
 )";
 
 // The Rust bindings' settings and time, likewise.
@@ -1023,6 +1034,17 @@ pub fn ui_flag(name: &str, row: u32, flag: bool) {
 pub fn ui_rows(list: &str, count: u32) {
     unsafe { jettison_ui_rows(list.as_ptr(), list.len() as u32, count) }
 }
+
+/// Tells an event of this mod's own by its name, of the type the definition lists, to each script that hears
+/// it, after every other event of the frame. Its value is copied.
+pub fn tell<T>(name: &str, value: &T) {
+    unsafe { jettison_tell(name.as_ptr(), name.len() as u32, (value as *const T).cast()) }
+}
+
+/// What every mod's documents show from now on by that name, of the type the definition lists it with.
+pub fn publish<T>(name: &str, value: &T) {
+    unsafe { jettison_publish(name.as_ptr(), name.len() as u32, (value as *const T).cast()) }
+}
 )";
 
 // The layouts' section in C, which only assembly makes for wasm32.
@@ -1069,7 +1091,7 @@ std::vector<std::string> OfferLines(std::string_view mod, std::span<const OfferL
 {
 	std::vector<std::string> lines;
 	for (const OfferLayout &offer : offers)
-		lines.push_back(OfferLine(CallImport(mod, offer.name), offer));
+		lines.push_back(OfferLine(OfferImport(mod, offer), offer));
 	return lines;
 }
 } // namespace
@@ -1256,9 +1278,10 @@ std::string RustModule(
 }
 
 
-std::string CallImport(std::string_view mod, std::string_view name)
+std::string OfferImport(std::string_view mod, const OfferLayout &offer)
 {
-	return std::format("{}{}/{}", kCallPrefix, mod, name);
+	return std::format(
+	    "{}{}/{}", offer.kind == OfferKind::Event ? kHearPrefix : kCallPrefix, mod, offer.name);
 }
 
 
@@ -1285,7 +1308,14 @@ std::string LibraryHeader(std::string_view mod, std::span<const OfferLayout> off
 	    mod);
 	for (const OfferLayout &offer : offers)
 	{
-		const std::string import = CallImport(mod, offer.name);
+		if (offer.kind == OfferKind::Event)
+		{
+			text += std::format(
+			    "/* \"{}/{}\", an event of the mod's own: void handler(const {} *event) */\n\n", mod,
+			    offer.name, offer.pTakes->cName);
+			continue;
+		}
+		const std::string import = OfferImport(mod, offer);
 		const std::string answers = offer.pAnswers != nullptr
 		                                ? std::format("const {} *", offer.pAnswers->cName)
 		                                : std::string{"int32_t "};
@@ -1310,10 +1340,17 @@ std::string LibraryRustModule(std::string_view mod, std::span<const OfferLayout>
 	std::string functions;
 	for (const OfferLayout &offer : offers)
 	{
-		const std::string import = CallImport(mod, offer.name);
-		const std::string name = std::format("call_{}_{}", CName(mod), CName(offer.name));
 		const auto typed = [](const TypeLayout &layout, std::string_view lifetime)
 		{ return std::format("{}{}", layout.cName, Lifetime(Borrows(layout), lifetime)); };
+		if (offer.kind == OfferKind::Event)
+		{
+			functions += std::format(
+			    "\n// \"{}/{}\", an event of the mod's own: extern \"C\" fn handler(event: &{})\n", mod,
+			    offer.name, typed(*offer.pTakes, ""));
+			continue;
+		}
+		const std::string import = OfferImport(mod, offer);
+		const std::string name = std::format("call_{}_{}", CName(mod), CName(offer.name));
 		imports += std::format(
 		    "    #[link_name = \"{}\"]\n    fn jettison_{}({}) -> {};\n", import, name,
 		    offer.pTakes != nullptr ? std::format("value: *const {}", typed(*offer.pTakes, "<'_>"))

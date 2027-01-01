@@ -95,6 +95,9 @@ struct HostLimits
 	// and no more of the program's own stack than that.
 	std::uint32_t calls{8};
 
+	// Events of its own one script may tell in a frame, each to every script that hears it.
+	std::uint32_t told{64};
+
 	// A call's wall time. Fuel bounds what a script does; this bounds what fuel cannot see (a
 	// machine stalled, a definition with fuel enough for seconds), well past what the most fuel
 	// takes in a sanitised Debug build.
@@ -228,6 +231,9 @@ struct ScriptOffer
 	std::string name;
 	std::string takes;
 	std::string answers;
+
+	// What an event or a value is of is what it takes.
+	OfferKind kind{OfferKind::Function};
 };
 
 // What a mod's loaded scripts offer, for what calls on it to be built against: "tally.h" and

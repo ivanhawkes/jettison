@@ -8,6 +8,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
 #include <jettison/host/Package.h>
+#include <jettison/input/Actions.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/script/ScriptHost.h>
 #include <jettison/serialise/Archive.h>
@@ -392,8 +393,37 @@ void ModScreens::SetRows(const Script::ScreenOwner &owner, std::string_view list
 }
 
 
+std::string SharedName(std::string_view mod, std::string_view value)
+{
+	return std::format("{}_{}", Input::ModSegment(mod), value);
+}
+
+
+void ModScreens::Publish(
+    const Script::ScreenOwner &owner, std::string_view name, const entt::meta_any &value)
+{
+	const std::string shared = SharedName(ModName(owner.mount), name);
+	if (const auto other = m_shared.find(shared);
+	    other != m_shared.end() && other->second != owner.script)
+		throw std::invalid_argument{
+		    std::format("'{}' is what the script '{}' publishes", shared, other->second)};
+	m_ui.Share(shared, value);
+	m_shared.insert_or_assign(shared, std::string{owner.script});
+}
+
+
 void ModScreens::Forget(std::string_view script)
 {
+	std::erase_if(
+	    m_shared,
+	    [&](const auto &each)
+	    {
+		    if (each.second != script)
+			    return false;
+		    m_ui.Unshare(each.first);
+		    return true;
+	    });
+
 	// What waited for the instance that is gone is not the next one's.
 	std::erase_if(m_waiting, [&](const Waiting &each) { return each.script == script; });
 	const auto found = m_owners.find(script);

@@ -232,6 +232,11 @@ struct Recorder final : Script::Screens
 	}
 
 
+	void Publish(const Script::ScreenOwner &, std::string_view, const entt::meta_any &) override
+	{
+	}
+
+
 	void Forget(std::string_view) override
 	{
 	}

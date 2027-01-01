@@ -298,8 +298,8 @@ since players build on what they are given and a grant taken back takes their mo
 
 ### Mods that serve other mods
 
-A mod may be a library: what it does is done for other mods, as one that keeps a list they all show. It lists in its definition what it offers, each
-by a name, the export that does it, what that takes and what it answers, either of which may be left out:
+A mod may be a library: what it does is done for other mods, as one that keeps a list they all show. It lists in its definition what it offers: functions, each
+by a name, the export that does it, what that takes and what it answers, either of which may be left out; the events it [tells](#what-a-library-tells-and-publishes); and the values it publishes:
 
 ```yaml
 version: 1
@@ -307,6 +307,10 @@ module: ui/scripts/tally.wasm
 offers:
   - {name: add, function: on_add, takes: Script.Values}
   - {name: all, function: on_all, answers: Script.Values}
+tells:
+  - {name: changed, type: Script.Values}
+publishes:
+  - {name: total, type: Script.Values}
 ```
 
 Another mod's script asks for each by a grant, `capabilities: ["call:tally/add", "call:tally/all"]`, and calls it as it calls the host.
@@ -326,13 +330,25 @@ const Script_Values *all = jettison_call_tally_all(0);  /* null where there is n
   work is not sent, and what such a script may not see is not answered to it. Only the call itself is followed: what a library does later, at an event of its own, is its own doing.
 - **Calls may fail.** One gives null, or false, where the library is off or was stopped, traps, answers nothing, or is at work already: no call comes back into a script that has
   not returned. Each reason is logged once. So a mod that can do without another goes on without it, and one that cannot says so in `requires`.
-- **A function that is not there** while the mod is, or that has other shapes than the caller's module was built against, leaves the caller out as it loads, by name.
+- **A function or an event that is not there** while the mod is, or that has other shapes than the other's module was built against, leaves that one out as it loads, by name.
   The order that scripts load in does not count.
 - **The caller pays.** A library's call runs on the fuel of its own definition, so a caller with little left never has it trap midway and lose what it keeps for others, and what it used is taken from the caller's.
   The time is the caller's too: a caller that runs past the limit with a library at work is the one stopped.
 - **The world's scripts may not call on a script [of the client's alone](#a-script-of-the-clients-alone)**, which a server does not have. The other way round is allowed.
 
-Two scripts of one mod may offer different functions, and not the same one. The console's `scripts` and a program's `--describe` list what is offered and its shapes.
+Two scripts of one mod may offer different things, and not the same one. The console's `scripts` and a program's `--describe` list what is offered and its shapes.
+
+#### What a library tells and publishes
+
+- **An event of its own** is told by `jettison_tell("changed", 7, &value)`, or `tell("changed", &value)` in Rust, and heard by every script with a handler for it by the mod's name:
+  `events: [{event: tally/changed, function: on_changed}]`, for `void on_changed(const Script_Values *event)`. It is delivered once the frame's other events are, in the order told, and what is told meanwhile
+  waits for the next frame, so two mods that answer each other never hold a frame up. A script tells 64 in a frame at the most. A command sent on hearing one is from whom the game says
+  for an [event of no type](#who-a-scripts-commands-are-from), so no mod's event passes for one of the game's.
+- **A value** is published by `jettison_publish("total", 5, &value)`, and every mod's documents, those [with no code](ui.md#a-hud-mod-with-no-code) too, show it from then on under `data-model="mods"`, by the mod's name and its own:
+  `{{tally_total.values[0].number}}`, or `data-for="row : tally_total.values"`. A hyphen in the mod's name is an underscore there. It is nothing before it is published and once the library
+  is off, was stopped or trapped. No script reads it, and none writes it.
+
+A type that the player keeps from a mod is not heard by it in an event of a library's. What is published is every mod's, as what the game publishes is.
 
 ### Limits: fuel, memory and time
 
@@ -352,6 +368,7 @@ Two scripts of one mod may offer different functions, and not the same one. The 
 | `timers` | 8 | Timers a script may have running at once |
 | `handedBytes` | 32 KiB | What one script may hand another in one call, either way |
 | `calls` | 8 | How deep calls from one script into another may go |
+| `told` | 64 | Events of its own a script may tell in a frame. `values` bounds how many values it may publish |
 | `time` | 250 ms | A call's wall time, the host's alone |
 
 Fuel is WAMR's instruction metering, counted the same on every run, so a call out of fuel traps at
@@ -787,7 +804,7 @@ The settled choices are in [decisions](decisions.md#scripts).
 | `source/engine/app/src/ModActions.h` | The mods' keys and console commands |
 | `source/engine/app/src/ModSettings.h` | The file of what mods keep for the player |
 | `source/engine/script/include/jettison/script/ScriptEvents.h` | `Script.Ready`, `Time.Due`, `Action.Pressed`, `Script.Values` |
-| `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction`, `FunctionOffer` |
+| `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction`, `FunctionOffer`, `NamedShape` |
 | `source/external/wamr/fuel-left.patch` | The change to WAMR that hands back the fuel a call left, and lets an import take some |
 | `source/engine/script/src/Bindings.h` | The layouts, `Header`, `RustModule`, `LibraryHeader` and `LibraryRustModule`, private to the module: the host's `WriteHeader`, `WriteRustModule` and `WriteLibraries` generate the bindings |
 | `source/engine/script/tests/` | The suite, its types (`TestTypes.h`) and its C and Rust modules (`scripts/`) |

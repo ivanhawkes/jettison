@@ -5,6 +5,8 @@
 #include <string_view>
 #include <vector>
 
+#include <entt/entt.hpp>
+
 namespace Jettison::Script
 {
 // Who asks for a screen: the script, by its name, and the name of the mount its module was read from
@@ -47,7 +49,13 @@ class Screens
 	// How many rows a list has: those past it go, and those it gains are empty.
 	virtual void SetRows(const ScreenOwner &owner, std::string_view list, std::uint32_t count) = 0;
 
-	// The script trapped, stopped or was unloaded: its documents are closed, and what it set is gone.
+	// What every mod's documents may show by the owner's mod and the name: a value of a registered
+	// type, which is copied, in place of the one before.
+	virtual void Publish(
+	    const ScreenOwner &owner, std::string_view name, const entt::meta_any &value) = 0;
+
+	// The script trapped, stopped or was unloaded: its documents are closed, and what it set and
+	// published is gone.
 	virtual void Forget(std::string_view script) = 0;
 };
 

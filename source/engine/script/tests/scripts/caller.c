@@ -78,6 +78,27 @@ JETTISON_EXPORT("asks") double asks(void) { return count(); }
 
 JETTISON_EXPORT("nothing") int32_t nothing(void) { return jettison_call_tally_add(0); }
 
+static int32_t s_heard;
+static int32_t s_last;
+static int32_t s_echo;
+
+/* What the library tells, each answered by adding as many times as it was told to. */
+JETTISON_EXPORT("on_changed") void on_changed(const Script_Values *event)
+{
+	++s_heard;
+	s_last = (int32_t)event->values.data[0].number;
+	if (s_echo > 0)
+	{
+		--s_echo;
+		add(s_last + 1);
+	}
+}
+
+JETTISON_EXPORT("echo") int32_t echo(int32_t times) { return s_echo = times; }
+
+/* How many it heard, in hundreds, and the last's number. */
+JETTISON_EXPORT("heard") int32_t heard(void) { return s_heard * 100 + s_last; }
+
 /* More than a mod may hand another. */
 JETTISON_EXPORT("much") int32_t much(void)
 {

@@ -212,8 +212,17 @@ class UiSystem
 	// Before the first AddMod; throws std::logic_error after it, or a second time.
 	void Publish(Published &values);
 
+	// A mod's value that every mod's documents may read from now on, of the data model kSharedModel, by
+	// the name: a copy, which one given later takes the place of. Throws std::logic_error for a name a
+	// document could not say and a type DataModel::Bind refuses, and std::invalid_argument for another
+	// type than the name has.
+	void Share(std::string_view name, const entt::meta_any &value);
+
+	// The value under the name as one never set: empty, and 0.
+	void Unshare(std::string_view name);
+
 	// The mod's values under that name, for its documents to read by data-model, made the first time
-	// and kept as long as the UI. Throws std::invalid_argument for kPublishedModel, the game's.
+	// and kept as long as the UI. Throws std::invalid_argument for kPublishedModel and kSharedModel.
 	ValueModel &Values(ModHandle mod, std::string_view name);
 
 	// Loads a document of the mod's and shows it: over the game and under the frame's documents, or on

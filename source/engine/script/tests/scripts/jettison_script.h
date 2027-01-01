@@ -101,6 +101,12 @@ void jettison_ui_flag(const char *name, uint32_t size, uint32_t row, int32_t fla
 /* How many rows a list has: those past it go, and those it gains are empty. */
 JETTISON_IMPORT("ui_rows") void jettison_ui_rows(const char *list, uint32_t size, uint32_t count);
 
+/* For a handler of a script whose definition lists what it tells: an event of its own by its name, of the
+ * type listed, to each script that hears it, after every other event of the frame. Its value is copied. */
+JETTISON_IMPORT("tell") void jettison_tell(const char *name, uint32_t size, const void *value);
+/* The same for what its definition publishes: what every mod's documents show from now on by its name. */
+JETTISON_IMPORT("publish") void jettison_publish(const char *name, uint32_t size, const void *value);
+
 /* Screen.Argument */
 typedef struct Screen_Argument
 {

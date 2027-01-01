@@ -35,6 +35,9 @@ class HudPanels;
 
 using Script::ModName;
 
+// The name that documents show a mod's published value by, under data-model="mods": "tally_total".
+std::string SharedName(std::string_view mod, std::string_view value);
+
 // The values after a press from the console, as a document's own. Throws std::invalid_argument for more
 // than a press has.
 std::vector<Script::ScreenArgument> PressedValues(std::span<const std::string> values);
@@ -133,6 +136,9 @@ class ModScreens final : public Script::Screens
 
 	void SetRows(const Script::ScreenOwner &owner, std::string_view list, std::uint32_t count) override;
 
+	void Publish(
+	    const Script::ScreenOwner &owner, std::string_view name, const entt::meta_any &value) override;
+
 	void Forget(std::string_view script) override;
 
   private:
@@ -227,6 +233,9 @@ class ModScreens final : public Script::Screens
 	std::map<std::string, Owner, std::less<>> m_owners;
 	std::map<std::string, Scene::ScreenHandle, std::less<>> m_places;
 	std::vector<Defined> m_defined;
+
+	// What is shown to every mod, by its name there, and the script it is of.
+	std::map<std::string, std::string, std::less<>> m_shared;
 	std::set<std::string, std::less<>> m_keyboard;
 	std::vector<Waiting> m_waiting;
 	double m_seconds{0.0};

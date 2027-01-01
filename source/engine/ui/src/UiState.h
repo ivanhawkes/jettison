@@ -117,7 +117,11 @@ class PublishedState
 
 	void Detach(const Surface &surface);
 
+	static void BindOn(Rml::DataModelConstructor &constructor, const Bound &value);
+
 	static constexpr bool kReadOnly = true;
+	std::string model;
+	bool grows{false};
 	Definitions definitions{kReadOnly};
 	std::vector<Bound> values;
 	std::vector<Attachment> attachments;
@@ -287,8 +291,11 @@ class UiState
 	Surface *pKeyboard{nullptr};
 	std::uint64_t keyboardPasses{0};
 
-	// What the game publishes for mods, or null.
-	PublishedState *pPublished{nullptr};
+	// What every mod's documents read: what the game publishes, once it is given, and what the mods do,
+	// by name, each value where it is bound.
+	Published shared{kSharedModel, true};
+	std::map<std::string, entt::meta_any, std::less<>> sharedValues;
+	std::vector<PublishedState *> published{&shared.State()};
 
 	// UiSystem::SetPanelRoom's.
 	FrameBox roomShares{.left = 0.0f, .top = 0.0f, .width = 1.0f, .height = 1.0f};

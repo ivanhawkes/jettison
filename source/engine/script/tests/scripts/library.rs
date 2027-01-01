@@ -68,6 +68,11 @@ pub extern "C" fn add(value: &Script_Values, caller: &jettison_string) {
         library.entries[library.count] = Screen_Argument { text, number: given.number };
         library.count += 1;
     }
+    let entries = &library().entries[..library().count];
+    let Some(last) = entries.last() else { return };
+    tell("changed", &Script_Values { values: jettison_array_Screen_Argument::new(&[*last]) });
+    let total = [Screen_Argument { number: entries.iter().map(|each| each.number).sum(), ..NONE }];
+    publish("total", &Script_Values { values: jettison_array_Screen_Argument::new(&total) });
 }
 
 #[unsafe(export_name = "all")]
@@ -110,6 +115,13 @@ pub extern "C" fn odd(value: &Script_Values, _: &jettison_string) -> *const Valu
         4 => loop {
             core::hint::black_box(0);
         },
+        6 => {
+            for _ in 0..1000 {
+                tell("changed", value);
+            }
+        }
+        7 => tell("gone", value),
+        8 => publish("gone", value),
         _ => {
             for turn in 0..1000 {
                 core::hint::black_box(turn);

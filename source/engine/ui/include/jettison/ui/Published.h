@@ -17,6 +17,9 @@ class PublishedState;
 // The data model's name in a mod's document: data-model="game".
 inline constexpr std::string_view kPublishedModel = "game";
 
+// The same for what mods publish to each other (UiSystem::Share).
+inline constexpr std::string_view kSharedModel = "mods";
+
 // What a game publishes for mods to show (docs/ui.md, "A HUD mod with no code"): values of
 // presentation's own, bound by address as a DataModel's are, which every mod's documents read and none
 // can write. All of a value's fields are published with it. Made before the UI it is given to
@@ -33,7 +36,9 @@ class Published
 		entt::meta_type type;
 	};
 
-	Published();
+	// A model of that name, which may go on growing once a UI has it: a document that reads what is not
+	// there yet has nothing, where it is else refused.
+	explicit Published(std::string_view model = kPublishedModel, bool grows = false);
 
 	~Published();
 
@@ -49,6 +54,9 @@ class Published
 		BindValue({std::string{name}, std::string{about}, entt::resolve<T>()}, pValue);
 	}
 
+	// Bind's, of a type that is known as the program runs.
+	void BindValue(Value value, const void *pValue);
+
 	// The value has moved: the documents that read it are updated as the UI next updates.
 	void Changed(std::string_view name);
 
@@ -61,8 +69,6 @@ class Published
 	}
 
   private:
-	void BindValue(Value value, const void *pValue);
-
 	std::unique_ptr<Detail::PublishedState> m_pState;
 };
 } // namespace Jettison::Ui

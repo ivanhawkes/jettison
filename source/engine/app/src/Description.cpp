@@ -33,6 +33,8 @@
 #include <jettison/ui/Published.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "ModScreens.h"
+
 namespace Jettison::App
 {
 namespace
@@ -207,6 +209,10 @@ std::string DescribePublished(const Ui::Published &published)
 
 std::string DescribeOffer(const Script::ScriptOffer &offer)
 {
+	if (offer.kind == Script::OfferKind::Event)
+		return std::format("{}/{}, an event of {}", offer.mod, offer.name, offer.takes);
+	if (offer.kind == Script::OfferKind::Value)
+		return std::format("{{{{{}}}}}, a value of {}", SharedName(offer.mod, offer.name), offer.takes);
 	std::string text = std::format("{}{}/{}", Script::kCallPrefix, offer.mod, offer.name);
 	if (!offer.takes.empty())
 		text += ", which takes " + offer.takes;
@@ -305,8 +311,10 @@ std::string DescribeRun(const DescribedRun &run)
 	    Ui::kPublishedModel);
 	text += DescribePublished(run.published);
 
-	text += "\nWhat the mods loaded offer each other's scripts, each granted by the name before its "
-	        "shapes\n\n";
+	text += std::format(
+	    "\nWhat the mods loaded offer each other: a function by its grant, an event by its name in a "
+	    "script's events, and a value under data-model=\"{}\"\n\n",
+	    Ui::kSharedModel);
 	text += DescribeOffers(run.offers);
 
 	text += "\nThe console's lines\n\n";

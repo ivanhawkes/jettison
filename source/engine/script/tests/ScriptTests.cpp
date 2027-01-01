@@ -1489,6 +1489,13 @@ struct Shown final : Script::Screens
 	}
 
 
+	void Publish(
+	    const Script::ScreenOwner &owner, std::string_view name, const entt::meta_any &) override
+	{
+		Note(owner, std::format("publishes {}", name));
+	}
+
+
 	void Forget(std::string_view script) override
 	{
 		asked.push_back(std::format("{}: forgotten", script));

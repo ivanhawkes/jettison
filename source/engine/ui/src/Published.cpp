@@ -11,8 +11,11 @@
 
 namespace Jettison::Ui
 {
-Published::Published() : m_pState{std::make_unique<Detail::PublishedState>()}
+Published::Published(std::string_view model, bool grows)
+    : m_pState{std::make_unique<Detail::PublishedState>()}
 {
+	m_pState->model = model;
+	m_pState->grows = grows;
 }
 
 
@@ -29,7 +32,7 @@ void Published::BindValue(Value value, const void *pValue)
 	{
 		throw std::logic_error{std::format("Published: {}", error.what())};
 	}
-	if (m_pState->given)
+	if (m_pState->given && !m_pState->grows)
 		throw std::logic_error{
 		    std::format("Published: '{}' is bound once a UI has the rest", value.name)};
 	if (std::ranges::any_of(
@@ -42,6 +45,8 @@ void Published::BindValue(Value value, const void *pValue)
 
 	// RmlUi's pointers are not const; the definitions write through none of these.
 	m_pState->values.push_back({std::move(value), pDefinition, const_cast<void *>(pValue)});
+	for (Detail::PublishedState::Attachment &each : m_pState->attachments)
+		Detail::PublishedState::BindOn(each.constructor, m_pState->values.back());
 }
 
 
@@ -66,15 +71,20 @@ std::vector<Published::Value> Published::Values() const
 
 void Detail::PublishedState::Attach(Surface &surface, const StringTable &strings)
 {
-	Rml::DataModelConstructor constructor =
-	    surface.pContext->CreateDataModel(std::string{kPublishedModel});
+	Rml::DataModelConstructor constructor = surface.pContext->CreateDataModel(model, nullptr, grows);
 	if (!constructor)
-		throw std::logic_error{"UiSystem: RmlUi refused the model the game publishes"};
+		throw std::logic_error{std::format("UiSystem: RmlUi refused the model '{}'", model)};
 	surface.NeedTransforms(constructor, strings);
 	for (const Bound &each : values)
-		constructor.BindCustomDataVariable(
-		    each.value.name, Rml::DataVariable{each.pDefinition, each.pValue});
+		BindOn(constructor, each);
 	attachments.push_back({&surface, constructor});
+}
+
+
+void Detail::PublishedState::BindOn(Rml::DataModelConstructor &constructor, const Bound &value)
+{
+	constructor.BindCustomDataVariable(
+	    value.value.name, Rml::DataVariable{value.pDefinition, value.pValue});
 }
 
 

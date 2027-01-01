@@ -182,18 +182,22 @@ struct OfferLayout
 	std::string name;
 	const TypeLayout *pTakes{nullptr};
 	const TypeLayout *pAnswers{nullptr};
+
+	// An event's or a value's shape is what it takes.
+	OfferKind kind{OfferKind::Function};
 };
 
-// The import another mod's script calls it by, and the capability that grants it: "call:tally/add".
-std::string CallImport(std::string_view mod, std::string_view name);
+// What another mod's script has it by: the import that calls a function, which is the capability that
+// grants it, "call:tally/add", and "hear:tally/changed" for an event. Values are in no script's reach.
+std::string OfferImport(std::string_view mod, const OfferLayout &offer);
 
-// The function's line in the layouts' section of what is built against its mod's bindings, before its
+// Its line in the layouts' section of what is built against its mod's bindings, before its
 // newline: its import, and an identifier that changes with either shape.
 std::string OfferLine(std::string_view import, const OfferLayout &offer);
 
 // What a script of another mod's is built against beside Header's or RustModule's text: an import for
-// each function the mod offers, a safe function over each in Rust, and their lines of the layouts'
-// section.
+// each function the mod offers, a safe function over each in Rust, and the lines of the layouts'
+// section for those and for the events it tells.
 std::string LibraryHeader(std::string_view mod, std::span<const OfferLayout> offers);
 
 std::string LibraryRustModule(std::string_view mod, std::span<const OfferLayout> offers);

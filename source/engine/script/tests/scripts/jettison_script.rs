@@ -429,6 +429,11 @@ unsafe extern "C" {
     pub fn jettison_ui_flag(name: *const u8, size: u32, row: u32, flag: i32);
     #[link_name = "ui_rows"]
     pub fn jettison_ui_rows(list: *const u8, size: u32, count: u32);
+    /// For a handler of a script whose definition lists what it tells or publishes: see below.
+    #[link_name = "tell"]
+    pub fn jettison_tell(name: *const u8, size: u32, value: *const u8);
+    #[link_name = "publish"]
+    pub fn jettison_publish(name: *const u8, size: u32, value: *const u8);
     /// Granted by "send:Test.Pong": the command, into the game's queue, applied at the start of the
     /// next step and recorded with the player's.
     #[link_name = "send:Test.Pong"]
@@ -529,6 +534,17 @@ pub fn ui_flag(name: &str, row: u32, flag: bool) {
 /// How many rows a list has: those past it go, and those it gains are empty.
 pub fn ui_rows(list: &str, count: u32) {
     unsafe { jettison_ui_rows(list.as_ptr(), list.len() as u32, count) }
+}
+
+/// Tells an event of this mod's own by its name, of the type the definition lists, to each script that hears
+/// it, after every other event of the frame. Its value is copied.
+pub fn tell<T>(name: &str, value: &T) {
+    unsafe { jettison_tell(name.as_ptr(), name.len() as u32, (value as *const T).cast()) }
+}
+
+/// What every mod's documents show from now on by that name, of the type the definition lists it with.
+pub fn publish<T>(name: &str, value: &T) {
+    unsafe { jettison_publish(name.as_ptr(), name.len() as u32, (value as *const T).cast()) }
 }
 
 pub fn send_Test_Pong(command: &Test_Pong) {

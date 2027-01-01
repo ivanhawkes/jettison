@@ -19,8 +19,8 @@ namespace Jettison::Script
 // (docs/scripts.md).
 
 // A handler: the exported function called with each event of the type, by the type's registered
-// name ("Dock.Landed"), as void handler(const Dock_Landed *event). Registered as
-// "Script.EventHandler".
+// name ("Dock.Landed"), as void handler(const Dock_Landed *event), or with what another mod tells, by
+// that mod's name and its own ("tally/changed"). Registered as "Script.EventHandler".
 struct EventHandler
 {
 	std::string event;
@@ -41,7 +41,7 @@ struct InputFunction
 };
 
 // A function other mods' scripts may call, each as it is granted "call:<mod>/<name>" (docs/scripts.md,
-// "Functions for other mods"). Registered as "Script.FunctionOffer".
+// "Mods that serve other mods"). Registered as "Script.FunctionOffer".
 struct FunctionOffer
 {
 	// Letters, digits and underscores.
@@ -56,6 +56,25 @@ struct FunctionOffer
 	std::string answers;
 
 	bool operator==(const FunctionOffer &) const = default;
+};
+
+// A name with the registered type, one that scripts see, of what goes by it. Registered as
+// "Script.NamedShape".
+struct NamedShape
+{
+	// Letters, digits and underscores.
+	std::string name;
+	std::string type;
+
+	bool operator==(const NamedShape &) const = default;
+};
+
+// What a mod may have for others.
+enum class OfferKind : std::uint8_t
+{
+	Function,
+	Event,
+	Value
 };
 
 // Registered as "Script.ScriptDefinition", every field Saved.
@@ -84,8 +103,11 @@ struct ScriptDefinition
 	// it, and heard as ActionPressed.
 	std::vector<std::string> actions;
 
-	// What other mods may have of it: what is not listed is not to be had.
+	// What other mods may have of it: functions to call, events it tells and values it publishes for
+	// their documents to show. What is not listed is not to be had.
 	std::vector<FunctionOffer> offers;
+	std::vector<NamedShape> tells;
+	std::vector<NamedShape> publishes;
 
 	bool operator==(const ScriptDefinition &) const = default;
 };
@@ -134,6 +156,13 @@ inline constexpr char kScreenRowsImport[] = "ui_rows";
 
 // What a capability, and the import it grants, has before the function of another mod's.
 inline constexpr std::string_view kCallPrefix = "call:";
+
+// What a mod that hears another's event is listed as asking for, and its module's layouts name it by.
+inline constexpr std::string_view kHearPrefix = "hear:";
+
+// The imports of a script whose definition lists what it tells and publishes.
+inline constexpr char kTellImport[] = "tell";
+inline constexpr char kPublishImport[] = "publish";
 
 // Registers the types with Reflect, once however often it is called.
 void RegisterTypes();
