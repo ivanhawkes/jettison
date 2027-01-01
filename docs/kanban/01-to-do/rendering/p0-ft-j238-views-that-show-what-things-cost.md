@@ -25,6 +25,22 @@ The user's (2027-01-01): a view of texel density, to spot an object with more te
 - Blue is less than is wanted, green right, red more, and the marks are the game's to set.
 - Nothing is paid while none is shown.
 
+## The panel, first
+
+The user's (2027-01-01): with so many views, a box of the dev tools to turn them on and off, and a list to choose from where one shuts out another. A **Views** panel, opened by F1 with the rest:
+
+| | What | How it is chosen |
+| --- | --- | --- |
+| **One at a time:** what the surfaces are painted with | Shaded, and every view of `Render::kDebugViews`, in groups: light, cost, surface, motion | A drop-down, with what the one chosen shows, and next and back |
+| **Any together:** what is laid over the picture | Physics' shapes, walkers' ground, rooms, the octree, the picked thing's bounds | A box to tick each, with its own settings under it while it is on: the octree's distance and colours, say |
+| **Ways of drawing** | The culling held still | A box to tick, with a line on the screen while it is on, since the picture is then wrong on purpose |
+
+- **One list for all of it.** A view says its name, its group, its key's colours, its marks and its settings once, and the panel, F3, the console and a run's options all read that, so that a new view is in all four without a line more, and they never differ.
+- A view that this run cannot have is there and greyed, with why: `rays` on a card that traces none.
+- **All off** in one press, and sets kept by name (a level's artist wants texels, levels and bounds), with the last one back at the next start only if it is asked for.
+- The key of colours stays on the picture with the panel shut. What is laid over it today by `bodies` and `navigation`, and the Scene panel's box for bodies, move here; the commands stay.
+- A game's own overlays are added as the engine's are.
+
 ## Asked for
 
 1. **Texels** (`view texels`), three questions, which one picture cannot answer:
@@ -43,4 +59,4 @@ To be done after, and of high priority (the user's): [overdraw and shadows](p0-f
 
 The octree's view is [J237](../network-and-scripts/p4-ft-j237-a-town-of-hundreds.md)'s, and walkers' ground and physics' shapes have theirs.
 
-**Done when** an object made with four times the texels, and one with ten times the triangles, that its neighbours have are each plain to see in their view and named by it; the list names both first; a texture never wanted whole is found by a walk through the ground sample; and a frame with no view on costs what it did.
+**Done when** every view and overlay there is can be had from the panel, the console, F3 and a run's option by one list, a test holding them to it; two that shut each other out cannot both be on; an object made with four times the texels, and one with ten times the triangles, that its neighbours have are each plain to see in their view and named by it; the list names both first; a texture never wanted whole is found by a walk through the ground sample; and a frame with no view on costs what it did.
