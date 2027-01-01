@@ -859,6 +859,11 @@ draws on the GPU (`--gpu 5060` on lythir; the 5070 Ti only while the local AI le
 memory, `scripts/lib/gpus.sh`), and `--screenshot` writes its frame;
 `./scripts/smoke-test.sh --offscreen` is the smoke test so.
 
+**What was shown before.** Pictures, films and sounds worth keeping go in the primary checkout's `build/show/<date>-<subject>/`, and are moved
+from there to the archive, `~/data/devlogs/<project>/<work day>/<date>-<time>-<subject>/`. A tool or a comparison that
+needs an old one no longer in `build/show` copies it from the archive, and changes nothing there. Its films may be HEVC made from the
+first ones: for a comparison to the bit, the original is in `~/projects/devlog/.cache/originals`.
+
 For a frame that needs keys or the UI, run `build/clang-headless/source/test/render_test [--scene
 ...]` on `Xvfb :97 -screen 0 1920x1080x24` with lavapipe's ICD in `VK_ICD_FILENAMES`
 (`scripts/lib/headless.sh` finds it), and the console's `screenshot <file.png>` writes the next

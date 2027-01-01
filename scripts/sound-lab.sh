@@ -6,7 +6,8 @@
 #
 # The recordings in build/show/cc0-clips, which are no part of the repository, are made mono WAV files in the
 # lab's data directory, where each is one more thing for its loudspeakers to play (audio/clips; one whose name starts
-# with "voice" is what they play as a voice). Any other WAV, FLAC, MP3 or Ogg Vorbis put there is too.
+# with "voice" is what they play as a voice). Where that folder is gone, copy it back from the archive
+# (docs/build-and-gates.md, "Seeing the app"). Any other WAV, FLAC, MP3 or Ogg Vorbis put there is too.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
