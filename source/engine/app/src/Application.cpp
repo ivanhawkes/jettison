@@ -2824,9 +2824,12 @@ void Application::RunDueCommands()
 {
 	// Timed by the run's own seconds: the world shown may be one a game steps itself, which joins at
 	// a server's time, so its clock says nothing of how long the run has gone.
-	if (!m_smokeWaits)
+	if (m_recorder)
+		m_frameIndex = m_recorder->Tick().frame;
+	else if (!m_smokeWaits)
 		++m_frameIndex;
-	for (const std::string &line : TakeDueCommands(m_pendingCommands, m_frameIndex, m_runSeconds))
+	const double seconds = m_recorder ? m_recorder->LinesTime() : m_runSeconds;
+	for (const std::string &line : TakeDueCommands(m_pendingCommands, m_frameIndex, seconds))
 		RunCommandLine(line);
 }
 
@@ -2883,7 +2886,7 @@ void Application::Tick()
 	double deltaTime = 0.0;
 	if (m_recorder)
 	{
-		m_recorder->Advance(m_pResources->Loading() != 0 || m_prefetching);
+		m_recorder->Advance(m_pResources->Loading() != 0 || m_prefetching, m_pendingCommands);
 		deltaTime = m_recorder->Seconds();
 		m_fixedTime = m_runSeconds = m_recorder->Tick().time;
 	}

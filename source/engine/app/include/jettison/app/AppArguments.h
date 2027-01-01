@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -261,4 +262,7 @@ std::optional<AppArguments> ParseAppArguments(
 // their frame, or at or after their time, in the run's elapsed seconds. Each is taken once.
 std::vector<std::string> TakeDueCommands(
     std::vector<RunCommand> &pending, std::uint64_t frame, double runSeconds);
+
+// Whether TakeDueCommands would take any.
+bool AnyCommandDue(std::span<const RunCommand> pending, std::uint64_t frame, double runSeconds);
 } // namespace Jettison::App

@@ -93,6 +93,10 @@ always, since a world cannot be jumped into: until five seconds before `from` it
 from there (`--record-lead`) it draws without writing, so that what builds up over frames has settled. The particles' births go on in their
 order meanwhile. Times are counted in pictures and not summed, so neither the picture nor the sound drifts.
 
+**Console lines.** A line given a time runs once the world is at the first picture's time that reaches it, and one given a frame at that frame,
+counted in pictures from the run's start, whatever loads meanwhile. Either runs before any of that picture is drawn, so its work
+is in the same picture, and as far along, with one sample or many, in the lead and after it, and the cut it makes is told of there.
+
 **Whole pictures.** After each picture or sample the run asks whether it had all its view
 wanted: a level of detail or a texture not in yet, or a view with no history, as after a cut. If not, the time stands and it
 is drawn again, its history kept, until it has, or until nothing more is on its way. So no picture shows a thing
@@ -115,7 +119,7 @@ again makes a video that differs a little.
 `--record-samples <n>` draws `n` frames for each picture, which is their mean: motion blurs as it does on film, edges are
 smooth, and the grain of what is traced by few rays goes. Each is of a time of its own, spread evenly over the open part
 of the shutter, which is half the picture's step from its start, or the share `--record-shutter` gives. The simulation, the sequences
-and the films are shown at those times and otherwise do what they do. A console line runs, and a shot is cut, on
+and the films are shown at those times and otherwise do what they do. A shot is cut on
 a picture's own time: a tick there draws nothing and comes before the samples. Where the camera is cut within them, by a shot whose length is
 no whole number of pictures, the picture is of the view cut to alone.
 

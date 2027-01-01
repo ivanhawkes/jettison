@@ -278,7 +278,7 @@ and ends the program with failure.
 | `--record-pictures <file>`, `--record-sound <file.wav>` | Where a recording's raw pictures go, a file or a pipe, and its sound |
 | `--record-careful` | Waits for the graphics card after every sample, for a stretch in which one was found wanting late ([recording](recording.md#what-the-engine-does)) |
 | `--record-samples <n>`, `--record-shutter <share>` | Draws this many frames for each picture, which is their mean, over this share of its step, 0.5 ([recording](recording.md#many-drawn-for-each-written)) |
-| `--run [@<frame> or @<seconds>s] <line>` | Runs a console line before the first frame, at a frame, or at a run time, the seconds the frames before have moved the run on (the frame step each, or the frame's real seconds): not any world's clock, so a world the game shows, which joins at a server's time, does not fire later lines early |
+| `--run [@<frame> or @<seconds>s] <line>` | Runs a console line before the first frame, at a frame, or at a run time, the seconds the frames before have moved the run on (the frame step each, or the frame's real seconds): not any world's clock, so a world the game shows, which joins at a server's time, does not fire later lines early. In a recording a line is in [its own picture](recording.md#what-the-engine-does) |
 | `--benchmark <frames>` | Times this many frames after a warm-up, prints each pass's GPU time, and closes |
 | `--smoke-test` | Runs the headless render test's sequence ([below](#the-render-test)), whose frames, and those of `--run`, are counted only while nothing loads |
 

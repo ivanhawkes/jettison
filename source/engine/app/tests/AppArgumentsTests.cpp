@@ -267,6 +267,9 @@ TEST_CASE("a console line is taken once, when its frame or its simulation time c
 	std::vector<RunCommand> pending{
 	    Line("at once"), Line("frame 3", 3), Line("half a second", 0, 0.5), Line("also frame 3", 3)};
 	CHECK(TakeDueCommands(pending, 1, 0.0) == std::vector<std::string>{"at once"});
+	CHECK_FALSE(AnyCommandDue(pending, 2, 0.4));
+	CHECK(AnyCommandDue(pending, 3, 0.4));
+	CHECK(AnyCommandDue(pending, 2, 0.5));
 	CHECK(TakeDueCommands(pending, 2, 0.4).empty());
 	CHECK(TakeDueCommands(pending, 3, 0.4) == std::vector<std::string>{"frame 3", "also frame 3"});
 	CHECK(TakeDueCommands(pending, 4, 0.5) == std::vector<std::string>{"half a second"});

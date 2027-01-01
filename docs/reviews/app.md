@@ -3,29 +3,8 @@
 Reviewed at `68f6fee3`, 2027-01-01, by Astra 6.3 at medium effort.
 
 The shell has strong windowless tests for world composition, restoration and frame completion.
-Give recorded commands one place on the picture timeline first. A change in sample count can move
-a scripted cut by a picture between the preview and the final recording.
 
 ## Findings
-
-### 11. [bug] [medium] Timed commands affect different pictures at different sample counts
-
-- **Where:** `source/engine/app/src/Application.cpp:2754-2761,2809-2819` (`RunDueCommands`, `Tick`),
-  `source/engine/app/src/Recorder.h:102-107` (`TakesLines`) and
-  `source/engine/app/src/Recorder.cpp:95-125,183-199` (`RecordTimeline::Next`, `Advance`).
-- **Now:** The shell asks the previous tick whether to run commands. At one sample the whole tick
-  has already drawn its picture. At four it has drawn nothing and all four samples still lie ahead.
-  A camera change due at the same second therefore reaches different pictures. Even with no loading,
-  `@2` can change the first picture. This also matters when the recording script starts a fresh run
-  for each stretch, since the lead uses one sample per picture.
-- **Better:** Have the timeline announce each whole frame once, including frame one at time zero.
-  Dispatch its lines before drawing any of it, using that frame's number and time. Keep that dispatch
-  consumed across loading waits and redraws. Test the first picture affected by both kinds of line
-  at one and four samples, including a stretch that starts on the change.
-- **Checked:** A windowless loop used `Recorder`, `TakeDueCommands` and the order in `Tick` at 60 Hz.
-  A line due at 1/60 s ran after two pictures at one sample and after one at four. Frame two's line
-  ran after one and zero respectively. No GPU timing was involved. See `docs/recording.md:115-120`.
-- **Effort:** medium, in the recorder, shell tick and recording tests.
 
 ### 12. [bug] [medium] Checking content writes the player's mod list
 

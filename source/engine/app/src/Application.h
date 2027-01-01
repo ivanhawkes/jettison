@@ -757,7 +757,7 @@ class Application final : private Shell
 	double m_fixedTime{0.0};
 
 	// Frames ticked, held ones included, but for those a smoke run waits through (m_smokeWaits):
-	// against m_fixedTime, how many a load held.
+	// against m_fixedTime, how many a load held. In a recording, its whole frame (RecordTick::frame).
 	std::uint64_t m_frameIndex{0};
 
 	// The seconds the frames before this one moved the run on, which times the --run lines given

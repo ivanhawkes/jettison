@@ -32,6 +32,10 @@ constexpr Core::Category kRecording{"recording"};
 constexpr double kSeenTurn = 0.2;
 constexpr double kSeenMove = 5.0;
 
+// How far before a line's time a frame may be and still be its own: a time is given, and a cut told of,
+// to the microsecond, and a frame's own, its number by the step, may fall a rounding short of it.
+constexpr double kLineSlack = 1e-6;
+
 // How many times a picture is drawn, with nothing loading, for what its view wants and has not: a frame
 // asks, the next reads and the one after draws it; what is still wanted then has no room.
 constexpr int kMostTries = 3;
@@ -100,6 +104,7 @@ RecordTick RecordTimeline::Next()
 		// Each sample is of the middle of its share of the time the shutter is open.
 		const double along = (static_cast<double>(m_sample) + 0.5) / static_cast<double>(m_samples);
 		tick.time = (static_cast<double>(m_next - 1) + along * m_shutter) * m_step;
+		tick.frame = m_next;
 		tick.sounds = true;
 		tick.whole = false;
 		tick.sample = Render::FrameSample{
@@ -112,6 +117,7 @@ RecordTick RecordTimeline::Next()
 	}
 	const std::uint64_t frame = m_next++;
 	tick.time = static_cast<double>(frame) * m_step;
+	tick.frame = m_next;
 	tick.sounds = frame > m_first && frame <= m_end;
 	tick.last = frame >= m_end;
 	tick.skipped = !m_draws || frame < m_lead;
@@ -180,9 +186,10 @@ void Recorder::Finish(File &file, const std::filesystem::path &path)
 }
 
 
-void Recorder::Advance(bool loading)
+void Recorder::Advance(bool loading, std::span<const RunCommand> pending)
 {
 	const double before = m_tick.time;
+	m_sees = false;
 	if (!m_kept)
 	{
 		// The same picture again.
@@ -191,11 +198,26 @@ void Recorder::Advance(bool loading)
 		m_tick.sample.reset();
 	else
 	{
-		m_tick = m_timeline.Next();
+		const bool linesRan = m_held.has_value();
+		m_tick = linesRan ? *std::exchange(m_held, std::nullopt) : m_timeline.Next();
+		if (!linesRan && m_tick.whole && !m_tick.last &&
+		    AnyCommandDue(pending, m_tick.frame, LinesTime()))
+		{
+			m_held = m_tick;
+			m_tick.sample.reset();
+			m_tick.skipped = false;
+		}
+		m_sees = m_tick.whole && !m_held;
 		m_kept = !m_tick.sample;
 		m_tries = 0;
 	}
 	m_seconds = m_tick.time - before;
+}
+
+
+double Recorder::LinesTime() const
+{
+	return m_tick.time + kLineSlack;
 }
 
 
@@ -216,7 +238,7 @@ void Recorder::TakeSound(std::span<const float> interleaved)
 
 bool Recorder::See(const Render::CameraView &view)
 {
-	if (!m_tick.whole || m_seconds == 0.0)
+	if (!m_sees)
 		return false;
 	const std::optional<Render::CameraView> last = std::exchange(m_seen, view);
 	if (!last || !m_tick.sounds || m_tick.last)

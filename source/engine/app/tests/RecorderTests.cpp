@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -371,6 +372,95 @@ TEST_CASE(
 	}
 	REQUIRE(cuts.size() == 1);
 	CHECK(cuts[0] == doctest::Approx(1.5));
+}
+
+
+TEST_CASE("a timed line is in its own frame's picture, and begins at its time, at any sample count")
+{
+	struct Ran
+	{
+		std::string line;
+		double time;
+
+		// The drawn pictures begun before it, those of the lead too.
+		int pictures;
+
+		bool operator==(const Ran &) const = default;
+	};
+
+	const Test::Scratch scratch{"recorder-tests"};
+	for (const std::uint32_t samples : {1u, 4u})
+	{
+		CAPTURE(samples);
+		const auto run = [&](double from, std::vector<RunCommand> pending, std::vector<double> &cuts)
+		{
+			Recorder recorder{
+			    {.from = from,
+			     .to = from + 4.0 * kStep,
+			     .pictures = scratch.Path("pictures"),
+			     .samples = samples,
+			     .lead = 2.0 * kStep},
+			    kStep};
+			std::vector<Ran> ran;
+			int pictures = 0;
+			bool again = false;
+			bool waited = false;
+			while (!recorder.Tick().last)
+			{
+				// As the shell's tick has them: the lines, the time, and the view and the drawing.
+				if (recorder.TakesLines())
+					for (std::string &line :
+					     TakeDueCommands(pending, recorder.Tick().frame, recorder.LinesTime()))
+					{
+						ran.push_back({std::move(line), recorder.Tick().time, pictures});
+						waited = false;
+					}
+
+				// What a line asks for takes a tick to load.
+				recorder.Advance(!ran.empty() && !std::exchange(waited, true), pending);
+				Render::CameraView view;
+				if (ran.size() % 2 == 1)
+					view.orientation = {0.0, 0.0, 1.0, 0.0};
+				if (recorder.See(view))
+					cuts.push_back(recorder.Tick().time);
+				if (!recorder.Tick().sample)
+					continue;
+
+				// And every sample is drawn twice.
+				again = !again;
+				if (again && recorder.Tick().sample->index == 0)
+					++pictures;
+				CHECK(
+				    recorder.Keep(
+				        again ? std::span<const std::string_view>{kPage}
+				              : std::span<const std::string_view>{},
+				        false) != again);
+			}
+			CHECK(pending.empty());
+			return ran;
+		};
+
+		// From the run's start, whose first frame is before every picture.
+		std::vector<double> cuts;
+		CHECK(
+		    run(0.0, {{"first", 1, {}}, {"second", 2, {}}, {"third", 0, 2.0 * kStep}}, cuts) ==
+		    std::vector<Ran>{{"first", 0.0, 0}, {"second", kStep, 1}, {"third", 2.0 * kStep, 2}});
+		CHECK(cuts == std::vector<double>{kStep, 2.0 * kStep});
+
+		// Undrawn, in the lead, and at the first picture of a stretch that begins with the change,
+		// whose time in decimals is a rounding past the frame's.
+		static_assert(222.0 * kStep < 3.7);
+		cuts.clear();
+		CHECK(
+		    run(3.7,
+		        {{"undrawn", 0, 2.0}, {"lead", 222, {}}, {"the change", 0, 3.7}, {"the next", 224, {}}},
+		        cuts) == std::vector<Ran>{
+		                     {"undrawn", 120.0 * kStep, 0},
+		                     {"lead", 221.0 * kStep, 1},
+		                     {"the change", 222.0 * kStep, 2},
+		                     {"the next", 223.0 * kStep, 3}});
+		CHECK(cuts == std::vector<double>{223.0 * kStep});
+	}
 }
 
 

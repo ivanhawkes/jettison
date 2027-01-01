@@ -29,6 +29,9 @@ struct RecordTick
 	// The run's time, in seconds, which its clocks are moved on to.
 	double time{0.0};
 
+	// The whole frame it is of, the run's first being 1, which times the --run lines given a frame.
+	std::uint64_t frame{1};
+
 	// The frame drawn, for a tick that draws one.
 	std::optional<Render::FrameSample> sample;
 
@@ -91,8 +94,11 @@ class Recorder
 	Recorder(const RecordArguments &recording, double step);
 
 	// The next tick, or the same again: with nothing drawn while something is loading, or drawn again
-	// where the last picture was not kept.
-	void Advance(bool loading);
+	// where the last picture was not kept. A frame that a line of `pending` is due at comes as two: one
+	// takes the run to the frame's time and draws nothing, for the lines to run at, and the next, at
+	// the same time, is the frame as it would have been. So what a line does is in its own frame's
+	// picture however many samples that has, and begins at that frame's time.
+	void Advance(bool loading, std::span<const RunCommand> pending = {});
 
 	const RecordTick &Tick() const
 	{
@@ -105,6 +111,9 @@ class Recorder
 	{
 		return m_kept && m_tick.whole;
 	}
+
+	// The run's time to judge a line's by.
+	double LinesTime() const;
 
 	// The seconds the tick moves the run on.
 	double Seconds() const
@@ -181,6 +190,13 @@ class Recorder
 	RecordTick m_tick;
 	double m_seconds{0.0};
 	bool m_kept{true};
+
+	// The frame whose lines are to run first.
+	std::optional<RecordTick> m_held;
+
+	// Whether the tick is the one a whole frame's view is judged at: once its lines have run, and not
+	// again as it waits or is drawn again.
+	bool m_sees{false};
 	int m_tries{0};
 
 	// Of the sample being drawn: how often it was, and what it wanted.

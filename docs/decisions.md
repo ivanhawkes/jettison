@@ -1537,6 +1537,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   the others', and a film had more noise than play: eight rays a pixel for up to thirty-two. Against 128 samples with no history the walk down the
   corridor is nearer with it, 0.94 levels of 255 for 1.10 (the root of the mean square). Not done: soft shadows' history kept too, which has a third of the
   flicker among leaves at eight samples and is further off where the camera walks. [Recording](recording.md#many-drawn-for-each-written)
+- **A recorded run's timed lines run between two ticks of one frame** (2027-01-02, the app's review, 11). The first takes the world to the frame's time and draws nothing, and the second is
+  the frame. Not chosen: running them before the frame's only tick, which starts a sequence a step early with one sample and half a step early with sixteen, so a preview's camera, and a lead's,
+  would be elsewhere than the film's. A line is a frame's own from a microsecond before its time, as a time in decimals may be that far off. [Recording](recording.md#what-the-engine-does)
 - **A sheet seen from behind does not mirror itself** (2026-12-29, J203). Where a reflection's ray first meets a back, what stands between the surface and
   the ray's start is looked for, from the surface; on a double-sided sheet seen from behind that was its own triangle, or not, as rounding had it,
   so whole triangles of a leaf flashed as the camera's jitter moved. The look begins a twentieth of the way off. [Reflections by rays](rendering.md#reflections-by-rays)

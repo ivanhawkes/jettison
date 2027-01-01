@@ -1,7 +1,9 @@
 #include <jettison/app/AppArguments.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <iostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -63,6 +65,13 @@ std::optional<double> ParsePositive(std::string_view text)
 	if (!value || !(*value > 0.0))
 		return std::nullopt;
 	return value;
+}
+
+
+bool IsDue(const RunCommand &command, std::uint64_t frame, double runSeconds)
+{
+	return command.simulationSeconds ? runSeconds >= *command.simulationSeconds
+	                                 : frame >= command.frame;
 }
 
 
@@ -517,12 +526,18 @@ std::vector<std::string> TakeDueCommands(
 	    pending,
 	    [&](RunCommand &command)
 	    {
-		    const bool now = command.simulationSeconds ? runSeconds >= *command.simulationSeconds
-		                                               : frame >= command.frame;
+		    const bool now = IsDue(command, frame, runSeconds);
 		    if (now)
 			    due.push_back(std::move(command.line));
 		    return now;
 	    });
 	return due;
+}
+
+
+bool AnyCommandDue(std::span<const RunCommand> pending, std::uint64_t frame, double runSeconds)
+{
+	return std::ranges::any_of(
+	    pending, [&](const RunCommand &command) { return IsDue(command, frame, runSeconds); });
 }
 } // namespace Jettison::App
