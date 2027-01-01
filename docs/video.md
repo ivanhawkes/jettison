@@ -57,7 +57,8 @@ film reads again from its start at its end; its clock runs on, and `Film::Time` 
 
 A screen not seen for 30 frames (`IRenderer::SeenScreens`) decodes no picture: the pictures in the file
 are passed over unread, and its sound plays on. Seen again, it keeps its last picture until the next key
-picture, and goes on from there.
+picture, and goes on from there. A run that waits for its pictures does not wait for one passed over: the next key
+picture may lie past the second of sound decoded ahead, which is played only as the clock goes on.
 
 ### On a screen
 

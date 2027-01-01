@@ -74,6 +74,9 @@ constexpr int kDecodeThreads = 4;
 // How long a fixed-step run's Update waits for the picture due before it logs and shows what it has.
 constexpr std::chrono::seconds kPictureWait{10};
 
+// Before every picture of a film.
+constexpr std::int64_t kNonePassed = std::numeric_limits<std::int64_t>::min();
+
 // How early a picture is shown, half of WebM's usual millisecond: a file's times are rounded to it, so
 // picture k of a 30-a-second film is due at k / 30 s give or take that, and a clock stepped by 1 / 30 s
 // would otherwise find every third one late and pass over it.
@@ -518,6 +521,10 @@ struct Shared
 	bool seen{true};
 	bool stopping{false};
 
+	// The last picture passed over unread, on the film's timeline: none due by then is still to come.
+	// None passed over after a start or a seek.
+	std::int64_t passedTo{kNonePassed};
+
 	// Decoding reached the end of a film that does not loop.
 	bool ended{false};
 	std::optional<double> seekTo;
@@ -719,14 +726,14 @@ struct Film::Playback
 		if (!pictures && track != format.soundTrack)
 			return {};
 		if (pictures && !seen)
-		{
 			needKey = true;
-			return {};
-		}
 		if (pictures && needKey)
 		{
-			if (nestegg_packet_has_keyframe(packet.get()) == NESTEGG_PACKET_HAS_KEYFRAME_FALSE)
+			if (!seen || nestegg_packet_has_keyframe(packet.get()) == NESTEGG_PACKET_HAS_KEYFRAME_FALSE)
+			{
+				PassOver(timeline, generation);
 				return {};
+			}
 			dav1d_flush(pDecoder);
 			needKey = false;
 		}
@@ -748,6 +755,16 @@ struct Film::Playback
 				return failure;
 		}
 		return {};
+	}
+
+
+	void PassOver(std::int64_t timeline, std::uint64_t generation)
+	{
+		const std::lock_guard lock{pShared->mutex};
+		if (generation != pShared->generation)
+			return;
+		pShared->passedTo = timeline;
+		pShared->decoded.notify_all();
 	}
 
 
@@ -1106,7 +1123,10 @@ void Film::Update(double seconds)
 	if (playback.options.waitForPictures && shared.seen)
 	{
 		const auto deadline = std::chrono::steady_clock::now() + kPictureWait;
-		while (shared.pictures.empty() && !shared.ended && shared.failure.empty())
+		// Once the picture due has been passed over the last one holds: the next may lie past a full
+		// second of sound, which this very wait would keep from being played and so from making room.
+		while (shared.pictures.empty() && shared.passedTo <= now + kDueSlack && !shared.ended &&
+		       shared.failure.empty())
 		{
 			// It sleeps on a full queue, which was emptied just now.
 			shared.wake.notify_one();
@@ -1188,6 +1208,7 @@ void Film::Seek(double seconds)
 		    SoundFrames(static_cast<std::int64_t>(to * kNanosecondsPerSecond));
 		shared.primed = false;
 		shared.ended = false;
+		shared.passedTo = kNonePassed;
 		shared.seekTo = to;
 		playback.clock = to;
 	}

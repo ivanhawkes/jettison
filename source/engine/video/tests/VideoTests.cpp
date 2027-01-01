@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <random>
 #include <span>
@@ -291,6 +292,44 @@ TEST_CASE("A film whose screen no one sees decodes no picture, and catches up fr
 	CHECK(Shown(film) == 30);
 	film.Update(0.2);
 	CHECK(Shown(film) == 36);
+}
+
+
+TEST_CASE("A film seen again over a second before a key picture holds the last one, and no frame waits")
+{
+	const Scratch scratch;
+	const Test::LogCapture log{"video"};
+	Film film{scratch.Files(), kFilm, Waiting(true)};
+	film.Update(kPictureSeconds / 2);
+	film.SetSeen(false);
+	film.Update(0.8);
+
+	// Its sound read on past 1 s, so the key picture there is passed over and the next is the loop's;
+	// the read moves the clock only until the next Update.
+	constexpr std::size_t kBlock = 480;
+	constexpr int kBlocksToKey = 20;
+	const std::shared_ptr<Audio::StreamFeed> sound = film.Sound();
+	std::vector<float> block(kBlock);
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+	for (int read = 0;
+	     read < kBlocksToKey || std::ranges::all_of(block, [](float s) { return s == 0.0f; }); ++read)
+	{
+		REQUIRE(std::chrono::steady_clock::now() < deadline);
+		sound->Read(block);
+		std::this_thread::sleep_for(std::chrono::milliseconds{1});
+	}
+
+	film.SetSeen(true);
+	while (film.Time() + kPictureSeconds < film.Duration())
+	{
+		film.Update(kPictureSeconds);
+		REQUIRE(Shown(film) == 0);
+		REQUIRE(film.PicturesShown() == 1);
+	}
+	film.Update(4 * kPictureSeconds);
+	CHECK(Shown(film) > 0);
+	CHECK(Shown(film) < 5);
+	CHECK_FALSE(log.Contains("no picture due"));
 }
 
 
