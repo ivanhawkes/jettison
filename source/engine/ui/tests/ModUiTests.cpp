@@ -772,6 +772,82 @@ TEST_CASE("Mod UI: a window that waits is given no key as another is read again,
 }
 
 
+TEST_CASE(
+    "Mod UI: a document behind the mods takes no key and no press of another's, read again or not")
+{
+	Fixture fixture;
+	Ui::UiSystem &ui = *fixture.ui;
+	const std::string field = "<input id=\"field\" type=\"text\" autofocus/>";
+	const auto at = [](int left)
+	{
+		return std::format(
+		    "body {{ position: absolute; left: {}px; top: 0px; }}"
+		    "button {{ display: block; width: 300px; height: 100px; }}",
+		    left);
+	};
+	int stagePressed = 0;
+	int modPressed = 0;
+	ui.CreateDataModel("stage", Ui::UiSystem::kBehindMods)
+	    .BindEvent("press", [&](const Rml::VariantList &) { ++stagePressed; });
+	fixture.Values(fixture.copper, "bids").Hear([&](const Ui::PressedEvent &) { ++modPressed; }, {});
+	const auto pressed = [&](std::string_view model, int left)
+	{
+		return Document(
+		    std::format(
+		        "<body data-model=\"{}\"><button data-event-click=\"press('it')\"/>{}</body>", model,
+		        field),
+		    {}, at(left));
+	};
+	fixture.scratch.Put("base/ui/stage.rml", pressed("stage", 320));
+	fixture.scratch.Put(
+	    "base/ui/menu.rml", Document("<body><button id=\"go\">Go</button>" + field + "</body>"));
+	fixture.scratch.Put("copper/ui/a.rml", pressed("bids", 0));
+	ui.Show(ui.LoadDocument("ui/stage.rml", Ui::UiSystem::kBehindMods));
+	const Ui::DocumentHandle window = ui.OpenDocument(fixture.copper, "ui/a.rml", true);
+	const auto typedIn = [&](std::string_view document, std::string_view text)
+	{
+		fixture.Update();
+		fixture.Type(text);
+		return ui.Elements(document).back().value == text &&
+		       ui.Elements("ui/stage.rml").back().value == "";
+	};
+	CHECK(typedIn("@copper/ui/a.rml", "ab"));
+	ui.SetLanguage("en");
+	CHECK(ui.ModHasKeyboard());
+	CHECK(typedIn("@copper/ui/a.rml", "c"));
+
+	// A press dragged from the one to the other is neither's.
+	constexpr int kOnMod = 20;
+	constexpr int kOnStage = 340;
+	for (const auto &[from, to] : {std::pair{kOnMod, kOnStage}, std::pair{kOnStage, kOnMod}})
+	{
+		ui.MouseMove(from, 20, 0);
+		ui.MouseButton(0, true, 0);
+		ui.MouseMove(to, 20, 0);
+		ui.MouseButton(0, false, 0);
+	}
+	CHECK(modPressed == 0);
+	CHECK(stagePressed == 0);
+	fixture.Click(kOnStage, 20);
+	fixture.Click(kOnMod, 20);
+	CHECK(modPressed == 1);
+	CHECK(stagePressed == 1);
+
+	// The keys are the game's in front as the window closes, and after another language.
+	ui.Close(window);
+	const Ui::DocumentHandle menu = ui.LoadDocument("ui/menu.rml");
+	ui.Show(menu);
+	CHECK(typedIn("ui/menu.rml", "d"));
+	CHECK(ui.Focus(menu, "go"));
+	CHECK(ui.HasFocus(menu));
+	ui.SetLanguage("en");
+	CHECK(typedIn("ui/menu.rml", "e"));
+
+	CHECK(ui.Focus(menu, "go"));
+	CHECK(ui.HasFocus(menu));
+}
+
+
 TEST_CASE("Mod UI: a name cleared is free for anything, in a document that shows it still")
 {
 	Fixture fixture;
