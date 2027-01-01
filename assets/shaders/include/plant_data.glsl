@@ -25,7 +25,8 @@ struct PlantModel
 	uvec4 grid;
 	// A dry one's colour, and the share of them.
 	vec4 dry;
-	// x: how much patches of it differ, y: 1 where it stands in groups with none between.
+	// x: how much patches of it differ, y: 1 where it stands in groups with none between, z: the share of it
+	// that is young.
 	vec4 vary;
 	// x: the patches' seed, y: how many are along a tile's side.
 	uvec4 field;

@@ -143,9 +143,9 @@ bool PlantOf(PlantPatch patchOf, PlantModel model, PlantTile tile, uvec2 cell, o
 	vec2 inFields = at * float(model.field.y);
 	float lush = PlantClump(model.field.x, fields.x, fields.y, inFields) * 2.0 - 1.0;
 	float dry = PlantClump(model.field.x + 1u, fields.x, fields.y, inFields);
-	float size = mix(model.size.x, model.size.y, PlantChance(hash, kSizeUse)) * growth *
+	float size = mix(model.size.x, model.size.y, PlantSizeOf(PlantChance(hash, kSizeUse), model.vary.z)) * growth *
 	             mix(1.0 - kPlantBetween * model.size.w, 1.0, clump) * (1.0 + model.vary.x * lush) *
-	             (1.0 + kPlantEdge * 4.0 * grown * (1.0 - grown));
+	             PlantEdge(grown, grouped ? clump : grown, model.vary.z);
 	float broad = PlantBreadth(left, model.reach.y);
 	float tall = model.look.w * size;
 	float reach = max(model.reach.z * size * broad, tall * kPlantBlown);

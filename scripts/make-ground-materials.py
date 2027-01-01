@@ -2,7 +2,7 @@
 #
 #   blender -b --factory-startup --python scripts/make-ground-materials.py [-- <name>...]
 #
-# Six that tile, grass, dirt, gravel, rock, concrete and tarmac, and a road strip, each a colour, a normal
+# Seven that tile, grass, dirt, gravel, rock, concrete, tarmac and sand, and a road strip, each a colour, a normal
 # and an orm map in source/test/content/textures/ground/<name>, and models/ground/ground-slabs.glb, a slab
 # of each for scene/ground-materials.yaml. With names it makes those alone ("slabs" is the bench); the road
 # strip is laid from the tarmac, so its name makes both.
@@ -32,15 +32,17 @@ SIZE = 2048
 FINE = 2 * SIZE
 
 # Metres a repeat, and metres from white to black in the height: the materials' files state both.
-TILE = {'grass': 2.0, 'dirt': 2.0, 'gravel': 2.0, 'rock': 4.0, 'concrete': 4.0, 'tarmac': 2.0}
+TILE = {'grass': 2.0, 'dirt': 2.0, 'gravel': 2.0, 'rock': 4.0, 'concrete': 4.0, 'tarmac': 2.0,
+        'sand': 2.0}
 DEPTH = {'grass': 0.06, 'dirt': 0.03, 'gravel': 0.05, 'rock': 0.16, 'concrete': 0.012, 'tarmac': 0.008,
-         'road-strip': 0.04}
+         'road-strip': 0.04, 'sand': 0.03}
 # The strip is 8 m across, two lanes of 3.65 and its broken edges, and 16 m along.
 STRIP_WIDE, STRIP_LONG = 8.0, 16.0
 
 # The mean colour, linear luminance, each must have: the measured range of the real surface.
 ALBEDO = {'grass': (0.05, 0.15), 'dirt': (0.10, 0.25), 'gravel': (0.15, 0.35), 'rock': (0.15, 0.35),
-          'concrete': (0.25, 0.40), 'tarmac': (0.05, 0.10), 'road-strip': (0.05, 0.12)}
+          'concrete': (0.25, 0.40), 'tarmac': (0.05, 0.10), 'road-strip': (0.05, 0.12),
+          'sand': (0.20, 0.45)}
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722], np.float32)
 
 
@@ -340,6 +342,27 @@ def dirt(out):
 	n = halved(normals_of(heights, texel))
 	finish('dirt', halved(colour), halved(heights), n / np.linalg.norm(n, axis=-1, keepdims=True),
 	       halved(np.where(owners >= crumbs + clods, 0.78, 0.93)), metres / SIZE, 0.04, out)
+
+
+# Dry sand trodden into hollows, with a few small stones and bits of shell.
+def sand(out):
+	rng, metres = np.random.default_rng(27), TILE['sand']
+	texel = metres / FINE
+	hollows = noise(rng, metres, 0.07, 0.3, 1.2)
+	grain = noise(rng, metres, 0.0009, 0.006, 0.4)
+	heights = 0.0042 * hollows + 0.0012 * noise(rng, metres, 0.015, 0.08, 1.0) + 0.0002 * grain
+	ground = heights.copy()
+	bits = 700
+	owners = drop(rng, heights, metres, bits, lambda r: np.clip(r.lognormal(np.log(0.004), 0.5), 0.002, 0.016), 0.5, 0.5, 1)
+	colour = rgb(0.42, 0.335, 0.215) * np.exp(
+	    0.09 * noise(rng, metres, 0.04, 0.4, 1.0) + 0.13 * grain + 0.05 * np.clip(hollows, -2, 2))[..., None]
+	stones = stone_colours(rng, owners, bits, np.array([[0.30, 0.27, 0.23], [0.62, 0.57, 0.48], [0.22, 0.19, 0.16]],
+	                                                   np.float32), [0.5, 0.25, 0.25], 0.15, grain, 0.08)
+	colour = mix(colour, stones, smooth(0.0001, 0.0006, heights - ground))
+	heights -= np.percentile(heights, 99.7)
+	n = halved(normals_of(heights, texel))
+	finish('sand', halved(colour), halved(heights), n / np.linalg.norm(n, axis=-1, keepdims=True),
+	       halved(0.92 + 0.02 * grain), metres / SIZE, 0.04, out)
 
 
 def rock(out):
@@ -706,7 +729,7 @@ def slabs():
 if __name__ == '__main__':
 	wanted = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 	makers = {'grass': grass, 'dirt': dirt, 'gravel': gravel, 'rock': rock, 'concrete': concrete,
-	          'tarmac': lambda out: tarmac(out, not wanted or 'road-strip' in wanted)}
+	          'sand': sand, 'tarmac': lambda out: tarmac(out, not wanted or 'road-strip' in wanted)}
 	if 'road-strip' in wanted:
 		wanted.append('tarmac')
 	with tempfile.TemporaryDirectory() as scratch:

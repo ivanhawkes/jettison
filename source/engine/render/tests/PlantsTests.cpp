@@ -154,6 +154,25 @@ TEST_CASE("Plants thin and shrink with distance a little at a time, to none")
 }
 
 
+TEST_CASE("A young kind has many small plants and few tall ones, and is low where it thins out")
+{
+	int small = 0;
+	for (int index = 0; index < 100; ++index)
+	{
+		const float chance = static_cast<float>(index) / 100.0f;
+		CHECK(Render::PlantSizeOf(chance, 0.0f) == chance);
+		small += Render::PlantSizeOf(chance, 1.0f) < 0.25f ? 1 : 0;
+	}
+	CHECK(small > 60);
+	CHECK(Render::PlantSizeOf(1.0f, 1.0f) == 1.0f);
+
+	CHECK(Render::PlantEdge(0.5f, 0.5f, 0.0f) > Render::PlantEdge(1.0f, 1.0f, 0.0f));
+	CHECK(Render::PlantEdge(0.5f, 0.5f, 1.0f) < 0.8f);
+	CHECK(Render::PlantEdge(0.1f, 0.1f, 1.0f) < Render::PlantEdge(0.5f, 0.5f, 1.0f));
+	CHECK(Render::PlantEdge(1.0f, 1.0f, 1.0f) == 1.0f);
+}
+
+
 TEST_CASE("The patches of a grid seen are those near enough and in the view, by their levels")
 {
 	Render::CameraView camera;

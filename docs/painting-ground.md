@@ -85,6 +85,8 @@ Grass, long grass and the rest are under **Plants** in the Ground tab, by their 
 | --- | --- |
 | `density` | How many to a square metre where it is thickest |
 | `scale` | The smallest and the largest of them, of the model's own size |
+| `young` | 0 to 1. Towards 1 there are many small ones and few tall, and they are low where the patch thins out, as reeds and weed are. At 0 every size is as common, and the edge is a little taller |
+| `models` | One to four, drawn as often as each other. Different shapes (young, full, sparse, broken) hide the repeat better than more sizes do |
 | `material` | The ground it grows on by itself. Leave the line out for one that grows only where painted |
 | `grouped` | `true` for one that stands in groups, with none between |
 | `distance` | How far off the last is drawn, in metres. Small plants need less |
@@ -115,6 +117,9 @@ water:
 - **Nothing thins out in a line.** Each range fades over its last part.
 - **A barren pool** is poison, acid or a hot spring. Nothing grows in it, and the ground round it is dead: `dead: 5` is 2.5 m of bare ground, and 2.5 more in which it comes back. Leave it out for 4 m, or say 0 for a pool with green up to its edge.
   Stones stay. `ground` is the material its bed and the dead ground are laid of; without it the grass goes and the ground stays green. Your paint lies over it.
+  How far the dead ground reaches is uneven by itself, from half of `dead` to the whole.
+- **Filth rather than water:** a pool of sludge is a flat plane with a picture on it, and a decal of crust over its edge. Dead stalks and stones round it are models you place, since no plant grows there ([the sample's](sample-game.md#the-sludge-pool)).
+- **A way in, to bathe:** paint sand from the bank down to where one would stop wading, 5 to 10 m wide. Grass and weed grow on grass, so they stop at the sand. Take the reeds' paint away over a few metres beside it, so that they thin out. A gentle slope of 5 to 8 degrees looks right, and steeper than 24 is laid as rock here.
 - **The water you see is the game's to draw.** Move a lake there, and here.
 
 ## Sculpting

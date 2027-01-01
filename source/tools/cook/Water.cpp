@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <optional>
 
+#include <jettison/math/Random.h>
+
 namespace Jettison::Cook
 {
 namespace
@@ -21,6 +23,11 @@ namespace
 constexpr float kDeadGround = 4.0f;
 constexpr double kQuiteDead = 0.5;
 
+// It reaches less far in one place than in the next, down to this share of what it says, over so many
+// metres.
+constexpr double kLeastDead = 0.5;
+constexpr double kDeadPatch = 4.0;
+
 
 double DistanceTo(const std::array<glm::dvec2, 2> &line, const glm::dvec2 &place)
 {
@@ -29,6 +36,28 @@ double DistanceTo(const std::array<glm::dvec2, 2> &line, const glm::dvec2 &place
 	const double share =
 	    length > 0.0 ? std::clamp(glm::dot(place - line[0], along) / length, 0.0, 1.0) : 0.0;
 	return glm::distance(place, line[0] + (along * share));
+}
+
+
+// The share of its dead ground's width that a barren water reaches at a place, by that alone, so that
+// two tiles agree on their join.
+double DeadReach(const glm::dvec2 &place)
+{
+	const glm::dvec2 patch = place / kDeadPatch;
+	const glm::i64vec2 least{glm::floor(patch)};
+	const glm::dvec2 along = glm::smoothstep(0.0, 1.0, patch - glm::dvec2{least});
+	const auto chance = [&](std::int64_t right, std::int64_t down)
+	{
+		return Math::Random::FromKeys(
+		           static_cast<std::uint64_t>(least.x + right),
+		           static_cast<std::uint64_t>(least.y + down))
+		    .NextDouble();
+	};
+	return glm::mix(
+	    kLeastDead, 1.0,
+	    glm::mix(
+	        glm::mix(chance(0, 0), chance(1, 0), along.x),
+	        glm::mix(chance(0, 1), chance(1, 1), along.x), along.y));
 }
 
 
@@ -157,9 +186,10 @@ std::vector<WaterAt> WatersOf(
 				else if (isBarren)
 				{
 					// Ground as far above it or below as it reaches is out of it.
-					if (away < dead && std::abs(depth) <= dead)
+					if (const double within = dead * DeadReach(place);
+					    away < within && std::abs(depth) <= dead)
 						at.alive = std::min(
-						    at.alive, std::max((away / dead) - kQuiteDead, 0.0) / (1.0 - kQuiteDead));
+						    at.alive, std::max((away / within) - kQuiteDead, 0.0) / (1.0 - kQuiteDead));
 				}
 				else if (!at.IsUnder() && depth <= 0.0 && away < at.shore)
 					at = {&water, depth, away, at.alive};

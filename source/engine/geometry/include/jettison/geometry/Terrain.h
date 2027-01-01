@@ -112,6 +112,10 @@ struct TerrainPlant
 	// The least and the most of its model's own size.
 	glm::vec2 scale{0.8f, 1.2f};
 
+	// The share of it that is young growth, from nought to one: small ones are then many and tall ones
+	// few, and it is low where it thins out.
+	float young{0.0f};
+
 	// How far it leans at most, in degrees.
 	float lean{10.0f};
 

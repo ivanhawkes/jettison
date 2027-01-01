@@ -138,7 +138,7 @@ std::string ProblemOf(const Geometry::TerrainPlant &plant)
 		return "its patches are 1 to 1000 across";
 	for (const float share :
 	     {plant.grows.x, plant.grows.y, plant.clumps.y, plant.vary.y, plant.dry.r, plant.dry.g,
-	      plant.dry.b, plant.dry.a, plant.tint, plant.through, plant.shade})
+	      plant.dry.b, plant.dry.a, plant.tint, plant.through, plant.shade, plant.young})
 		if (!Between(share, 0.0f, 1.0f))
 			return "how much of it grows, is thinned between clumps and varies, its dry colour and "
 			       "share, tint, through and shade are 0 to 1";

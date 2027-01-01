@@ -32,6 +32,9 @@ const float kPlantGroupEdge = 0.2f;
 // How much taller a plant is on the edge of where its kind grows, half of it there.
 const float kPlantEdge = 0.3f;
 
+// How much lower one of a kind all young is where that thins out to none.
+const float kPlantYoungEdge = 0.5f;
+
 uint PlantHash(uint value)
 {
 	uint state = value * 747796405u + 2891336453u;
@@ -91,6 +94,20 @@ float PlantsLeft(float away, float distance, float whole)
 float PlantGrowth(float rank, float left)
 {
 	return clamp((left * (1.0f + kPlantShrink) - rank) / kPlantShrink, 0.0f, 1.0f);
+}
+
+// How far from the least of its kind's sizes to the most a plant is, by chance: as often one as another, or where its
+// kind is young most of them small.
+float PlantSizeOf(float chance, float young)
+{
+	return mix(chance, chance * chance * chance, young);
+}
+
+// How many times its size a plant has by how much of its kind grows where it stands, and how thick that is, a group's from
+// its edge: taller on the edge, or where its kind is young the lower the thinner.
+float PlantEdge(float grown, float thick, float young)
+{
+	return 1.0f + mix(kPlantEdge * 4.0f * grown * (1.0f - grown), -kPlantYoungEdge * (1.0f - thick), young);
 }
 
 // How many times as broad as its model one is where a share is left of the whole.

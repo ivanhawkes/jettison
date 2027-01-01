@@ -179,6 +179,7 @@ grouped: false         # true: it stands in groups with none between, on as much
 slope: [35, 25]        # degrees: none at the first, whole from the second; height the same, in metres
 density: 36            # plants a square metre, before clumps thin them
 scale: [0.75, 1.35]    # of the model, the least and the most
+young: 0               # the share that is young growth, 0 to 1: many small and few tall, and low where it thins out
 lean: 14               # degrees off upright at most
 clumps: [2.5, 0.55]    # metres across, and how much thinner it is between them, 0 to 1
 vary: [9, 0.35]        # metres across a patch of taller, lighter or drier ones, and how much they differ, 0 to 1
@@ -197,7 +198,7 @@ shade: 0.35            # how much darker the ground is beneath it, for the first
   on), with one of the tile's heights and normals (`-heights.ktx2`), and the tile's ground's material names them. A tile where nothing grows has none.
   A stroke cooks that tile's paint again and no model, and a running debug game shows it.
 - **Where each plant stands** comes by whole numbers from the kind, the tile and the plant's cell in a grid over the tile (`include/plants.glsl`):
-  the same in every run and on every machine. They stand a little taller on the edge of where they grow. Nothing is kept for a plant, on the CPU or on disk.
+  the same in every run and on every machine. They stand a little taller on the edge of where they grow, or lower if `young` says so. Nothing is kept for a plant, on the CPU or on disk.
 
 `scripts/make-plant-models.py` makes the sample's models, in Blender.
 
@@ -227,8 +228,8 @@ All ground within the bounds that is lower than the surface is under it. Ground 
 | `water: [fresh, brackish]` | The kinds it takes: any but barren for none |
 
 - **The water that counts** at a place is what is over it, the highest of two; on dry land it is that whose shore is the nearest. It is never a barren one: there a fresh lake further off counts.
-- **Barren water,** of acid or a hot spring, has nothing in it. The ground round it is dead: nothing grows in the inner half of `dead`, and over the outer half it comes back to what it was. 4 m for none said, and
-  0 for green up to the edge. That holds for every plant, another lake's marsh too. Ground as far above or below the surface as `dead` is wide is out of reach, so a cliff's top stays green.
+- **Barren water,** of acid or a hot spring, has nothing in it. The ground round it is dead: nothing grows in the inner half of it, and over the outer half it comes back to what it was. `dead` is the furthest it reaches: it is uneven, down to
+  half of that, a patch every 4 m. 4 m for none said, and 0 for green up to the edge. That holds for every plant, another lake's marsh too. Ground as far above or below the surface as `dead` is wide is out of reach, so a cliff's top stays green.
   Its `ground` is laid as the rules by slope are, whole in the inner half and fading over the outer, so paint still wins. It adds a material to the tile and no image, unless it is the tile's fifth.
 - **The cook** works it out with the rest of a plant's cover (`source/tools/cook/Plants.cpp`), by the shore as the ground's triangles have it, so a frame pays nothing. The cover has two texels a square: a plant may stand half a
   metre past where its rule ends. A swell, a tide or a lake drained as the game runs changes nothing of it.
@@ -693,7 +694,7 @@ edge texels the same at every level, and lists what crosses in both tiles ([the 
 The everyday level reads 12 textures a pixel on the flat, 21 on a slope, and the far colour and a mean a material over that. Past 200 m two a material take the place of three, and past 800 m none.
 
 **The first materials are made** ([J164](kanban/03-done/rendering/p2-ft-j164-ground-materials.md)): grass, dirt, gravel,
-rock, concrete and tarmac, and a road strip, in the test content (`materials/ground`, `textures/ground`), which the ground
+rock, concrete, tarmac and, since J222, sand, and a road strip, in the test content (`materials/ground`, `textures/ground`), which the ground
 sample's build copies them from. `scripts/make-ground-materials.py` makes them, and each material's file states its
 repeat and its depth in metres, in its `ground` parameter. On a model they draw with `mesh`.
 

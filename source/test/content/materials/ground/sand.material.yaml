@@ -1,0 +1,18 @@
+# Dry sand, trodden, with a few small stones (scripts/make-ground-materials.py). One repeat of the texture is 2 m.
+# The colour's alpha is its height: white is the surface and black 0.03 m under it.
+version: 1
+program: mesh
+parameters:
+  # The orm map has the roughness.
+  - name: metallicRoughness
+    value: [0, 1, 0, 0]
+  # The metres a repeat covers, and the relief's depth in metres (docs/terrain.md, "Materials").
+  - name: ground
+    value: [2, 0.03, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/ground/sand/sand-color.ktx2
+  - slot: orm
+    path: textures/ground/sand/sand-orm.ktx2
+  - slot: normal
+    path: textures/ground/sand/sand-normal.ktx2

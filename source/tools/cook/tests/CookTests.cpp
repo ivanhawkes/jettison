@@ -4938,24 +4938,40 @@ TEST_CASE("The ground round barren water is dead, and thins back to what grows")
 	const std::vector<std::string> rules{"", "depth: [-1, 2.5]\nshore: 14"};
 	const auto cook = [&](std::string_view water) { CookWaters(hills, rules, water); };
 	cook(std::format("{{{}, kind: barren}}", kPool));
-	CHECK(GrownAt(hills, 0, 14.5, 8.5) == 0);
-	CHECK(std::abs(GrownAt(hills, 0, 17.5, 8.5) - 203) <= 1);
-	CHECK(GrownAt(hills, 0, 19.5, 8.5) == 255);
-	CHECK(GrownAt(hills, 0, 8.5, -1.5) > 0);
-	CHECK(GrownAt(hills, 0, 8.5, -1.5) < 255);
+	// How far it reaches is another along its edge, from half of what it says to the whole.
+	int least = 255;
+	int most = 0;
+	for (double z = 4.5; z < 12.0; z += 1.0)
+	{
+		CHECK(GrownAt(hills, 0, 13.5, z) == 0);
+		CHECK(GrownAt(hills, 0, 17.5, z) == 255);
+		least = std::min(least, GrownAt(hills, 0, 15.5, z));
+		most = std::max(most, GrownAt(hills, 0, 15.5, z));
+	}
+	CHECK(most - least > 60);
 	CHECK(GrownAt(hills, 1, 19.5, 8.5) == 0);
 
 	// Its ground is as it was, unless it says what it is laid of: whole on its bed and where nothing
 	// grows.
 	CHECK(Laid{hills, "r0-c0"}.weights.empty());
-	cook(std::format("{{{}, kind: barren, ground: ash}}", kPool));
+	cook(std::format("{{{}, kind: barren, dead: 8, ground: ash}}", kPool));
 	const Laid near{hills, "r0-c0"};
 	const Laid beside{hills, "r0-c1"};
 	CHECK(near.At("ash", 0, 8, 8) == 255);
 	CHECK(near.At("ash", 0, 8, 14) == 255);
-	CHECK(std::abs(beside.At("ash", 0, 8, 1) - 52) <= 1);
-	CHECK(beside.At("ash", 0, 8, 3) == 0);
-	CHECK(beside.At("grass", 0, 8, 3) == 255);
+	int fading = 0;
+	for (std::uint32_t column = 1; column < 7; ++column)
+	{
+		CAPTURE(column);
+		const int grass = beside.At("grass", 0, 8, column);
+		CHECK(beside.At("ash", 0, 8, column) == 255 - grass);
+
+		// Thinned by the dead ground, and again by what of its own material that left.
+		CHECK(std::abs(GrownAt(hills, 0, 16.5 + column, 8.5) - (grass * grass / 255)) <= 1);
+		fading += grass > 0 && grass < 255 ? 1 : 0;
+	}
+	CHECK(fading > 0);
+	CHECK(beside.At("grass", 0, 8, 10) == 255);
 
 	cook(std::format("{{{}, kind: barren, dead: 0}}", kPool));
 	CHECK(GrownAt(hills, 0, 14.5, 8.5) == 255);
@@ -4969,8 +4985,8 @@ TEST_CASE("The ground round barren water is dead, and thins back to what grows")
 	cook(std::format("{{{}, kind: barren, dead: 1}}, {}", kPool, fresh));
 	CHECK(GrownAt(hills, 1, 14.5, 8.5) > 0);
 	CHECK(GrownAt(hills, 1, 15.5, 8.5) == 255);
-	cook(std::format("{{{}, kind: barren, dead: 6}}, {}", kPool, fresh));
-	CHECK(GrownAt(hills, 1, 15.5, 8.5) == 0);
+	cook(std::format("{{{}, kind: barren, dead: 7}}, {}", kPool, fresh));
+	CHECK(GrownAt(hills, 1, 14.5, 8.5) == 0);
 	CHECK(GrownAt(hills, 1, 28.5, 8.5) == 255);
 
 	// The top of a cliff that stands in it is out of its reach.

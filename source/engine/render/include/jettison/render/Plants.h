@@ -108,6 +108,11 @@ float PlantGroup(float clump, float grown);
 float PlantsLeft(float away, float distance, float whole);
 float PlantGrowth(float rank, float left);
 
+// How far from the least of its kind's sizes to the most a plant is, by chance, and how many times that
+// it has where so much of its kind grows, so thick: by the share of it that is young.
+float PlantSizeOf(float chance, float young);
+float PlantEdge(float grown, float thick, float young);
+
 // The scene's wind at one moment, in metres a second along x and z: the constants the programs take it
 // by, for a camera there. A moment later by the same camera is the last frame's as this frame sees it.
 struct GpuWind

@@ -175,6 +175,18 @@ float PlantGrowth(float rank, float left)
 }
 
 
+float PlantSizeOf(float chance, float young)
+{
+	return Glsl::PlantSizeOf(chance, young);
+}
+
+
+float PlantEdge(float grown, float thick, float young)
+{
+	return Glsl::PlantEdge(grown, thick, young);
+}
+
+
 float PlantTallest(float scale, float vary)
 {
 	return scale * (1.0f + vary) * (1.0f + Glsl::kPlantEdge);
