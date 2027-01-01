@@ -141,7 +141,7 @@ void ModScreens::ReadPanels()
 	const std::vector<Vfs::Mount> &mounts = m_files.Mounts();
 	for (std::size_t mount = 0; mount < mounts.size(); ++mount)
 	{
-		if (!mounts[mount].name.starts_with(Host::kModMountPrefix))
+		if (mounts[mount].hidden || !mounts[mount].name.starts_with(Host::kModMountPrefix))
 			continue;
 		std::vector<std::string> paths = m_files.EnumerateInMount(mount, kPanelDirectory);
 		std::erase_if(paths, [](const std::string &path) { return !path.ends_with(".yaml"); });
@@ -521,6 +521,16 @@ void ModScreens::Act(std::string_view script, Script::ActionPressed pressed)
 {
 	constexpr bool kAsked = true;
 	Wait(script, std::move(pressed), kAsked);
+}
+
+
+std::vector<ModScreens::RefusedPanel> ModScreens::Refused(std::string_view mount) const
+{
+	std::vector<RefusedPanel> refused;
+	for (const Defined &panel : m_defined)
+		if (panel.mount == mount && !panel.refused.empty())
+			refused.push_back({panel.path, panel.refused});
+	return refused;
 }
 
 

@@ -54,6 +54,11 @@ struct PackageDescription
 	// Its own version, which a save records it by ("version" in the file is the format's).
 	std::string release;
 
+	// Who made it, and a line on what it is, for the screen of the player's mods: its maker's words, as
+	// the name is, so shown as plain text and cut to a length.
+	std::string author;
+	std::string about;
+
 	// The oldest engine version the package runs on, "major.minor.patch"; empty for any.
 	std::string engine;
 
@@ -95,10 +100,32 @@ bool EngineAtLeast(std::string_view engine, std::string_view required);
 // Whether one mount of the file system holds a file under any of kWorldDirectories.
 bool HoldsWorld(const Vfs::FileSystem &files, std::size_t mount);
 
+// What keeps a package from running here whatever else is mounted.
+enum class PackageFault : std::uint8_t
+{
+	// It is for an engine newer than this build.
+	NewerEngine,
+
+	// It is for the client alone and holds world content.
+	ClientWorld,
+};
+
+struct PackageProblem
+{
+	PackageFault fault{PackageFault::NewerEngine};
+	std::string message;
+};
+
+std::optional<PackageProblem> ProblemOf(
+    const PackageDescription &description, const Vfs::FileSystem &files, std::size_t mount);
+
+// The message for a package that requires one not mounted before it.
+std::string NotBefore(std::string_view required);
+
 // The package rules, which a session's content phase and the shell's mounts both keep, of the package
 // one mount of the file system holds: throws std::runtime_error, saying why, for a description for a
 // newer engine than this build, one requiring a package that none of the mounts before it is
-// (Fulfils), and one for the client alone whose mount holds world content.
+// (Fulfils), a hidden one aside, and one for the client alone whose mount holds world content.
 void CheckPackage(
     const PackageDescription &description, const Vfs::FileSystem &files, std::size_t mount,
     std::span<const Vfs::Mount> before);

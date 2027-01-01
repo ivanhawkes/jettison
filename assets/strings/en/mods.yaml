@@ -1,0 +1,40 @@
+# The player's mods (ui/mods.rml and the console's "mods"): why one is not loaded, and what it asks for.
+version: 1
+mods:
+  # By App::ModWhy: {0} and {1} are names, of a mod, a script, a command.
+  why:
+    off: 'It is off.'
+    missing: 'It is in your list, but not in the mods folder.'
+    unreadable: 'It cannot be read: {0}'
+    newer_engine: 'It needs version {0} of the engine, and this is {1}.'
+    client_world: 'It says that it is for the player alone, yet it changes the world.'
+    reserved_name: 'Its name, {0}, is one that the game uses itself.'
+    bad_key: 'The key that your list has for it is not a key: {0}'
+    other_key: 'It is not signed by whoever signed it before.'
+    needs_absent: 'It needs {0}, which is not here.'
+    needs_off: 'It needs {0}, which is off.'
+    needs_after: 'It needs {0}, which comes after it in the order.'
+    needs_failed: 'It needs {0}, which is not loaded.'
+    needs_each: 'It and {0} need each other, so neither can load.'
+    loads_later: 'It loads at the next start.'
+    goes_later: 'It stays until the next start.'
+    needs_command: 'Its script {0} is left out: it needs the command {1}, which is not in this game.'
+    needs_component: 'Its script {0} is left out: it needs to see {1}, which this game does not show.'
+    needs_event: 'Its script {0} is left out: it needs to hear of {1}, which this game does not tell.'
+    script_refused: 'Its script {0} is left out: {1}'
+    script_stopped: 'Its script {0} was stopped: {1}'
+    panel_refused: 'Its panel {0} is left out: {1}'
+  # By the kind of what it asks for: {0} lists the game's own names.
+  asks:
+    ui: 'shows windows of its own'
+    panel: 'shows panels on the screen'
+    looks: 'changes how the game’s screens look'
+    content: 'changes or adds to what is in the game'
+    actions: 'has keys of its own, which you choose'
+    settings: 'keeps things for you from one game to the next'
+    store: 'keeps things in your saved games'
+    send: 'gives the game commands: {0}'
+    read: 'reads {0}'
+    find: 'finds all that have {0}'
+    hear: 'hears of {0}'
+    answer: 'works out {0} for the game’s decisions'

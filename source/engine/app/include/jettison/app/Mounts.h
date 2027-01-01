@@ -16,6 +16,8 @@ class FileSystem;
 
 namespace Jettison::App
 {
+class Mods;
+
 // Where the user's mods are, under the user's data directory: each a directory, or a pack of one
 // (vfs/Pack.h), its identifier the directory's name or the pack's without ".pack".
 inline constexpr std::string_view kModDirectory = "mods";
@@ -37,7 +39,7 @@ struct ModEntry
 };
 
 // The player's list (mods.yaml), in mount order, a later mod winning where two change one file:
-// written by the game's menu, and by MountAssets as it adds a mod it finds and the list does not
+// written by the screen of the mods, and by MountAssets as it adds a mod it finds and the list does not
 // name. Registered as "Shell.ModList", at version 1.
 struct ModList
 {
@@ -71,13 +73,18 @@ struct ModList
 // (Host::PackageDescription) does not read or is for a newer engine: a game does not start on content
 // it cannot run.
 //
-// Returns the mods mounted, in order, with their versions, which a save records.
+// A mod that is off, or wants another that is, and is of screens alone (FoundMod::live) is mounted
+// hidden, so that it can be turned on as the game runs; any other that does not load is not mounted.
+//
+// Returns the mods mounted and shown, in order, with their versions, which a save records. What was
+// found of every mod, and why one is not loaded, is in the Mods given.
 //
 // The user mount's root is the data directory, so its mods are under "mods/" in the virtual tree
 // too; nothing reads there.
 std::vector<Sim::ModVersion> MountAssets(
     Vfs::FileSystem &files, const std::filesystem::path &assets, const std::filesystem::path &content,
-    const std::filesystem::path &userData, const std::filesystem::path &modList = {});
+    const std::filesystem::path &userData, const std::filesystem::path &modList = {},
+    Mods *pMods = nullptr);
 
 // The sources a session of the shell's world mounts: the shell's, but the user's writable directory,
 // names and all, so a mod is "mod:<identifier>" to the session's package checks too.

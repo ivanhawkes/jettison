@@ -76,6 +76,36 @@ TEST_CASE("Vfs: virtual paths are relative, forward-slashed, and cannot leave a 
 }
 
 
+TEST_CASE("Vfs: a hidden mount is found by its index alone, until it is shown")
+{
+	const Scratch scratch;
+	scratch.Put("base/ui/a.rcss", "base");
+	scratch.Put("mod/ui/a.rcss", "mod");
+	scratch.Put("mod/ui/a.patch.rcss", "patch");
+	scratch.Put("mod/ui/b.rcss", "b");
+	FileSystem files;
+	files.AddMount({"base", scratch.Path("base")});
+	files.AddMount({.name = "mod", .source = scratch.Path("mod"), .hidden = true});
+	const auto shown = [&]
+	{
+		CHECK(files.Exists("ui/b.rcss") == !files.Mounts()[1].hidden);
+		return std::vector<std::size_t>{
+		    files.Find("ui/a.rcss")->mount, files.ReadLayers("ui/a.rcss").size(),
+		    files.ReadPatched("ui/a.rcss")->layers.size(), files.Enumerate("ui").size()};
+	};
+	const std::vector<std::size_t> without{0, 1, 1, 1};
+	CHECK(shown() == without);
+	CHECK(Text(files.Read("ui/a.rcss")) == "base");
+	CHECK(Text(files.ReadInMount(1, "ui/a.rcss")) == "mod");
+	CHECK(files.EnumerateInMount(1, "ui").size() == 3);
+	files.SetHidden(1, false);
+	CHECK(shown() == std::vector<std::size_t>{1, 2, 2, 3});
+	CHECK(files.ReadPatched("ui/a.rcss")->replaced);
+	files.SetHidden(1, true);
+	CHECK(shown() == without);
+}
+
+
 TEST_CASE("Vfs: a later mount shadows an earlier one path by path")
 {
 	const Scratch scratch;

@@ -84,7 +84,7 @@ struct PatchedFile
 // are case-sensitive, as the disk is. A symbolic link inside a mounted directory is followed.
 //
 // Mounts are added at start-up, before any reader runs; after that the const calls are safe from
-// any thread, the resource manager's I/O worker included.
+// any thread, the resource manager's I/O worker included, and as SetHidden is called too.
 class FileSystem
 {
   public:
@@ -111,6 +111,13 @@ class FileSystem
 	// Unmounts one, an index into Mounts(), at start-up as AddMount is: those after it move down one,
 	// each read from what it was opened on. Throws std::out_of_range for a mount past Mounts().
 	void RemoveMount(std::size_t mount);
+
+	// Hides a mount, or shows it: no call finds a hidden one's files but those that are given the mount
+	// itself (FindInMount, ReadInMount, ReadRangeInMount, EnumerateInMount, ReadRangeOf). Its place and
+	// its index stay, so what has one goes on reading. A call under way on another thread sees it
+	// before or after. From the thread that added the mounts; throws std::out_of_range for a mount past
+	// Mounts().
+	void SetHidden(std::size_t mount, bool hidden);
 
 	// The key a mounted pack is signed by, its signature checked as it was mounted (PackOptions::
 	// signer); nothing for a directory or a pack not signed. Throws std::out_of_range for a mount past
@@ -222,10 +229,15 @@ class FileSystem
 	static bool IsValidPath(std::string_view virtualPath);
 
   private:
+	bool IsShown(std::size_t mount) const;
+
 	std::vector<Mount> m_mounts;
 
 	// One a mount, in the same order.
 	std::vector<std::unique_ptr<const Detail::Source>> m_sources;
+
+	// Mount::hidden, for every thread to read.
+	std::vector<std::unique_ptr<std::atomic<bool>>> m_hidden;
 
 	// What the sources have returned; held apart so it stays where they count it as this moves.
 	std::unique_ptr<std::atomic<std::uint64_t>> m_pBytesRead{

@@ -191,6 +191,12 @@ class Session
 
 	Game &GetGame();
 
+	// Shows some of the mounts and hides others (Vfs::FileSystem::SetHidden), by their names, and loads
+	// and unloads the scripts of the client's alone (Script::kScreenScriptDirectory) by what is there
+	// then: a mod of screens turned on or off as the game runs. What the world was made of stays as it
+	// was, so only for a package that holds none of it. The thread that made the session calls it.
+	void Show(std::span<const std::string> mounts, std::span<const std::string> hidden);
+
 	// The mods' scripts, for a session whose options ask for them. What drives the world gives the
 	// host the events it takes (Dispatch) and a snapshot to read (ReadFrom), as the shell does.
 	Script::ScriptHost &Scripts();
@@ -198,6 +204,8 @@ class Session
   private:
 	// Mounts the file system again without the sources for the client alone.
 	void LeaveOutClientPackages();
+
+	void LoadScreenScripts();
 
 	// Declared in the order they are built: a constructor that throws destroys them in reverse, the
 	// order Shutdown keeps.

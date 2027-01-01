@@ -41,6 +41,7 @@ whether a mount is a directory or a pack.
 | Call | What it does |
 | --- | --- |
 | `AddMount` | Adds a mount on top. A regular file is mounted as a pack. Names must be unique |
+| `SetHidden` | Hides a mount or shows it, while others read: no call but those given the mount itself finds a hidden one's files. Its index stays |
 | `Exists`, `Find` | Whether a file is there; `Find` also gives its mount index, time and size, a loose file's device, inode and inode change time, and whether its pack holds it compressed |
 | `Read` | The topmost file's bytes, or none |
 | `FindInMount` | `Find` in one mount alone, absent though another mount has it: for a file used only with another from the same mount, as a model's [meshlet page file](rendering.md#the-meshlet-page-file) is with its GLB |
@@ -123,8 +124,10 @@ A package may describe itself in `mod.yaml` at its root (`Host::PackageDescripti
 | Field | Meaning |
 | --- | --- |
 | `version` | The format of this file, 1 |
-| `name` | What the log and the game's mod menu show |
+| `name` | What the log and the screen of the player's mods show |
 | `release` | The package's own version, which a save records it by |
+| `author` | Who made it, for that screen |
+| `about` | A line on what it is, for that screen. All four are shown as plain text, cut to a length |
 | `engine` | The oldest engine version it runs on, `major.minor.patch`; empty for any |
 | `requires` | The packages that must be mounted before it: a mod by its identifier (`copper`, mounted as `mod:copper`), a game's content by its `identifier`, the engine's assets as `engine` |
 | `side` | `both`, the default, or `client`: the player's own, its look, its screens and [their scripts](scripts.md#a-script-of-the-clients-alone), which a server leaves out and players need not match |
@@ -192,7 +195,7 @@ flowchart TD
     list --> add["Add each mod found and not listed at the end,<br/>enabled, in identifier byte order;<br/>write the list again"]
     add --> each{"Each entry, in order"}
     each -->|"not in the directory"| missing["Report it; it keeps its place"]
-    each -->|"disabled"| skip["Skip it"]
+    each -->|"disabled"| skip["Mount it hidden if it is of screens alone,<br/>or else skip it"]
     each -->|"found and enabled"| check{"Does its mod.yaml read,<br/>is the engine new enough, and is<br/>every mod it requires mounted before it?"}
     check -->|"no"| out["Report the reason; leave it out"]
     check -->|"yes"| mount["Mount it as mod:identifier;<br/>record its release for saves"]
@@ -201,6 +204,16 @@ flowchart TD
 A directory dropped into the mods directory works at once, and one bad mod, a damaged pack
 included, never stops the game.
 The list is not reordered to satisfy `requires`; the reason says which mod is missing.
+
+Why a mod is not loaded is one answer, whoever asks (`App::Mods::Judge`): a kind (`App::ModWhy`), the names it is about and a line for the log. Its words are in the string tables, `mods.why`, in every language the
+engine has. What a mod requires and lacks is told by name: another that is not here, is off, comes after it or is itself not loaded, or two that require each other. A mod may also be loaded but for a part: a script that
+needs a command, a component or an event the game does not give (`ScriptHost::Refused`), one that was stopped, a panel refused.
+
+What a mod is, is found from its files, never declared. It is *live*, and may come and go as the game runs, if it holds only `ui/` and `strings/`, and no picture of its is at the path of another's, since a picture is read once.
+What it asks for is its scripts' capabilities, events and inputs, its panels, whether it changes the game's own screens, and whether it holds content (`FoundMod::asks`).
+
+The list is changed as its file has it at that moment (`App::Mods::Change`), so what the player changed by hand meanwhile is kept; a file that does not read is not written over. It is written whole, beside the old one and then in its place.
+
 `MountAssets` returns the mods it mounted, with their releases (`Sim::ModVersion`), which a save
 records ([loading in the shell](persistence.md#loading-in-the-shell)).
 

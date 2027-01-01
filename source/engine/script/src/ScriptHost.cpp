@@ -559,6 +559,9 @@ struct ScriptHost::Impl
 	std::map<std::string, std::unique_ptr<Script>, std::less<>> scripts;
 	std::map<std::string, Script *, std::less<>> answers;
 
+	// What LoadAll left out.
+	std::map<std::pair<std::string, Reach>, ScriptRefusal> left;
+
 	// ReloadChanged is loading, and says so itself.
 	bool reloading{false};
 
@@ -1448,6 +1451,8 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 {
 	const auto fail = [&](std::string_view what) -> ScriptError
 	{ return ScriptError{std::format("Script '{}': {}", name, what)}; };
+	const auto lacks = [&](Lack lack, std::string_view type, std::string_view what) -> ScriptError
+	{ return ScriptError{std::format("Script '{}': {}", name, what), lack, std::string{type}}; };
 
 	if (const auto same = m_pImpl->scripts.find(name);
 	    same != m_pImpl->scripts.end() && same->second->reach != reach)
@@ -1523,13 +1528,16 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 		const bool finds = capability.starts_with(kFindPrefix);
 		if (finds || capability.starts_with(kReadPrefix))
 		{
-			const entt::meta_type type = Reflect::Resolve(
-			    std::string_view{capability}.substr(finds ? kFindPrefix.size() : kReadPrefix.size()));
+			const std::string_view component =
+			    std::string_view{capability}.substr(finds ? kFindPrefix.size() : kReadPrefix.size());
+			const entt::meta_type type = Reflect::Resolve(component);
 			if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
-				throw fail(
+				throw lacks(
+				    Lack::Component, component,
 				    std::format("it needs '{}', a type this game does not give scripts", capability));
 			if (m_pWorld == nullptr || !m_pWorld->Shows(type.info().hash()))
-				throw fail(
+				throw lacks(
+				    Lack::Component, component,
 				    std::format(
 				        "it needs '{}', a component this game's world does not show", capability));
 			allowed.insert(capability);
@@ -1548,13 +1556,15 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 			        "'{}' is not a capability: log, store, settings, time, actions, ui, "
 			        "send:<command>, read:<component> or find:<component>",
 			        capability));
-		const entt::meta_type type =
-		    Reflect::Resolve(std::string_view{capability}.substr(kSendPrefix.size()));
+		const std::string_view command = std::string_view{capability}.substr(kSendPrefix.size());
+		const entt::meta_type type = Reflect::Resolve(command);
 		if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
-			throw fail(
+			throw lacks(
+			    Lack::Command, command,
 			    std::format("it needs '{}', a type this game does not give scripts", capability));
 		if (m_pWorld == nullptr || !m_pWorld->Accepts(type))
-			throw fail(
+			throw lacks(
+			    Lack::Command, command,
 			    std::format("it needs '{}', a command nothing in this game applies", capability));
 		used.push_back(&m_pImpl->bindings.Layout(type));
 		Runtime::Get().EnsureSend(type);
@@ -1575,7 +1585,8 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 	{
 		const entt::meta_type type = Reflect::Resolve(handler.event);
 		if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
-			throw fail(
+			throw lacks(
+			    Lack::Event, handler.event,
 			    std::format(
 			        "it needs the event '{}', which this game does not give scripts", handler.event));
 		if (handler.function.empty())
@@ -1620,6 +1631,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 	const std::optional<std::vector<std::byte>> bytes = m_fileSystem.Read(definition.module);
 	if (!bytes || !pScript->moduleInfo)
 		throw fail(std::format("there is no module at '{}'", definition.module));
+	pScript->status.mod = MountOf(pScript->moduleInfo->mount);
 	pScript->bytes.resize(bytes->size());
 	std::ranges::transform(
 	    *bytes, pScript->bytes.begin(),
@@ -1764,11 +1776,27 @@ std::size_t ScriptHost::LoadAll(
     Reach reach)
 {
 	std::size_t loaded = 0;
-	for (const std::string &name : definitions.Names<ScriptDefinition>())
+	const std::vector<std::string> names = definitions.Names<ScriptDefinition>();
+	std::vector<std::string> gone;
+	for (const auto &[name, pScript] : m_pImpl->scripts)
+		if (pScript->reach == reach && !std::ranges::binary_search(names, name))
+			gone.push_back(name);
+	for (const std::string &name : gone)
+		Unload(name);
+	std::erase_if(m_pImpl->left, [reach](const auto &each) { return each.first.second == reach; });
+	for (const std::string &name : names)
 	{
 		try
 		{
 			const ScriptDefinition &definition = *definitions.Find<ScriptDefinition>(name);
+			if (const auto found = m_pImpl->scripts.find(name);
+			    found != m_pImpl->scripts.end() && found->second->reach == reach &&
+			    found->second->definition == definition &&
+			    found->second->moduleInfo == m_fileSystem.Stamp(definition.module))
+			{
+				++loaded;
+				continue;
+			}
 			const auto holds = [&](std::string_view directory)
 			{ return definition.module.starts_with(std::format("{}/", directory)); };
 			if (!directories.empty() && std::ranges::none_of(directories, holds))
@@ -1781,9 +1809,26 @@ std::size_t ScriptHost::LoadAll(
 		catch (const std::exception &error)
 		{
 			Core::Log(Core::Severity::Error, kScript, "{}; it is left out", error.what());
+			const auto *pError = dynamic_cast<const ScriptError *>(&error);
+			const std::span<const Sim::DefinitionSource> sources =
+			    definitions.Sources<ScriptDefinition>(name);
+			m_pImpl->left.insert_or_assign(
+			    std::pair{name, reach},
+			    ScriptRefusal{
+			        name, sources.empty() ? std::string{} : std::string{MountOf(sources.front().mount)},
+			        pError != nullptr ? pError->WhatLacks() : Lack::None,
+			        pError != nullptr ? pError->Lacking() : std::string{}, error.what()});
 		}
 	}
 	return loaded;
+}
+
+
+std::vector<ScriptRefusal> ScriptHost::Refused() const
+{
+	std::vector<ScriptRefusal> refused;
+	std::ranges::copy(std::views::values(m_pImpl->left), std::back_inserter(refused));
+	return refused;
 }
 
 

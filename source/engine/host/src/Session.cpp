@@ -8,6 +8,7 @@
 #include <jettison/time/FixedStep.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <exception>
 #include <format>
@@ -75,6 +76,8 @@ std::vector<Package> DescribePackages(const Vfs::FileSystem &files)
 		Run(Phase::Content, mounts[index].source,
 		    [&]
 		    {
+			    if (mounts[index].hidden)
+				    return;
 			    Package package{mounts[index].name, DescribePackage(files, index)};
 			    if (package.description)
 				    CheckPackage(*package.description, files, index, mounts.first(index));
@@ -128,8 +131,6 @@ Session::Session(Options options, std::unique_ptr<Game> game) : m_pGame{std::mov
 	m_packages = DescribePackages(*m_pFiles);
 	m_pDefinitions = std::make_unique<Sim::DefinitionRegistry>(*m_pFiles);
 
-	// Apart from the world's, which the game reads and a server compares.
-	Sim::DefinitionRegistry screenScripts{*m_pFiles};
 	std::size_t refused = 0;
 	if (options.refused)
 		m_pDefinitions->TellFaults(
@@ -144,8 +145,6 @@ Session::Session(Options options, std::unique_ptr<Game> game) : m_pGame{std::mov
 		    m_pGame->LoadContent(*m_pFiles, m_packages, *m_pDefinitions);
 		    if (options.scripts)
 			    Script::LoadDefinitions(*m_pDefinitions);
-		    if (options.scripts && !options.server)
-			    Script::LoadDefinitions(screenScripts, Script::kScreenScriptDirectory);
 	    });
 	if (refused != 0)
 		throw StartupError{Phase::Content, {}, std::format("{} faults in the definitions", refused)};
@@ -168,7 +167,8 @@ Session::Session(Options options, std::unique_ptr<Game> game) : m_pGame{std::mov
 			    m_pScripts = std::make_unique<Script::ScriptHost>(*m_pFiles, *options.scripts);
 			    m_pScripts->SendCommandsTo(*m_pWorld, m_pGame->ScriptSender());
 			    m_pScripts->LoadAll(*m_pDefinitions, kWorldDirectories);
-			    m_pScripts->LoadAll(screenScripts, {}, Script::Reach::Screen);
+			    if (!options.server)
+				    LoadScreenScripts();
 		    });
 
 	Run(Phase::InitialState, {}, [&] { m_pGame->CreateInitialState(*m_pWorld); });
@@ -178,6 +178,29 @@ Session::Session(Options options, std::unique_ptr<Game> game) : m_pGame{std::mov
 Session::~Session()
 {
 	Shutdown();
+}
+
+
+void Session::LoadScreenScripts()
+{
+	// Apart from the world's definitions, which the game reads and a server compares.
+	Sim::DefinitionRegistry definitions{*m_pFiles};
+	Script::LoadDefinitions(definitions, Script::kScreenScriptDirectory);
+	m_pScripts->LoadAll(definitions, {}, Script::Reach::Screen);
+}
+
+
+void Session::Show(std::span<const std::string> mounts, std::span<const std::string> hidden)
+{
+	JETTISON_ASSERT(m_pFiles);
+	const std::vector<Vfs::Mount> &all = m_pFiles->Mounts();
+	for (std::size_t index = 0; index < all.size(); ++index)
+		if (std::ranges::find(mounts, all[index].name) != mounts.end())
+			m_pFiles->SetHidden(index, false);
+		else if (std::ranges::find(hidden, all[index].name) != hidden.end())
+			m_pFiles->SetHidden(index, true);
+	if (m_pScripts)
+		LoadScreenScripts();
 }
 
 

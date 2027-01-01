@@ -1,10 +1,7 @@
 #include <jettison/app/Mounts.h>
 
-#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/host/Package.h>
-#include <jettison/reflect/Reflect.h>
-#include <jettison/serialise/Archive.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
 
@@ -17,6 +14,8 @@
 #include <string>
 #include <system_error>
 #include <vector>
+
+#include "Mods.h"
 
 namespace Jettison::App
 {
@@ -34,76 +33,6 @@ const char *KindOf(const std::filesystem::path &source)
 {
 	std::error_code error;
 	return std::filesystem::is_directory(source, error) ? "directory" : "pack";
-}
-
-
-// The mods directory's mods, in the order of their identifiers' bytes, one of each: a directory and a
-// pack of one identifier are reported, and the directory kept.
-std::vector<std::filesystem::path> FindMods(const std::filesystem::path &userData)
-{
-	std::vector<std::filesystem::path> mods;
-	std::error_code error;
-	const std::filesystem::path modDirectory = userData / kModDirectory;
-	for (std::filesystem::directory_iterator entry{modDirectory, error};
-	     !error && entry != std::filesystem::directory_iterator{}; entry.increment(error))
-	{
-		std::error_code entryError;
-		if (entry->is_directory(entryError) ||
-		    (entry->is_regular_file(entryError) && entry->path().extension() == Vfs::kPackExtension))
-			mods.push_back(entry->path());
-		else
-			Core::Log(
-			    Core::Severity::Warning, kMounts,
-			    "{} is not a mod, which is a directory or a {} file, and is ignored",
-			    entry->path().string(), Vfs::kPackExtension);
-	}
-	std::ranges::sort(
-	    mods, {}, [](const std::filesystem::path &mod)
-	    { return std::pair{Host::PackageIdentifier(mod), mod.extension() == Vfs::kPackExtension}; });
-	std::vector<std::filesystem::path> unique;
-	for (std::filesystem::path &mod : mods)
-	{
-		if (!unique.empty() && Host::PackageIdentifier(unique.back()) == Host::PackageIdentifier(mod))
-			Core::Log(
-			    Core::Severity::Warning, kMounts, "{} is a second mod {}, and is ignored", mod.string(),
-			    Host::PackageIdentifier(mod));
-		else
-			unique.push_back(std::move(mod));
-	}
-	return unique;
-}
-
-
-// The list, or nothing for a list that is not there or does not read, which is said.
-std::optional<ModList> ReadList(const std::filesystem::path &path, bool &readable)
-{
-	readable = true;
-	std::error_code error;
-	if (!std::filesystem::exists(path, error))
-		return std::nullopt;
-	try
-	{
-		auto list =
-		    Serialise::YamlArchive::Read<ModList>(Core::ReadTextFile(path), {kModFormatVersion});
-		std::vector<std::string_view> seen;
-		for (const ModEntry &entry : list.mods)
-		{
-			if (entry.mod.empty() || std::ranges::find(seen, entry.mod) != seen.end())
-				throw Serialise::FormatError{
-				    std::format("it names the mod '{}' twice, or a mod with no name", entry.mod)};
-			seen.push_back(entry.mod);
-		}
-		return list;
-	}
-	catch (const std::exception &problem)
-	{
-		readable = false;
-		Core::Log(
-		    Core::Severity::Error, kMounts,
-		    "{} does not read, so every mod found is mounted and the list is left as it is: {}",
-		    path.string(), problem.what());
-		return std::nullopt;
-	}
 }
 
 
@@ -125,30 +54,73 @@ Host::PackageDescription Describe(
 	return description;
 }
 
-} // namespace
 
-
-void RegisterModTypes()
+// Mounts a mod, hidden where it is off and could be turned on as the game runs. False, and the reason
+// kept, for one that cannot be.
+bool MountMod(Vfs::FileSystem &files, Mods &mods, const ModEntry &entry, bool hidden)
 {
-	static const bool registered = []
+	const FoundMod &mod = *mods.Find(entry.mod);
+	try
 	{
-		using Reflect::Attribute;
-		Reflect::RegisterType<ModEntry>("Shell.ModEntry")
-		    .Field<&ModEntry::mod>("mod", Attribute::Saved)
-		    .Field<&ModEntry::enabled>("enabled", Attribute::Saved)
-		    .Field<&ModEntry::key>("key", Attribute::Saved);
-		Reflect::RegisterType<ModList>("Shell.ModList").Field<&ModList::mods>("mods", Attribute::Saved);
+		files.AddMount(
+		    {std::string{Host::kModMountPrefix} + entry.mod, mod.source, false,
+		     entry.key.empty() ? std::nullopt : Vfs::ParsePackKey(entry.key), hidden});
+		const std::optional<Vfs::PackKey> signer = files.SignerOf(files.Mounts().size() - 1);
+		if (signer && entry.key.empty())
+			mods.Pin(entry.mod, Vfs::PackKeyText(*signer));
+		Core::Log(
+		    Core::Severity::Info, kMounts, "The mod {} is {}", entry.mod,
+		    signer ? "signed by " + Vfs::PackKeyText(*signer) : std::string{"not signed"});
 		return true;
-	}();
-	(void)registered;
+	}
+	catch (const std::exception &problem)
+	{
+		mods.Refuse(entry.mod, problem.what());
+		return false;
+	}
 }
+
+
+void MountMods(Vfs::FileSystem &files, Mods &mods)
+{
+	std::vector<std::optional<ModReason>> reasons = mods.Judge(mods.List());
+	for (std::size_t place = 0; place < reasons.size(); ++place)
+	{
+		const ModEntry entry = mods.List().mods[place];
+		const FoundMod *pMod = mods.Find(entry.mod);
+		if (!reasons[place] && !MountMod(files, mods, entry, false))
+			reasons = mods.Judge(mods.List());
+		if (const std::optional<ModReason> &reason = reasons[place])
+		{
+			if (reason->why == ModWhy::Missing)
+				Core::Log(
+				    Core::Severity::Warning, kMounts,
+				    "The mod {} is in the list and not in the mods directory; it keeps its place",
+				    entry.mod);
+			else if (reason->why == ModWhy::Off)
+				Core::Log(Core::Severity::Info, kMounts, "The mod {} is disabled", entry.mod);
+			else
+				Core::Log(
+				    Core::Severity::Error, kMounts, "The mod {} is left out: {}", pMod->source.string(),
+				    reason->told);
+			if (pMod != nullptr && pMod->live && !pMod->problem)
+				MountMod(files, mods, entry, true);
+			continue;
+		}
+		const Host::PackageDescription &description = pMod->description;
+		if (!description.name.empty())
+			Core::Log(
+			    Core::Severity::Info, kMounts, "The mod {} is {}{}", entry.mod, description.name,
+			    description.release.empty() ? "" : " " + description.release);
+	}
+}
+} // namespace
 
 
 std::vector<Sim::ModVersion> MountAssets(
     Vfs::FileSystem &files, const std::filesystem::path &assets, const std::filesystem::path &content,
-    const std::filesystem::path &userData, const std::filesystem::path &modList)
+    const std::filesystem::path &userData, const std::filesystem::path &modList, Mods *pMods)
 {
-	RegisterModTypes();
 	files.AddMount({std::string{Host::kEngineMount}, assets});
 
 	// The content's name, its description's identifier or the default, which a mod's requires names.
@@ -178,113 +150,18 @@ std::vector<Sim::ModVersion> MountAssets(
 		files.AddMount({contentMount, content});
 	}
 
-	const std::vector<std::filesystem::path> found = FindMods(userData);
-	const auto pathOf = [&found](std::string_view mod) -> const std::filesystem::path *
-	{
-		const auto path = std::ranges::find(found, mod, Host::PackageIdentifier);
-		return path == found.end() ? nullptr : &*path;
-	};
-
-	// The order: the list's, then each mod it does not name.
-	bool readable = true;
-	ModList list = modList.empty() ? ModList{} : ReadList(modList, readable).value_or(ModList{});
-	std::vector<std::string> added;
-	for (const std::filesystem::path &mod : found)
-	{
-		const std::string name = Host::PackageIdentifier(mod);
-		if (std::ranges::find(list.mods, name, &ModEntry::mod) == list.mods.end())
-		{
-			list.mods.push_back({name, true});
-			added.push_back(name);
-		}
-	}
-	std::vector<Sim::ModVersion> mounted;
-	std::vector<std::string> pinned;
-	for (ModEntry &entry : list.mods)
-	{
-		const std::filesystem::path *pPath = pathOf(entry.mod);
-		if (pPath == nullptr)
-		{
-			Core::Log(
-			    Core::Severity::Warning, kMounts,
-			    "The mod {} is in the list and not in {}; it keeps its place", entry.mod,
-			    (userData / kModDirectory).string());
-			continue;
-		}
-		if (!entry.enabled)
-		{
-			Core::Log(Core::Severity::Info, kMounts, "The mod {} is disabled", entry.mod);
-			continue;
-		}
-		try
-		{
-			if (entry.mod == Host::kEngineMount || entry.mod == contentMount || entry.mod == kUserMount)
-				throw std::runtime_error{
-				    std::format("its name is the shell's own mount, {}", entry.mod)};
-			const Host::PackageDescription description =
-			    Describe(files, *pPath, std::format("The mod {}", entry.mod));
-			const std::optional<Vfs::PackKey> key =
-			    entry.key.empty() ? std::nullopt : Vfs::ParsePackKey(entry.key);
-			if (!entry.key.empty() && !key)
-				throw std::runtime_error{
-				    std::format("the key the list holds for it, '{}', is not a key", entry.key)};
-			try
-			{
-				files.AddMount({std::string{Host::kModMountPrefix} + entry.mod, *pPath, false, key});
-			}
-			catch (const std::exception &problem)
-			{
-				if (!key)
-					throw;
-				throw std::runtime_error{std::format(
-				    "{}; the list pins its key, which its player removes to take another signer",
-				    problem.what())};
-			}
-			mounted.push_back({entry.mod, description.release});
-			const std::optional<Vfs::PackKey> signer = files.SignerOf(files.Mounts().size() - 1);
-			if (signer && !key)
-			{
-				entry.key = Vfs::PackKeyText(*signer);
-				pinned.push_back(entry.mod);
-			}
-			Core::Log(
-			    Core::Severity::Info, kMounts, "The mod {} is {}", entry.mod,
-			    signer ? "signed by " + Vfs::PackKeyText(*signer) : std::string{"not signed"});
-		}
-		catch (const std::exception &problem)
-		{
-			Core::Log(
-			    Core::Severity::Error, kMounts, "The mod {} is left out: {}", pPath->string(),
-			    problem.what());
-		}
-	}
-
-	if (!modList.empty() && readable && (!added.empty() || !pinned.empty()))
-	{
-		try
-		{
-			Core::WriteFileDurably(modList, Serialise::YamlArchive::Write(list, {kModFormatVersion}));
-			for (const std::string &name : added)
-				Core::Log(
-				    Core::Severity::Info, kMounts, "The mod {} is added to {}", name, modList.string());
-			for (const std::string &name : pinned)
-				Core::Log(
-				    Core::Severity::Info, kMounts, "The key of the mod {} is pinned in {}", name,
-				    modList.string());
-		}
-		catch (const std::exception &problem)
-		{
-			Core::Log(
-			    Core::Severity::Error, kMounts, "The list of mods is not written: {}", problem.what());
-		}
-	}
+	Mods own;
+	Mods &mods = pMods != nullptr ? *pMods : own;
+	mods.Read(files, userData / kModDirectory, modList);
+	MountMods(files, mods);
+	mods.Keep();
 
 	files.AddMount({std::string{kUserMount}, userData, true});
 	for (const Vfs::Mount &mount : files.Mounts())
 		Core::Log(
 		    Core::Severity::Info, kMounts, "{}: the {} {}", mount.name,
 		    mount.writable ? "writable directory" : KindOf(mount.source), mount.source.string());
-	return mounted;
+	return LoadedMods(mods, files);
 }
 
 

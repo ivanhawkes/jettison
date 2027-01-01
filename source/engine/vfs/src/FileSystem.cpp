@@ -416,6 +416,7 @@ void FileSystem::AddMount(Mount mount)
 		    mount.source.string(), PackKeyText(*mount.key),
 		    signer ? "signed by " + PackKeyText(*signer) : std::string{"not signed"})};
 	}
+	m_hidden.push_back(std::make_unique<std::atomic<bool>>(mount.hidden));
 	m_mounts.push_back(std::move(mount));
 	m_sources.push_back(std::make_unique<CountingSource>(std::move(source), *m_pBytesRead));
 }
@@ -428,6 +429,20 @@ void FileSystem::RemoveMount(std::size_t mount)
 		    std::format("no mount {} to remove: {} are mounted", mount, m_mounts.size()));
 	m_mounts.erase(m_mounts.begin() + static_cast<std::ptrdiff_t>(mount));
 	m_sources.erase(m_sources.begin() + static_cast<std::ptrdiff_t>(mount));
+	m_hidden.erase(m_hidden.begin() + static_cast<std::ptrdiff_t>(mount));
+}
+
+
+void FileSystem::SetHidden(std::size_t mount, bool hidden)
+{
+	m_hidden.at(mount)->store(hidden, std::memory_order_relaxed);
+	m_mounts[mount].hidden = hidden;
+}
+
+
+bool FileSystem::IsShown(std::size_t mount) const
+{
+	return !m_hidden[mount]->load(std::memory_order_relaxed);
 }
 
 
@@ -454,6 +469,8 @@ std::optional<FileInfo> FileSystem::Find(std::string_view virtualPath) const
 	Validate(virtualPath);
 	for (std::size_t index = m_sources.size(); index-- > 0;)
 	{
+		if (!IsShown(index))
+			continue;
 		if (std::optional<FileInfo> info = m_sources[index]->Find(virtualPath))
 		{
 			info->mount = index;
@@ -480,9 +497,11 @@ std::optional<FileInfo> FileSystem::Stamp(std::string_view virtualPath) const
 std::optional<std::vector<std::byte>> FileSystem::Read(std::string_view virtualPath) const
 {
 	Validate(virtualPath);
-	for (const auto &source : std::ranges::reverse_view(m_sources))
+	for (std::size_t index = m_sources.size(); index-- > 0;)
 	{
-		if (std::optional<std::vector<std::byte>> bytes = source->Read(virtualPath))
+		if (!IsShown(index))
+			continue;
+		if (std::optional<std::vector<std::byte>> bytes = m_sources[index]->Read(virtualPath))
 			return bytes;
 	}
 	return std::nullopt;
@@ -536,6 +555,8 @@ std::vector<Layer> FileSystem::ReadLayers(std::string_view virtualPath) const
 	std::vector<Layer> layers;
 	for (std::size_t index = 0; index < m_sources.size(); ++index)
 	{
+		if (!IsShown(index))
+			continue;
 		if (std::optional<std::vector<std::byte>> bytes = m_sources[index]->Read(virtualPath))
 			layers.push_back({index, std::move(*bytes)});
 	}
@@ -584,6 +605,8 @@ std::optional<PatchedFile> FileSystem::ReadPatched(std::string_view virtualPath)
 	while (!whole && mount > 0)
 	{
 		--mount;
+		if (!IsShown(mount))
+			continue;
 		take(mount, patchPath, true);
 		whole = take(mount, wholePath, false);
 	}
@@ -596,7 +619,8 @@ std::optional<PatchedFile> FileSystem::ReadPatched(std::string_view virtualPath)
 	while (!file.replaced && mount > 0)
 	{
 		--mount;
-		file.replaced = m_sources[mount]->Find(wholePath) || m_sources[mount]->Find(patchPath);
+		file.replaced =
+		    IsShown(mount) && (m_sources[mount]->Find(wholePath) || m_sources[mount]->Find(patchPath));
 	}
 	return file;
 }
@@ -629,8 +653,9 @@ std::vector<std::string> FileSystem::Enumerate(std::string_view virtualDirectory
 		Validate(virtualDirectory);
 
 	std::vector<std::string> paths;
-	for (const auto &source : m_sources)
-		source->List(virtualDirectory, paths);
+	for (std::size_t index = 0; index < m_sources.size(); ++index)
+		if (IsShown(index))
+			m_sources[index]->List(virtualDirectory, paths);
 	std::ranges::sort(paths);
 	const auto duplicates = std::ranges::unique(paths);
 	paths.erase(duplicates.begin(), duplicates.end());

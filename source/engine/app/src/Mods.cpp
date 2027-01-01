@@ -1,0 +1,623 @@
+#include "Mods.h"
+
+#include <algorithm>
+#include <array>
+#include <exception>
+#include <format>
+#include <iterator>
+#include <map>
+#include <ranges>
+#include <set>
+#include <stdexcept>
+#include <system_error>
+#include <utility>
+
+#include <jettison/app/PanelDefinition.h>
+#include <jettison/core/Bytes.h>
+#include <jettison/core/File.h>
+#include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
+#include <jettison/core/Version.h>
+#include <jettison/reflect/Reflect.h>
+#include <jettison/script/ScriptDefinition.h>
+#include <jettison/script/ScriptHost.h>
+#include <jettison/serialise/Archive.h>
+#include <jettison/ui/StringTable.h>
+#include <jettison/vfs/FileSystem.h>
+#include <jettison/vfs/Pack.h>
+
+#include "ModScreens.h"
+
+namespace Jettison::App
+{
+namespace
+{
+constexpr Core::Category kMounts{"mounts"};
+
+// The shell's own mounts' names beside the engine's and the content's, which no mod may take; the first
+// is the content's where it names none.
+constexpr std::array<std::string_view, 2> kOwnMounts{"base", "user"};
+constexpr std::string_view kScreens = "ui/";
+constexpr std::string_view kStrings = "strings/";
+constexpr std::string_view kPanelAsk = "panel";
+constexpr std::string_view kLooksAsk = "looks";
+constexpr std::string_view kContentAsk = "content";
+
+// The most characters of its maker's words, each on one line of the screen.
+constexpr std::size_t kMostNameCharacters = 48;
+constexpr std::size_t kMostReleaseCharacters = 16;
+constexpr std::size_t kMostAboutCharacters = 160;
+
+
+std::string Cut(std::string_view text, std::size_t most)
+{
+	constexpr unsigned char kSpace = 0x20;
+	constexpr unsigned char kDelete = 0x7f;
+	std::string cut;
+	std::size_t characters = 0;
+	for (std::size_t at = 0; at < text.size();)
+	{
+		if (characters++ == most)
+			return cut + "…";
+		const auto lead = static_cast<unsigned char>(text[at]);
+		const std::size_t length = std::max<std::size_t>(Core::Utf8SequenceLength(lead), 1);
+		if (lead < kSpace || lead == kDelete)
+			cut += ' ';
+		else
+			cut += text.substr(at, length);
+		at += length;
+	}
+	return cut;
+}
+
+
+// The mods directory's mods, in the order of their identifiers' bytes, one of each: a directory and a
+// pack of one identifier are reported, and the directory kept.
+std::vector<std::filesystem::path> SourcesIn(const std::filesystem::path &directory)
+{
+	std::vector<std::filesystem::path> mods;
+	std::error_code error;
+	for (std::filesystem::directory_iterator entry{directory, error};
+	     !error && entry != std::filesystem::directory_iterator{}; entry.increment(error))
+	{
+		std::error_code entryError;
+		if (entry->is_directory(entryError) ||
+		    (entry->is_regular_file(entryError) && entry->path().extension() == Vfs::kPackExtension))
+			mods.push_back(entry->path());
+		else
+			Core::Log(
+			    Core::Severity::Warning, kMounts,
+			    "{} is not a mod, which is a directory or a {} file, and is ignored",
+			    entry->path().string(), Vfs::kPackExtension);
+	}
+	std::ranges::sort(
+	    mods, {}, [](const std::filesystem::path &mod)
+	    { return std::pair{Host::PackageIdentifier(mod), mod.extension() == Vfs::kPackExtension}; });
+	std::vector<std::filesystem::path> unique;
+	for (std::filesystem::path &mod : mods)
+	{
+		if (!unique.empty() && Host::PackageIdentifier(unique.back()) == Host::PackageIdentifier(mod))
+			Core::Log(
+			    Core::Severity::Warning, kMounts, "{} is a second mod {}, and is ignored", mod.string(),
+			    Host::PackageIdentifier(mod));
+		else
+			unique.push_back(std::move(mod));
+	}
+	return unique;
+}
+
+
+// What a mod's own files say of it.
+class Inventory
+{
+  public:
+	// The mod is the only mount there is.
+	explicit Inventory(const Vfs::FileSystem &alone) : m_alone{alone}
+	{
+		for (const std::string &path : alone.EnumerateInMount(0, {}))
+			Take(path);
+	}
+
+
+	// Against the files it goes over: the engine's and the game's, and the other mods'.
+	void Finish(const Vfs::FileSystem &beneath, const std::set<std::string> &others, FoundMod &mod)
+	{
+		for (const std::string &document : m_documents)
+			if (document.find(".patch.") != std::string::npos || beneath.Exists(document))
+				m_asks.emplace(kLooksAsk);
+		const auto replaces = [&](const std::string &path)
+		{ return others.contains(path) || beneath.Exists(path); };
+		mod.live = m_live && std::ranges::none_of(m_pictures, replaces);
+		mod.asks.assign(m_asks.begin(), m_asks.end());
+		mod.lacks = std::move(m_lacks);
+	}
+
+
+	const std::vector<std::string> &Pictures() const
+	{
+		return m_pictures;
+	}
+
+  private:
+	static bool IsUnder(std::string_view path, std::string_view directory)
+	{
+		return path.starts_with(directory) && path.substr(directory.size()).starts_with('/');
+	}
+
+
+	void Take(const std::string &path)
+	{
+		// What is beside mod.yaml is for people.
+		if (path.find('/') == std::string::npos || path.starts_with(kStrings))
+			return;
+		const bool definition = path.ends_with(".yaml") && !path.ends_with(".patch.yaml");
+		const bool ofWorld = IsUnder(path, Script::kScriptDirectory);
+		if (definition && (ofWorld || IsUnder(path, Script::kScreenScriptDirectory)))
+			TakeScript(path);
+		if (!path.starts_with(kScreens))
+		{
+			m_live = false;
+			if (!(definition && ofWorld) && !path.ends_with(".wasm"))
+				m_asks.emplace(kContentAsk);
+			return;
+		}
+		if (IsUnder(path, kPanelDirectory))
+			m_asks.emplace(kPanelAsk);
+		else if (path.ends_with(".rml") || path.ends_with(".rcss"))
+			m_documents.push_back(path);
+		else if (!IsUnder(path, Script::kScreenScriptDirectory))
+			m_pictures.push_back(path);
+	}
+
+
+	void TakeScript(const std::string &path)
+	{
+		try
+		{
+			const std::vector<std::byte> bytes = m_alone.ReadInMount(0, path).value();
+			const auto script = Serialise::YamlArchive::Read<Script::ScriptDefinition>(
+			    Core::AsText(bytes), {Script::kScriptVersion});
+			for (const std::string &capability : script.capabilities)
+				if (capability != Script::kLogCapability && capability != Script::kTimeCapability)
+					m_asks.insert(capability);
+
+			// What it hears of its own screens, keys and timers goes with those.
+			constexpr std::array<std::string_view, 4> kOwnEvents{
+			    "Script.", "Screen.", "Action.", "Time."};
+			for (const Script::EventHandler &handler : script.events)
+				if (std::ranges::none_of(
+				        kOwnEvents,
+				        [&](std::string_view own) { return handler.event.starts_with(own); }))
+					m_asks.insert("hear:" + handler.event);
+			for (const Script::InputFunction &input : script.inputs)
+				m_asks.insert("answer:" + input.input);
+		}
+		catch (const std::exception &problem)
+		{
+			m_lacks.push_back({ModWhy::ScriptRefused, {path, problem.what()}, problem.what()});
+		}
+	}
+
+
+	const Vfs::FileSystem &m_alone;
+	bool m_live{true};
+	std::set<std::string> m_asks;
+	std::vector<std::string> m_documents;
+
+	// And whatever else the screens read that is not read again as the game runs.
+	std::vector<std::string> m_pictures;
+	std::vector<ModReason> m_lacks;
+};
+
+
+ModReason Reason(ModWhy why, std::vector<std::string> names, std::string told)
+{
+	return {why, std::move(names), std::move(told)};
+}
+
+
+std::optional<ModReason> KeyProblem(const Vfs::FileSystem &alone, const std::string &pinned)
+{
+	if (pinned.empty())
+		return std::nullopt;
+	const std::optional<Vfs::PackKey> key = Vfs::ParsePackKey(pinned);
+	if (!key)
+		return Reason(
+		    ModWhy::BadKey, {pinned},
+		    std::format("the key the list holds for it, '{}', is not a key", pinned));
+	const std::optional<Vfs::PackKey> signer = alone.SignerOf(0);
+	if (signer == key)
+		return std::nullopt;
+	return Reason(
+	    ModWhy::OtherKey, {},
+	    std::format(
+	        "it must be signed by {}, and is {}; the list pins its key, which its player removes to "
+	        "take another signer",
+	        pinned, signer ? "signed by " + Vfs::PackKeyText(*signer) : std::string{"not signed"}));
+}
+} // namespace
+
+
+void RegisterModTypes()
+{
+	static const bool registered = []
+	{
+		using Reflect::Attribute;
+		Reflect::RegisterType<ModEntry>("Shell.ModEntry")
+		    .Field<&ModEntry::mod>("mod", Attribute::Saved)
+		    .Field<&ModEntry::enabled>("enabled", Attribute::Saved)
+		    .Field<&ModEntry::key>("key", Attribute::Saved);
+		Reflect::RegisterType<ModList>("Shell.ModList").Field<&ModList::mods>("mods", Attribute::Saved);
+		return true;
+	}();
+	(void)registered;
+}
+
+
+std::string Worded(const ModReason &reason, const Ui::StringTable &strings)
+{
+	return strings.FormatArguments(
+	    std::format("mods.why.{}", kModWhyKeys.at(static_cast<std::size_t>(reason.why))), reason.names);
+}
+
+
+std::vector<std::string> AsksWorded(std::span<const std::string> asks, const Ui::StringTable &strings)
+{
+	std::map<std::string, std::vector<std::string>> kinds;
+	for (const std::string &ask : asks)
+	{
+		const std::size_t colon = ask.find(':');
+		std::vector<std::string> &named = kinds[ask.substr(0, colon)];
+		if (colon != std::string::npos)
+			named.push_back(ask.substr(colon + 1));
+	}
+	std::vector<std::string> lines;
+	for (const auto &[kind, named] : kinds)
+		lines.push_back(
+		    strings.FormatArguments("mods.asks." + kind, std::vector{Core::Join(named, ", ")}));
+	return lines;
+}
+
+
+Mods::Filed Mods::ReadFile() const
+{
+	Filed filed;
+	std::error_code error;
+	if (m_file.empty() || !std::filesystem::exists(m_file, error))
+		return filed;
+	filed.text = Core::ReadTextFile(m_file);
+	filed.list = Serialise::YamlArchive::Read<ModList>(filed.text, {kModFormatVersion});
+	std::set<std::string_view> seen;
+	for (const ModEntry &entry : filed.list.mods)
+		if (entry.mod.empty() || !seen.insert(entry.mod).second)
+			throw Serialise::FormatError{
+			    std::format("it names the mod '{}' twice, or a mod with no name", entry.mod)};
+	return filed;
+}
+
+
+void Mods::AddFound(ModList &list) const
+{
+	for (const FoundMod &mod : m_found)
+		if (std::ranges::find(list.mods, mod.mod, &ModEntry::mod) == list.mods.end())
+			list.mods.push_back({mod.mod, true});
+}
+
+
+void Mods::Read(
+    const Vfs::FileSystem &files, const std::filesystem::path &directory,
+    const std::filesystem::path &list)
+{
+	RegisterModTypes();
+	Script::RegisterTypes();
+	m_file = list;
+	m_found.clear();
+	m_pinned.clear();
+	m_packages.clear();
+	std::ranges::transform(files.Mounts(), std::back_inserter(m_packages), &Vfs::Mount::name);
+
+	m_readable = true;
+	m_list = {};
+	try
+	{
+		m_list = ReadFile().list;
+	}
+	catch (const std::exception &problem)
+	{
+		m_readable = false;
+		Core::Log(
+		    Core::Severity::Error, kMounts,
+		    "{} does not read, so every mod found is mounted and the list is left as it is: {}",
+		    m_file.string(), problem.what());
+	}
+	m_listed = m_list.mods.size();
+
+	std::vector<Vfs::FileSystem> alone;
+	std::vector<std::optional<Inventory>> held;
+	const std::vector<std::filesystem::path> sources = SourcesIn(directory);
+	alone.reserve(sources.size());
+	for (const std::filesystem::path &source : sources)
+	{
+		FoundMod &mod = m_found.emplace_back();
+		Vfs::FileSystem &own = alone.emplace_back();
+		std::optional<Inventory> &holds = held.emplace_back();
+		mod.mod = Host::PackageIdentifier(source);
+		mod.source = source;
+		try
+		{
+			own.AddMount({std::string{Host::kModMountPrefix} + mod.mod, source});
+			mod.description = Host::DescribePackage(own, 0).value_or(Host::PackageDescription{});
+			if (std::ranges::find(kOwnMounts, mod.mod) != kOwnMounts.end() ||
+			    std::ranges::find(m_packages, mod.mod) != m_packages.end())
+				mod.problem = Reason(
+				    ModWhy::ReservedName, {mod.mod},
+				    std::format("its name is the shell's own mount, {}", mod.mod));
+			else if (const auto problem = Host::ProblemOf(mod.description, own, 0))
+				mod.problem = problem->fault == Host::PackageFault::NewerEngine
+				                  ? Reason(
+				                        ModWhy::NewerEngine,
+				                        {mod.description.engine, std::string{Core::EngineVersion()}},
+				                        problem->message)
+				                  : Reason(ModWhy::ClientWorld, {}, problem->message);
+			else if (const auto entry = std::ranges::find(m_list.mods, mod.mod, &ModEntry::mod);
+			         entry != m_list.mods.end())
+				mod.problem = KeyProblem(own, entry->key);
+			holds.emplace(own);
+		}
+		catch (const std::exception &problem)
+		{
+			mod.problem = Reason(ModWhy::Unreadable, {problem.what()}, problem.what());
+		}
+	}
+	for (std::size_t index = 0; index < m_found.size(); ++index)
+	{
+		if (!held[index])
+			continue;
+		std::set<std::string> others;
+		for (std::size_t other = 0; other < held.size(); ++other)
+			if (other != index && held[other])
+				others.insert(held[other]->Pictures().begin(), held[other]->Pictures().end());
+		held[index]->Finish(files, others, m_found[index]);
+	}
+	AddFound(m_list);
+}
+
+
+const FoundMod *Mods::Find(std::string_view mod) const
+{
+	const auto found = std::ranges::find(m_found, mod, &FoundMod::mod);
+	return found != m_found.end() ? &*found : nullptr;
+}
+
+
+std::vector<std::optional<ModReason>> Mods::Judge(const ModList &list) const
+{
+	std::vector<std::optional<ModReason>> reasons;
+	std::set<std::string_view> loads;
+
+	// Whether one requires the other, by way of whatever others.
+	const auto leadsTo = [this](std::string_view from, std::string_view to)
+	{
+		std::set<std::string_view> seen;
+		std::vector<std::string_view> left{from};
+		while (!left.empty())
+		{
+			const FoundMod *pMod = Find(left.back());
+			left.pop_back();
+			if (pMod == nullptr || !seen.insert(pMod->mod).second)
+				continue;
+			for (const std::string &required : pMod->description.required)
+			{
+				if (required == to)
+					return true;
+				left.push_back(required);
+			}
+		}
+		return false;
+	};
+	const auto lacks = [&](const FoundMod &mod, std::size_t place) -> std::optional<ModReason>
+	{
+		for (const std::string &required : mod.description.required)
+		{
+			if (loads.contains(required) || std::ranges::find(m_packages, required) != m_packages.end())
+				continue;
+			const auto other = std::ranges::find(list.mods, required, &ModEntry::mod);
+			const ModWhy why =
+			    other == list.mods.end() || Find(required) == nullptr         ? ModWhy::NeedsAbsent
+			    : leadsTo(required, mod.mod)                                  ? ModWhy::NeedsEachOther
+			    : !other->enabled                                             ? ModWhy::NeedsOff
+			    : static_cast<std::size_t>(other - list.mods.begin()) > place ? ModWhy::NeedsAfter
+			                                                                  : ModWhy::NeedsFailed;
+			return Reason(why, {required}, Host::NotBefore(required));
+		}
+		return std::nullopt;
+	};
+	for (std::size_t place = 0; place < list.mods.size(); ++place)
+	{
+		const ModEntry &entry = list.mods[place];
+		const FoundMod *pMod = Find(entry.mod);
+		std::optional<ModReason> reason;
+		if (pMod == nullptr)
+			reason = Reason(ModWhy::Missing, {}, "it is not in the mods directory");
+		else if (!entry.enabled)
+			reason = Reason(ModWhy::Off, {}, "it is off");
+		else if (pMod->problem)
+			reason = pMod->problem;
+		else
+			reason = lacks(*pMod, place);
+		if (!reason)
+			loads.insert(pMod->mod);
+		reasons.push_back(std::move(reason));
+	}
+	return reasons;
+}
+
+
+void Mods::Refuse(std::string_view mod, std::string problem)
+{
+	const auto found = std::ranges::find(m_found, mod, &FoundMod::mod);
+	if (found != m_found.end())
+		found->problem = Reason(ModWhy::Unreadable, {problem}, problem);
+}
+
+
+void Mods::Pin(std::string_view mod, std::string key)
+{
+	const auto entry = std::ranges::find(m_list.mods, mod, &ModEntry::mod);
+	if (entry == m_list.mods.end())
+		return;
+	entry->key = std::move(key);
+	m_pinned.emplace_back(mod);
+}
+
+
+void Mods::Keep()
+{
+	if (m_file.empty() || !m_readable || (m_listed == m_list.mods.size() && m_pinned.empty()))
+		return;
+	try
+	{
+		Core::WriteFileDurably(m_file, Serialise::YamlArchive::Write(m_list, {kModFormatVersion}));
+		for (const ModEntry &entry : m_list.mods | std::views::drop(m_listed))
+			Core::Log(
+			    Core::Severity::Info, kMounts, "The mod {} is added to {}", entry.mod, m_file.string());
+		for (const std::string &name : m_pinned)
+			Core::Log(
+			    Core::Severity::Info, kMounts, "The key of the mod {} is pinned in {}", name,
+			    m_file.string());
+		m_listed = m_list.mods.size();
+		m_pinned.clear();
+	}
+	catch (const std::exception &problem)
+	{
+		Core::Log(
+		    Core::Severity::Error, kMounts, "The list of mods is not written: {}", problem.what());
+	}
+}
+
+
+void Mods::Change(const std::function<void(ModList &)> &edit)
+{
+	// As the file has it, so that what the player changed in it by hand meanwhile is kept.
+	ModList list = m_list;
+	if (!m_file.empty())
+	{
+		try
+		{
+			list = ReadFile().list;
+		}
+		catch (const std::exception &problem)
+		{
+			throw std::runtime_error{std::format(
+			    "{} does not read, so it is not changed: {}", m_file.string(), problem.what())};
+		}
+		AddFound(list);
+	}
+	edit(list);
+	if (!m_file.empty())
+		Core::WriteFileDurably(m_file, Serialise::YamlArchive::Write(list, {kModFormatVersion}));
+	m_list = std::move(list);
+	m_readable = true;
+}
+
+
+namespace
+{
+// The mod's mount, or none where the file system does not show it.
+std::optional<std::size_t> ShownMount(const Vfs::FileSystem &files, std::string_view mod)
+{
+	const std::vector<Vfs::Mount> &mounts = files.Mounts();
+	for (std::size_t index = 0; index < mounts.size(); ++index)
+		if (mounts[index].name.starts_with(Host::kModMountPrefix) &&
+		    mounts[index].name.substr(Host::kModMountPrefix.size()) == mod)
+			return mounts[index].hidden ? std::nullopt : std::optional{index};
+	return std::nullopt;
+}
+
+
+std::vector<ModReason> ScriptLacks(const Script::ScriptHost &scripts, std::string_view mount)
+{
+	std::vector<ModReason> lacks;
+	for (const Script::ScriptRefusal &refused : scripts.Refused())
+	{
+		if (refused.mod != mount)
+			continue;
+		const auto needs = [&](ModWhy why)
+		{ lacks.push_back(Reason(why, {refused.script, refused.lacking}, refused.message)); };
+		switch (refused.lack)
+		{
+			case Script::Lack::Command: needs(ModWhy::NeedsCommand); break;
+			case Script::Lack::Component: needs(ModWhy::NeedsComponent); break;
+			case Script::Lack::Event: needs(ModWhy::NeedsEvent); break;
+			case Script::Lack::None:
+				lacks.push_back(
+				    Reason(ModWhy::ScriptRefused, {refused.script, refused.message}, refused.message));
+				break;
+		}
+	}
+	for (const Script::ScriptStatus &script : scripts.Scripts())
+		if (script.stopped && script.mod == mount)
+			lacks.push_back(
+			    Reason(ModWhy::ScriptStopped, {script.name, script.lastTrap}, script.lastTrap));
+	return lacks;
+}
+} // namespace
+
+
+std::vector<ModStatus> DescribeMods(
+    const Mods &mods, const Vfs::FileSystem &files, const Script::ScriptHost *pScripts,
+    const ModScreens *pScreens)
+{
+	const std::vector<std::optional<ModReason>> reasons = mods.Judge(mods.List());
+	std::vector<ModStatus> lines;
+	for (std::size_t place = 0; place < reasons.size(); ++place)
+	{
+		const ModEntry &entry = mods.List().mods[place];
+		ModStatus &line = lines.emplace_back();
+		line.mod = entry.mod;
+		line.name = Cut(entry.mod, kMostNameCharacters);
+		line.enabled = entry.enabled;
+		line.loaded = ShownMount(files, entry.mod).has_value();
+		line.why = reasons[place];
+		if (const FoundMod *pMod = mods.Find(entry.mod))
+		{
+			const Host::PackageDescription &own = pMod->description;
+			if (!own.name.empty())
+				line.name = Cut(own.name, kMostNameCharacters);
+			line.release = Cut(own.release, kMostReleaseCharacters);
+			line.author = Cut(own.author, kMostNameCharacters);
+			line.about = Cut(own.about, kMostAboutCharacters);
+			line.live = pMod->live;
+			line.asks = pMod->asks;
+			line.required = own.required;
+			if (line.loaded)
+				line.lacks = pMod->lacks;
+		}
+		const std::string mount = std::string{Host::kModMountPrefix} + entry.mod;
+		if (line.loaded && pScripts != nullptr)
+			std::ranges::move(ScriptLacks(*pScripts, mount), std::back_inserter(line.lacks));
+		if (line.loaded && pScreens != nullptr)
+			for (const ModScreens::RefusedPanel &panel : pScreens->Refused(mount))
+				line.lacks.push_back(Reason(ModWhy::PanelRefused, {panel.path, panel.why}, panel.why));
+		if (!line.loaded && !line.why)
+			line.why = Reason(ModWhy::LoadsNextStart, {}, "it loads at the next start");
+		else if (line.loaded && line.why)
+			line.why = Reason(ModWhy::GoesNextStart, {}, "it goes at the next start");
+	}
+	return lines;
+}
+
+
+std::vector<Sim::ModVersion> LoadedMods(const Mods &mods, const Vfs::FileSystem &files)
+{
+	std::vector<Sim::ModVersion> loaded;
+	for (const Vfs::Mount &mount : files.Mounts())
+		if (mount.name.starts_with(Host::kModMountPrefix) && !mount.hidden)
+		{
+			const std::string mod = mount.name.substr(Host::kModMountPrefix.size());
+			const FoundMod *pMod = mods.Find(mod);
+			loaded.push_back({mod, pMod != nullptr ? pMod->description.release : std::string{}});
+		}
+	return loaded;
+}
+} // namespace Jettison::App

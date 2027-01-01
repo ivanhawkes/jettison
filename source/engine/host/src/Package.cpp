@@ -78,6 +78,8 @@ void RegisterPackageTypes()
 		Reflect::RegisterType<PackageDescription>("Shell.ModDescription")
 		    .Field<&PackageDescription::name>("name", Attribute::Saved)
 		    .Field<&PackageDescription::release>("release", Attribute::Saved)
+		    .Field<&PackageDescription::author>("author", Attribute::Saved)
+		    .Field<&PackageDescription::about>("about", Attribute::Saved)
 		    .Field<&PackageDescription::engine>("engine", Attribute::Saved)
 		    .Field<&PackageDescription::required>("requires", Attribute::Saved)
 		    .Field<&PackageDescription::side>("side", Attribute::Saved)
@@ -153,24 +155,41 @@ Vfs::PackSummary WriteServerPack(
 }
 
 
+std::optional<PackageProblem> ProblemOf(
+    const PackageDescription &description, const Vfs::FileSystem &files, std::size_t mount)
+{
+	if (!description.engine.empty() && !EngineAtLeast(Core::EngineVersion(), description.engine))
+		return PackageProblem{
+		    PackageFault::NewerEngine, std::format(
+		                                   "it requires engine {}, newer than this build's {}",
+		                                   description.engine, Core::EngineVersion())};
+	if (description.side == Side::Client && HoldsWorld(files, mount))
+		return PackageProblem{
+		    PackageFault::ClientWorld,
+		    std::format(
+		        "it is for the client alone (side: client) yet holds world content, under {}: its "
+		        "scripts go under {}",
+		        WorldDirectories(), Script::kScreenScriptDirectory)};
+	return std::nullopt;
+}
+
+
+std::string NotBefore(std::string_view required)
+{
+	return std::format("it requires the package '{}', which is not mounted before it", required);
+}
+
+
 void CheckPackage(
     const PackageDescription &description, const Vfs::FileSystem &files, std::size_t mount,
     std::span<const Vfs::Mount> before)
 {
-	if (!description.engine.empty() && !EngineAtLeast(Core::EngineVersion(), description.engine))
-		throw std::runtime_error{std::format(
-		    "it requires engine {}, newer than this build's {}", description.engine,
-		    Core::EngineVersion())};
+	if (const std::optional<PackageProblem> problem = ProblemOf(description, files, mount))
+		throw std::runtime_error{problem->message};
 	for (const std::string &required : description.required)
 		if (std::ranges::none_of(
-		        before, [&](const Vfs::Mount &other) { return Fulfils(other.name, required); }))
-			throw std::runtime_error{
-			    std::format("it requires the package '{}', which is not mounted before it", required)};
-	if (description.side == Side::Client && HoldsWorld(files, mount))
-		throw std::runtime_error{std::format(
-		    "it is for the client alone (side: client) yet holds world content, under {}: its scripts "
-		    "go "
-		    "under {}",
-		    WorldDirectories(), Script::kScreenScriptDirectory)};
+		        before, [&](const Vfs::Mount &other)
+		        { return !other.hidden && Fulfils(other.name, required); }))
+			throw std::runtime_error{NotBefore(required)};
 }
 } // namespace Jettison::Host

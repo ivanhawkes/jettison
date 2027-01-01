@@ -126,21 +126,61 @@ std::vector<std::byte> WriteSettings(const ScriptStore &settings);
 
 ScriptStore ReadSettings(std::span<const std::byte> bytes);
 
+// What of the game's a script needs and there is not, where that is why it does not load.
+enum class Lack : std::uint8_t
+{
+	None,
+	Command,
+	Component,
+	Event,
+};
+
 // A script that does not load: a module that does not parse, an import not granted, an export
 // missing or of the wrong signature, a command, a component or an event it needs that the game does not
 // have. Names the script.
 class ScriptError : public std::runtime_error
 {
   public:
-	explicit ScriptError(const std::string &message) : std::runtime_error{message}
+	explicit ScriptError(const std::string &message, Lack lack = Lack::None, std::string lacking = {})
+	    : std::runtime_error{message}, m_lack{lack}, m_lacking{std::move(lacking)}
 	{
 	}
+
+	Lack WhatLacks() const
+	{
+		return m_lack;
+	}
+
+	// The registered name of the type it needs.
+	const std::string &Lacking() const
+	{
+		return m_lacking;
+	}
+
+  private:
+	Lack m_lack;
+	std::string m_lacking;
+};
+
+// A script LoadAll left out, and why.
+struct ScriptRefusal
+{
+	std::string script;
+
+	// The name of the mount that has its definition.
+	std::string mod;
+	Lack lack{Lack::None};
+	std::string lacking;
+	std::string message;
 };
 
 // What became of a loaded script, for the console and the tests.
 struct ScriptStatus
 {
 	std::string name;
+
+	// The name of the mount that has its module.
+	std::string mod;
 	std::uint64_t calls{0};
 	std::uint64_t traps{0};
 
@@ -258,7 +298,9 @@ class ScriptHost
 
 	// Every script the registry defines, in name order. One that does not load is logged and left
 	// out, as a mod that cannot be mounted is, and the rest load. Returns how many did. With
-	// directories, one whose module is under none of them does not load.
+	// directories, one whose module is under none of them does not load. Called again, as mods come and
+	// go while the game runs, a script as it was stays and goes on, and one of this reach that the
+	// registry defines no more is unloaded.
 	std::size_t LoadAll(
 	    const Sim::DefinitionRegistry &definitions, std::span<const std::string_view> directories = {},
 	    Reach reach = Reach::World);
@@ -271,6 +313,9 @@ class ScriptHost
 	// failure logged, and is tried again only once the module changes again. Returns how many were
 	// loaded again.
 	std::size_t ReloadChanged();
+
+	// Those of every reach that the last LoadAll of it left out, in name order.
+	std::vector<ScriptRefusal> Refused() const;
 
 	void Unload(std::string_view name);
 

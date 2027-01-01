@@ -102,6 +102,15 @@ class ModScreens final : public Script::Screens
 	// A line for each document open, the front one first.
 	std::vector<std::string> Describe() const;
 
+	// The mount's panels with no code that are not open, and why.
+	struct RefusedPanel
+	{
+		std::string path;
+		std::string why;
+	};
+
+	std::vector<RefusedPanel> Refused(std::string_view mount) const;
+
 	bool Open(
 	    const Script::ScreenOwner &owner, std::string_view document, std::string_view place) override;
 

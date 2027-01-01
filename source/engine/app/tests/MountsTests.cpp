@@ -41,11 +41,13 @@ struct Reported : Test::LogCapture
 };
 
 
+// Of those that are seen: a mod that could be turned on as the game runs is mounted hidden.
 std::vector<std::string> NamesOf(const Vfs::FileSystem &files)
 {
 	std::vector<std::string> names;
 	for (const Vfs::Mount &mount : files.Mounts())
-		names.push_back(mount.name);
+		if (!mount.hidden)
+			names.push_back(mount.name);
 	return names;
 }
 } // namespace

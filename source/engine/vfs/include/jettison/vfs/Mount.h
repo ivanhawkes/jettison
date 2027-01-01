@@ -21,5 +21,9 @@ struct Mount
 	// The key the source must be signed by, when set: FileSystem::AddMount refuses a directory, a
 	// pack not signed, or one signed by another key.
 	std::optional<PackKey> key{};
+
+	// Mounted and not seen, until FileSystem::SetHidden shows it: a mod that is off, which may be
+	// turned on as the game runs.
+	bool hidden{false};
 };
 } // namespace Jettison::Vfs
