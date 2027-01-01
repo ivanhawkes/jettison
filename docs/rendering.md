@@ -1201,8 +1201,9 @@ That and a body's air lie over everything that is seen through them (J134a, `Ren
 - **The sky** has the haze of the whole way: a low mist leaves the stars overhead and hides the horizon, and a haze alike at every height hides all of it.
 - **None, no cost.** The code is compiled in at the first haze, and that for the air at the first frame that sees something in a body's
   (`PipelineCache::FitLights`, `SeenThroughAir`), so a frame with neither is the one it was, to the byte.
-- **What it costs** at 2560 × 1440, roughly, beside other work (2026-12-29): 0.12 ms on an RTX 5060 Ti and 0.06 on a 5070 Ti with every pixel hazed, of which
-  0.11 on the first is the blending's memory and next to none the arithmetic. A pixel with none before it is not blended: four towers on a planet, 0.09 and 0.05.
+- **What it costs,** the pass `haze` at 2560 × 1440 on an RTX 5060 Ti and a 5070 Ti: 0.123 and 0.063 ms with every pixel hazed (`scene/haze.yaml`), and 0.081 and 0.045
+  with four towers on a planet (`scene/tower.yaml`), where a pixel with none before it is not blended. With no haze (`two-rooms`) the benchmark's list of passes has `haze` at 0.000: it does not run.
+  Taken with `--benchmark 300`, two runs of each, within 2%, the other lanes frozen and no other build running (2027-01-01, commit 1c86abdb, Release, Ryzen 9 3900X, NVIDIA 620.85.02). Of the first figure 0.11 on the 5060 Ti is the blending's memory (a rough trial, 2026-12-29).
 
 - **How thick to have it.** At a density of ρ a metre one sees 3.9 / ρ metres, to where a fiftieth of a thing's contrast is left. A room's air is far thinner than one thinks of:
   a beam in it is to be seen by the light's own [`haze`](#light-shafts), not by more haze. Rough figures:
