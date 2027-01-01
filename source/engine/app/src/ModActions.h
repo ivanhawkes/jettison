@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -40,6 +41,12 @@ class ModActions
 	    Input::InputSystem &input, Settings &settings, Console::Console &console,
 	    std::span<const Script::ScriptAction> actions, Press press);
 
+	// The actions of the scripts there are now, as mods came and went while the game runs. A mod that
+	// is gone keeps its keys, which do nothing until it is back. shortcut: no other mod can have them
+	// meanwhile, until the next start; a mod's keys would be let go once the input system can forget an
+	// action.
+	void Take(std::span<const Script::ScriptAction> actions);
+
 	ModActions(const ModActions &) = delete;
 
 	ModActions &operator=(const ModActions &) = delete;
@@ -61,9 +68,14 @@ class ModActions
 	    const;
 
 	Input::InputSystem &m_input;
+	Settings &m_settings;
+	Console::Console &m_console;
 	Press m_press;
 
 	// By the mods' names.
 	std::map<std::string, Actions> m_mods;
+
+	// The mods whose command was registered, or refused.
+	std::set<std::string> m_commands;
 };
 } // namespace Jettison::App

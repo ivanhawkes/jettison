@@ -185,8 +185,8 @@ Anything else in the mods directory is reported and ignored.
 
 The order is the player's, in `mods.yaml` (`App::ModList`) beside `settings.yaml`: the mods in
 mount order, a later one winning, each enabled or not, and a signed mod's key
-([signed packs](#signed-packs)). The game's menu writes it; until a game has
-one, the player edits it by hand. The diagram shows how `MountAssets` reads it.
+([signed packs](#signed-packs)). The console's `mods` writes it, and the player may
+edit it by hand. The diagram shows how `MountAssets` reads it.
 
 ```mermaid
 flowchart TD
@@ -211,6 +211,24 @@ needs a command, a component or an event the game does not give (`ScriptHost::Re
 
 What a mod is, is found from its files, never declared. It is *live*, and may come and go as the game runs, if it holds only `ui/` and `strings/`, and no picture of its is at the path of another's, since a picture is read once.
 What it asks for is its scripts' capabilities, events and inputs, its panels, whether it changes the game's own screens, and whether it holds content (`FoundMod::asks`).
+
+#### On and off
+
+The console has the list as `mods`, and what a player does to it (`App::ModDeed`):
+
+| Command | What it does |
+| --- | --- |
+| `mods` | Every mod in order: on or off, loaded or not and why not, and what of it is left out |
+| `mods on <name> [needs]` | Turns it on. Where it needs others that are off, all the way down, it is refused and names them, until `needs` says yes to them all; what comes after what needs it in the order is moved before it |
+| `mods off <name>` | Turns it off, and says which others are not loaded without it. Those stay on in the list, so they are back once it is |
+| `mods up <name>`, `mods down <name>` | Moves it one place, a later one winning; refused where one would then come before what it needs |
+| `mods all off`, `mods all back` | Turns every mod off, to find the one at fault, and back on those that were, in that run |
+
+A mod that needs one not here, one that cannot load, or one that needs it in turn is refused, naming that one. Each deed is a plan first (`App::Mods::Plan`), which the player says yes to, and is refused if the file was changed meanwhile so that the plan is another.
+
+A live mod comes and goes at once (`App::ShowLiveMods`, `App::FollowMods`): its mount is shown or hidden in the shell's files and the session's, its scripts are loaded or unloaded, its windows and panels open or close, its keys work or rest, and the screens are read again with or without its looks and texts. Any other waits for the next start, and so does one that needs such a one, and a change of the order.
+
+Turning a mod off erases nothing: its settings, its keys and what it keeps in a save are there when it is back.
 
 The list is changed as its file has it at that moment (`App::Mods::Change`), so what the player changed by hand meanwhile is kept; a file that does not read is not written over. It is written whole, beside the old one and then in its place.
 

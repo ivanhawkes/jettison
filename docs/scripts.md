@@ -718,6 +718,7 @@ The shell's console has two commands for script authors:
 | `script_bindings <directory>` | Writes `jettison_script.h` and `jettison_script.rs` for this build's types |
 | `mod_screens [close \| take \| return \| press <script> <name> [value...]]` | Lists the documents the scripts have open; closes the front window, gives it the keyboard or gives that back; or presses something for a script to hear |
 | `<mod> [<action> [value...]]` | Lists the [keys of that mod's own](#keys-of-the-mods-own), or does what one does |
+| `mods [on <name> [needs] \| off <name> \| up <name> \| down <name> \| all off \| all back]` | Lists the player's mods, and turns them [on and off](files-and-mods.md#on-and-off) |
 | `panels [arrange \| done \| move <panel> <across> <down> \| size <panel> <width> <height> \| hide <panel> \| show <panel> \| reset <panel>]` | Lists the HUD's [panels](ui.md#panels-on-the-hud), or arranges them, across and down from 0 to 1; what changes is kept in the settings |
 | `scripts` | Lists each loaded script: its calls, its traps, the fuel its last call and its dearest used, whether it is stopped, and its last trap |
 

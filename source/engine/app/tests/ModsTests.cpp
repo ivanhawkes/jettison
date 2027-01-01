@@ -1,4 +1,8 @@
+#include "HudPanels.h"
+#include "ModActions.h"
+#include "ModScreens.h"
 #include "Mods.h"
+#include "Settings.h"
 
 #include <doctest/doctest.h>
 
@@ -12,12 +16,15 @@
 #include <vector>
 
 #include <jettison/app/Mounts.h>
+#include <jettison/console/Console.h>
 #include <jettison/core/File.h>
 #include <jettison/host/Session.h>
+#include <jettison/input/ShellActions.h>
 #include <jettison/script/ScriptHost.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/ui/StringTable.h>
+#include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
 
@@ -124,8 +131,8 @@ TEST_CASE("Mods: why each is not loaded is told by its kind, naming what is lack
 	isWhy("needs-off", ModWhy::NeedsOff, {"turned-off"});
 	isWhy("needs-later", ModWhy::NeedsAfter, {"zz-later"});
 	isWhy("needs-failed", ModWhy::NeedsFailed, {"future"});
-	isWhy("one", ModWhy::NeedsEachOther, {"two"});
-	isWhy("three", ModWhy::NeedsEachOther, {"one"});
+	isWhy("one", ModWhy::NeedsEachOther, {"one", "two"});
+	isWhy("three", ModWhy::NeedsEachOther, {"three", "one"});
 	CHECK(start.Why("misspelt") == ModWhy::Unreadable);
 
 	const App::ModStatus fine = start.Line("fine");
@@ -331,4 +338,273 @@ TEST_CASE("Mods: a maker's words are cut to a length, on one line, and markup is
 	CHECK(line.name == std::string(48, 'x') + "…");
 	CHECK(line.about == "one two <b>three</b>");
 	CHECK(line.author == "[[mods.why.off]]");
+}
+
+
+TEST_CASE("Mods: turning one on offers all it requires, all the way down, in an order that works")
+{
+	const Player player;
+	player.Put("apple", "requires: [cheese, bread]\n");
+	player.Put("bread", "requires: [cheese, engine]\n");
+	player.Put("cheese");
+	player.Put("one", "requires: [two]\n");
+	player.Put("two", "requires: [one]\n");
+	player.Put("wants-one", "requires: [one]\n");
+	player.Put("wants-gone", "requires: [wants-more]\n");
+	player.Put("wants-more", "requires: [gone]\n");
+	player.Put("wants-future", "requires: [future]\n");
+	player.Put("future", "engine: 99.0.0\n");
+	Start start{player};
+	App::Mods &mods = start.mods;
+	mods.Carry(App::ModDeed::AllOff, {}, mods.Plan(App::ModDeed::AllOff, {}));
+	CHECK(Start{player}.loaded.empty());
+
+	const App::ModPlan plan = mods.Plan(App::ModDeed::On, "apple");
+	CHECK_FALSE(plan.refused);
+	CHECK(std::ranges::is_permutation(plan.others, Names{"bread", "cheese"}));
+	CHECK(plan.list.mods[0].mod == "cheese");
+	CHECK(plan.list.mods[1].mod == "bread");
+	CHECK(plan.list.mods[2].mod == "apple");
+	mods.Carry(App::ModDeed::On, "apple", plan);
+	CHECK(
+	    Start{player}.loaded ==
+	    std::vector<Sim::ModVersion>{{"cheese", ""}, {"bread", ""}, {"apple", ""}});
+
+	const auto refused = [&](std::string_view mod)
+	{
+		const App::ModPlan no = mods.Plan(App::ModDeed::On, mod);
+		REQUIRE(no.refused);
+		CHECK_THROWS_AS(mods.Carry(App::ModDeed::On, mod, no), std::runtime_error);
+		return Names{
+		    no.refused->mod,
+		    std::string{App::kModWhyKeys.at(static_cast<std::size_t>(no.refused->reason.why))},
+		    no.refused->reason.names.back()};
+	};
+	CHECK(refused("one") == Names{"one", "needs_each", "two"});
+	CHECK(refused("wants-one") == Names{"one", "needs_each", "two"});
+	CHECK(refused("wants-gone") == Names{"wants-more", "needs_absent", "gone"});
+	CHECK(refused("wants-future") == Names{"future", "newer_engine", "0.1.0"});
+
+	// One off takes with it what requires it, which stays on in the list and is back with it.
+	const App::ModPlan off = mods.Plan(App::ModDeed::Off, "cheese");
+	CHECK(off.others == Names{"bread", "apple"});
+	mods.Carry(App::ModDeed::Off, "cheese", off);
+	CHECK(Start{player}.loaded.empty());
+	CHECK(mods.Plan(App::ModDeed::On, "cheese").others.empty());
+	mods.Carry(App::ModDeed::On, "cheese", mods.Plan(App::ModDeed::On, "cheese"));
+	CHECK(Start{player}.loaded.size() == 3);
+
+	// What requires another does not go before it; anything else goes where the player has it.
+	const App::ModPlan up = mods.Plan(App::ModDeed::Earlier, "bread");
+	REQUIRE(up.refused);
+	CHECK(up.refused->mod == "bread");
+	CHECK(up.refused->reason.why == ModWhy::NeedsAfter);
+	CHECK(mods.Plan(App::ModDeed::Later, "bread").refused->mod == "apple");
+	const App::ModPlan later = mods.Plan(App::ModDeed::Later, "apple");
+	CHECK_FALSE(later.refused);
+	CHECK(later.list.mods[3].mod == "apple");
+	CHECK(mods.Plan(App::ModDeed::Earlier, "cheese").list == mods.List());
+
+	// All off, and those back that were on.
+	mods.Carry(App::ModDeed::AllOff, {}, mods.Plan(App::ModDeed::AllOff, {}));
+	CHECK(mods.HasBack());
+	mods.Carry(App::ModDeed::AllBack, {}, mods.Plan(App::ModDeed::AllBack, {}));
+	CHECK_FALSE(mods.HasBack());
+	CHECK(Start{player}.loaded.size() == 3);
+	CHECK_FALSE(Start{player}.mods.Find("one") == nullptr);
+	CHECK(Start{player}.Why("one") == ModWhy::Off);
+
+	// The player agreed to a plan that the file, changed by hand since, makes another.
+	const App::ModPlan agreed = mods.Plan(App::ModDeed::Off, "cheese");
+	player.scratch.Put(
+	    "config/mods.yaml",
+	    "version: 1\nmods: [{mod: cheese}, {mod: apple, enabled: false}, {mod: bread}]\n");
+	CHECK_THROWS_WITH_AS(
+	    mods.Carry(App::ModDeed::Off, "cheese", agreed), doctest::Contains("changed meanwhile"),
+	    std::runtime_error);
+	CHECK(mods.List().mods[0].enabled);
+	CHECK(mods.Plan(App::ModDeed::Off, "cheese").others == Names{"bread"});
+}
+
+
+TEST_CASE("Mods: the console lists them, and turns one on and off, at once where it can")
+{
+	const Player player;
+	player.Put("frame", "side: client\n");
+	player.scratch.Put("user/mods/frame/ui/frame.rcss", "body {}");
+	player.Put("dials", "name: Dials\nrelease: 2.0.0\nside: client\nrequires: [frame]\n");
+	player.scratch.Put("user/mods/dials/ui/dials.rml", "<rml/>");
+	player.Put("goods");
+	player.scratch.Put("user/mods/goods/defs/goods/beer.yaml", "version: 1\n");
+	player.Put("over-goods", "side: client\nrequires: [goods]\n");
+	player.scratch.Put("user/mods/over-goods/ui/goods.rml", "<rml/>");
+	player.scratch.Put(
+	    "config/mods.yaml",
+	    "version: 1\nmods: [{mod: dials, enabled: false}, {mod: frame, enabled: false}, "
+	    "{mod: goods, enabled: false}, {mod: over-goods, enabled: false}]\n");
+	Start start{player};
+	Ui::StringTable strings;
+	strings.Load(start.files, "en");
+	Console::Console console;
+	App::ModChange change;
+	console.RegisterCommand(
+	    "mods", "",
+	    [&](Console::Console &into, std::span<const std::string> arguments)
+	    {
+		    App::RunModsCommand(
+		        into, arguments, start.mods,
+		        [&] { change = App::ShowLiveMods(start.mods, start.files); },
+		        [&] { return App::DescribeMods(start.mods, start.files, nullptr, nullptr); }, &strings);
+	    });
+	const auto say = [&](std::string_view line)
+	{
+		const std::size_t before = console.Lines().size();
+		console.Execute(line);
+		Names said;
+		for (std::size_t index = before; index < console.Lines().size(); ++index)
+			said.push_back(console.Lines()[index].text);
+		return said;
+	};
+	const auto has = [](const Names &lines, std::string_view text)
+	{
+		return std::ranges::any_of(
+		    lines, [&](const std::string &line) { return line.find(text) != std::string::npos; });
+	};
+
+	Names said = say("mods");
+	CHECK(has(said, "dials: off, not loaded, Dials 2.0.0"));
+	CHECK(has(say("mods on dials"), "dials needs frame, off now: 'mods on dials needs'"));
+	CHECK_FALSE(start.files.Exists("ui/dials.rml"));
+	said = say("mods on dials needs");
+	CHECK(has(said, "dials: on, loaded"));
+	CHECK(has(said, "frame: on, loaded"));
+	CHECK(has(said, "Moved before what needs them: frame"));
+	CHECK(start.files.Exists("ui/dials.rml"));
+	CHECK(std::ranges::is_permutation(change.shown, Names{"mod:dials", "mod:frame"}));
+
+	// The order is the mounts' from the next start on.
+	CHECK(App::OrderWaits(start.mods, start.files));
+	CHECK_FALSE(App::OrderWaits(Start{player}.mods, Start{player}.files));
+
+	said = say("mods off frame");
+	CHECK(has(said, "frame: off, not loaded"));
+	CHECK(has(said, "dials: on, not loaded"));
+	CHECK(has(said, "It needs frame, which is off."));
+	CHECK_FALSE(start.files.Exists("ui/dials.rml"));
+
+	// Content waits for the next start, and so do screens that require it.
+	said = say("mods on over-goods needs");
+	CHECK(has(said, "goods: on, not loaded"));
+	CHECK(has(said, "It loads at the next start."));
+	CHECK_FALSE(start.files.Exists("ui/goods.rml"));
+	Start next{player};
+	CHECK(next.files.Exists("ui/goods.rml"));
+	CHECK(next.loaded.size() == 2);
+	next.mods.Carry(App::ModDeed::Off, "goods", next.mods.Plan(App::ModDeed::Off, "goods"));
+	CHECK(App::ShowLiveMods(next.mods, next.files).hidden == Names{"mod:over-goods"});
+	CHECK(next.Why("goods") == ModWhy::GoesNextStart);
+
+	CHECK(has(say("mods off nothing"), "there is no mod 'nothing'"));
+	CHECK(has(say("mods sideways"), "takes on <name> [needs]"));
+	CHECK(has(say("mods all back"), "no mods were turned off at once"));
+	say("mods all off");
+	CHECK(App::DescribeMods(start.mods, start.files, nullptr, nullptr)[0].enabled == false);
+	CHECK(has(say("mods all back"), "goods: on"));
+}
+
+
+TEST_CASE("Mods: windows, panels, keys and texts come and go with a mod as the game runs")
+{
+	const Player player;
+	const std::filesystem::path meter = player.scratch.Path("user/mods/meter");
+	std::filesystem::create_directories(meter.parent_path());
+	std::filesystem::copy(
+	    std::filesystem::path{JETTISON_TEST_MODS_DIR} / "meter", meter,
+	    std::filesystem::copy_options::recursive);
+	std::filesystem::copy_file(
+	    std::filesystem::path{JETTISON_TEST_MOD_SCRIPTS} / "meter-c.wasm",
+	    meter / "ui/scripts/meter.wasm");
+	player.Put("clock", "side: client\n");
+	player.scratch.Put("user/mods/clock/ui/panels/clock.yaml", "version: 1\ndocument: ui/clock.rml\n");
+	player.scratch.Put(
+	    "user/mods/clock/ui/clock.rml",
+	    "<rml><head><title>Clock</title><link type=\"text/rcss\" href=\"/ui/base.rcss\"/></head><body "
+	    "class=\"panel\"><p id=\"now\">noon</p></body></rml>");
+	player.scratch.Put("user/mods/clock/strings/en/clock.yaml", "version: 1\nclock: {now: Noon}\n");
+	player.scratch.Put(
+	    "config/mods.yaml", "version: 1\nmods: [{mod: meter}, {mod: clock, enabled: false}]\n");
+
+	const Test::LogCapture log{{}, Core::Severity::Warning};
+	App::RegisterArrangeScreenTypes();
+	App::RegisterPanelTypes();
+	Start start{player};
+	CHECK(start.mods.Find("meter")->live);
+	Host::Options options{App::SessionMounts(start.files), 1.0, 0};
+	options.scripts = Script::HostLimits{};
+	Host::Session session{std::move(options), std::make_unique<Host::Game>()};
+	Input::InputSystem input;
+	Input::DefineShellActions(input);
+	input.PushContext(Input::kModContext);
+	Console::Console console;
+	App::Settings settings{player.scratch.Path("config/settings.yaml")};
+	settings.Load(input);
+	Ui::UiSystem ui{start.files, 1280, 720};
+	ui.LoadFont("fonts/Roboto-Medium.ttf");
+	ui.LoadFont("fonts/Hack-Regular.ttf");
+	ui.SetLanguage("en");
+	ui.SetInput(input);
+	Core::Config kept;
+	App::HudPanels panels{ui, kept, [] {}};
+	App::ModScreens screens{ui, start.files, session.Scripts(), panels};
+	App::ModActions actions{
+	    input, settings, console, session.Scripts().Actions(),
+	    [&](std::string_view script, Script::ActionPressed pressed)
+	    { screens.Act(script, std::move(pressed)); }};
+	screens.ReadPanels();
+	double seconds = 0.0;
+	const auto frames = [&]
+	{
+		constexpr int kAFew = 3;
+		for (int frame = 0; frame < kAFew; ++frame)
+		{
+			screens.Deliver(seconds += 1.0 / 60.0);
+			panels.Update();
+			ui.Update(seconds);
+		}
+	};
+	const auto turn = [&](App::ModDeed deed, std::string_view mod)
+	{
+		start.mods.Carry(deed, mod, start.mods.Plan(deed, mod));
+		App::FollowMods(
+		    App::ShowLiveMods(start.mods, start.files), start.files, session, actions, &screens, &ui);
+		frames();
+	};
+	const Names meterAlone{"@meter/ui/meter/meter.rml"};
+	frames();
+	CHECK(ui.ShownDocuments() == meterAlone);
+
+	turn(App::ModDeed::Off, "meter");
+	CHECK(ui.ShownDocuments().empty());
+	CHECK(session.Scripts().Scripts().empty());
+	CHECK(console.Ask("meter")[0].text.find("is off") != std::string::npos);
+
+	turn(App::ModDeed::On, "clock");
+	CHECK(ui.ShownDocuments() == Names{"@clock/ui/clock.rml"});
+	CHECK(ui.Strings().Find("clock.now") == "Noon");
+
+	turn(App::ModDeed::On, "meter");
+	CHECK(ui.ShownDocuments().size() == 2);
+	CHECK(session.Scripts().Scripts().size() == 1);
+	turn(App::ModDeed::Off, "clock");
+	CHECK(ui.ShownDocuments() == meterAlone);
+	CHECK_FALSE(ui.Strings().Find("clock.now"));
+
+	// And again, as often as the player likes.
+	for (int time = 0; time < 20; ++time)
+	{
+		turn(App::ModDeed::Off, "meter");
+		turn(App::ModDeed::On, "meter");
+	}
+	CHECK(ui.ShownDocuments() == meterAlone);
+	CHECK_FALSE(log.Contains(""));
 }

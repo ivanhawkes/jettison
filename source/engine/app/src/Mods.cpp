@@ -4,6 +4,7 @@
 #include <array>
 #include <exception>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <ranges>
@@ -13,19 +14,23 @@
 #include <utility>
 
 #include <jettison/app/PanelDefinition.h>
+#include <jettison/console/Console.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
 #include <jettison/core/Version.h>
+#include <jettison/host/Session.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/script/ScriptDefinition.h>
 #include <jettison/script/ScriptHost.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/ui/StringTable.h>
+#include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
 
+#include "ModActions.h"
 #include "ModScreens.h"
 
 namespace Jettison::App
@@ -39,6 +44,9 @@ constexpr Core::Category kMounts{"mounts"};
 constexpr std::array<std::string_view, 2> kOwnMounts{"base", "user"};
 constexpr std::string_view kScreens = "ui/";
 constexpr std::string_view kStrings = "strings/";
+
+// A mod's own sources, as the engine's are laid out: nothing reads them.
+constexpr std::string_view kSources = "src/";
 constexpr std::string_view kPanelAsk = "panel";
 constexpr std::string_view kLooksAsk = "looks";
 constexpr std::string_view kContentAsk = "content";
@@ -148,7 +156,8 @@ class Inventory
 	void Take(const std::string &path)
 	{
 		// What is beside mod.yaml is for people.
-		if (path.find('/') == std::string::npos || path.starts_with(kStrings))
+		if (path.find('/') == std::string::npos || path.starts_with(kStrings) ||
+		    path.starts_with(kSources))
 			return;
 		const bool definition = path.ends_with(".yaml") && !path.ends_with(".patch.yaml");
 		const bool ofWorld = IsUnder(path, Script::kScriptDirectory);
@@ -390,45 +399,55 @@ const FoundMod *Mods::Find(std::string_view mod) const
 }
 
 
+bool Mods::LeadsTo(std::string_view from, std::string_view to) const
+{
+	std::set<std::string_view> seen;
+	std::vector<std::string_view> left{from};
+	while (!left.empty())
+	{
+		const FoundMod *pMod = Find(left.back());
+		left.pop_back();
+		if (pMod == nullptr || !seen.insert(pMod->mod).second)
+			continue;
+		for (const std::string &required : pMod->description.required)
+		{
+			if (required == to)
+				return true;
+			left.push_back(required);
+		}
+	}
+	return false;
+}
+
+
+bool Mods::IsPackage(std::string_view required) const
+{
+	return std::ranges::find(m_packages, required) != m_packages.end();
+}
+
+
 std::vector<std::optional<ModReason>> Mods::Judge(const ModList &list) const
 {
 	std::vector<std::optional<ModReason>> reasons;
 	std::set<std::string_view> loads;
 
-	// Whether one requires the other, by way of whatever others.
-	const auto leadsTo = [this](std::string_view from, std::string_view to)
-	{
-		std::set<std::string_view> seen;
-		std::vector<std::string_view> left{from};
-		while (!left.empty())
-		{
-			const FoundMod *pMod = Find(left.back());
-			left.pop_back();
-			if (pMod == nullptr || !seen.insert(pMod->mod).second)
-				continue;
-			for (const std::string &required : pMod->description.required)
-			{
-				if (required == to)
-					return true;
-				left.push_back(required);
-			}
-		}
-		return false;
-	};
 	const auto lacks = [&](const FoundMod &mod, std::size_t place) -> std::optional<ModReason>
 	{
 		for (const std::string &required : mod.description.required)
 		{
-			if (loads.contains(required) || std::ranges::find(m_packages, required) != m_packages.end())
+			if (loads.contains(required) || IsPackage(required))
 				continue;
 			const auto other = std::ranges::find(list.mods, required, &ModEntry::mod);
 			const ModWhy why =
 			    other == list.mods.end() || Find(required) == nullptr         ? ModWhy::NeedsAbsent
-			    : leadsTo(required, mod.mod)                                  ? ModWhy::NeedsEachOther
+			    : LeadsTo(required, mod.mod)                                  ? ModWhy::NeedsEachOther
 			    : !other->enabled                                             ? ModWhy::NeedsOff
 			    : static_cast<std::size_t>(other - list.mods.begin()) > place ? ModWhy::NeedsAfter
 			                                                                  : ModWhy::NeedsFailed;
-			return Reason(why, {required}, Host::NotBefore(required));
+			return Reason(
+			    why,
+			    why == ModWhy::NeedsEachOther ? std::vector{mod.mod, required} : std::vector{required},
+			    Host::NotBefore(required));
 		}
 		return std::nullopt;
 	};
@@ -450,6 +469,155 @@ std::vector<std::optional<ModReason>> Mods::Judge(const ModList &list) const
 		reasons.push_back(std::move(reason));
 	}
 	return reasons;
+}
+
+
+void Mods::PlanOn(ModPlan &plan, std::string_view mod) const
+{
+	// Each after all it requires, by way of whatever others.
+	std::vector<std::string_view> needed;
+	const std::function<void(std::string_view)> need = [&](std::string_view name)
+	{
+		if (plan.refused || std::ranges::find(needed, name) != needed.end())
+			return;
+		const FoundMod *pMod = Find(name);
+		if (pMod == nullptr || pMod->problem)
+		{
+			plan.refused = {
+			    std::string{name}, pMod == nullptr ? Reason(ModWhy::Missing, {}, "it is not here")
+			                                       : pMod->problem.value()};
+			return;
+		}
+		for (const std::string &required : pMod->description.required)
+		{
+			if (IsPackage(required))
+				continue;
+			if (Find(required) == nullptr)
+				plan.refused = {
+				    pMod->mod,
+				    Reason(ModWhy::NeedsAbsent, {required}, std::format("it needs {}", required))};
+			else if (LeadsTo(required, name))
+				plan.refused = {
+				    pMod->mod, Reason(
+				                   ModWhy::NeedsEachOther, {pMod->mod, required},
+				                   std::format("it and {} need each other", required))};
+			else
+				need(required);
+		}
+		needed.push_back(name);
+	};
+	need(mod);
+	if (plan.refused)
+		return;
+
+	std::vector<ModEntry> &mods = plan.list.mods;
+	const auto placeOf = [&](std::string_view name)
+	{ return std::ranges::find(mods, name, &ModEntry::mod); };
+	for (const std::string_view name : needed)
+	{
+		const auto entry = placeOf(name);
+		if (!entry->enabled && name != mod)
+			plan.others.emplace_back(name);
+		entry->enabled = true;
+	}
+
+	// What is required by several goes before the first of them: the last needed are placed first.
+	for (const std::string_view name : needed | std::views::reverse)
+		for (const std::string &required : Find(name)->description.required)
+		{
+			const auto from = IsPackage(required) ? mods.end() : placeOf(required);
+			const auto to = placeOf(name);
+			if (from == mods.end() || from < to)
+				continue;
+			std::rotate(to, from, from + 1);
+			if (std::ranges::find(plan.moved, required) == plan.moved.end())
+				plan.moved.push_back(required);
+		}
+}
+
+
+ModPlan Mods::Plan(const ModList &list, ModDeed deed, std::string_view mod) const
+{
+	ModPlan plan;
+	plan.list = list;
+	std::vector<ModEntry> &mods = plan.list.mods;
+	const bool all = deed == ModDeed::AllOff || deed == ModDeed::AllBack;
+	const auto entry = std::ranges::find(mods, mod, &ModEntry::mod);
+	if (!all && entry == mods.end())
+		throw std::invalid_argument{std::format("there is no mod '{}'", mod)};
+	switch (deed)
+	{
+		case ModDeed::On: PlanOn(plan, mod); return plan;
+		case ModDeed::Off: entry->enabled = false; break;
+		case ModDeed::Earlier:
+			if (entry != mods.begin())
+				std::iter_swap(entry, entry - 1);
+			break;
+		case ModDeed::Later:
+			if (entry + 1 != mods.end())
+				std::iter_swap(entry, entry + 1);
+			break;
+		case ModDeed::AllOff:
+			for (ModEntry &each : mods)
+				each.enabled = false;
+			return plan;
+		case ModDeed::AllBack:
+			for (ModEntry &each : mods)
+				if (std::ranges::find(m_back, each.mod) != m_back.end())
+					each.enabled = true;
+			return plan;
+	}
+
+	// Of those that loaded, which would not.
+	const std::vector<std::optional<ModReason>> before = Judge(list);
+	const std::vector<std::optional<ModReason>> after = Judge(plan.list);
+	for (std::size_t place = 0; place < mods.size(); ++place)
+	{
+		const std::string &name = mods[place].mod;
+		const auto was = std::ranges::find(list.mods, name, &ModEntry::mod) - list.mods.begin();
+		if (name == mod && deed == ModDeed::Off)
+			continue;
+		if (!after[place] || before[static_cast<std::size_t>(was)])
+			continue;
+		if (deed == ModDeed::Off)
+			plan.others.push_back(name);
+		else if (!plan.refused)
+			plan.refused = {name, *after[place]};
+	}
+	return plan;
+}
+
+
+ModPlan Mods::Plan(ModDeed deed, std::string_view mod) const
+{
+	return Plan(m_list, deed, mod);
+}
+
+
+void Mods::Carry(ModDeed deed, std::string_view mod, const ModPlan &agreed)
+{
+	if (agreed.refused)
+		throw std::runtime_error{
+		    std::format("{}: {}", agreed.refused->mod, agreed.refused->reason.told)};
+	std::vector<std::string> on;
+	bool another = false;
+	Change(
+	    [&](ModList &list)
+	    {
+		    for (const ModEntry &entry : list.mods)
+			    if (entry.enabled)
+				    on.push_back(entry.mod);
+		    ModPlan plan = Plan(list, deed, mod);
+		    another = plan.refused || plan.others != agreed.others;
+		    if (!another)
+			    list = std::move(plan.list);
+	    });
+	if (another)
+		throw std::runtime_error{"the list of mods was changed meanwhile, and is read again"};
+	if (deed == ModDeed::AllOff && !on.empty())
+		m_back = std::move(on);
+	else if (deed == ModDeed::AllBack)
+		m_back.clear();
 }
 
 
@@ -605,6 +773,166 @@ std::vector<ModStatus> DescribeMods(
 			line.why = Reason(ModWhy::GoesNextStart, {}, "it goes at the next start");
 	}
 	return lines;
+}
+
+
+bool OrderWaits(const Mods &mods, const Vfs::FileSystem &files)
+{
+	std::size_t last = 0;
+	for (const ModEntry &entry : mods.List().mods)
+		if (const std::optional<std::size_t> mount = ShownMount(files, entry.mod))
+		{
+			if (*mount < last)
+				return true;
+			last = *mount;
+		}
+	return false;
+}
+
+
+ModChange ShowLiveMods(const Mods &mods, Vfs::FileSystem &files)
+{
+	const std::vector<Vfs::Mount> &mounts = files.Mounts();
+	const std::vector<std::optional<ModReason>> reasons = mods.Judge(mods.List());
+	ModChange change;
+	for (std::size_t place = 0; place < reasons.size(); ++place)
+	{
+		const std::string &name = mods.List().mods[place].mod;
+		const FoundMod *pMod = mods.Find(name);
+		const auto mount =
+		    std::ranges::find(mounts, std::string{Host::kModMountPrefix} + name, &Vfs::Mount::name);
+		if (pMod == nullptr || !pMod->live || mount == mounts.end())
+			continue;
+
+		// In the list's order, so those it requires are as they will be.
+		const bool hidden =
+		    reasons[place].has_value() ||
+		    std::ranges::any_of(
+		        pMod->description.required, [&](const std::string &required)
+		        { return mods.Find(required) != nullptr && !ShownMount(files, required); });
+		if (hidden == mount->hidden)
+			continue;
+		(hidden ? change.hidden : change.shown).push_back(mount->name);
+		files.SetHidden(static_cast<std::size_t>(mount - mounts.begin()), hidden);
+	}
+	return change;
+}
+
+
+void FollowMods(
+    const ModChange &change, const Vfs::FileSystem &files, Host::Session &session, ModActions &actions,
+    ModScreens *pScreens, Ui::UiSystem *pUi)
+{
+	// The scripts first: one that goes closes its windows.
+	session.Show(change.shown, change.hidden);
+	actions.Take(session.Scripts().Actions());
+	if (pScreens != nullptr)
+		pScreens->ReadPanels();
+	if (pUi == nullptr)
+		return;
+	pUi->ReloadChanged();
+
+	// The language read again has their texts, or is without them.
+	const std::vector<Vfs::Mount> &mounts = files.Mounts();
+	for (std::size_t mount = 0; mount < mounts.size(); ++mount)
+		if ((std::ranges::find(change.shown, mounts[mount].name) != change.shown.end() ||
+		     std::ranges::find(change.hidden, mounts[mount].name) != change.hidden.end()) &&
+		    !files.EnumerateInMount(mount, "strings").empty())
+		{
+			try
+			{
+				pUi->SetLanguage(std::string{pUi->Strings().Language()});
+			}
+			catch (const std::exception &problem)
+			{
+				Core::Log(
+				    Core::Severity::Error, kMounts,
+				    "The mods' texts are not read, and stay as they were: {}", problem.what());
+			}
+			return;
+		}
+}
+
+
+std::vector<std::string> ModLines(const ModStatus &mod, const Ui::StringTable *pStrings)
+{
+	const auto words = [&](const ModReason &reason)
+	{ return "  " + (pStrings != nullptr ? Worded(reason, *pStrings) : reason.told); };
+	std::vector<std::string> lines{std::format(
+	    "{}: {}, {}{}{}", mod.mod, mod.enabled ? "on" : "off", mod.loaded ? "loaded" : "not loaded",
+	    mod.name.empty() || mod.name == mod.mod ? "" : ", " + mod.name,
+	    mod.release.empty() ? "" : " " + mod.release)};
+	if (mod.why && mod.why->why != ModWhy::Off)
+		lines.push_back(words(*mod.why));
+	std::ranges::transform(mod.lacks, std::back_inserter(lines), words);
+	return lines;
+}
+
+
+void RunModsCommand(
+    Console::Console &console, std::span<const std::string> arguments, Mods &mods,
+    const std::function<void()> &apply, const std::function<std::vector<ModStatus>()> &describe,
+    const Ui::StringTable *pStrings)
+{
+	const auto print = [&](const ModStatus &mod)
+	{
+		for (const std::string &line : ModLines(mod, pStrings))
+			console.Print(line);
+	};
+	if (arguments.empty())
+	{
+		const std::vector<ModStatus> all = describe();
+		if (all.empty())
+			console.Print("There are no mods");
+		std::ranges::for_each(all, print);
+		return;
+	}
+
+	struct Way
+	{
+		std::string_view words;
+		ModDeed deed;
+	};
+	constexpr std::array<Way, 6> kWays{{
+	    {"on", ModDeed::On},
+	    {"off", ModDeed::Off},
+	    {"up", ModDeed::Earlier},
+	    {"down", ModDeed::Later},
+	    {"all off", ModDeed::AllOff},
+	    {"all back", ModDeed::AllBack},
+	}};
+	const bool all = arguments[0] == "all" && arguments.size() == 2;
+	const auto way = std::ranges::find(kWays, all ? "all " + arguments[1] : arguments[0], &Way::words);
+	const bool needs = way != kWays.end() && way->deed == ModDeed::On && arguments.size() == 3 &&
+	                   arguments[2] == "needs";
+	if (way == kWays.end() || (arguments.size() != 2 && !needs))
+		throw std::invalid_argument{
+		    "takes on <name> [needs], off <name>, up <name>, down <name>, all off or all back"};
+	if (way->deed == ModDeed::AllBack && !mods.HasBack())
+		throw std::invalid_argument{"no mods were turned off at once in this run"};
+
+	const std::string name = all ? std::string{} : arguments[1];
+	const ModPlan plan = mods.Plan(way->deed, name);
+	if (plan.refused)
+		throw std::invalid_argument{std::format(
+		    "{}: {}", plan.refused->mod,
+		    pStrings != nullptr ? Worded(plan.refused->reason, *pStrings) : plan.refused->reason.told)};
+	if (way->deed == ModDeed::On && !plan.others.empty() && !needs)
+		throw std::invalid_argument{std::format(
+		    "{0} needs {1}, off now: 'mods on {0} needs' turns on all of them", name,
+		    Core::Join(plan.others, ", "))};
+	mods.Carry(way->deed, name, plan);
+	apply();
+	for (const ModStatus &mod : describe())
+		if (all || mod.mod == name || std::ranges::find(plan.others, mod.mod) != plan.others.end())
+			print(mod);
+	if (!plan.moved.empty())
+		console.Print(std::format("Moved before what needs them: {}", Core::Join(plan.moved, ", ")));
+	if (way->deed == ModDeed::Earlier || way->deed == ModDeed::Later)
+		console.Print(
+		    "The order: " + Core::Join(
+		                        mods.List().mods, ", ",
+		                        [](const ModEntry &entry) { return std::string_view{entry.mod}; }));
 }
 
 

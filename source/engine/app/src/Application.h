@@ -61,6 +61,7 @@
 #include "ModActions.h"
 #include "ModScreens.h"
 #include "ModSettings.h"
+#include "Mods.h"
 #include "PadMotors.h"
 #include "Recorder.h"
 #include "Saves.h"
@@ -414,6 +415,12 @@ class Application final : private Shell
 
 	void ModScreensCommand(Console::Console &console, std::span<const std::string> arguments);
 
+	// What the player's list now says done at once, for the mods that come and go as the game runs:
+	// their scripts, windows, panels, keys, texts and looks. Not from inside an event of the UI's.
+	void ApplyMods();
+
+	std::vector<ModStatus> ModStatuses();
+
 	// A gamepad's presses to the mod's window that has the keyboard, and the two actions over any: the
 	// keyboard taken and given back, and the window closed.
 	void PollModWindows();
@@ -646,6 +653,9 @@ class Application final : private Shell
 
 	// The mods mounted, in order, with their versions: what a save records it was made with.
 	std::vector<Sim::ModVersion> m_mods;
+
+	// Every mod there is, and the player's list of them.
+	Mods m_modList;
 
 	// Given each fault of the content as --check starts the world; none for any other run.
 	std::function<void(const std::string &fault)> m_told;

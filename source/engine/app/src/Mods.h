@@ -14,6 +14,16 @@
 #include <string_view>
 #include <vector>
 
+namespace Jettison::Console
+{
+class Console;
+}
+
+namespace Jettison::Host
+{
+class Session;
+}
+
 namespace Jettison::Script
 {
 class ScriptHost;
@@ -22,7 +32,8 @@ class ScriptHost;
 namespace Jettison::Ui
 {
 class StringTable;
-}
+class UiSystem;
+} // namespace Jettison::Ui
 
 namespace Jettison::Vfs
 {
@@ -33,6 +44,7 @@ class FileSystem;
 // mod list"), for the start, the screen, the console and the tests alike. It decides and does not draw.
 namespace Jettison::App
 {
+class ModActions;
 class ModScreens;
 
 // Why a mod is not loaded, or what of it is not. Each has its words in the string tables, by
@@ -119,6 +131,44 @@ struct FoundMod
 // What a mod asks for in the table's language, a line a kind.
 std::vector<std::string> AsksWorded(std::span<const std::string> asks, const Ui::StringTable &strings);
 
+// What a player does to the list.
+enum class ModDeed : std::uint8_t
+{
+	// On, with all it requires, all the way down, each before what requires it.
+	On,
+
+	// Off alone: what requires it stays on in the list, and is loaded again once it is back.
+	Off,
+	Earlier,
+	Later,
+	AllOff,
+
+	// Those the last AllOff turned off.
+	AllBack,
+};
+
+// What a deed would come to, for the player to say yes to.
+struct ModPlan
+{
+	ModList list;
+
+	// Besides the one named, in the list's order: those turned on with it, or those no longer loaded.
+	std::vector<std::string> others;
+
+	// Those moved before what requires them.
+	std::vector<std::string> moved;
+
+	// Why it cannot be done, and of which mod that is so.
+	struct Refusal
+	{
+		std::string mod;
+		ModReason reason;
+
+		bool operator==(const Refusal &) const = default;
+	};
+	std::optional<Refusal> refused;
+};
+
 // The player's list and the mods there are.
 class Mods
 {
@@ -141,6 +191,20 @@ class Mods
 	// For each of the list's, in order, why a start with that list would not load it; none where it
 	// would.
 	std::vector<std::optional<ModReason>> Judge(const ModList &list) const;
+
+	// Throws std::invalid_argument for a mod that is not in the list.
+	ModPlan Plan(ModDeed deed, std::string_view mod) const;
+
+	// Does it, as the plan the player agreed to has it. Throws std::runtime_error as Change does, for
+	// one refused, and where the file was changed meanwhile so that the plan is another now: the list
+	// is then as the file has it, and the player asked again.
+	void Carry(ModDeed deed, std::string_view mod, const ModPlan &agreed);
+
+	// Whether there is an AllBack: for this run alone.
+	bool HasBack() const
+	{
+		return !m_back.empty();
+	}
 
 	// One that passed and could not be mounted, as its file changed since.
 	void Refuse(std::string_view mod, std::string problem);
@@ -167,6 +231,15 @@ class Mods
 
 	void AddFound(ModList &list) const;
 
+	ModPlan Plan(const ModList &list, ModDeed deed, std::string_view mod) const;
+
+	void PlanOn(ModPlan &plan, std::string_view mod) const;
+
+	// Whether one requires the other, by way of whatever others.
+	bool LeadsTo(std::string_view from, std::string_view to) const;
+
+	bool IsPackage(std::string_view required) const;
+
 	std::filesystem::path m_file;
 
 	// The names a mod requires the engine's assets and the game's content by.
@@ -176,6 +249,7 @@ class Mods
 	bool m_readable{true};
 	std::vector<std::string> m_pinned;
 	std::size_t m_listed{0};
+	std::vector<std::string> m_back;
 };
 
 // A line of the player's mods, as the screen and the console show it. Its maker's words are cut to a
@@ -207,6 +281,41 @@ struct ModStatus
 std::vector<ModStatus> DescribeMods(
     const Mods &mods, const Vfs::FileSystem &files, const Script::ScriptHost *pScripts,
     const ModScreens *pScreens);
+
+// Whether the order in the list is another than the one the mounts have, which waits for the next
+// start.
+bool OrderWaits(const Mods &mods, const Vfs::FileSystem &files);
+
+// The mounts shown and hidden to have the live mods as the list has them.
+struct ModChange
+{
+	std::vector<std::string> shown;
+	std::vector<std::string> hidden;
+};
+
+// Every live mod the list loads, and whose requirements are loaded now, is shown, and every other live
+// one hidden. What the scripts, the screens and the keys make of it is the caller's.
+ModChange ShowLiveMods(const Mods &mods, Vfs::FileSystem &files);
+
+// What ShowLiveMods changed, followed by all that has something of those mods: their scripts in the
+// session, which shows the same mounts, their keys, windows, panels, looks and texts. The UI and its
+// screens may be null. Not from inside an event of the UI's, whose documents it reads again.
+void FollowMods(
+    const ModChange &change, const Vfs::FileSystem &files, Host::Session &session, ModActions &actions,
+    ModScreens *pScreens, Ui::UiSystem *pUi);
+
+// A mod in one line of the console's: "copper: on, loaded, Copper 1.2.0", and a line for each thing
+// that is not as the player would have it, in the table's language, or in English with none.
+std::vector<std::string> ModLines(const ModStatus &mod, const Ui::StringTable *pStrings);
+
+// The console's "mods": every mod's lines; or a deed done, with the lines of each mod it touched.
+// Throws std::invalid_argument for other words, for a deed refused, saying why, and for a mod to be
+// turned on with others that are off, naming them, unless "needs" follows the name. Apply is called
+// once the list is written, and describe after it.
+void RunModsCommand(
+    Console::Console &console, std::span<const std::string> arguments, Mods &mods,
+    const std::function<void()> &apply, const std::function<std::vector<ModStatus>()> &describe,
+    const Ui::StringTable *pStrings);
 
 // The mods loaded now, in mount order, with their versions: what a save records.
 std::vector<Sim::ModVersion> LoadedMods(const Mods &mods, const Vfs::FileSystem &files);

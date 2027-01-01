@@ -220,3 +220,29 @@ TEST_CASE(
 	CHECK(run.Bind({"mods", "meter.toggle", "Key.M"}) == "mods.meter.toggle is Key.M");
 	CHECK(std::filesystem::exists(scratch.Path("settings.yaml.unread")));
 }
+
+
+TEST_CASE(
+    "Mod actions: a mod that goes while the game runs keeps its keys, which do nothing until it is "
+    "back")
+{
+	const Test::Scratch scratch{"mod-actions-tests"};
+	Run run{scratch.Path("settings.yaml"), {}};
+	run.mods->Take(kMeter);
+	CHECK(run.Bind({"mods", "meter.toggle", "Key.M"}) == "mods.meter.toggle is Key.M");
+	run.Press(Character('m'));
+	CHECK(run.told == Lines{"meter toggle"});
+	CHECK(run.Ask("meter").size() == 2);
+
+	run.mods->Take({});
+	run.Press(Character('m'));
+	CHECK(run.told.size() == 1);
+	const Lines off = run.Ask("meter");
+	REQUIRE(off.size() == 1);
+	CHECK(off[0].find("the mod 'meter' is off") != std::string::npos);
+
+	run.mods->Take(kMeter);
+	run.Press(Character('m'));
+	run.Ask("meter toggle");
+	CHECK(run.told == Lines{"meter toggle", "meter toggle", "meter toggle"});
+}

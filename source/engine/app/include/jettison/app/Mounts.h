@@ -36,6 +36,8 @@ struct ModEntry
 	// The key its pack was signed by when it was first mounted (Vfs::PackKeyText), which it must be
 	// signed by from then on; empty for a mod not yet mounted signed.
 	std::string key{};
+
+	bool operator==(const ModEntry &) const = default;
 };
 
 // The player's list (mods.yaml), in mount order, a later mod winning where two change one file:
@@ -44,6 +46,8 @@ struct ModEntry
 struct ModList
 {
 	std::vector<ModEntry> mods;
+
+	bool operator==(const ModList &) const = default;
 };
 
 // The shell's mounts, bottom to top: the engine's assets (a directory or a pack) as "engine"; the

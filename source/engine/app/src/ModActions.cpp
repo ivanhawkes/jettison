@@ -24,8 +24,18 @@ constexpr Core::Category kModActions{"mods"};
 ModActions::ModActions(
     Input::InputSystem &input, Settings &settings, Console::Console &console,
     std::span<const Script::ScriptAction> actions, Press press)
-    : m_input{input}, m_press{std::move(press)}
+    : m_input{input}, m_settings{settings}, m_console{console}, m_press{std::move(press)}
 {
+	Take(actions);
+}
+
+
+void ModActions::Take(std::span<const Script::ScriptAction> actions)
+{
+	for (auto &[mod, own] : m_mods)
+		for (Action &action : own)
+			action.scripts.clear();
+	bool defined = false;
 	for (const Script::ScriptAction &declared : actions)
 	{
 		const std::string mod{ModName(declared.mod)};
@@ -39,7 +49,8 @@ ModActions::ModActions(
 		try
 		{
 			own.push_back(
-			    {declared.name, input.DefineModAction(mod, declared.name), {declared.script}});
+			    {declared.name, m_input.DefineModAction(mod, declared.name), {declared.script}});
+			defined = true;
 		}
 		catch (const std::logic_error &error)
 		{
@@ -48,18 +59,20 @@ ModActions::ModActions(
 			    mod, declared.name, error.what());
 		}
 	}
-	settings.LoadModBindings(input);
-	for (const std::string &line : GivenUpBindings(input))
+	if (!defined)
+		return;
+	m_settings.LoadModBindings(m_input);
+	for (const std::string &line : GivenUpBindings(m_input))
 		Core::Log(Core::Severity::Warning, kModActions, "{}", line);
 
 	for (const auto &[mod, own] : m_mods)
 	{
-		if (own.empty())
+		if (own.empty() || !m_commands.insert(mod).second)
 			continue;
 		const std::string command = Input::ModSegment(mod);
 		try
 		{
-			console.RegisterCommand(
+			m_console.RegisterCommand(
 			    command,
 			    std::format(
 			        "Does what a key of the mod {0}'s does, or lists them: {1} [<action> [value...]]",
@@ -90,7 +103,10 @@ void ModActions::Poll() const
 void ModActions::Run(
     Console::Console &console, const std::string &mod, std::span<const std::string> arguments) const
 {
-	const Actions &own = m_mods.at(mod);
+	Actions own = m_mods.at(mod);
+	std::erase_if(own, [](const Action &action) { return action.scripts.empty(); });
+	if (own.empty())
+		throw std::invalid_argument{std::format("the mod '{}' is off", mod)};
 	if (arguments.empty())
 	{
 		for (const Action &action : own)

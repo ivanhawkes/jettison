@@ -4,4 +4,6 @@
 version: 1
 name: Meter
 release: 1.0.0
+author: The engine's tests
+about: Who did how much, as bars, on a key of your own.
 side: client

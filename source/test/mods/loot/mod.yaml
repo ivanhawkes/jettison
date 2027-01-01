@@ -4,4 +4,6 @@
 version: 1
 name: Sharing out
 release: 1.0.0
+author: The engine's tests
+about: A window for sharing out goods.
 side: both

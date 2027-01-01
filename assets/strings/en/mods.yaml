@@ -15,7 +15,7 @@ mods:
     needs_off: 'It needs {0}, which is off.'
     needs_after: 'It needs {0}, which comes after it in the order.'
     needs_failed: 'It needs {0}, which is not loaded.'
-    needs_each: 'It and {0} need each other, so neither can load.'
+    needs_each: '{0} and {1} need each other, so neither can load.'
     loads_later: 'It loads at the next start.'
     goes_later: 'It stays until the next start.'
     needs_command: 'Its script {0} is left out: it needs the command {1}, which is not in this game.'

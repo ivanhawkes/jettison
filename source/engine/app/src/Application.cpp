@@ -535,6 +535,19 @@ Application::Application(
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    { ModScreensCommand(console, arguments); });
 	m_console.RegisterCommand(
+	    "mods",
+	    "Lists the player's mods in order, each on or off, loaded or not and why not, or turns one on "
+	    "(with all that it needs), or off, moves it in the order, or turns all off at once and back "
+	    "on, "
+	    "at once for one that is only screens and at the next start for any other: mods [on <name> "
+	    "[needs] | off <name> | up <name> | down <name> | all off | all back]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    RunModsCommand(
+		        console, arguments, m_modList, [this] { ApplyMods(); },
+		        [this] { return ModStatuses(); }, m_pUi ? &m_pUi->Strings() : nullptr);
+	    });
+	m_console.RegisterCommand(
 	    "panels",
 	    "Lists the HUD's panels, a mod's or the game's that it allows, or arranges them as the player "
 	    "does, across and down from 0 to 1 and sizes in density-independent pixels: panels [arrange | "
@@ -1981,7 +1994,7 @@ void Application::InitResources()
 	if (m_assets.Mounts().empty())
 		m_mods = MountAssets(
 		    m_assets, m_arguments.assets, m_arguments.content, m_userPaths.userData,
-		    m_userPaths.config / kModListFile);
+		    m_userPaths.config / kModListFile, &m_modList);
 	m_pIoWorker = std::make_unique<Jobs::IoWorker>();
 	m_pWorkers = std::make_unique<Jobs::WorkerPool>();
 
@@ -4921,6 +4934,23 @@ void Application::ModScreensCommand(Console::Console &console, std::span<const s
 		console.Print("No mod has a document open");
 	for (const std::string &line : open)
 		console.Print(line);
+}
+
+
+void Application::ApplyMods()
+{
+	const ModChange change = ShowLiveMods(m_modList, m_assets);
+	if (change.shown.empty() && change.hidden.empty())
+		return;
+	m_mods = LoadedMods(m_modList, m_assets);
+	FinishStep();
+	FollowMods(change, m_assets, *m_pSession, *m_modActions, m_pModScreens.get(), m_pUi.get());
+}
+
+
+std::vector<ModStatus> Application::ModStatuses()
+{
+	return DescribeMods(m_modList, m_assets, m_pSession ? &Scripts() : nullptr, m_pModScreens.get());
 }
 
 

@@ -14,7 +14,7 @@ mods:
     needs_off: 'Sie braucht {0}, und das ist aus.'
     needs_after: 'Sie braucht {0}, und das steht in der Reihenfolge nach ihr.'
     needs_failed: 'Sie braucht {0}, und das ist nicht geladen.'
-    needs_each: 'Sie und {0} brauchen einander, also lädt keine von beiden.'
+    needs_each: '{0} und {1} brauchen einander, also lädt keine von beiden.'
     loads_later: 'Sie lädt beim nächsten Start.'
     goes_later: 'Sie bleibt bis zum nächsten Start.'
     needs_command: 'Ihr Skript {0} fehlt: Es braucht den Befehl {1}, den dieses Spiel nicht hat.'
