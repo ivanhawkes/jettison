@@ -12,7 +12,7 @@ params:
         - p2-ft-j230-the-players-mods-on-a-screen
 ---
 
-One mod offers functions, values and events of its own, and others use them. The user's (2027-01-01): "one mod might provide library functionality that it can export and make available for other mods to consume". Not placed yet.
+One mod offers functions, values and events of its own, and others use them. The user's (2027-01-01): "one mod might provide library functionality that it can export and make available for other mods to consume". It comes after [the mods' screen](../content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md).
 
 <!--more-->
 
@@ -39,10 +39,12 @@ leans on, and what the player has allowed a mod holds for what it has others do.
 
 **Sides:** a client's mod may lean on a client's or on one of both sides; one of the world on those of both sides alone. Only handlers, outside the step, at first: what is called inside the step would have to be the same on every machine, and waits until a game asks.
 
-## To settle first
+## Decided
 
-- Files as an offer: a library's style sheet, icons or panel parts. No mod may open another's now, by decision, and RmlUi keeps one table of templates for all.
-- Whether shapes are the reflected ones of the engine or plain bytes with a number. Leaning to reflected: the console, the docs and `--describe` have them then.
+The user's, 2027-01-01:
+
+- **Functions, events and values alone, at first.** No mod may open another's files, which is what keeps one from copying or covering another's windows; and RmlUi keeps one table of templates for all. A library's style sheet, icons and panel parts are for later.
+- **Shapes are the engine's reflected ones,** and not plain bytes with a number: the console, the docs and `--describe` list what each library offers, and one that does not fit is found as a mod loads.
 
 **Done when** the test content has a library that keeps one list and two mods that use it, in C and in Rust; each sees what the other added; one asking for a function that is not there is refused by name; the library is turned off and on while both run; and a mod gets no power through it that the screen does not show.
 
