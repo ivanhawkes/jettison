@@ -90,7 +90,8 @@ press edge: a key held through it is held, not pressed, in the context it lands 
 opened a menu does not also confirm in it; a press in that very poll reads as held.
 
 The shell's stack, bottom first, is `shell`, the game's own context if it set one
-(`Shell::SetGameContext`), then `console` while the console is open.
+(`Shell::SetGameContext`), then `arranging` while [the HUD's panels](#panels-on-the-hud) are arranged or `windows` while
+[a mod's window](#a-mods-own-screens) has the keyboard, then `console` while the console is open.
 
 A binding reads its input (1 for a button held, the value for an axis), subtracts its negative
 input if it has one, and multiplies by its scale. A level inside the dead zone (from 0 up to 1) reads
@@ -154,7 +155,7 @@ check of their own bindings beside the shell's is checked against the shell's:
 | --- | --- | --- | --- | --- |
 | `toggle_ui` | Button | F1 | `shell`, `console` | Shows or hides the dev tools: the Dev tools window (the console, ImGui's demo and metrics, the theme), the Renderer and Scene panels (the scene's layers, and Physics bodies), and the game's panels |
 | `toggle_console` | Button | ` (grave accent) | `shell`, `console` | Opens or closes the console |
-| `back` | Button | Escape | `shell`, `console` | Closes the first that is open: the console, the dev tools, the saves screen, a mod's front window, the game's (`Game::Back`), a cinematic; otherwise ends the run |
+| `back` | Button | Escape | `shell`, `console` | Closes the first that is open: the console, the dev tools, the saves screen, the arranging of the panels, a mod's front window, the game's (`Game::Back`), a cinematic; otherwise ends the run |
 | `toggle_debug_draw` | Button | F2 | `shell` | Shows or hides the scene's debug lines |
 | `cycle_debug_view` | Button | F3 | `shell` | The next debug view, and the shaded scene after the last ([the views](rendering.md#the-debug-views)) |
 | `camera_orbit` | Vector | x: D, A; y: W, S | `shell` | Turns the orbit camera |
@@ -169,8 +170,13 @@ check of their own bindings beside the shell's is checked against the shell's:
 | `take_window` | Button | F7, the gamepad's Back | `shell`, `windows` | The keyboard to the front window of a mod's, and back to the game |
 | `window_up`, `window_down`, `window_left`, `window_right` | Button | The d-pad | `windows` | The arrows, in a mod's window that has the keyboard |
 | `window_choose`, `window_next`, `window_previous`, `window_close` | Button | The gamepad's A, right bumper, left bumper, B | `windows` | Enter, Tab, Shift and Tab, and closing the window |
+| `arrange` | Button | F8, the gamepad's Start | `shell`, `windows` (F8), `arranging` | Begins [arranging the HUD's panels](#panels-on-the-hud), and ends it. A game that has Start for its own takes it, and opens this from its menu |
+| `arrange_move` | Vector | The arrows, the d-pad, the left stick | `arranging` | Moves the panel chosen |
+| `arrange_size` | Button | Left Shift, the right trigger | `arranging` | While held, `arrange_move` sizes it |
+| `arrange_hide`, `arrange_put_back` | Button | H, Backspace; the gamepad's X, Y | `arranging` | Hides it or shows it; puts it back as its document has it |
+| `window_next`, `window_previous`, `window_close` | Button | Tab, Page up; the gamepad's bumpers and B | `arranging` | The next panel, the one before, and the end of it |
 
-The three in `console` too work while the console hides the rest, and in `windows` while a mod's window does. A change to one is made in both
+The three in `console` too work while the console hides the rest, and in `windows` and `arranging` while those do. A change to one is made in both
 contexts, or the console opens by one key and closes by another.
 
 A game puts one on an input of its own in `Game::Register`, where the shell's are already defined and
@@ -623,6 +629,33 @@ closes the one that has the keyboard.
 
 **A known limit:** a mod's picture that lets the mouse through can lie over another mod's button. Mods are not guarded from
 covering each other: the player chooses which to have.
+
+### Panels on the HUD
+
+A panel is a document that lies over the game and takes no input. The player puts each where they like: F8, or a game's menu by
+`App::Shell::ArrangePanels`, outlines them all with their names, to be dragged, sized by a corner, hidden and put back. A
+gamepad and the keys do the same, and so does the console's `panels`.
+
+- **A mod's** is opened by its [script](scripts.md#a-screen-of-the-mods-own) in the place `panel`. It is drawn under every
+  window, in a context apart (`UiSystem::OpenPanel`), so neither the mouse nor the keyboard reaches it whatever its stylesheet says.
+- **The game's,** where it allows it: `App::Shell::AllowPanel(document)`. The game goes on showing and hiding it. One the player
+  has hidden stays hidden and takes no mouse, and its room is another's.
+- **A panel is its document's body,** as large as what it shows. `ui/base.rcss` makes a body the size of the frame, so a
+  panel's stylesheet gives it a width and a place of its own, and a colour by the class `panel`:
+
+```xml
+<style> body { right: 24dp; top: 96dp; width: 220dp; height: auto; } </style>
+<body data-model="loot" class="panel"> ... </body>
+```
+
+- **Where one stands** is the player's setting, by its document (`panels.` in `settings.yaml`), and is there when the mod
+  opens it again. It is kept as a share of the room left beside the panel, so one at an edge stays at the edge, and every one is
+  whole on the screen, at any size of the frame and of the interface. A size is in dp. One never moved stands where its document has it.
+- **The game says where on the screen they may stand:** `UiSystem::SetPanelRoom`, in shares of the frame, all of it unless
+  it is called. A game whose readings are on a cabin's screens gives mods a [screen](#a-document-on-a-screen) instead
+  (`Shell::GiveModsPlace`), and no one drags those.
+
+While the panels are arranged the game hears no key (the opaque context `arranging`), and a mod's window the player asks for ends it.
 
 ### Data models: the screen and the simulation
 
@@ -1199,11 +1232,11 @@ to be is in [history](history.md).
   (`JoystickMap`), `input/Midi.h` (`MidiInput`), `input/MidiFollower.h`, `input/MidiOutput.h`, `src/MidiSequencer.h` and `src/MidiSender.h` (the kernel's). Tests: `InputTests.cpp`, `JoystickTests.cpp`, `MidiTests.cpp`, `MidiFollowerTests.cpp`, `MidiOutputTests.cpp`, `MidiSenderTests.cpp`.
 - Rumble, in `app`: `app/Rumble.h` (`Shake`, `Rumble`), `src/PadMotors.h`. Tests: `RumbleTests.cpp`, `PadMotorsTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
-  `ui/DataModel.h`, `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),
+  `ui/DataModel.h`, `ui/PanelPlace.h` (where a panel stands), `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),
   `ui/SubtitleText.h` (cutting a line, reading a film's); `src/KeyElement.cpp` (the `<key>` element),
   `src/RmlInterfaces.cpp` (RmlUi's file, system and
   render interfaces over the VFS, the log and the overlay). Tests: `UiTests.cpp`,
-  `ScreenTests.cpp`, `InputNamesTests.cpp`, `StringTableTests.cpp`, `SubtitlesTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
+  `ScreenTests.cpp`, `ModUiTests.cpp`, `PanelTests.cpp`, `InputNamesTests.cpp`, `StringTableTests.cpp`, `SubtitlesTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
   the disk and read again, and the debugger, among them); `UiTests.cpp` writes a font of its own
   for a game's fallback face, generated, so it carries no one's licence.
 - Module `console` (`source/engine/console`), in the CPU engine: `console/Console.h`. Tests:
@@ -1215,7 +1248,8 @@ to be is in [history](history.md).
   `source/engine/render/src/vulkan/imgui/FontFaces.h`.
 - Shell side: `source/engine/app/src/GlfwInput.h` (the window's input),
   `source/engine/app/src/Settings.h` (`bind`, `unbind`, the settings file),
+  `source/engine/app/src/HudPanels.h` (the panels arranged and kept),
   `source/engine/app/src/Saves.h`
   (the saves screen's data), `source/engine/app/src/SubtitlesScreen.h` (the subtitles').
-- Assets: `assets/ui` (`base.rcss`, `saves.rml`, `saves.rcss`), `assets/strings/en`,
+- Assets: `assets/ui` (`base.rcss`, `saves.rml`, `saves.rcss`, `arrange.rml`, `arrange.rcss`, `window-waits.rml`), `assets/strings/en`,
   `assets/strings/de`, `assets/strings/fr`, `assets/strings/ja`.

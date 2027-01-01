@@ -1,0 +1,47 @@
+/* The screen the HUD's panels are arranged on. Its colours are base.rcss's, by class. */
+#shade {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: auto;
+}
+button { tab-index: none; nav: none; }
+
+.outline { position: absolute; box-sizing: border-box; border-width: 1dp; pointer-events: none; }
+.outline.hidden { opacity: 0.45; }
+.outline .name {
+	position: absolute;
+	left: 0;
+	top: -21dp;
+	font-size: 13dp;
+	white-space: nowrap;
+}
+.outline.within .name { left: 6dp; top: 3dp; }
+.move, .grip { position: absolute; pointer-events: auto; drag: drag; cursor: move; }
+.move { left: 0; top: 0; width: 100%; height: 100%; }
+.grip { right: 0; bottom: 0; width: 14dp; height: 14dp; cursor: resize; }
+
+/* In the middle, where a HUD has its panels least. */
+#centre {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+#window {
+	width: 420dp;
+	padding: 16dp 20dp;
+	border-width: 1dp;
+	border-radius: 6dp;
+}
+#window h1 { margin-bottom: 6dp; }
+.row { display: flex; align-items: center; margin-top: 6dp; padding: 4dp 8dp; border-radius: 4dp; }
+.row .of { flex: 1; overflow: hidden; white-space: nowrap; }
+.keys { margin-top: 14dp; font-size: 13dp; line-height: 22dp; }
+.foot { display: flex; justify-content: flex-end; margin-top: 14dp; }

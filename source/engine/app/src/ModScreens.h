@@ -31,6 +31,11 @@ class FileSystem;
 
 namespace Jettison::App
 {
+class HudPanels;
+
+// The place a script opens a panel of the HUD in, which no game gives another by.
+inline constexpr std::string_view kPanelPlace = "panel";
+
 // How long a mod may open no window by itself once the player has put one of its away: long enough that
 // one opened again at every event does not keep the player from the game.
 inline constexpr double kReopenSeconds = 2.0;
@@ -46,8 +51,9 @@ class ModScreens final : public Script::Screens
 {
   public:
 	// Shows the host's scripts their screens from now on, until it is destroyed, before the UI and the
-	// host. The files are those the UI reads.
-	ModScreens(Ui::UiSystem &ui, const Vfs::FileSystem &files, Script::ScriptHost &scripts);
+	// host. The files are those the UI reads, and the panels where the player has those of the HUD.
+	ModScreens(
+	    Ui::UiSystem &ui, const Vfs::FileSystem &files, Script::ScriptHost &scripts, HudPanels &panels);
 
 	~ModScreens() override;
 
@@ -56,7 +62,7 @@ class ModScreens final : public Script::Screens
 	ModScreens &operator=(const ModScreens &) = delete;
 
 	// A screen the game made, which mods may open a document on by that name, one mod at a time, or
-	// null to have it back.
+	// null to have it back. Throws std::invalid_argument for kPanelPlace.
 	void GivePlace(std::string_view name, Scene::ScreenHandle screen);
 
 	// The event to every script with a handler for it. A window one opens as it hears an event the
@@ -156,6 +162,7 @@ class ModScreens final : public Script::Screens
 	Ui::UiSystem &m_ui;
 	const Vfs::FileSystem &m_files;
 	Script::ScriptHost &m_scripts;
+	HudPanels &m_panels;
 
 	// By the mounts' names, and by the scripts'.
 	std::map<std::string, Mod, std::less<>> m_mods;

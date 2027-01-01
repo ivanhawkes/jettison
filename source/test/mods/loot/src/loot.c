@@ -5,6 +5,7 @@
 
 #define TEXT(literal) (literal), sizeof(literal) - 1
 #define DOCUMENT TEXT("ui/loot/loot.rml")
+#define OFFERS TEXT("ui/loot/offers.rml")
 
 typedef struct Good
 {
@@ -58,6 +59,26 @@ static void fill(void)
 	}
 }
 
+/* The goods with an offer, on a panel of the HUD that the player puts where they like. */
+static void show_offers(void)
+{
+	uint32_t rows = 0;
+	for (int index = 0; index < kGoods; ++index)
+		rows += s_goods[index].offer > 0;
+	jettison_ui_rows(TEXT("offers"), rows);
+	uint32_t row = 0;
+	for (int index = 0; index < kGoods; ++index)
+	{
+		const Good *good = &s_goods[index];
+		if (good->offer <= 0)
+			continue;
+		jettison_ui_text(TEXT("offers.name"), row, good->name, good->size);
+		jettison_ui_number(TEXT("offers.amount"), row, good->offer);
+		++row;
+	}
+	jettison_ui_open(OFFERS, TEXT("panel"));
+}
+
 /* Where there is nothing to show it on, as on a server, the window does not open, and nothing is lost. */
 static void show(void)
 {
@@ -97,6 +118,7 @@ JETTISON_EXPORT("on_pressed") void on_pressed(const Screen_Pressed *event)
 	{
 		s_goods[s_chosen].offer = s_offer;
 		fill();
+		show_offers();
 	}
 }
 

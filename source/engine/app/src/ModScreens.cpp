@@ -12,6 +12,8 @@
 #include <jettison/sim/Events.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "HudPanels.h"
+
 namespace Jettison::App
 {
 namespace
@@ -37,8 +39,10 @@ Script::ScreenArgument ToArgument(const Ui::PressedValue &value)
 } // namespace
 
 
-ModScreens::ModScreens(Ui::UiSystem &ui, const Vfs::FileSystem &files, Script::ScriptHost &scripts)
-    : m_ui{ui}, m_files{files}, m_scripts{scripts}, m_signModel{ui.CreateDataModel("window_waits")}
+ModScreens::ModScreens(
+    Ui::UiSystem &ui, const Vfs::FileSystem &files, Script::ScriptHost &scripts, HudPanels &panels)
+    : m_ui{ui}, m_files{files}, m_scripts{scripts}, m_panels{panels},
+      m_signModel{ui.CreateDataModel("window_waits")}
 {
 	m_signModel.Bind("left", &m_signAt.left);
 	m_signModel.Bind("top", &m_signAt.top);
@@ -54,6 +58,8 @@ ModScreens::~ModScreens()
 
 void ModScreens::GivePlace(std::string_view name, Scene::ScreenHandle screen)
 {
+	if (name == kPanelPlace)
+		throw std::invalid_argument{std::format("the place '{}' is the HUD's panels'", name)};
 	m_places.insert_or_assign(std::string{name}, screen);
 }
 
@@ -159,6 +165,13 @@ bool ModScreens::Open(
 	};
 	if (by.shown.size() >= m_scripts.Limits().documents)
 		return without(std::format("it has {} open, the most it may", by.shown.size()));
+	if (place == kPanelPlace)
+	{
+		const Ui::DocumentHandle panel = m_ui.OpenPanel(mod.handle, document);
+		by.shown.push_back({std::string{document}, std::string{place}, panel});
+		m_panels.Add(panel, mod.name);
+		return true;
+	}
 	Scene::ScreenHandle screen;
 	if (place.empty())
 	{
@@ -356,7 +369,9 @@ std::vector<std::string> ModScreens::Describe() const
 		lines.push_back(
 		    std::format(
 		        "{}: {} of the mod {}, {}{}", script, shown.path, ModName(owner.mount),
-		        shown.place.empty() ? "over the game" : std::format("in '{}'", shown.place),
+		        shown.place.empty()          ? "over the game"
+		        : shown.place == kPanelPlace ? "a panel of the HUD"
+		                                     : std::format("in '{}'", shown.place),
 		        !front                  ? ""
 		        : m_ui.ModHasKeyboard() ? ", with the keyboard"
 		                                : ", waiting for the keyboard"));

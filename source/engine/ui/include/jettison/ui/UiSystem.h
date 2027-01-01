@@ -12,6 +12,7 @@
 #include <jettison/core/Handle.h>
 #include <jettison/render/Screen.h>
 #include <jettison/ui/DataModel.h>
+#include <jettison/ui/PanelPlace.h>
 #include <jettison/ui/StringTable.h>
 
 #include <RmlUi/Core/Input.h>
@@ -56,21 +57,26 @@ struct ModFiles
 	std::vector<std::size_t> beneath;
 };
 
-// A place on the frame, in pixels from its top left.
-struct FrameBox
+// A panel of the HUD as it stands (UiSystem::Panel).
+struct PanelInfo
 {
-	float left{0.0f};
-	float top{0.0f};
-	float width{0.0f};
-	float height{0.0f};
+	// As ShownDocuments names it, and its document's title, in the player's language.
+	std::string path;
+	std::string title;
 
-	bool operator==(const FrameBox &) const = default;
+	// What it covers, or would if the player had not hidden it.
+	FrameBox box;
+	PanelPlace place;
+
+	// Whether its owner shows it, though the player may have hidden it.
+	bool shown{false};
 };
 
 namespace Detail
 {
 class UiState;
-}
+struct Surface;
+} // namespace Detail
 
 // An element of a document that a person could read or use, for a program with no picture of it
 // (UiSystem::Elements).
@@ -208,6 +214,27 @@ class UiSystem
 	DocumentHandle OpenDocument(
 	    ModHandle mod, std::string_view virtualPath, bool takesKeyboard,
 	    Scene::ScreenHandle screen = {});
+
+	// Loads a document of the mod's and shows it as a panel of the HUD (docs/ui.md, "Panels on the
+	// HUD"): under every window, and with neither the mouse nor the keyboard, ever. PlacePanel says
+	// where. Throws std::runtime_error for one that does not load.
+	DocumentHandle OpenPanel(ModHandle mod, std::string_view virtualPath);
+
+	// The document, a mod's panel or one of the frame's that its game lets the player arrange, is a
+	// panel from now on, and stands there: its body's box, held within PanelRoom at every size of the
+	// frame and of itself. One hidden stays so whoever shows it, and takes no mouse. Does nothing for
+	// one closed.
+	void PlacePanel(DocumentHandle document, const PanelPlace &place);
+
+	// Where panels may stand, as shares of the frame from its top left: all of it, until this is
+	// called.
+	void SetPanelRoom(const FrameBox &shares);
+
+	// The same in the frame's pixels.
+	FrameBox PanelRoom() const;
+
+	// As the last Update left it; nothing for a document that is no panel, or is closed.
+	std::optional<PanelInfo> Panel(DocumentHandle document) const;
 
 	// Whether the handle's document is still there: closed, gone with its screen, or closed by the UI
 	// for making more elements than a mod's may.
@@ -349,6 +376,10 @@ class UiSystem
 	std::size_t Problems() const;
 
   private:
+	// A mod's document loaded onto one of its surfaces and shown.
+	DocumentHandle OpenOn(
+	    ModHandle mod, Detail::Surface &surface, std::string_view virtualPath, bool keyboard);
+
 	std::unique_ptr<Detail::UiState> m_pState;
 };
 } // namespace Jettison::Ui

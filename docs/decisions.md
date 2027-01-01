@@ -625,6 +625,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   player's asking is typed in at once, as a table with a filter over it must be; one that opens by itself waits. The rule
   is for comfort. World of Warcraft's rules against macro play do not apply here: no import and no check asks that a press
   came first, and how far a mod may play for the player is each game's to grant. [Scripts](scripts.md#a-screen-of-the-mods-own)
+- **A panel's place is a share of the room left beside it, kept by its document** (2027-01-01, J224). A share holds it whole on the
+  screen at any size and scale with no rule for when it is off, and keeps one at an edge at the edge. Turned down: pixels or
+  dp from a corner, which want that corner chosen and the place clamped again at each size. A mod's panels have a context
+  of their own, as a stylesheet can give any element the mouse back. [UI](ui.md#panels-on-the-hud)
 
 ## Networking
 

@@ -46,10 +46,19 @@ struct ShellActions
 	ActionId windowNext;
 	ActionId windowPrevious;
 	ActionId windowClose;
+
+	// Arranging the HUD's panels begun and ended, and while it is: the chosen one moved, or sized while
+	// the second is held, hidden or shown, and put back. windowNext and windowPrevious choose another,
+	// and windowClose ends it.
+	ActionId arrange;
+	ActionId arrangeMove;
+	ActionId arrangeSize;
+	ActionId arrangeHide;
+	ActionId arrangePutBack;
 };
 
-// Defines them on their defaults in the context "shell" and in two opaque ones, "windows", while a
-// mod's window has the keyboard, and "console", which each bind those that work while they are up.
-// Pushes none of the three.
+// Defines them on their defaults in the context "shell" and in three opaque ones, "windows", while a
+// mod's window has the keyboard, "arranging", while the HUD's panels are arranged, and "console", which
+// each bind those that work while they are up. Pushes none of the four.
 ShellActions DefineShellActions(InputSystem &input);
 } // namespace Jettison::Input

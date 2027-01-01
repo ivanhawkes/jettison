@@ -15,6 +15,7 @@ jettison_add_module(ui
 	HEADERS
 		include/jettison/ui/DataModel.h
 		include/jettison/ui/InputNames.h
+		include/jettison/ui/PanelPlace.h
 		include/jettison/ui/StringTable.h
 		include/jettison/ui/Subtitles.h
 		include/jettison/ui/SubtitleText.h
@@ -27,6 +28,7 @@ jettison_add_module(ui
 		src/InputNames.cpp
 		src/KeyElement.cpp
 		src/KeyElement.h
+		src/Panels.cpp
 		src/Reach.cpp
 		src/Reach.h
 		src/RmlInterfaces.cpp
@@ -45,6 +47,7 @@ jettison_add_module(ui
 		tests/ElementsTests.cpp
 		tests/InputNamesTests.cpp
 		tests/ModUiTests.cpp
+		tests/PanelTests.cpp
 		tests/ScreenTests.cpp
 		tests/StringTableTests.cpp
 		tests/SubtitlesTests.cpp

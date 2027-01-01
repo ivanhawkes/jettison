@@ -66,21 +66,18 @@ void LetArrowsMove(const Detail::Surface &surface, Rml::Input::KeyIdentifier key
 
 void Extend(std::optional<FrameBox> &bounds, const Rml::Element &element)
 {
-	const Rml::Vector2f at =
-	    const_cast<Rml::Element &>(element).GetAbsoluteOffset(Rml::BoxArea::Border);
-	const Rml::Vector2f size =
-	    const_cast<Rml::Element &>(element).GetBox().GetSize(Rml::BoxArea::Border);
-	if (size.x <= 0.0f || size.y <= 0.0f)
+	const FrameBox box = Detail::BoxOf(element);
+	if (box.width <= 0.0f || box.height <= 0.0f)
 		return;
 	if (!bounds)
 	{
-		bounds = FrameBox{at.x, at.y, size.x, size.y};
+		bounds = box;
 		return;
 	}
-	const float right = std::max(bounds->left + bounds->width, at.x + size.x);
-	const float bottom = std::max(bounds->top + bounds->height, at.y + size.y);
-	bounds->left = std::min(bounds->left, at.x);
-	bounds->top = std::min(bounds->top, at.y);
+	const float right = std::max(bounds->left + bounds->width, box.left + box.width);
+	const float bottom = std::max(bounds->top + bounds->height, box.top + box.height);
+	bounds->left = std::min(bounds->left, box.left);
+	bounds->top = std::min(bounds->top, box.top);
 	bounds->width = right - bounds->left;
 	bounds->height = bottom - bounds->top;
 }
@@ -103,6 +100,15 @@ std::vector<Detail::Surface *> Detail::UiState::OverFrame()
 	std::vector<Surface *> surfaces{&frame};
 	for (Mod *pMod : std::ranges::reverse_view(order))
 		surfaces.push_back(&pMod->surface);
+	return surfaces;
+}
+
+
+std::vector<Detail::Surface *> Detail::UiState::Drawn()
+{
+	std::vector<Surface *> surfaces = OverFrame();
+	for (const std::unique_ptr<Mod> &pMod : mods)
+		surfaces.push_back(&pMod->panels);
 	return surfaces;
 }
 

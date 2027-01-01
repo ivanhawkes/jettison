@@ -1,0 +1,28 @@
+<rml>
+<head>
+	<title>[[loot.offers]]</title>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<style>
+		/* A panel is its document's body, as large as what it shows: the player moves it and sizes it. */
+		body {
+			left: 24dp;
+			top: 96dp;
+			width: 220dp;
+			height: auto;
+			padding: 10dp 14dp;
+			border-width: 1dp;
+			border-radius: 6dp;
+			overflow: hidden auto;
+		}
+		h2 { margin-bottom: 4dp; font-size: 15dp; }
+		.row { display: flex; justify-content: space-between; padding: 3dp 0; }
+		.number { font-family: Hack; }
+	</style>
+</head>
+<!-- What the script loot sets (src/loot.c, src/loot.rs): the rows of offers. -->
+<body data-model="loot" class="panel">
+	<h2 class="muted">[[loot.offers]]</h2>
+	<div class="row" data-for="made, i : offers"><span data-attr-id="'name-' + i">{{made.name}}</span>
+		<span class="number" data-attr-id="'amount-' + i">{{made.amount}}</span></div>
+</body>
+</rml>

@@ -1,0 +1,15 @@
+# The screen that arranges the HUD's panels, in Japanese.
+version: 1
+arrange:
+  title: '画面の配置'
+  mouse: 'パネルをドラッグして移動し、角をドラッグして大きさを変えます。'
+  hide: '隠す'
+  show: '表示'
+  put_back: '元に戻す'
+  put_all_back: 'すべて元に戻す'
+  done: '完了'
+  keys:
+    choose: '<key action="arranging.window_previous"/> <key action="arranging.window_next"/> 別のパネル'
+    move: '<key action="arranging.arrange_move" way="-" component="x"/> <key action="arranging.arrange_move" way="+" component="x"/> <key action="arranging.arrange_move" way="-" component="y"/> <key action="arranging.arrange_move" way="+" component="y"/> 移動'
+    size: '<key action="arranging.arrange_size"/> を押しながら同じキーで大きさの変更'
+    hide: '<key action="arranging.arrange_hide"/> 隠す・表示、<key action="arranging.arrange_put_back"/> 元に戻す、<key action="arranging.back"/> 完了'

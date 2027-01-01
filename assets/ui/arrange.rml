@@ -1,0 +1,47 @@
+<rml>
+<head>
+	<title>[[arrange.title]]</title>
+	<link type="text/rcss" href="base.rcss"/>
+	<link type="text/rcss" href="arrange.rcss"/>
+</head>
+<!-- The HUD's panels outlined to be dragged and sized, over everything (app/src/HudPanels.h). Its keys are the
+     context "arranging"'s, so nothing here takes the focus. A panel's number is its place in the list. -->
+<body data-model="arrange">
+	<div id="shade" class="shade"></div>
+	<div data-for="panel, i : screen.panels" data-if="panel.name != ''" class="outline"
+	     data-class-chosen="panel.chosen" data-class-hidden="panel.hidden" data-class-within="panel.nameWithin"
+	     data-style-left="panel.left + 'px'" data-style-top="panel.top + 'px'"
+	     data-style-width="panel.width + 'px'" data-style-height="panel.height + 'px'">
+		<div class="name">{{panel.name}}</div>
+		<div class="move" data-event-mousedown="choose(i)"
+		     data-event-dragstart="take(i, false, ev.mouse_x, ev.mouse_y)"
+		     data-event-drag="drag(ev.mouse_x, ev.mouse_y)" data-event-dragend="drop()"></div>
+		<div class="grip" data-event-mousedown="choose(i)"
+		     data-event-dragstart="take(i, true, ev.mouse_x, ev.mouse_y)"
+		     data-event-drag="drag(ev.mouse_x, ev.mouse_y)" data-event-dragend="drop()"></div>
+	</div>
+	<div id="centre">
+	<div id="window" class="panel">
+		<h1>[[arrange.title]]</h1>
+		<p class="muted">[[arrange.mouse]]</p>
+		<div data-for="panel, i : screen.panels" data-if="panel.name != ''" class="row"
+		     data-class-chosen="panel.chosen" data-event-click="choose(i)">
+			<span class="of">{{panel.name}}</span>
+			<button data-attr-id="'toggle-' + i" data-event-click="toggle(i)"><span
+				data-if="!panel.hidden">[[arrange.hide]]</span><span data-if="panel.hidden">[[arrange.show]]</span></button>
+			<button data-attr-id="'put-back-' + i" data-event-click="put_back(i)">[[arrange.put_back]]</button>
+		</div>
+		<div class="keys faint">
+			<p>[[arrange.keys.choose]]</p>
+			<p>[[arrange.keys.move]]</p>
+			<p>[[arrange.keys.size]]</p>
+			<p>[[arrange.keys.hide]]</p>
+		</div>
+		<div class="foot">
+			<button id="put-all-back" data-event-click="put_all_back()">[[arrange.put_all_back]]</button>
+			<button id="done" data-event-click="done()">[[arrange.done]]</button>
+		</div>
+	</div>
+	</div>
+</body>
+</rml>

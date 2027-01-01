@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <jettison/app/DisplaySettings.h>
+#include <jettison/core/Handle.h>
 #include <jettison/scene/Components.h>
 #include <jettison/sim/Controller.h>
 
@@ -62,6 +63,8 @@ namespace Jettison::Ui
 {
 class Subtitles;
 class UiSystem;
+struct DocumentTag;
+using DocumentHandle = Core::Handle<DocumentTag>;
 } // namespace Jettison::Ui
 namespace Jettison::Vfs
 {
@@ -244,6 +247,21 @@ class Shell
 	// no UI, as a test's.
 	virtual void GiveModsPlace(std::string_view /*name*/, Scene::ScreenHandle /*screen*/)
 	{
+	}
+
+	// A document of the game's own, on the frame, that the player may move, size and hide among the
+	// mods' panels (docs/ui.md, "Panels on the HUD"): its body is as large as what it shows, and the
+	// game goes on showing and hiding it as it did. From Game::OpenUi on. Nothing in a shell with no
+	// UI.
+	virtual void AllowPanel(Ui::DocumentHandle /*document*/)
+	{
+	}
+
+	// Begins arranging the panels or ends it, for a game's menu: the shell's action arrange does the
+	// same. False where there is no panel to arrange.
+	virtual bool ArrangePanels(bool /*arranging*/)
+	{
+		return false;
 	}
 
 	// The player the shell's controls are for.

@@ -1,4 +1,4 @@
-# The test mod's window (ui/loot/loot.rml).
+# The test mod's window (ui/loot/loot.rml) and its panel (ui/loot/offers.rml).
 version: 1
 loot:
   title: Sharing out
@@ -9,3 +9,4 @@ loot:
   choose: Choose
   none: Nothing goes by that name.
   bid: Offer it
+  offers: Your offers

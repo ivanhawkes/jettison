@@ -10,6 +10,7 @@ use core::cell::UnsafeCell;
 use jettison::*;
 
 const DOCUMENT: &str = "ui/loot/loot.rml";
+const OFFERS: &str = "ui/loot/offers.rml";
 const GOODS: [&str; 6] = ["copper wire", "copper sheet", "cobalt", "lamp oil", "sailcloth", "tin sheet"];
 
 /// What the window holds, for as long as the script's handlers' instance is kept.
@@ -53,6 +54,17 @@ impl Window {
         }
     }
 
+    /// The goods with an offer, on a panel of the HUD that the player puts where they like.
+    fn show_offers(&self) {
+        let offered = || GOODS.iter().zip(self.offers).filter(|(_, offer)| *offer > 0.0);
+        ui_rows("offers", offered().count() as u32);
+        for (row, (name, offer)) in (0u32..).zip(offered()) {
+            ui_text("offers.name", row, name);
+            ui_number("offers.amount", row, offer);
+        }
+        ui_open(OFFERS, "panel");
+    }
+
     /// Where there is nothing to show it on, as on a server, the window does not open, and nothing is
     /// lost.
     fn show(&self) {
@@ -84,6 +96,7 @@ pub extern "C" fn on_pressed(event: &Screen_Pressed) {
             if let Some(chosen) = window.chosen {
                 window.offers[chosen] = window.offer;
                 window.fill();
+                window.show_offers();
             }
         }
         _ => {}

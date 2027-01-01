@@ -1,0 +1,15 @@
+# The screen that arranges the HUD's panels (ui/arrange.rml).
+version: 1
+arrange:
+  title: 'Arrange the screen'
+  mouse: 'Drag a panel to move it, or its corner to size it.'
+  hide: 'Hide'
+  show: 'Show'
+  put_back: 'Put back'
+  put_all_back: 'Put all back'
+  done: 'Done'
+  keys:
+    choose: '<key action="arranging.window_previous"/> <key action="arranging.window_next"/> another panel'
+    move: '<key action="arranging.arrange_move" way="-" component="x"/> <key action="arranging.arrange_move" way="+" component="x"/> <key action="arranging.arrange_move" way="-" component="y"/> <key action="arranging.arrange_move" way="+" component="y"/> move it'
+    size: '<key action="arranging.arrange_size"/> held, the same keys size it'
+    hide: '<key action="arranging.arrange_hide"/> hide or show it, <key action="arranging.arrange_put_back"/> put it back, <key action="arranging.back"/> done'

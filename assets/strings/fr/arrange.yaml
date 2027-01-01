@@ -1,0 +1,15 @@
+# The screen that arranges the HUD's panels, in French.
+version: 1
+arrange:
+  title: 'Disposer l’écran'
+  mouse: 'Faites glisser un panneau pour le déplacer, ou son coin pour changer sa taille.'
+  hide: 'Masquer'
+  show: 'Afficher'
+  put_back: 'Remettre'
+  put_all_back: 'Tout remettre'
+  done: 'Terminé'
+  keys:
+    choose: '<key action="arranging.window_previous"/> <key action="arranging.window_next"/> autre panneau'
+    move: '<key action="arranging.arrange_move" way="-" component="x"/> <key action="arranging.arrange_move" way="+" component="x"/> <key action="arranging.arrange_move" way="-" component="y"/> <key action="arranging.arrange_move" way="+" component="y"/> déplacer'
+    size: '<key action="arranging.arrange_size"/> maintenu, les mêmes touches changent la taille'
+    hide: '<key action="arranging.arrange_hide"/> masquer ou afficher, <key action="arranging.arrange_put_back"/> remettre, <key action="arranging.back"/> terminer'

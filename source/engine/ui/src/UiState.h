@@ -7,6 +7,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -14,6 +15,7 @@
 
 #include <jettison/render/Overlay.h>
 #include <jettison/ui/DataModel.h>
+#include <jettison/ui/PanelPlace.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/ui/ValueModel.h>
 
@@ -145,13 +147,32 @@ struct Mod
 {
 	Mod(const Vfs::FileSystem &files, ModFiles mod, Render::Overlay &over,
 	    Resource::ResourceManager *pResources)
-	    : reach{files, std::move(mod)}, surface{over, files, pResources, reach}
+	    : reach{files, std::move(mod)}, surface{over, files, pResources, reach},
+	      panels{over, files, pResources, reach}
 	{
 	}
 
 	Reach reach;
 	Surface surface;
+
+	// Its panels on the HUD, in a context apart, so that no input reaches them whatever their styles
+	// say.
+	Surface panels;
 	std::map<std::string, std::unique_ptr<ValueModel>, std::less<>> values;
+};
+
+// What makes a document a panel (UiSystem::PlacePanel).
+struct Panel
+{
+	PanelPlace place;
+
+	// Whether its owner shows it.
+	bool shown{false};
+
+	// Where its document has it, as PanelPlace::at, and the room and the pixels a dp it was measured
+	// in: none to measure it again.
+	glm::vec2 own{0.0f};
+	std::optional<std::pair<FrameBox, float>> measuredIn;
 };
 
 struct DocumentSlot
@@ -165,6 +186,8 @@ struct DocumentSlot
 
 	// The stylesheets and templates it links that did not load with it.
 	std::set<std::string> missing;
+
+	std::optional<Panel> panel;
 };
 
 // Everything a UiSystem holds, in the order it is made; RmlUi is shut down before any of it goes.
@@ -199,6 +222,9 @@ class UiState
 	Surface *pKeyboard{nullptr};
 	std::uint64_t keyboardPasses{0};
 
+	// UiSystem::SetPanelRoom's.
+	FrameBox roomShares{.left = 0.0f, .top = 0.0f, .width = 1.0f, .height = 1.0f};
+
 	// RmlUi is handling a button or a key of the player's, or a program's press for them.
 	bool byPlayer{false};
 	std::string theme;
@@ -224,6 +250,11 @@ class UiState
 	// mods'.
 	std::vector<Surface *> OverFrame();
 
+	// OverFrame, and the mods' panels behind them, which no input reaches.
+	std::vector<Surface *> Drawn();
+
+	FrameBox PanelRoom() const;
+
 	void GiveKeyboard(Surface *pSurface);
 
 	// The mod's in front of the others.
@@ -237,6 +268,12 @@ class UiState
 
 	void MarkAllDirty();
 };
+
+// The element's border box, as it was last laid out.
+FrameBox BoxOf(const Rml::Element &element);
+
+// The surface's panels, laid out, brought to where they stand.
+void HoldPanels(UiState &state, Surface &surface);
 
 // While it lives RmlUi is at work for the surface's documents, so what they open and name is held to
 // their mod's. Every call into a context that may read or make anything has one.

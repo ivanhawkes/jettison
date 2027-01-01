@@ -56,6 +56,7 @@
 #include "DisplayControl.h"
 #include "FramePacer.h"
 #include "GlfwInput.h"
+#include "HudPanels.h"
 #include "ModScreens.h"
 #include "PadMotors.h"
 #include "Recorder.h"
@@ -414,6 +415,9 @@ class Application final : private Shell
 	// keyboard taken and given back, and the window closed.
 	void PollModWindows();
 
+	// The keys and the gamepad to the panel that is arranged.
+	void PollArranging(double deltaTime);
+
 	// The saved-games screen, its list read again from the user mount as it is shown.
 	void ShowSaves(bool shown);
 
@@ -435,9 +439,9 @@ class Application final : private Shell
 
 	void ReportBenchmark() const;
 
-	// Pushes and pops the input contexts to match the game's (SetGameContext), whether a mod's window
-	// has the keyboard and whether the console is open: the console's over the windows', over the
-	// game's, over the shell's.
+	// Pushes and pops the input contexts to match the game's (SetGameContext), whether the panels are
+	// arranged or a mod's window has the keyboard, and whether the console is open: the console's over
+	// theirs, over the game's, over the shell's.
 	void SyncContexts();
 
 	void PlaySequence(std::string_view name, double from) override;
@@ -585,6 +589,10 @@ class Application final : private Shell
 	void HoldMouse(bool held) override;
 
 	void GiveModsPlace(std::string_view name, Scene::ScreenHandle screen) override;
+
+	void AllowPanel(Ui::DocumentHandle document) override;
+
+	bool ArrangePanels(bool arranging) override;
 
 	Sim::Controller Player() const override;
 
@@ -855,7 +863,9 @@ class Application final : private Shell
 	std::uint64_t m_keyboardPasses{0};
 	SceneMouse m_sceneMouse;
 	bool m_consoleContext{false};
-	bool m_windowsContext{false};
+
+	// "arranging", "windows" or neither, as pushed.
+	std::string_view m_overContext;
 
 	// The game's context, and the one pushed.
 	std::string m_gameContext;
@@ -904,6 +914,9 @@ class Application final : private Shell
 	// The game UI: RmlUi, drawing into the overlay the renderer draws over the scene. Made after the
 	// window, so its size is the frame's, and released before the renderer.
 	std::unique_ptr<Ui::UiSystem> m_pUi;
+
+	// The HUD's panels on it, which the mods' screens add theirs to.
+	std::unique_ptr<HudPanels> m_pPanels;
 
 	// The mods' screens on it, which join it to the session's scripts; before both on the way down.
 	std::unique_ptr<ModScreens> m_pModScreens;

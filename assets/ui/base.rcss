@@ -47,6 +47,16 @@ h1 { font-size: 24dp; }
 .warning { color: #f9e2af; } /* yellow */
 .danger { color: #f38ba8; }  /* red */
 
+/* What lies over the screen while its panels are arranged (arrange.rml): a veil of the crust, and each
+   panel's outline, its grip and its row, the one chosen in Primary. */
+.shade { background-color: #11111b80; }
+.outline { border-color: #6c7086; background-color: #1e1e2e40; }
+.outline .grip { background-color: #6c7086; }
+.outline.chosen { border-color: #89b4fa; }
+.outline.chosen .name { color: #89b4fa; }
+.outline.chosen .grip { background-color: #89b4fa; }
+.row.chosen { background-color: #313244; }
+
 /* A table's lines, the tools' strong and light borders: a screen sets their widths. */
 thead td { border-color: #313244; }
 tbody td { border-color: #31324499; }
@@ -105,6 +115,13 @@ key {
 	.faint { color: #9ca0b0; }
 	.warning { color: #df8e1d; }
 	.danger { color: #d20f39; }
+	.shade { background-color: #dce0e880; }
+	.outline { border-color: #9ca0b0; background-color: #eff1f540; }
+	.outline .grip { background-color: #9ca0b0; }
+	.outline.chosen { border-color: #1e66f5; }
+	.outline.chosen .name { color: #1e66f5; }
+	.outline.chosen .grip { background-color: #1e66f5; }
+	.row.chosen { background-color: #ccd0da; }
 	thead td { border-color: #ccd0da; }
 	tbody td { border-color: #ccd0da99; }
 	button { border-color: #ccd0da; background-color: #bcc0cc; color: #4c4f69; }
@@ -126,6 +143,13 @@ key {
 	.faint { color: #737994; }
 	.warning { color: #e5c890; }
 	.danger { color: #e78284; }
+	.shade { background-color: #23263480; }
+	.outline { border-color: #737994; background-color: #30344640; }
+	.outline .grip { background-color: #737994; }
+	.outline.chosen { border-color: #8caaee; }
+	.outline.chosen .name { color: #8caaee; }
+	.outline.chosen .grip { background-color: #8caaee; }
+	.row.chosen { background-color: #414559; }
 	thead td { border-color: #414559; }
 	tbody td { border-color: #41455999; }
 	button { border-color: #414559; background-color: #51576d; color: #c6d0f5; }
@@ -147,6 +171,13 @@ key {
 	.faint { color: #6e738d; }
 	.warning { color: #eed49f; }
 	.danger { color: #ed8796; }
+	.shade { background-color: #18192680; }
+	.outline { border-color: #6e738d; background-color: #24273a40; }
+	.outline .grip { background-color: #6e738d; }
+	.outline.chosen { border-color: #8aadf4; }
+	.outline.chosen .name { color: #8aadf4; }
+	.outline.chosen .grip { background-color: #8aadf4; }
+	.row.chosen { background-color: #363a4f; }
 	thead td { border-color: #363a4f; }
 	tbody td { border-color: #363a4f99; }
 	button { border-color: #363a4f; background-color: #494d64; color: #cad3f5; }

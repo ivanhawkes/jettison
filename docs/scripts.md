@@ -164,12 +164,13 @@ world and no other grant. What keeps one mod's screens from another's and from t
 [UI](ui.md#a-mods-own-screens).
 
 - **Opening.** `ui_open(document, place)` opens a document by its path in the mod's own files: over the game for an empty
-  place, or in a place the game gives by that name (`App::Shell::GiveModsPlace`). It says no, and logs why once, where a
+  place, as a [panel of the HUD](ui.md#panels-on-the-hud) for the place `panel`, or in a place the game gives by that name (`App::Shell::GiveModsPlace`). It says no, and logs why once, where a
   script should go on without: there is no screen (a server), too many are open, the place is not given or is another
   mod's, or the player has just closed one of the mod's. A document that is not the mod's traps, naming whose it is.
 - **What it shows.** A document reads a [data model](ui.md#data-models-the-screen-and-the-simulation) of the script's name.
   `ui_text("title", 0, ...)` sets `{{title}}`; `ui_rows("bids", 2)` and then `ui_text("bids.who", 1, ...)` set the second
-  row's `{{row.who}}` under `data-for="row : bids"`. A name not set reads as nothing.
+  row's `{{row.who}}` under `data-for="row : bids"`. A name not set reads as nothing. Call a row by no name that is set as a value,
+  which RmlUi reads in its place.
 - **What it hears,** by events that go to it alone, listed in its definition as any other:
 
 | Event | When | Holds |
@@ -443,7 +444,8 @@ JETTISON_EXPORT("on_pressed") void on_pressed(const Screen_Pressed *event)
 }
 ```
 
-And in Rust, the rows:
+The offers made are on a panel the player puts where they like, `ui/loot/offers.rml`, opened by
+`jettison_ui_open(TEXT("ui/loot/offers.rml"), TEXT("panel"))`. And in Rust, the rows:
 
 ```rust
 fn fill(&self) {
@@ -579,6 +581,7 @@ The shell's console has two commands for script authors:
 | --- | --- |
 | `script_bindings <directory>` | Writes `jettison_script.h` and `jettison_script.rs` for this build's types |
 | `mod_screens [close \| take \| return \| press <script> <name> [value...]]` | Lists the documents the scripts have open; closes the front window, gives it the keyboard or gives that back; or presses something for a script to hear |
+| `panels [arrange \| done \| move <panel> <across> <down> \| size <panel> <width> <height> \| hide <panel> \| show <panel> \| reset <panel>]` | Lists the HUD's [panels](ui.md#panels-on-the-hud), or arranges them, across and down from 0 to 1; what changes is kept in the settings |
 | `scripts` | Lists each loaded script: its calls, its traps, the fuel its last call and its dearest used, whether it is stopped, and its last trap |
 
 Write the bindings from the build a mod targets, and build the mod's scripts against them

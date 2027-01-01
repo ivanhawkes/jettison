@@ -534,6 +534,23 @@ Application::Application(
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    { ModScreensCommand(console, arguments); });
 	m_console.RegisterCommand(
+	    "panels",
+	    "Lists the HUD's panels, a mod's or the game's that it allows, or arranges them as the player "
+	    "does, across and down from 0 to 1 and sizes in density-independent pixels: panels [arrange | "
+	    "done | move <panel> <across> <down> | size <panel> <width> <height> | hide <panel> | show "
+	    "<panel> | reset <panel>]; what changes is kept in the settings",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    if (!m_pPanels)
+			    throw std::invalid_argument{"there is no UI yet"};
+		    m_pPanels->Command(arguments);
+		    const std::vector<std::string> panels = m_pPanels->Describe();
+		    if (panels.empty())
+			    console.Print("The HUD has no panels");
+		    for (const std::string &line : panels)
+			    console.Print(line);
+	    });
+	m_console.RegisterCommand(
 	    "script_bindings",
 	    "Writes the bindings a mod's scripts are built against, from this build's types, into a "
 	    "directory: jettison_script.h for C and jettison_script.rs for Rust: script_bindings "
@@ -1119,6 +1136,7 @@ Application::Application(
 	Sim::RegisterTypes();
 	RegisterSavesScreenTypes();
 	RegisterSubtitlesScreenTypes();
+	RegisterArrangeScreenTypes();
 	m_pGame->Register(*this);
 	m_pGame->AddCommands(m_console, *this);
 	RegisterFrameSystems();
@@ -2148,7 +2166,21 @@ void Application::InitUi()
 	// The headless run shows the screens from its first frame, so the overlay's path is drawn in every
 	// stage the render test walks, and the save stage lists its save on one of them.
 	ShowSaves(m_arguments.smokeTest);
-	m_pModScreens = std::make_unique<ModScreens>(*m_pUi, m_assets, Scripts());
+	m_pPanels = std::make_unique<HudPanels>(
+	    *m_pUi, m_settings->Values(),
+	    [this]
+	    {
+		    try
+		    {
+			    SaveSettings();
+		    }
+		    catch (const std::exception &e)
+		    {
+			    Core::Log(
+			        Core::Severity::Warning, kShell, "The panels' places are not kept: {}", e.what());
+		    }
+	    });
+	m_pModScreens = std::make_unique<ModScreens>(*m_pUi, m_assets, Scripts(), *m_pPanels);
 	m_pGame->OpenUi(*m_pUi, *this);
 }
 
@@ -2470,11 +2502,41 @@ void Application::NoteKeyboardPass()
 }
 
 
+void Application::PollArranging(double deltaTime)
+{
+	if (!m_pPanels->Arranging())
+		return;
+	const auto pressed = [this](Input::ActionId action) { return m_input.WasPressedThisFrame(action); };
+	if (pressed(m_actions.windowNext))
+		m_pPanels->Choose(1);
+	if (pressed(m_actions.windowPrevious))
+		m_pPanels->Choose(-1);
+	if (pressed(m_actions.arrangeHide))
+		m_pPanels->ToggleHidden();
+	if (pressed(m_actions.arrangePutBack))
+		m_pPanels->PutBack();
+
+	// Density-independent pixels a second: across a 1080p screen in five, and a few pixels for a tap.
+	constexpr double kSpeed = 360.0;
+	const glm::vec2 by = m_input.Vector(m_actions.arrangeMove) * static_cast<float>(kSpeed * deltaTime);
+	if (m_input.IsPressed(m_actions.arrangeSize))
+		m_pPanels->Size(by);
+	else
+		m_pPanels->Move(by);
+	if (pressed(m_actions.windowClose))
+		m_pPanels->Arrange(false);
+}
+
+
 void Application::PollModWindows()
 {
 	if (!m_pModScreens)
 		return;
 	const auto pressed = [this](Input::ActionId action) { return m_input.WasPressedThisFrame(action); };
+	if (pressed(m_actions.arrange))
+		m_pPanels->Arrange(!m_pPanels->Arranging());
+	if (m_pPanels->Arranging())
+		return;
 	if (pressed(m_actions.takeWindow))
 	{
 		if (m_pUi->ModHasKeyboard())
@@ -2557,7 +2619,9 @@ void Application::UpdateGameUi(const entt::registry &registry, double deltaTime)
 	ShowSubtitles(registry, deltaTime);
 	m_pGame->UpdateUi(*this);
 	const double presentationTime = std::chrono::duration<double>(m_frameStart - m_loopStart).count();
+	PollArranging(deltaTime);
 	m_pModScreens->Deliver(presentationTime);
+	m_pPanels->Update();
 	m_pUi->Update(presentationTime);
 }
 
@@ -3144,7 +3208,8 @@ void Application::PollInput()
 {
 	m_glfwInput.Hold(
 	    m_pRenderer->GetGLFWWindow(), m_mouseAsked && !m_devTools.showConsole && !m_showUI &&
-	                                      !m_showSaves && !(m_pUi && m_pUi->ModHasKeyboard()));
+	                                      !m_showSaves && !(m_pUi && m_pUi->ModHasKeyboard()) &&
+	                                      !(m_pPanels && m_pPanels->Arranging()));
 
 	// The game UI first, which settles what of the mouse is the scene's: a click on a screen's button
 	// is not a pick, though it closes the screen, and the wheel over it does not zoom the camera.
@@ -3211,6 +3276,8 @@ void Application::PollInput()
 			m_showUI = false;
 		else if (m_showSaves)
 			ShowSaves(false);
+		else if (m_pPanels && m_pPanels->Arranging())
+			m_pPanels->Arrange(false);
 		else if (m_pModScreens && m_pModScreens->CloseFront()) {}
 		else if (m_pGame->Back(*this)) {}
 		else if (!m_pScene->Registry().view<Scene::SequencePlayerComponent>().empty())
@@ -4014,26 +4081,28 @@ void Application::FrameTarget(entt::registry &registry, entt::entity camera, ent
 
 void Application::SyncContexts()
 {
-	const bool windows = m_pUi && m_pUi->ModHasKeyboard();
+	const std::string_view over = m_pPanels && m_pPanels->Arranging() ? "arranging"
+	                              : m_pUi && m_pUi->ModHasKeyboard()  ? "windows"
+	                                                                  : "";
 	if (m_devTools.showConsole == m_consoleContext && m_gameContext == m_pushedGameContext &&
-	    windows == m_windowsContext)
+	    over == m_overContext)
 		return;
 
 	// Down to the shell's, then up again in order, so the console is always on top.
 	if (m_consoleContext)
 		m_input.PopContext();
-	if (m_windowsContext)
+	if (!m_overContext.empty())
 		m_input.PopContext();
 	if (!m_pushedGameContext.empty())
 		m_input.PopContext();
 	if (!m_gameContext.empty())
 		m_input.PushContext(m_gameContext);
-	if (windows)
-		m_input.PushContext("windows");
+	if (!over.empty())
+		m_input.PushContext(over);
 	if (m_devTools.showConsole)
 		m_input.PushContext("console");
 	m_pushedGameContext = m_gameContext;
-	m_windowsContext = windows;
+	m_overContext = over;
 	m_consoleContext = m_devTools.showConsole;
 }
 
@@ -4259,6 +4328,7 @@ void Application::Shutdown() noexcept
 		m_pSubtitlesModel = nullptr;
 		m_pSubtitles.reset();
 		m_pModScreens.reset();
+		m_pPanels.reset();
 		m_pUi.reset();
 		if (m_pRenderer)
 			m_pRenderer->Finish();
@@ -4828,6 +4898,19 @@ void Application::GiveModsPlace(std::string_view name, Scene::ScreenHandle scree
 {
 	if (m_pModScreens)
 		m_pModScreens->GivePlace(name, screen);
+}
+
+
+void Application::AllowPanel(Ui::DocumentHandle document)
+{
+	if (m_pPanels)
+		m_pPanels->Add(document, {});
+}
+
+
+bool Application::ArrangePanels(bool arranging)
+{
+	return m_pPanels && m_pPanels->Arrange(arranging);
 }
 
 

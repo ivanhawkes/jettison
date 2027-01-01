@@ -59,6 +59,8 @@ jettison_add_module(app
 		src/GlfwInput.cpp
 		src/GlfwInput.h
 		src/HeadSettings.cpp
+		src/HudPanels.cpp
+		src/HudPanels.h
 		src/ModScreens.cpp
 		src/ModScreens.h
 		src/Mounts.cpp
@@ -92,6 +94,7 @@ jettison_add_module(app
 		tests/FootingTests.cpp
 		tests/GameTests.cpp
 		tests/GlfwInputTests.cpp
+		tests/HudPanelsTests.cpp
 		tests/ModScreensTests.cpp
 		tests/MountsTests.cpp
 		tests/PadMotorsTests.cpp

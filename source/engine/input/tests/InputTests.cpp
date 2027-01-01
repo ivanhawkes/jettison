@@ -1,5 +1,6 @@
 #include <jettison/input/Actions.h>
 #include <jettison/input/InputCode.h>
+#include <jettison/input/ShellActions.h>
 
 #include <jettison/core/Config.h>
 
@@ -816,4 +817,35 @@ TEST_CASE("Input: a player's gamepad is under the contexts, the rebinding and th
 	CHECK_FALSE(input.IsPressed(fixture.close, Pad(1)));
 	CHECK_FALSE(input.TakeHeard());
 	CHECK(input.LastUsed() == DeviceGroup::KeyboardMouse);
+}
+
+
+TEST_CASE("Input: the panels are arranged by the keys and by a gamepad, and the game hears neither")
+{
+	InputSystem shell;
+	const ShellActions actions = DefineShellActions(shell);
+	const ActionId drive = shell.DefineAction("drive", ActionType::Button);
+	shell.DefineContext("game");
+	shell.Bind("game", drive, {Keys::Right});
+	shell.Bind("game", drive, {Gamepad::LeftX});
+	shell.PushContext("shell");
+	shell.PushContext("game");
+	shell.PushContext("arranging");
+	shell.Poll();
+
+	shell.SetButton(Keys::Right, true);
+	shell.SetButton(Keys::Up, true);
+	shell.Poll();
+	CHECK(shell.Vector(actions.arrangeMove) == glm::vec2{1.0f, -1.0f});
+	shell.SetButton(Keys::Right, false);
+	shell.SetButton(Keys::Up, false);
+
+	// Down the screen for a stick pulled back, and sized while the trigger is held.
+	shell.SetAxis(Gamepad::LeftX, -1.0f);
+	shell.SetAxis(Gamepad::LeftY, 1.0f);
+	shell.SetAxis(Gamepad::RightTrigger, 1.0f);
+	shell.Poll();
+	CHECK(shell.Vector(actions.arrangeMove) == glm::vec2{-1.0f, 1.0f});
+	CHECK(shell.IsPressed(actions.arrangeSize));
+	CHECK_FALSE(shell.IsPressed(drive));
 }

@@ -8,7 +8,9 @@ ShellActions DefineShellActions(InputSystem &input)
 {
 	constexpr const char *kShell = "shell";
 	constexpr const char *kWindows = "windows";
+	constexpr const char *kArranging = "arranging";
 	constexpr const char *kConsole = "console";
+	using Keys::Character;
 	ShellActions actions;
 	actions.toggleUi = input.DefineAction("toggle_ui", ActionType::Button);
 	actions.toggleConsole = input.DefineAction("toggle_console", ActionType::Button);
@@ -34,8 +36,14 @@ ShellActions DefineShellActions(InputSystem &input)
 	actions.windowNext = input.DefineAction("window_next", ActionType::Button);
 	actions.windowPrevious = input.DefineAction("window_previous", ActionType::Button);
 	actions.windowClose = input.DefineAction("window_close", ActionType::Button);
+	actions.arrange = input.DefineAction("arrange", ActionType::Button);
+	actions.arrangeMove = input.DefineAction("arrange_move", ActionType::Vector);
+	actions.arrangeSize = input.DefineAction("arrange_size", ActionType::Button);
+	actions.arrangeHide = input.DefineAction("arrange_hide", ActionType::Button);
+	actions.arrangePutBack = input.DefineAction("arrange_put_back", ActionType::Button);
 	input.DefineContext(kShell);
 	input.DefineContext(kWindows, true);
+	input.DefineContext(kArranging, true);
 	input.DefineContext(kConsole, true);
 	for (const char *context : {kShell, kWindows})
 	{
@@ -50,7 +58,35 @@ ShellActions DefineShellActions(InputSystem &input)
 	input.Bind(kWindows, actions.windowNext, {Gamepad::RightBumper});
 	input.Bind(kWindows, actions.windowPrevious, {Gamepad::LeftBumper});
 	input.Bind(kWindows, actions.windowClose, {Gamepad::B});
-	for (const char *context : {kShell, kWindows, kConsole})
+	for (const char *context : {kShell, kWindows, kArranging})
+		input.Bind(context, actions.arrange, {Keys::F8});
+
+	// A game that has the button for its own, as most do, has it first in its context over the shell's.
+	input.Bind(kShell, actions.arrange, {Gamepad::Start});
+	input.Bind(kArranging, actions.arrange, {Gamepad::Start});
+	constexpr std::uint8_t kAcross = 0;
+	constexpr std::uint8_t kDown = 1;
+	constexpr float kStickDeadZone = 0.15f;
+	input.Bind(kArranging, actions.arrangeMove, {Keys::Right, Keys::Left, 1.0f, 0.0f, kAcross});
+	input.Bind(kArranging, actions.arrangeMove, {Keys::Down, Keys::Up, 1.0f, 0.0f, kDown});
+	input.Bind(
+	    kArranging, actions.arrangeMove, {Gamepad::DpadRight, Gamepad::DpadLeft, 1.0f, 0.0f, kAcross});
+	input.Bind(
+	    kArranging, actions.arrangeMove, {Gamepad::DpadDown, Gamepad::DpadUp, 1.0f, 0.0f, kDown});
+	input.Bind(kArranging, actions.arrangeMove, {Gamepad::LeftX, {}, 1.0f, kStickDeadZone, kAcross});
+	input.Bind(kArranging, actions.arrangeMove, {Gamepad::LeftY, {}, 1.0f, kStickDeadZone, kDown});
+	input.Bind(kArranging, actions.arrangeSize, {Keys::LeftShift});
+	input.Bind(kArranging, actions.arrangeSize, {Gamepad::RightTrigger});
+	input.Bind(kArranging, actions.arrangeHide, {Character('h')});
+	input.Bind(kArranging, actions.arrangeHide, {Gamepad::X});
+	input.Bind(kArranging, actions.arrangePutBack, {Keys::Backspace});
+	input.Bind(kArranging, actions.arrangePutBack, {Gamepad::Y});
+	input.Bind(kArranging, actions.windowNext, {Keys::Tab});
+	input.Bind(kArranging, actions.windowNext, {Gamepad::RightBumper});
+	input.Bind(kArranging, actions.windowPrevious, {Keys::PageUp});
+	input.Bind(kArranging, actions.windowPrevious, {Gamepad::LeftBumper});
+	input.Bind(kArranging, actions.windowClose, {Gamepad::B});
+	for (const char *context : {kShell, kWindows, kArranging, kConsole})
 	{
 		input.Bind(context, actions.toggleUi, {Keys::F1});
 		input.Bind(context, actions.toggleConsole, {Keys::GraveAccent});
@@ -58,7 +94,6 @@ ShellActions DefineShellActions(InputSystem &input)
 	}
 	input.Bind(kShell, actions.toggleDebugDraw, {Keys::F2});
 	input.Bind(kShell, actions.cycleDebugView, {Keys::F3});
-	using Keys::Character;
 	input.Bind(kShell, actions.cameraOrbit, {Character('d'), Character('a'), 1.0f, 0.0f, 0});
 	input.Bind(kShell, actions.cameraOrbit, {Character('w'), Character('s'), 1.0f, 0.0f, 1});
 	input.Bind(kShell, actions.cameraZoom, {Character('e'), Character('q')});

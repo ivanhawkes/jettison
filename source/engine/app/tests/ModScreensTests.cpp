@@ -1,6 +1,8 @@
 #include "GlfwInput.h"
+#include "HudPanels.h"
 #include "ModScreens.h"
 
+#include <jettison/core/Config.h>
 #include <jettison/script/ScriptDefinition.h>
 #include <jettison/script/ScriptHost.h>
 #include <jettison/sim/DefinitionRegistry.h>
@@ -45,6 +47,8 @@ struct Fixture
 	Test::LogCapture log;
 	std::optional<Ui::UiSystem> ui;
 	std::optional<Script::ScriptHost> scripts;
+	Core::Config settings;
+	std::optional<App::HudPanels> panels;
 	std::optional<App::ModScreens> screens;
 	App::UiKeys keys;
 	double seconds{0.0};
@@ -79,7 +83,9 @@ struct Fixture
 		Sim::DefinitionRegistry definitions{files};
 		Script::LoadDefinitions(definitions);
 		REQUIRE(scripts->LoadAll(definitions) == 1);
-		screens.emplace(*ui, files, *scripts);
+		App::RegisterArrangeScreenTypes();
+		panels.emplace(*ui, settings, [] {});
+		screens.emplace(*ui, files, *scripts, *panels);
 		Frame();
 	}
 
@@ -268,11 +274,26 @@ TEST_CASE(
 		fixture.ui->Press(kShown, "bid");
 		fixture.Frame();
 		CHECK(fixture.Value("offer-2").starts_with("12"));
+
+		// And its panel has the offer, with the window's keyboard where it was.
+		CHECK(fixture.ui->ShownDocuments() == Names{kShown, "@loot/ui/loot/offers.rml"});
+		const std::vector<Ui::ElementInfo> offers = fixture.ui->Elements("@loot/ui/loot/offers.rml");
+		const auto name = std::ranges::find(offers, "name-0", &Ui::ElementInfo::name);
+		REQUIRE(name != offers.end());
+		CHECK(name->text == "cobalt");
+		CHECK(fixture.ui->ModHasKeyboard());
+		CHECK(
+		    fixture.screens->Describe() ==
+		    Names{
+		        "loot: ui/loot/loot.rml of the mod loot, over the game, with the keyboard",
+		        "loot: ui/loot/offers.rml of the mod loot, a panel of the HUD"});
+
+		// The window closes, and the panel is no window.
 		fixture.ui->Press(kShown, "close");
 		fixture.Frame();
-		CHECK(fixture.ui->ShownDocuments().empty());
+		CHECK(fixture.ui->ShownDocuments() == Names{"@loot/ui/loot/offers.rml"});
 		CHECK_FALSE(fixture.ui->ModHasKeyboard());
-		CHECK(fixture.screens->Describe().empty());
+		CHECK_FALSE(fixture.screens->CloseFront());
 		CHECK(fixture.scripts->Scripts().front().traps == 0);
 	}
 }
@@ -380,6 +401,9 @@ TEST_CASE("Mod screens: a document in a place the game gives, and what a script 
 	CHECK(screens.Open(kLoot, "ui/a.rml", "console"));
 	CHECK(screens.Open(kLoot, "ui/a.rml", "console"));
 	CHECK(screens.Describe() == Names{"loot: ui/a.rml of the mod loot, in 'console'"});
+	CHECK(
+	    Test::Refusal([&] { screens.GivePlace("panel", screen); }) ==
+	    "the place 'panel' is the HUD's panels'");
 	CHECK_FALSE(screens.Open({"other", "mod:other"}, "ui/other.rml", "console"));
 	CHECK(fixture.log.Contains(
 	    "Script 'other' does not open 'ui/other.rml': 'loot' has the place 'console'"));

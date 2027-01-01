@@ -118,6 +118,7 @@ static_assert(Input::Keys::Menu.code == GLFW_KEY_MENU);
 static_assert(Input::Keys::F1.code == GLFW_KEY_F1 && Input::Keys::F2.code == GLFW_KEY_F2);
 static_assert(Input::Keys::F3.code == GLFW_KEY_F3 && Input::Keys::F4.code == GLFW_KEY_F4);
 static_assert(Input::Keys::F5.code == GLFW_KEY_F5 && Input::Keys::F6.code == GLFW_KEY_F6);
+static_assert(Input::Keys::F7.code == GLFW_KEY_F7 && Input::Keys::F8.code == GLFW_KEY_F8);
 static_assert(Input::Keys::F9.code == GLFW_KEY_F9);
 static_assert(GLFW_KEY_F25 == Input::Keys::F1.code + Input::Keys::kFunctionKeys - 1);
 static_assert(

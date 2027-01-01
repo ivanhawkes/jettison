@@ -118,6 +118,8 @@ void Replace(Detail::UiState &state, Detail::DocumentSlot &slot, Loaded staged)
 	slot.missing = std::move(staged.missing);
 	if (shown)
 		slot.pDocument->Show();
+	if (slot.panel)
+		slot.panel->measuredIn.reset();
 }
 
 
@@ -163,6 +165,7 @@ void Free(Detail::DocumentSlot &slot)
 	slot.pDocument = nullptr;
 	slot.path.clear();
 	slot.missing.clear();
+	slot.panel.reset();
 	slot.generation = Core::NextGeneration(slot.generation);
 }
 
@@ -252,8 +255,12 @@ Detail::Surface *Detail::UiState::Find(Scene::ScreenHandle screen)
 Detail::Surface &Detail::UiState::SurfaceOf(const Rml::Context *pContext)
 {
 	for (const std::unique_ptr<Mod> &pMod : mods)
+	{
 		if (pMod->surface.pContext == pContext)
 			return pMod->surface;
+		if (pMod->panels.pContext == pContext)
+			return pMod->panels;
+	}
 	for (const std::unique_ptr<Surface> &pSurface : screens)
 		if (pSurface->pContext == pContext)
 			return *pSurface;
@@ -367,7 +374,8 @@ void UiSystem::SetTheme(std::string_view theme)
 			return;
 		m_pState->frame.pContext->ActivateTheme(m_pState->theme, active);
 		for (const std::unique_ptr<Detail::Mod> &pMod : m_pState->mods)
-			pMod->surface.pContext->ActivateTheme(m_pState->theme, active);
+			for (const Detail::Surface *pSurface : {&pMod->surface, &pMod->panels})
+				pSurface->pContext->ActivateTheme(m_pState->theme, active);
 		for (const std::unique_ptr<Detail::Surface> &pSurface : m_pState->screens)
 			if (pSurface->pContext != nullptr)
 				pSurface->pContext->ActivateTheme(m_pState->theme, active);
@@ -614,13 +622,17 @@ ModHandle UiSystem::AddMod(ModFiles mod)
 	auto pMod = std::make_unique<Detail::Mod>(
 	    m_pState->files, std::move(mod), m_pState->frame.overlay, m_pState->pResources);
 	Rml::Context &frame = *m_pState->frame.pContext;
-	pMod->surface.pContext =
-	    Rml::CreateContext("mod " + name, frame.GetDimensions(), &pMod->surface.render);
-	if (pMod->surface.pContext == nullptr)
-		throw std::runtime_error("UiSystem: RmlUi did not make a mod's context");
-	pMod->surface.pContext->SetDensityIndependentPixelRatio(frame.GetDensityIndependentPixelRatio());
-	if (!m_pState->theme.empty())
-		pMod->surface.pContext->ActivateTheme(m_pState->theme, true);
+	for (const auto &[pSurface, context] :
+	     {std::pair{&pMod->surface, "mod "}, std::pair{&pMod->panels, "panels "}})
+	{
+		pSurface->pContext =
+		    Rml::CreateContext(context + name, frame.GetDimensions(), &pSurface->render);
+		if (pSurface->pContext == nullptr)
+			throw std::runtime_error("UiSystem: RmlUi did not make a mod's context");
+		pSurface->pContext->SetDensityIndependentPixelRatio(frame.GetDensityIndependentPixelRatio());
+		if (!m_pState->theme.empty())
+			pSurface->pContext->ActivateTheme(m_pState->theme, true);
+	}
 	m_pState->order.push_back(pMod.get());
 	m_pState->mods.push_back(std::move(pMod));
 	return {static_cast<std::uint32_t>(m_pState->mods.size() - 1), 1};
@@ -645,6 +657,7 @@ ValueModel &UiSystem::Values(ModHandle mod, std::string_view name)
 	};
 	pValues->byPlayer = [pState] { return pState->byPlayer; };
 	pValues->Attach(of.surface, m_pState->system.Strings());
+	pValues->Attach(of.panels, m_pState->system.Strings());
 	for (const std::unique_ptr<Detail::Surface> &pScreen : m_pState->screens)
 		if (pScreen->pReach == &of.reach)
 			pValues->Attach(*pScreen, m_pState->system.Strings());
@@ -660,6 +673,22 @@ DocumentHandle UiSystem::OpenDocument(
 	Detail::Surface &surface = screen.IsNull() ? of.surface : m_pState->Get(screen);
 	if (!screen.IsNull())
 		TakeScreen(*m_pState, surface, of);
+	const bool keyboard = takesKeyboard && screen.IsNull();
+	const DocumentHandle document = OpenOn(mod, surface, virtualPath, keyboard);
+	if (!screen.IsNull())
+		return document;
+	if (keyboard)
+		m_pState->GiveKeyboard(&surface);
+	if (keyboard || m_pState->pKeyboard == nullptr)
+		m_pState->BringForward(surface);
+	return document;
+}
+
+
+DocumentHandle UiSystem::OpenOn(
+    ModHandle mod, Detail::Surface &surface, std::string_view virtualPath, bool keyboard)
+{
+	Detail::Mod &of = m_pState->Get(mod);
 	of.reach.StartCounting();
 	DocumentHandle document;
 	try
@@ -679,19 +708,12 @@ DocumentHandle UiSystem::OpenDocument(
 		    std::format("UiSystem: '{}' is of more elements than a mod's may be", virtualPath));
 	}
 
-	const bool keyboard = takesKeyboard && screen.IsNull();
 	Rml::ElementDocument &opened = *m_pState->Find(document);
 	{
 		const Detail::Acting acting{*m_pState, surface};
 		opened.Show(Rml::ModalFlag::None, keyboard ? Rml::FocusFlag::Auto : Rml::FocusFlag::None);
 	}
 	m_pState->MarkDirty(opened);
-	if (!screen.IsNull())
-		return document;
-	if (keyboard)
-		m_pState->GiveKeyboard(&surface);
-	if (keyboard || m_pState->pKeyboard == nullptr)
-		m_pState->BringForward(surface);
 	return document;
 }
 
@@ -706,6 +728,12 @@ void UiSystem::Show(DocumentHandle document)
 {
 	if (Rml::ElementDocument *pDocument = m_pState->Find(document))
 	{
+		if (std::optional<Detail::Panel> &panel = m_pState->documents[document.index].panel)
+		{
+			panel->shown = true;
+			if (panel->place.hidden)
+				return;
+		}
 		const bool appears = !pDocument->IsVisible();
 		const Detail::Surface &surface = m_pState->SurfaceOf(pDocument->GetContext());
 		const Detail::Acting acting{*m_pState, surface};
@@ -721,6 +749,8 @@ void UiSystem::Hide(DocumentHandle document)
 {
 	if (Rml::ElementDocument *pDocument = m_pState->Find(document))
 	{
+		if (std::optional<Detail::Panel> &panel = m_pState->documents[document.index].panel)
+			panel->shown = false;
 		pDocument->Hide();
 		m_pState->MarkDirty(*pDocument);
 		m_pState->CheckKeyboard();
@@ -827,8 +857,13 @@ ElementInfo UiSystem::Press(std::string_view document, std::string_view element)
 	Detail::Surface &surface = m_pState->SurfaceOf(shown.GetContext());
 	const std::vector<Detail::Surface *> reached = m_pState->OverFrame();
 	if (std::ranges::find(reached, &surface) == reached.end())
-		throw std::invalid_argument{
-		    std::format("'{}' is on a screen in the world, which no mouse reaches", document)};
+	{
+		const std::vector<Detail::Surface *> drawn = m_pState->Drawn();
+		const bool panel = std::ranges::find(drawn, &surface) != drawn.end();
+		throw std::invalid_argument{std::format(
+		    "'{}' is {}, which no mouse reaches", document,
+		    panel ? "a mod's panel" : "on a screen in the world")};
+	}
 	const Detail::Acting acting{*m_pState, surface};
 	const Detail::ByPlayer byPlayer{*m_pState};
 	return Detail::PressElement(shown, element);
@@ -837,7 +872,7 @@ ElementInfo UiSystem::Press(std::string_view document, std::string_view element)
 
 void UiSystem::SetSize(int width, int height, float pixelsPerDp)
 {
-	for (const Detail::Surface *pSurface : m_pState->OverFrame())
+	for (const Detail::Surface *pSurface : m_pState->Drawn())
 	{
 		const Detail::Acting acting{*m_pState, *pSurface};
 		pSurface->pContext->SetDimensions({width, height});
@@ -896,12 +931,13 @@ void UiSystem::Update(double presentationSeconds)
 	m_pState->frame.overlay.Clear();
 	for (const std::unique_ptr<Detail::Mod> &pMod : m_pState->mods)
 		pMod->reach.StartCounting();
-	for (Detail::Surface *pSurface : std::ranges::reverse_view(m_pState->OverFrame()))
+	for (Detail::Surface *pSurface : std::ranges::reverse_view(m_pState->Drawn()))
 	{
 		pSurface->render.TakeArrived();
 		ReadOutdated(*m_pState, *pSurface);
 		const Detail::Acting acting{*m_pState, *pSurface};
 		pSurface->pContext->Update();
+		Detail::HoldPanels(*m_pState, *pSurface);
 		pSurface->pContext->Render();
 	}
 

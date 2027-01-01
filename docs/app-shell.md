@@ -510,7 +510,7 @@ the palette kept is the player's, which a game's settings screen sets (`Shell::S
 The shell's files go to the [user directories](runtime.md#user-directories) under the game's own
 name (`Game::UserDirectoryName`), or under `--user-dir`. The engine's own programs name none and
 share `jettison`, so controls changed in the ground sample or `render_test` never reach a game.
-`settings.yaml` holds the bindings, the joysticks' names, the buses' and the rooms' volumes, the language, the
+`settings.yaml` holds the bindings, the joysticks' names, the buses' and the rooms' volumes, where the HUD's [panels](ui.md#panels-on-the-hud) stand, the language, the
 palette, the [log levels](runtime.md#logging) (`log.level`) and the
 [display settings](#display-settings), and whatever the game keeps beside them: `Shell::UserSettings` reads and sets it, under a
 name of the game's own, and `Shell::SaveSettings` writes it ([settings apart from saves](persistence.md#settings-apart-from-saves)); saves are
