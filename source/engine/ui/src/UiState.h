@@ -2,6 +2,8 @@
 
 #include <RmlUi/Core/DataModelHandle.h>
 #include <RmlUi/Core/DataVariable.h>
+#include <RmlUi/Core/ID.h>
+#include <RmlUi/Core/Property.h>
 
 #include <entt/entt.hpp>
 
@@ -222,6 +224,10 @@ struct Panel
 	// Whether its document holds it by both its edges, across and down, which then are what size it.
 	bool spansAcross{false};
 	bool spansDown{false};
+
+	// What its document set by itself of what its place sets over it: none for a property only its
+	// stylesheet has, or nothing.
+	std::map<Rml::PropertyId, std::optional<Rml::Property>> overridden;
 };
 
 struct DocumentSlot
@@ -237,6 +243,10 @@ struct DocumentSlot
 	std::set<std::string> missing;
 
 	std::optional<Panel> panel;
+
+	// Whether the player gave it the keyboard, of its mod's windows while the mod has it: the others
+	// wait.
+	bool given{false};
 };
 
 // Everything a UiSystem holds, in the order it is made; RmlUi is shut down before any of it goes.
@@ -269,9 +279,11 @@ class UiState
 	std::vector<Mod *> order;
 	std::vector<DocumentSlot> documents;
 
-	// The surface with a mouse button's press, until its release, and the one with the keyboard: null
-	// for none, and for the frame's.
-	Surface *pPressed{nullptr};
+	// The surface under each mouse button held as it was pressed, which has its release: null for the
+	// scene.
+	std::map<int, Surface *> pressed;
+
+	// The one with the keyboard: null for the frame's.
 	Surface *pKeyboard{nullptr};
 	std::uint64_t keyboardPasses{0};
 
@@ -313,10 +325,20 @@ class UiState
 
 	void GiveKeyboard(Surface *pSurface);
 
+	// The player gave the keyboard to this document of the mod that now has it.
+	void MarkGiven(const Rml::ElementDocument *pDocument);
+
+	// One over the frame, or the frame's, while another has the keyboard.
+	bool IsWithoutKeyboard(const Surface &surface);
+
+	// The surface the mouse is kept to by a button held, the lowest's first, or null.
+	Surface *Captor() const;
+
 	// The mod's in front of the others.
 	void BringForward(const Surface &surface);
 
-	// The keyboard back to the frame's where the mod that has it shows nothing more.
+	// The keyboard to a document the player gave it to, where the mod that has it still shows one, and
+	// else back to the frame's.
 	void CheckKeyboard();
 
 	// A screen the mod no longer has a document on is anyone's again.

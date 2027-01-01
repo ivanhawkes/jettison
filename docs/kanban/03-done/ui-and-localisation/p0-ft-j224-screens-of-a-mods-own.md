@@ -58,7 +58,7 @@ in its own code, by a data model of its own and events it dispatches; that was r
 - **A panel the player has hidden stays hidden** whoever shows it, a game's too, and gives up its mouse.
 - **One its document holds by the bottom or the right** keeps its size as it is moved, and still grows with what it shows. The speedometer, seen in the program, was stretched down the screen by the first build.
 
-What the code does not show: a name once set as a value cannot become a list for the rest of the run, as RmlUi unbinds nothing; a value a control is bound to must be set before it is typed in, or RmlUi drops the change; and
+What the code does not show: a name once set as a value cannot become a list while its script runs; a value a control is bound to must be set before it is typed in, or RmlUi drops the change; and
 a mod's file at a path of the game's takes the game's place, as mods always have, so a mod's documents belong in a directory of its own. The outlines follow a dragged panel a frame behind.
 
 ## Done when, and how it is met
@@ -72,7 +72,7 @@ Not tried: a real gamepad, whose bindings a suite holds. `Application`'s own par
 
 ## Left to others
 
-- **The player allowing a mod the keyboard for windows that open by themselves** is [J230](../../01-to-do/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md)'s: `ModScreens::TakesKeyboard` is the one place that asks, and answers no.
+- **The player allowing a mod the keyboard for windows that open by themselves** is [J230](../../02-in-progress/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md)'s: `ModScreens::TakesKeyboard` is the one place that asks, and answers no.
 - **Manifest, at its next pin:** its checked-in `source/game/host/tests/scripts/jettison_script.rs` wants writing again, as four events join every game's bindings. The shell has new actions on F7 and F8, and on a gamepad's Back and Start, with the contexts
   `windows` and `arranging`; its cockpit has Back already, and its `PadKeys` does for its own panels what `windows` does for mods'. It publishes nothing and gives no place until it says so (`Game::Publish`, `Shell::GiveModsPlace`).
 

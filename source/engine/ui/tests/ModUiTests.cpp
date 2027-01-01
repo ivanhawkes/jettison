@@ -679,6 +679,139 @@ TEST_CASE("Mod UI: a game played on a document has it behind the mods' windows a
 }
 
 
+TEST_CASE("Mod UI: a mouse button's release goes where its press did, whatever others do meanwhile")
+{
+	Fixture fixture;
+	Ui::UiSystem &ui = *fixture.ui;
+	int pressed = 0;
+	fixture.Values(fixture.copper, "bids").Hear([&](const Ui::PressedEvent &) { ++pressed; }, {});
+	fixture.scratch.Put(
+	    "copper/ui/a.rml", Document(
+	                           "<body data-model=\"bids\">"
+	                           "<button data-event-click=\"press('it')\"/></body>",
+	                           {},
+	                           "body { position: absolute; left: 0px; top: 0px; }"
+	                           "button { display: block; width: 300px; height: 100px; }"));
+	ui.OpenDocument(fixture.copper, "ui/a.rml", false);
+	fixture.Update();
+	const auto button = [&](int which, bool down, int x, int y)
+	{
+		ui.MouseMove(x, y, 0);
+		ui.MouseButton(which, down, 0);
+	};
+	constexpr int kLeft = 0;
+	constexpr int kRight = 1;
+
+	// The right one tapped while the left is held leaves the left's press the window's.
+	button(kLeft, true, 20, 20);
+	button(kRight, true, 20, 20);
+	button(kRight, false, 20, 20);
+	button(kLeft, false, 600, 450);
+	CHECK(pressed == 0);
+
+	// A drag from the scene ends over the button.
+	button(kLeft, true, 600, 450);
+	button(kLeft, false, 20, 20);
+	CHECK(pressed == 0);
+	button(kLeft, true, 20, 20);
+	button(kLeft, false, 20, 20);
+	CHECK(pressed == 1);
+}
+
+
+TEST_CASE("Mod UI: a window that waits is given no key as another is read again, or is closed")
+{
+	Fixture fixture;
+	Ui::UiSystem &ui = *fixture.ui;
+	const std::string field = Document("<body><input id=\"field\" type=\"text\" autofocus/></body>");
+	fixture.scratch.Put("copper/ui/a.rml", field);
+	fixture.scratch.Put("copper/ui/b.rml", field);
+	const Ui::DocumentHandle taken = ui.OpenDocument(fixture.copper, "ui/a.rml", true);
+	const Ui::DocumentHandle waiting = ui.OpenDocument(fixture.copper, "ui/b.rml", false);
+	const auto typedIn = [&](std::string_view document, std::string_view text)
+	{
+		fixture.Update();
+		fixture.Type(text);
+		return ui.Elements(document).front().value == text;
+	};
+	CHECK(typedIn("@copper/ui/a.rml", "ab"));
+	const std::vector<Ui::DocumentHandle> front = ui.ModDocuments();
+
+	SUBCASE("In another language")
+	{
+		ui.SetLanguage("en");
+		CHECK(ui.ModDocuments() == front);
+		CHECK(typedIn("@copper/ui/a.rml", "c"));
+		CHECK(ui.Elements("@copper/ui/b.rml").front().value == "");
+	}
+	SUBCASE("As they are saved")
+	{
+		fixture.scratch.Put("copper/ui/a.rml", field + "<!-- -->");
+		fixture.scratch.Put("copper/ui/b.rml", field + "<!-- -->");
+		CHECK(ui.ReloadChanged() == 2);
+		CHECK(ui.ModDocuments() == front);
+		CHECK(typedIn("@copper/ui/a.rml", "c"));
+		CHECK(ui.Elements("@copper/ui/b.rml").front().value == "");
+	}
+	SUBCASE("As the player's is closed")
+	{
+		ui.Close(taken);
+		CHECK(ui.IsShown(waiting));
+		CHECK_FALSE(ui.ModHasKeyboard());
+		fixture.Type("x");
+		CHECK(ui.Elements("@copper/ui/b.rml").front().value == "");
+	}
+	SUBCASE("As another the player's own is closed, which gives the keys to the first")
+	{
+		const Ui::DocumentHandle later = ui.OpenDocument(fixture.copper, "ui/b.rml", true);
+		ui.Close(later);
+		CHECK(ui.ModHasKeyboard());
+		CHECK(typedIn("@copper/ui/a.rml", "abc") == false);
+		CHECK(ui.Elements("@copper/ui/a.rml").front().value == "ababc");
+	}
+}
+
+
+TEST_CASE("Mod UI: a name cleared is free for anything, in a document that shows it still")
+{
+	Fixture fixture;
+	Ui::UiSystem &ui = *fixture.ui;
+	Ui::ValueModel &values = fixture.Values(fixture.copper, "bids");
+	values.SetLimits({.names = 1, .rows = 8, .textBytes = 64});
+	values.SetRows("rows", 1);
+	values.SetText("rows.who", 0, "Anna");
+	fixture.scratch.Put(
+	    "copper/ui/a.rml", Document(
+	                           "<body data-model=\"bids\"><p id=\"text\">{{rows}}</p>"
+	                           "<div id=\"list\"><p data-for=\"row : rows\">{{row.who}}</p></div>"
+	                           "<div id=\"other\"><p data-for=\"row : other\">x</p></div></body>"));
+	const auto shownIn = [&](Ui::DocumentHandle document, const char *id, std::string_view text)
+	{ return ui.ElementText(document, id).find(text) != std::string::npos; };
+	const Ui::DocumentHandle document = ui.OpenDocument(fixture.copper, "ui/a.rml", false);
+	fixture.Update();
+	CHECK(shownIn(document, "list", "Anna"));
+
+	// The list is a value now, and another name the one list there may be.
+	values.Clear();
+	fixture.Update();
+	CHECK_FALSE(shownIn(document, "list", "Anna"));
+	values.SetText("rows", 0, "a title");
+	values.SetRows("other", 1);
+	fixture.Update();
+	CHECK(ui.ElementText(document, "text") == "a title");
+	CHECK_THROWS_AS(values.SetRows("rows", 1), std::invalid_argument);
+
+	// And a list again.
+	values.Clear();
+	values.SetRows("rows", 1);
+	values.SetText("rows.who", 0, "Ben");
+	fixture.Update();
+	CHECK(shownIn(document, "list", "Ben"));
+	ui.Close(document);
+	fixture.Update();
+}
+
+
 TEST_CASE("Mod UI: a screen the game gives is one mod's at a time, and the game's again after")
 {
 	Fixture fixture;

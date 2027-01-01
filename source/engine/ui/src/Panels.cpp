@@ -26,51 +26,79 @@ float ShareOf(float from, float length, float roomFrom, float roomLength)
 }
 
 
-void SetPixels(Rml::ElementDocument &document, Rml::PropertyId property, float pixels)
+void Override(Detail::DocumentSlot &slot, Rml::PropertyId property, const Rml::Property &value)
 {
-	document.SetProperty(property, Rml::Property{pixels, Rml::Unit::PX});
+	const Rml::PropertyMap &own = slot.pDocument->GetLocalStyleProperties();
+	const auto found = own.find(property);
+	slot.panel->overridden.try_emplace(
+	    property, found != own.end() ? std::optional{found->second} : std::nullopt);
+	slot.pDocument->SetProperty(property, value);
 }
 
 
-void SetSides(Rml::ElementDocument &document, const glm::vec2 &size)
+void SetPixels(Detail::DocumentSlot &slot, Rml::PropertyId property, float pixels)
 {
-	document.SetProperty(Rml::PropertyId::BoxSizing, Rml::Property{Rml::Style::BoxSizing::BorderBox});
-	SetPixels(document, Rml::PropertyId::Width, size.x);
-	SetPixels(document, Rml::PropertyId::Height, size.y);
+	Override(slot, property, Rml::Property{pixels, Rml::Unit::PX});
 }
 
 
 // As its document has it, but for a size the player gave it, to be measured.
-void SetFree(const Detail::DocumentSlot &slot, const FrameBox &room, float pixelsPerDp)
+void SetFree(Detail::DocumentSlot &slot, const FrameBox &room, float pixelsPerDp)
 {
-	Rml::ElementDocument &document = *slot.pDocument;
-	for (const Rml::PropertyId property :
-	     {Rml::PropertyId::Left, Rml::PropertyId::Right, Rml::PropertyId::Top, Rml::PropertyId::Bottom,
-	      Rml::PropertyId::BoxSizing, Rml::PropertyId::Width, Rml::PropertyId::Height})
-		document.RemoveProperty(property);
-	if (const std::optional<glm::vec2> &size = slot.panel->place.size)
-		SetSides(
-		    document, {std::min(size->x * pixelsPerDp, room.width),
-		               std::min(size->y * pixelsPerDp, room.height)});
+	for (const auto &[property, own] : std::exchange(slot.panel->overridden, {}))
+		if (own)
+			slot.pDocument->SetProperty(property, *own);
+		else
+			slot.pDocument->RemoveProperty(property);
+	const std::optional<glm::vec2> &size = slot.panel->place.size;
+	if (!size)
+		return;
+	Override(slot, Rml::PropertyId::BoxSizing, Rml::Property{Rml::Style::BoxSizing::BorderBox});
+	SetPixels(slot, Rml::PropertyId::Width, std::min(size->x * pixelsPerDp, room.width));
+	SetPixels(slot, Rml::PropertyId::Height, std::min(size->y * pixelsPerDp, room.height));
+}
+
+
+// No larger than the room, and as much smaller as what it shows comes to be. False for one that fits.
+bool KeepWithin(Detail::DocumentSlot &slot, const FrameBox &room)
+{
+	const FrameBox box = Detail::BoxOf(*slot.pDocument);
+	const bool whole =
+	    slot.pDocument->GetComputedValues().box_sizing() == Rml::Style::BoxSizing::BorderBox;
+	const Rml::Vector2f content = slot.pDocument->GetBox().GetSize();
+	bool capped = false;
+	const auto cap = [&](Rml::PropertyId property, float side, float most, float inside)
+	{
+		if (side <= most + kHeldWithin)
+			return;
+		SetPixels(slot, property, std::max(whole ? most : most - (side - inside), 0.0f));
+		capped = true;
+	};
+	cap(Rml::PropertyId::MaxWidth, box.width, room.width, content.x);
+	cap(Rml::PropertyId::MaxHeight, box.height, room.height, content.y);
+	return capped;
 }
 
 
 // Stood at the box's corner. Its other edges are let go, or one its document holds by the bottom would
 // be stretched up to there; but where both edges size it, the far one goes along.
-void StandAt(Rml::ElementDocument &document, const Detail::Panel &panel, const FrameBox &box)
+void StandAt(Detail::DocumentSlot &slot, const FrameBox &box)
 {
+	Rml::ElementDocument &document = *slot.pDocument;
+	const Detail::Panel &panel = *slot.panel;
+
 	// RmlUi places the margin's edge.
 	const Rml::Box &edges = document.GetBox();
 	const auto margin = [&](Rml::BoxEdge edge) { return edges.GetEdge(Rml::BoxArea::Margin, edge); };
 	const Rml::Vector2i frame = document.GetContext()->GetDimensions();
-	SetPixels(document, Rml::PropertyId::Left, box.left - margin(Rml::BoxEdge::Left));
-	SetPixels(document, Rml::PropertyId::Top, box.top - margin(Rml::BoxEdge::Top));
+	SetPixels(slot, Rml::PropertyId::Left, box.left - margin(Rml::BoxEdge::Left));
+	SetPixels(slot, Rml::PropertyId::Top, box.top - margin(Rml::BoxEdge::Top));
 	const auto far = [&](Rml::PropertyId property, bool spans, float pixels)
 	{
 		if (spans)
-			SetPixels(document, property, pixels);
+			SetPixels(slot, property, pixels);
 		else
-			document.SetProperty(property, Rml::Property{Rml::Style::Right::Auto});
+			Override(slot, property, Rml::Property{Rml::Style::Right::Auto});
 	};
 	far(Rml::PropertyId::Right, panel.spansAcross,
 	    static_cast<float>(frame.x) - box.left - box.width - margin(Rml::BoxEdge::Right));
@@ -140,21 +168,16 @@ void Detail::HoldPanels(UiState &state, Surface &surface)
 
 	// Each frame, since what a panel shows may make it larger.
 	bool moved = false;
-	for (const DocumentSlot *pSlot : panels)
+	for (DocumentSlot *pSlot : panels)
 	{
-		Rml::ElementDocument &document = *pSlot->pDocument;
-		const FrameBox box = BoxOf(document);
+		const FrameBox box = BoxOf(*pSlot->pDocument);
 		const glm::vec2 size{std::min(box.width, room.width), std::min(box.height, room.height)};
-		if (size.x < box.width || size.y < box.height)
-		{
-			SetSides(document, size);
-			moved = true;
-		}
+		moved = KeepWithin(*pSlot, room) || moved;
 		const FrameBox stands = BoxAt(pSlot->panel->place.at.value_or(pSlot->panel->own), size, room);
 		if (std::abs(stands.left - box.left) <= kHeldWithin &&
 		    std::abs(stands.top - box.top) <= kHeldWithin)
 			continue;
-		StandAt(document, *pSlot->panel, stands);
+		StandAt(*pSlot, stands);
 		moved = true;
 	}
 	if (moved)

@@ -108,18 +108,38 @@ Loaded Stage(Detail::UiState &state, const Detail::DocumentSlot &slot)
 }
 
 
-// The slot's document replaced by the one staged, shown if it was.
+// The slot's document replaced by the one staged, shown if it was, with the focus if it had it, and as
+// far in front as it stood.
 void Replace(Detail::UiState &state, Detail::DocumentSlot &slot, Loaded staged)
 {
-	const Detail::Acting acting{state, state.SurfaceOf(slot.pDocument->GetContext())};
+	Rml::Context &context = *slot.pDocument->GetContext();
+	const Detail::Surface &surface = state.SurfaceOf(&context);
+	const Detail::Acting acting{state, surface};
 	const bool shown = slot.pDocument->IsVisible();
+	const Rml::Element *pFocus = context.GetFocusElement();
+	const bool focused = pFocus != nullptr && pFocus->GetOwnerDocument() == slot.pDocument;
+	std::vector<Rml::ElementDocument *> order;
+	for (int index = 0; index < context.GetNumDocuments(); ++index)
+		if (Rml::ElementDocument *pEach = context.GetDocument(index); pEach != staged.pDocument)
+			order.push_back(pEach == slot.pDocument ? staged.pDocument : pEach);
+
 	slot.pDocument->Close();
 	slot.pDocument = staged.pDocument;
 	slot.missing = std::move(staged.missing);
 	if (shown)
-		slot.pDocument->Show();
+		slot.pDocument->Show(
+		    Rml::ModalFlag::None, !focused                           ? Rml::FocusFlag::None
+		                          : state.IsWithoutKeyboard(surface) ? Rml::FocusFlag::Document
+		                                                             : Rml::FocusFlag::Auto);
+
+	// RmlUi brings forward whatever has the focus.
+	for (Rml::ElementDocument *pEach : order)
+		pEach->PullToFront();
 	if (slot.panel)
+	{
 		slot.panel->measuredIn.reset();
+		slot.panel->overridden.clear();
+	}
 }
 
 
@@ -166,6 +186,7 @@ void Free(Detail::DocumentSlot &slot)
 	slot.path.clear();
 	slot.missing.clear();
 	slot.panel.reset();
+	slot.given = false;
 	slot.generation = Core::NextGeneration(slot.generation);
 }
 
@@ -710,7 +731,10 @@ DocumentHandle UiSystem::OpenDocument(
 	if (!screen.IsNull())
 		return document;
 	if (keyboard)
+	{
 		m_pState->GiveKeyboard(&surface);
+		m_pState->MarkGiven(m_pState->Find(document));
+	}
 	if (keyboard || m_pState->pKeyboard == nullptr)
 		m_pState->BringForward(surface);
 	return document;

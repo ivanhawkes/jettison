@@ -41,15 +41,6 @@ Detail::Surface *Hovered(Detail::UiState &state)
 }
 
 
-bool ShowsAny(Rml::Context &context)
-{
-	for (int index = 0; index < context.GetNumDocuments(); ++index)
-		if (context.GetDocument(index)->IsVisible())
-			return true;
-	return false;
-}
-
-
 // The arrows move from any element of a mod's, in a table with a field over it say, whose stylesheet
 // does not say where they go.
 void LetArrowsMove(const Detail::Surface &surface, Rml::Input::KeyIdentifier key)
@@ -126,9 +117,35 @@ void Detail::UiState::GiveKeyboard(Surface *pSurface)
 		const Acting acting{*this, before};
 		if (Rml::Element *pFocus = before.pContext->GetFocusElement())
 			pFocus->Blur();
+		for (DocumentSlot &slot : documents)
+			slot.given = false;
 	}
 	pKeyboard = pSurface;
 	++keyboardPasses;
+}
+
+
+void Detail::UiState::MarkGiven(const Rml::ElementDocument *pDocument)
+{
+	const auto slot = std::ranges::find(documents, pDocument, &DocumentSlot::pDocument);
+	if (slot != documents.end())
+		slot->given = true;
+}
+
+
+bool Detail::UiState::IsWithoutKeyboard(const Surface &surface)
+{
+	const std::vector<Surface *> surfaces = OverFrame();
+	return &surface != (pKeyboard != nullptr ? pKeyboard : &frame) &&
+	       std::ranges::find(surfaces, &surface) != surfaces.end();
+}
+
+
+Detail::Surface *Detail::UiState::Captor() const
+{
+	const auto held =
+	    std::ranges::find_if(pressed, [](const auto &each) { return each.second != nullptr; });
+	return held != pressed.end() ? held->second : nullptr;
 }
 
 
@@ -143,19 +160,40 @@ void Detail::UiState::BringForward(const Surface &surface)
 
 void Detail::UiState::CheckKeyboard()
 {
-	if (pKeyboard != nullptr && !ShowsAny(*pKeyboard->pContext))
-		GiveKeyboard(nullptr);
+	if (pKeyboard == nullptr)
+		return;
+	const auto isGiven = [this](const Rml::ElementDocument *pDocument)
+	{
+		const auto slot = std::ranges::find(documents, pDocument, &DocumentSlot::pDocument);
+		return slot != documents.end() && slot->given && pDocument->IsVisible();
+	};
+	Rml::Context &context = *pKeyboard->pContext;
+	Rml::ElementDocument *pFront = nullptr;
+	for (int index = 0; index < context.GetNumDocuments(); ++index)
+		if (isGiven(context.GetDocument(index)))
+			pFront = context.GetDocument(index);
+	if (pFront == nullptr)
+		return GiveKeyboard(nullptr);
+
+	// As one closes RmlUi gives the focus to the one that had it before, which may be one that waits.
+	const Rml::Element *pFocus = context.GetFocusElement();
+	if (pFocus != nullptr && pFocus->GetOwnerDocument() != nullptr &&
+	    isGiven(pFocus->GetOwnerDocument()))
+		return;
+	const Acting acting{*this, *pKeyboard};
+	pFront->GetFocusLeafNode()->Focus();
 }
 
 
 void UiSystem::MouseMove(int x, int y, int modifiers)
 {
 	// The one under the mouse has it, or the one with the press, and it leaves the others.
+	const Detail::Surface *pCaptor = m_pState->Captor();
 	bool taken = false;
 	for (Detail::Surface *pSurface : m_pState->OverFrame())
 	{
 		const Detail::Acting acting{*m_pState, *pSurface};
-		const bool others = m_pState->pPressed != nullptr && m_pState->pPressed != pSurface;
+		const bool others = pCaptor != nullptr && pCaptor != pSurface;
 		if (taken || others)
 		{
 			pSurface->pContext->ProcessMouseLeave();
@@ -184,15 +222,19 @@ void UiSystem::MouseButton(int button, bool pressed, int modifiers)
 	Detail::Surface &surface = pHovered != nullptr ? *pHovered : m_pState->frame;
 	if (!pressed)
 	{
-		Detail::Surface *pPressed = std::exchange(m_pState->pPressed, nullptr);
-		Detail::Surface &released = pPressed != nullptr ? *pPressed : surface;
+		// RmlUi clicks what a press before armed, so a release never goes where its press did not.
+		const auto press = m_pState->pressed.extract(button);
+		Detail::Surface &released = press.empty()               ? surface
+		                            : press.mapped() != nullptr ? *press.mapped()
+		                                                        : m_pState->frame;
 		const Detail::Acting acting{*m_pState, released};
 		released.pContext->ProcessMouseButtonUp(button, modifiers);
 		return;
 	}
-	if (m_pState->pPressed == nullptr)
-		m_pState->pPressed = pHovered;
+	m_pState->pressed.insert_or_assign(button, pHovered);
 	m_pState->BringForward(surface);
+	const Rml::ElementDocument *pPressed =
+	    pHovered != nullptr ? pHovered->pContext->GetHoverElement()->GetOwnerDocument() : nullptr;
 	{
 		const Detail::Acting acting{*m_pState, surface};
 		surface.pContext->ProcessMouseButtonDown(button, modifiers);
@@ -200,6 +242,8 @@ void UiSystem::MouseButton(int button, bool pressed, int modifiers)
 	Detail::Surface *pKeyboard = surface.pReach != nullptr ? &surface : nullptr;
 	if (pKeyboard != m_pState->pKeyboard)
 		m_pState->GiveKeyboard(pKeyboard);
+	if (pKeyboard != nullptr)
+		m_pState->MarkGiven(pPressed);
 }
 
 
@@ -252,6 +296,7 @@ bool UiSystem::TakeKeyboard(DocumentHandle document)
 	Rml::ElementDocument &front = *m_pState->Find(*found);
 	Detail::Surface &surface = m_pState->SurfaceOf(front.GetContext());
 	m_pState->GiveKeyboard(&surface);
+	m_pState->MarkGiven(&front);
 	m_pState->BringForward(surface);
 	const Detail::Acting acting{*m_pState, surface};
 	front.PullToFront();

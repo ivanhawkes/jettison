@@ -123,36 +123,69 @@ class RowDefinition final : public Rml::VariableDefinition
 	Detail::Value m_none;
 };
 
-class ListDefinition final : public Rml::VariableDefinition
+// A name as a value or as a list, whichever it is now: RmlUi reads the type of a definition nowhere but
+// in its own, so one of a scalar may have rows.
+class NamedDefinition final : public Rml::VariableDefinition
 {
   public:
-	ListDefinition(const Detail::ValueModelState &model, Rml::VariableDefinition &row)
-	    : Rml::VariableDefinition{Rml::DataVariableType::Array}, m_model{model}, m_row{row}
+	NamedDefinition(
+	    const Detail::ValueModelState &model, Rml::VariableDefinition &value,
+	    Rml::VariableDefinition &row)
+	    : Rml::VariableDefinition{Rml::DataVariableType::Scalar}, m_model{model}, m_value{value},
+	      m_row{row}
 	{
+	}
+
+
+	bool Get(void *pPointer, Rml::Variant &variant) override
+	{
+		Detail::Named &named = *static_cast<Detail::Named *>(pPointer);
+		if (std::holds_alternative<Detail::List>(named))
+			return Rml::VariableDefinition::Get(pPointer, variant);
+		auto *pValue = std::get_if<Detail::Value>(&named);
+		return m_value.Get(pValue != nullptr ? pValue : &m_none, variant);
+	}
+
+
+	bool Set(void *pPointer, const Rml::Variant &variant) override
+	{
+		Detail::Named &named = *static_cast<Detail::Named *>(pPointer);
+		if (std::holds_alternative<Detail::List>(named))
+			return Rml::VariableDefinition::Set(pPointer, variant);
+		auto *pValue = std::get_if<Detail::Value>(&named);
+		return m_value.Set(pValue != nullptr ? pValue : &m_none, variant);
 	}
 
 
 	int Size(void *pPointer) override
 	{
-		return m_model.reach.IsOverfull()
-		           ? 0
-		           : static_cast<int>(static_cast<Detail::List *>(pPointer)->rows.size());
+		Detail::Named &named = *static_cast<Detail::Named *>(pPointer);
+		if (std::holds_alternative<Detail::Value>(named))
+			return Rml::VariableDefinition::Size(pPointer);
+		const auto *pRows = std::get_if<Detail::List>(&named);
+		return pRows == nullptr || m_model.reach.IsOverfull() ? 0 : static_cast<int>(pRows->size());
 	}
 
 
 	Rml::DataVariable Child(void *pPointer, const Rml::DataAddressEntry &address) override
 	{
+		Detail::Named &named = *static_cast<Detail::Named *>(pPointer);
+		if (std::holds_alternative<Detail::Value>(named))
+			return Rml::VariableDefinition::Child(pPointer, address);
 		if (address.index < 0 && address.name == "size")
 			return Rml::MakeLiteralIntVariable(Size(pPointer));
-		std::vector<Detail::Row> &rows = static_cast<Detail::List *>(pPointer)->rows;
-		if (address.index < 0 || static_cast<std::size_t>(address.index) >= rows.size())
+		auto *pRows = std::get_if<Detail::List>(&named);
+		if (pRows == nullptr || address.index < 0 ||
+		    static_cast<std::size_t>(address.index) >= pRows->size())
 			return {};
-		return Rml::DataVariable{&m_row, &rows[static_cast<std::size_t>(address.index)]};
+		return Rml::DataVariable{&m_row, &(*pRows)[static_cast<std::size_t>(address.index)]};
 	}
 
   private:
 	const Detail::ValueModelState &m_model;
+	Rml::VariableDefinition &m_value;
 	Rml::VariableDefinition &m_row;
+	Detail::Value m_none;
 };
 
 
@@ -213,7 +246,7 @@ void Detail::CheckWord(std::string_view word, std::string_view name)
 Detail::ValueModelState::ValueModelState(std::string name, const Reach &reach)
     : name{std::move(name)}, reach{reach}, pValue{std::make_unique<ValueDefinition>(*this)},
       pRow{std::make_unique<RowDefinition>(*pValue)},
-      pList{std::make_unique<ListDefinition>(*this, *pRow)}
+      pNamed{std::make_unique<NamedDefinition>(*this, *pValue, *pRow)}
 {
 }
 
@@ -229,10 +262,8 @@ void Detail::ValueModelState::Attach(Surface &surface, const StringTable &string
 	constructor.BindEventCallback(
 	    kPressEvent, [this](Rml::DataModelHandle, Rml::Event &event, const Rml::VariantList &arguments)
 	    { Press(*this, event, arguments); });
-	for (auto &[key, value] : values)
-		constructor.BindCustomDataVariable(key, Rml::DataVariable{pValue.get(), &value});
-	for (auto &[key, list] : lists)
-		constructor.BindCustomDataVariable(key, Rml::DataVariable{pList.get(), &list});
+	for (auto &[key, each] : named)
+		constructor.BindCustomDataVariable(key, Rml::DataVariable{pNamed.get(), &each});
 	attachments.push_back({&surface, constructor});
 }
 
@@ -240,6 +271,17 @@ void Detail::ValueModelState::Attach(Surface &surface, const StringTable &string
 void Detail::ValueModelState::Detach(const Surface &surface)
 {
 	std::erase_if(attachments, [&](const Attachment &each) { return each.pSurface == &surface; });
+}
+
+
+Detail::Named &Detail::ValueModelState::Bind(std::string_view key)
+{
+	const auto [at, made] = named.try_emplace(std::string{key});
+	if (made)
+		for (Attachment &each : attachments)
+			each.constructor.BindCustomDataVariable(
+			    at->first, Rml::DataVariable{pNamed.get(), &at->second});
+	return at->second;
 }
 
 
@@ -268,25 +310,21 @@ Detail::Value &Detail::ValueModelState::Make(std::string_view key, std::uint32_t
 	};
 	if (dot == std::string_view::npos)
 	{
-		if (lists.contains(first))
+		if (Find<List>(first) != nullptr)
 			throw std::invalid_argument{std::format("'{}' is a list, and not a value", key)};
-		const auto found = values.find(first);
-		room(found != values.end() ? &found->second : nullptr);
-		const auto [at, made] = values.try_emplace(std::string{first});
-		if (made)
-			for (Attachment &each : attachments)
-				each.constructor.BindCustomDataVariable(
-				    at->first, Rml::DataVariable{pValue.get(), &at->second});
-		at->second.pName = &*names.emplace(key).first;
-		return at->second;
+		Value *pBefore = Find<Value>(first);
+		room(pBefore);
+		Value &value = pBefore != nullptr ? *pBefore : Bind(first).emplace<Value>();
+		value.pName = &*names.emplace(key).first;
+		return value;
 	}
 
-	const auto list = lists.find(first);
-	const std::size_t rows = list != lists.end() ? list->second.rows.size() : 0;
+	List *pList = Find<List>(first);
+	const std::size_t rows = pList != nullptr ? pList->size() : 0;
 	if (row >= rows)
 		throw std::invalid_argument{
 		    std::format("there is no row {} in '{}', which has {}", row, first, rows)};
-	Row &cells = list->second.rows[row];
+	Row &cells = (*pList)[row];
 	const std::string_view column = key.substr(dot + 1);
 	const auto found = cells.find(column);
 	room(found != cells.end() ? &found->second : nullptr);
@@ -389,48 +427,41 @@ void ValueModel::SetFlag(std::string_view name, std::uint32_t row, bool flag)
 void ValueModel::SetRows(std::string_view list, std::uint32_t count)
 {
 	Detail::CheckWord(list, list);
-	if (m_pState->values.contains(list))
+	if (m_pState->Find<Detail::Value>(list) != nullptr)
 		throw std::invalid_argument{std::format("'{}' is a value, and not a list", list)};
 	if (count > m_pState->limits.rows)
 		throw std::invalid_argument{std::format(
 		    "'{}' would have {} rows, past the {} a list may have", list, count,
 		    m_pState->limits.rows)};
-	auto found = m_pState->lists.find(list);
-	if (found == m_pState->lists.end())
+	auto *pRows = m_pState->Find<Detail::List>(list);
+	if (pRows == nullptr)
 	{
-		if (m_pState->lists.size() >= m_pState->limits.names)
+		const auto lists = std::ranges::count_if(
+		    m_pState->named,
+		    [](const auto &each) { return std::holds_alternative<Detail::List>(each.second); });
+		if (std::cmp_greater_equal(lists, m_pState->limits.names))
 			throw std::invalid_argument{std::format(
 			    "'{}' would be a list past the {} there may be", list, m_pState->limits.names)};
-		found = m_pState->lists.try_emplace(std::string{list}).first;
-		for (Detail::ValueModelState::Attachment &each : m_pState->attachments)
-			each.constructor.BindCustomDataVariable(
-			    found->first, Rml::DataVariable{m_pState->pList.get(), &found->second});
+		pRows = &m_pState->Bind(list).emplace<Detail::List>();
 	}
-	std::vector<Detail::Row> &rows = found->second.rows;
+	Detail::List &rows = *pRows;
 	if (rows.size() == count)
 		return;
 	for (std::size_t row = count; row < rows.size(); ++row)
 		for (const auto &[column, cell] : rows[row])
 			m_pState->textBytes -= BytesOf(cell);
 	rows.resize(count);
-	m_pState->Dirty(found->first);
+	m_pState->Dirty(std::string{list});
 }
 
 
 void ValueModel::Clear()
 {
-	for (auto &[key, value] : m_pState->values)
+	for (auto &[key, each] : m_pState->named)
 	{
-		value.data = {};
+		each = {};
 		m_pState->Dirty(key);
 	}
-	for (auto &[key, list] : m_pState->lists)
-	{
-		list.rows.clear();
-		m_pState->Dirty(key);
-	}
-	for (auto &[key, value] : m_pState->values)
-		value.pName = nullptr;
 	m_pState->names.clear();
 	m_pState->textBytes = 0;
 }

@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 using namespace Jettison;
 
@@ -159,6 +160,57 @@ TEST_CASE("Panels: the game's room holds every panel, and one that grows is kept
 	fixture.Update();
 	fixture.Update();
 	CHECK(fixture.Box(panel) == Ui::FrameBox{160.0f, 120.0f, 100.0f, 240.0f});
+}
+
+
+TEST_CASE("Panels: what a document sets on its own body stays, and one that grew is as small again")
+{
+	Fixture fixture;
+	const auto body = [&](std::string_view style)
+	{
+		fixture.scratch.Put(
+		    "mod/ui/inline.rml",
+		    std::format(
+		        "<rml><head><style>body {{ display: block; font-family: Droid Sans; }}"
+		        "div {{ display: block; }}</style></head>"
+		        "<body data-model=\"gauge\" style=\"{}\"><div style=\"height: 100px\" "
+		        "data-for=\"row : rows\"/></body></rml>",
+		        style));
+		const Ui::DocumentHandle panel = fixture.ui->OpenPanel(fixture.mod, "ui/inline.rml");
+		fixture.ui->PlacePanel(panel, {});
+		fixture.Update();
+		return panel;
+	};
+	const Ui::DocumentHandle fixed = body("left: 120px; top: 50px; width: 90px; height: 60px;");
+	const Ui::FrameBox own{120.0f, 50.0f, 90.0f, 60.0f};
+	CHECK(fixture.Box(fixed) == own);
+	fixture.ui->PlacePanel(
+	    fixed, {.at = glm::vec2{1.0f, 0.0f}, .size = glm::vec2{200.0f, 80.0f}, .hidden = false});
+	fixture.Update();
+	CHECK(fixture.Box(fixed) == Ui::FrameBox{440.0f, 0.0f, 200.0f, 80.0f});
+	fixture.ui->PlacePanel(fixed, {});
+	fixture.Update();
+	CHECK(fixture.Box(fixed) == own);
+
+	// With a border, which its sides are given without; and to the limit it has itself where that is
+	// the less.
+	const auto heights = [&](Ui::DocumentHandle panel)
+	{
+		std::vector<float> seen;
+		for (const std::uint32_t rows : {2U, 9U, 2U})
+		{
+			fixture.ui->Values(fixture.mod, "gauge").SetRows("rows", rows);
+			fixture.Update();
+			fixture.Update();
+			seen.push_back(fixture.Box(panel).height);
+		}
+		return seen;
+	};
+	CHECK(heights(body("width: 90px; border: 5px #fff;")) == std::vector{210.0f, 480.0f, 210.0f});
+	CHECK(
+	    heights(body("width: 90px; border: 5px #fff; box-sizing: border-box;")) ==
+	    std::vector{210.0f, 480.0f, 210.0f});
+	CHECK(heights(body("width: 90px; max-height: 300px;")) == std::vector{200.0f, 300.0f, 200.0f});
 }
 
 

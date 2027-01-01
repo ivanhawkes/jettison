@@ -37,10 +37,10 @@ struct Value
 
 using Row = std::map<std::string, Value, std::less<>>;
 
-struct List
-{
-	std::vector<Row> rows;
-};
+using List = std::vector<Row>;
+
+// What a name stands for: nothing until it is set, and again once it is cleared.
+using Named = std::variant<std::monostate, Value, List>;
 
 class ValueModelState
 {
@@ -62,6 +62,16 @@ class ValueModelState
 	// The value to set, made if there is none yet, with room for the bytes of text it is to hold.
 	Value &Make(std::string_view key, std::uint32_t row, std::size_t bytes);
 
+	// What the name stands for, bound with RmlUi the first time.
+	Named &Bind(std::string_view key);
+
+	// As above, and null for one that stands for something else.
+	template <typename T> T *Find(std::string_view key)
+	{
+		const auto found = named.find(key);
+		return found != named.end() ? std::get_if<T>(&found->second) : nullptr;
+	}
+
 	void Dirty(const std::string &variable);
 
 	void Typed(Value &value, const Rml::Variant &variant);
@@ -77,9 +87,8 @@ class ValueModelState
 	std::function<std::string(const Rml::Event &)> pathOf;
 	std::function<bool()> byPlayer;
 
-	// Bound with RmlUi by address, so a name once made stays, empty once it is cleared.
-	std::map<std::string, Value, std::less<>> values;
-	std::map<std::string, List, std::less<>> lists;
+	// RmlUi has each by address and unbinds nothing, so a name once made stays.
+	std::map<std::string, Named, std::less<>> named;
 
 	// The names in use, "title" and "bids.who", and how many bytes of text they hold.
 	std::set<std::string, std::less<>> names;
@@ -87,7 +96,7 @@ class ValueModelState
 
 	std::unique_ptr<Rml::VariableDefinition> pValue;
 	std::unique_ptr<Rml::VariableDefinition> pRow;
-	std::unique_ptr<Rml::VariableDefinition> pList;
+	std::unique_ptr<Rml::VariableDefinition> pNamed;
 	std::vector<Attachment> attachments;
 };
 } // namespace Jettison::Ui::Detail

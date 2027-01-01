@@ -70,7 +70,7 @@ click on one of a shown document's elements is the UI's (`UiSystem::WantsMouse`)
 pick or a camera drag. Each press and each step of the wheel is settled where the cursor was then
 (`App::SceneMouse`), and a button stays with whichever had its press until it is released: a click
 that closes a panel does not also pick what was behind it, and a drag begun on the scene goes on
-across a panel. A document covers the frame but lets the mouse through everywhere except its
+across a panel, and presses no button there as it ends. A document covers the frame but lets the mouse through everywhere except its
 panels, so a click beside a panel still reaches the scene. `UiSystem::WantsKeyboard` says a text
 field has focus. While one does, every key but Escape and the function keys reads as released to the
 actions, the shell's and the game's, so an action a player puts on a letter does not act as the letter
@@ -638,6 +638,8 @@ A [script](scripts.md#a-screen-of-the-mods-own) opens documents of its mod's. `U
   (`App::Game::AskedByPlayer`). The script cannot say so for itself.
 - *Opened by itself,* it is shown and waits, with a small sign naming the key. The player goes to it by a click or by
   `take_window`; the same action, or a click on the game, gives the keyboard back.
+- *One that waits goes on waiting* beside another of its mod's that has the keyboard: as that one is read again, in
+  another language say, it has its place and the keyboard as before, and as it closes the keyboard is the game's again.
 - *What is held* as the keyboard passes, either way, does nothing until it is let go and pressed anew: no letters in a
   field from the key a player walks by, and no figure that walks on.
 - *While it has the keyboard* the game hears no key or gamepad button (the opaque context `windows`). Tab, the arrows and a
@@ -659,7 +661,7 @@ gamepad and the keys do the same, and so does the console's `panels`.
   window, in a context apart (`UiSystem::OpenPanel`), so neither the mouse nor the keyboard reaches it whatever its stylesheet says.
 - **The game's,** where it allows it: `App::Shell::AllowPanel(document)`. The game goes on showing and hiding it. One the player
   has hidden stays hidden and takes no mouse, and its room is another's.
-- **A panel is its document's body,** as large as what it shows. `ui/base.rcss` makes a body the size of the frame, so a
+- **A panel is its document's body,** as large as what it shows, up to the room there is, and as small again once it shows less. `ui/base.rcss` makes a body the size of the frame, so a
   panel's stylesheet gives it a width and a place of its own, and a colour by the class `panel`:
 
 ```xml
@@ -761,7 +763,7 @@ A UI author changes a document or a stylesheet and sees it on the next look, wit
 a stylesheet's `.patch.rcss` beside it, templates) with what it was when RmlUi read it. A changed
 file, one added or gone, or another mount's file now shadowing it, clears RmlUi's stylesheet and
 template caches, which otherwise keep a file for the run, and reads every open document again, each
-keeping its handle and whether it is shown, as `SetLanguage` does. Every document is read again,
+keeping its handle, whether it is shown, its place among the others and the keyboard if it has it, as `SetLanguage` does. Every document is read again,
 not only those that read the file, because a stylesheet or template is shared by path. The data
 models are the context's, not a document's, so a document read again reads the same bound values
 and raises the same events. One that no longer loads, or that has lost a stylesheet or a template it

@@ -28,7 +28,7 @@ starts and changed by hand, and what was refused is said in the log alone.
 - **On and off by name,** and up and down in the order, since a later one wins. A mod that others need says which as it is turned off. All off at once, for finding the one that is at fault.
 - **When it takes hold:** a mod that is only screens and scripts of presentation comes and goes at once, its windows closed as it goes. One that changes content does so at the next start, and the row says so. Which is
   which is found from what it holds, not declared.
-- **How far it may go is the player's,** by the areas the game names, each at nothing, look or act: the same setting that a [model at the game](../../02-in-progress/runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md#for-every-player) has,
+- **How far it may go is the player's,** by the areas the game names, each at nothing, look or act: the same setting that a [model at the game](../runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md#for-every-player) has,
   made once for both. Beside it, whether its windows may take the keyboard when they open by themselves: no, until the player says yes.
 - **What it asks for,** from its scripts' definitions, in words: "shows its own windows", "sends the command Bid". A mod that asks for more than it did when it was turned on is off until the player says so again.
 - **Found by typing,** as a list grows long; whole by a pad and by keys.

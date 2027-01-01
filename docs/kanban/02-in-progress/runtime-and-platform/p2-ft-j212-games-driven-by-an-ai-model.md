@@ -97,7 +97,7 @@ The user's, 2026-12-30.
 
 - **Every player is to have it,** so a shipped build has a way in, and it has to be safe.
 - **Playing by a model, a macro or a mod is not something to be prevented** (the user's, 2027-01-01, who leans towards letting Manifest's players drive much of it by AI). The engine puts no rule in the way, such as a press for each
-  command. A game may, and the player always says how far. One setting serves a model and a mod ([J230](../../01-to-do/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md)).
+  command. A game may, and the player always says how far. One setting serves a model and a mod ([J230](../content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md)).
 - **A model may play the games too,** by the same interface. Each player gives their own API key, which is kept on their own machine alone; chooses the model and its effort; and says how much it may control, and where.
 
 - **A chat in the game is the engine's to make,** for each game to dress and extend (the user's, 2027-01-01, by way of the Oddkind session: all four products want the same). A player talks to their own AI, on their machine or online by their key, in a panel of the game's UI, and it can do all that a
@@ -118,7 +118,7 @@ What is whose, proposed by the Oddkind session (its K33) and agreed here:
 - **The table of tools is a file,** and not code in a script, since the helper is one program for every game. The same file serves a client that starts the helper itself, and the game that starts it for the chat.
 - **The stop is in the game's own process:** it shuts the way in, whatever the helper is doing. The game also holds and lets go of the asking, since a model on the player's machine shares the graphics card (Oddkind's: between songs).
 - **The engine lacks two things for it** (looked for on 2027-01-01): a client for HTTP with TLS, and a way to start a helper and speak to it, as only the crash reporter starts a program. The first is a new dependency and so the user's to say; it is linked to the helper alone, never to the engine or a game.
-- **The panel** can share its text field, its copying and its scrolling with [the players' chat window](../../01-to-do/network-and-scripts/p6-ft-j227-a-chat-window.md), and the areas and their three settings with [the mods' screen](../../01-to-do/content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md).
+- **The panel** can share its text field, its copying and its scrolling with [the players' chat window](../../01-to-do/network-and-scripts/p6-ft-j227-a-chat-window.md), and the areas and their three settings with [the mods' screen](../content-and-mods/p2-ft-j230-the-players-mods-on-a-screen.md).
 
 **Decided by the user,** 2027-01-01:
 
