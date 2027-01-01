@@ -4,13 +4,13 @@ description: 'In three steps, J79a to J79c'
 date: '2026-12-01'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2027-01-01'
     due: null
     dependencies: null
     references: null
 ---
 
-Texture streaming, done 2026-12-03 in three steps, with two costs unmeasured.
+Texture streaming, done 2026-12-03 in three steps, its last cost measured 2027-01-01.
 
 <!--more-->
 
