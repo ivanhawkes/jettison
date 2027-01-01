@@ -156,6 +156,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   and its places appear together or not at all. Rejected: a registry of places beside the model,
   which could not place one as the game's model does (an orbit), and redefining a frame by call,
   which a load could not repeat. [Physics](physics.md#frames-and-places-defined-while-the-world-runs)
+- **While a save loads, physics answers for its frames** (2027-01-01). A load check asks the game for a trip's exit or
+  carrier, and the game asks physics, which had the frames of the world being replaced: a save with a trip on a place
+  published in play loaded only where that place already was. The queries of a frame now answer by the models the save
+  makes, from physics' `Prepare` until the load is taken or refused, and the load holds those models, so a refusal
+  leaves nothing behind. Rejected: a view of the frames handed to each locator, a change to every game's that one
+  asking physics directly would still pass by. [Physics](physics.md#frames-and-places-defined-while-the-world-runs)
 - **Contacts are the simulation's, from Jolt's contact cache** (2026-11-11). The physics world
   keeps, and saves, what the last step began and ended and what touches now, because what a contact
   means is decided in the step and presentation's event queue is never read back. Whether two bodies

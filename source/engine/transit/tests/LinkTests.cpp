@@ -5,6 +5,7 @@
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/serialise/Archive.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 #include <jettison/transit/Passage.h>
@@ -13,6 +14,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <limits>
@@ -43,15 +45,21 @@ struct Fixture
 	Sim::SimWorld world{kStep, 7};
 	Physics::PhysicsWorld &physics;
 
-	// The exits are places that do not move; which one a trip comes out of is the links'.
+	// The exits are places that do not move, and the moorings published, which are physics' to place;
+	// which one a trip comes out of is the links'.
 	Transit::Portals &portals{Transit::Portals::Attach(
 	    world, physics,
-	    [](std::uint64_t frame, std::string_view exit, double /*time*/) -> Transit::Exit
+	    [this](std::uint64_t frame, std::string_view exit, double time) -> Transit::Exit
 	    {
 		    if (frame == kHarbour && exit == "slipway")
 			    return {{kSlipwayAt, Transit::Facing({1.0, 0.0, 0.0})}, "", 0.0};
 		    if (frame == kIsland && exit == "jetty")
 			    return {{{0.0, 0.0, 0.0}, Transit::Facing({1.0, 0.0, 0.0})}, "", 0.0};
+		    if (exit.starts_with("mooring"))
+			    return {
+			        {physics.FrameOrigin(frame, exit, time), Transit::Facing({1.0, 0.0, 0.0})},
+			        std::string{exit},
+			        0.0};
 		    throw std::invalid_argument{"no such exit"};
 	    })};
 
@@ -213,6 +221,11 @@ class Moored final : public Physics::FrameModel
 // The links' fixture, with frames and places published while the world runs.
 struct Published : Fixture
 {
+	Transit::Passages &passages{Transit::Passages::Attach(
+	    world, physics, [this](std::uint64_t frame, std::string_view carrier, double time)
+	    { return physics.FrameOrigin(frame, carrier, time); })};
+
+
 	Published()
 	{
 		static const bool registered = []
@@ -324,4 +337,62 @@ TEST_CASE("Link: a frame and its place published in one step, and a place added 
 	CHECK(replayed.world.StateHash() == session.world.StateHash());
 	CHECK(Transit::Through(replayed.world.Registry(), kDoor) == toHarbour);
 	CHECK(Transit::Through(replayed.world.Registry(), kPier) == toReef);
+}
+
+
+TEST_CASE("Link: trips to a place published while the world runs load in a world that has not got it")
+{
+	// Two places, and one car on a passage carried by the second and one in a portal bound for it.
+	Published session;
+	entt::registry &registry = session.world.Registry();
+	session.world.Commands().Push(Publish{kReef, kPier});
+	session.world.Commands().Push(Publish{kReef, kDoor});
+	const entt::entity carried =
+	    TransitTests::Car(registry, kReef, {0.0, 0.0, -50.0}, Physics::BodyKind::Dynamic);
+	const entt::entity sent =
+	    TransitTests::Car(registry, kBuilding, {0.0, 0.0, 0.0}, Physics::BodyKind::Dynamic);
+	session.world.Step();
+	Transit::Passage trip;
+	trip.frame = trip.carrier = Mooring(2);
+	trip.path = {{0.0, 0.0, 0.0}, {0.0, 10.0, 0.0}};
+	session.passages.Begin(session.world, carried, trip, 0.5);
+	session.portals.Enter(session.world, sent, "street", kReef, Mooring(2), 0.5);
+	session.world.Step();
+	const std::vector<std::byte> underway = session.world.Save();
+	while (session.world.Clock().Step() < 60)
+		session.world.Step();
+
+	// A world with no reef, and one whose reef has the first place alone.
+	Published fresh;
+	Published earlier;
+	earlier.world.Commands().Push(Publish{kReef, kPier});
+	earlier.world.Step();
+	for (Published *loaded : {&fresh, &earlier})
+	{
+		loaded->world.Load(underway);
+		while (loaded->world.Clock().Step() < 60)
+			loaded->world.Step();
+		CHECK_FALSE(loaded->world.Registry().any_of<Transit::Passage, Transit::InPortal>(carried));
+		CHECK_FALSE(loaded->world.Registry().any_of<Transit::Passage, Transit::InPortal>(sent));
+		CHECK(loaded->world.Registry().get<Physics::LocalFrame>(sent).body == Mooring(2));
+		CHECK(loaded->world.StateHash() == session.world.StateHash());
+	}
+
+	// Refused by a check after the trips', physics answers by the world's own frames again.
+	Published refusing;
+	refusing.world.Commands().Push(Publish{kReef, kPier});
+	refusing.world.Step();
+	double foundWhileLoading = 0.0;
+	refusing.world.AddLoadCheck(
+	    [&](const entt::registry & /*loaded*/, double simSeconds) -> std::optional<std::string>
+	    {
+		    foundWhileLoading = refusing.physics.FrameOrigin(kReef, Mooring(2), simSeconds).z;
+		    return "not today";
+	    });
+	const std::vector<std::byte> before = refusing.world.Save();
+	CHECK_THROWS_AS(refusing.world.Load(underway), Serialise::FormatError);
+	CHECK(foundWhileLoading == 60.0);
+	CHECK(refusing.world.Save() == before);
+	CHECK(refusing.physics.FrameOrigin(kReef, Mooring(1), 0.0).z == 30.0);
+	CHECK_THROWS_AS((void)refusing.physics.FrameOrigin(kReef, Mooring(2), 0.0), std::invalid_argument);
 }

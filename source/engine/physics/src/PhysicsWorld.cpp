@@ -855,9 +855,18 @@ struct PhysicsWorld::Impl
 	}
 
 
+	// The models made from the state: the save's own while one is loaded, until it is taken or
+	// refused, so what checks it finds the frames the world will have.
+	const MadeFrames &Made() const
+	{
+		const std::shared_ptr<const Pending> pending = loading.lock();
+		return pending ? pending->made : madeFrames;
+	}
+
+
 	const FrameModel *FindFrame(std::uint64_t frame) const
 	{
-		return FindFrame(frame, madeFrames);
+		return FindFrame(frame, Made());
 	}
 
 
@@ -944,7 +953,7 @@ struct PhysicsWorld::Impl
 	// takes one, and a local frame has to be a body of a defined frame.
 	std::optional<std::string> UnknownFrame(const WorldKey &key) const
 	{
-		return UnknownFrame(key, madeFrames);
+		return UnknownFrame(key, Made());
 	}
 
 
@@ -969,7 +978,7 @@ struct PhysicsWorld::Impl
 	// checked (UnknownFrame).
 	glm::dvec3 Origin(const WorldKey &key, double simSeconds) const
 	{
-		return Origin(key, simSeconds, madeFrames);
+		return Origin(key, simSeconds, Made());
 	}
 
 
@@ -1420,6 +1429,9 @@ struct PhysicsWorld::Impl
 	// models it made, by frame: definitions made from the state, so neither saved nor hashed.
 	FrameMaker maker;
 	MadeFrames madeFrames;
+
+	// What Prepare read of the save being loaded, which the load holds: gone once it is refused.
+	std::weak_ptr<const Pending> loading;
 
 	// Moved on whenever a frame's model may have become another (DefineFrame, MakeFrames, a load), so
 	// what was checked against the models is checked again.
@@ -3461,6 +3473,7 @@ std::any PhysicsWorld::Prepare(
 				    std::format("{} stands on ground that is not finite", Sim::Describe(entity)));
 		}
 
+	m_pImpl->loading = pending;
 	return pending;
 }
 
@@ -3468,6 +3481,7 @@ std::any PhysicsWorld::Prepare(
 void PhysicsWorld::Commit(std::any &prepared) noexcept
 {
 	Pending &pending = **std::any_cast<std::shared_ptr<Pending>>(&prepared);
+	m_pImpl->loading.reset();
 	m_pImpl->madeFrames = std::move(pending.made);
 	++m_pImpl->framesRevision;
 	m_pImpl->records = std::move(pending.records);

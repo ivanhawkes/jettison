@@ -446,7 +446,10 @@ class PhysicsWorld final : public Sim::WorldService
 	// frame two entities hold, and a model the maker refuses or makes as nothing; a step throws so too.
 	void MakeFrames(const entt::registry &registry);
 
-	// Whether the frame has a model, defined or made (RunTimeFrame).
+	// Whether the frame has a model, defined or made (RunTimeFrame). While the world loads a save, this
+	// and the queries below that take a frame's model (Gravity, FrameOrigin, RailsPlace, RailsVelocity)
+	// answer by the models the save makes, from Prepare until it is taken or refused: a load check
+	// (Sim::SimWorld::AddLoadCheck) finds the frames the world will have, asking as a step does.
 	bool HasFrame(std::uint64_t frame) const;
 
 	// The acceleration the defined frame's gravity gives a body at a position at a time, in metres a

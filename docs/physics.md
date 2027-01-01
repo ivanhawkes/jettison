@@ -357,7 +357,10 @@ model in entity order:
   publishing a frame or a place calls too, so the systems before physics in its step and the queries
   after the command find it);
 - as a save is loaded, afresh from the registry loaded, before the bodies are checked against their
-  frames.
+  frames. Until the load is done or refused, physics' queries of a frame (`HasFrame`, `Gravity`,
+  `FrameOrigin`, `RailsPlace`, `RailsVelocity`) answer by these, so a
+  [load check](persistence.md#the-worlds-save) finds the frames the world will have. A load refused
+  leaves the world's own in use.
 
 A model is kept while its entity and revision are those it was made at. To add a place, the game
 changes its own components and raises the revision; the model is made again, and places the bodies
