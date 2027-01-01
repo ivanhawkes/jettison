@@ -101,19 +101,24 @@ gate_base() {
 
 # Links between the repository's own files and to their headings (--offline leaves web links alone),
 # then every card held to the website's front matter, its name and its folder (docs/kanban/README.md),
-# with the tests of the scripts given. Returns 1, saying which failed.
+# with the tests of the scripts given. Returns 1 once all are done, saying which failed.
 gate_doc_checks() {
+	local status=0
 	echo "==> markdown links (lychee $(lychee --version | awk '{print $NF}'), offline)"
 	if ! git ls-files -z '*.md' | xargs -0 lychee --offline --include-fragments --no-progress; then
 		echo "gate FAILED: broken markdown links" >&2
-		return 1
+		status=1
 	fi
 	echo "==> kanban cards"
-	if ! python3 "$gate_scripts/kanban.py" --root "$PWD" check ||
-		! python3 -m pytest -q -p no:cacheprovider "$gate_scripts"/test_*.py "$@"; then
+	if ! python3 "$gate_scripts/kanban.py" --root "$PWD" check; then
 		echo "gate FAILED: kanban cards" >&2
-		return 1
+		status=1
 	fi
+	if ! python3 -m pytest -q -p no:cacheprovider "$gate_scripts"/test_*.py "$@"; then
+		echo "gate FAILED: the scripts' tests" >&2
+		status=1
+	fi
+	return "$status"
 }
 
 # Whether a gate passed on the inputs of that key, saying when.

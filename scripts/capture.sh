@@ -210,6 +210,9 @@ fi
 [ "$jobs" -ge 1 ] || jobs=1
 echo "capture: ${#names[@]} views, $jobs at once"
 rm -f "$out_dir/failed"
+# The views that fail, for a gate to draw again (scripts/ci.sh): all of them until they are gone through.
+printf '%s\n' "${names[@]}" >"$out_dir/undone"
+undone=()
 # On lavapipe one job more than the views: the Xvfb.
 others=1
 [ -z "$gpu" ] || others=0
@@ -241,14 +244,14 @@ for index in "${!pids[@]}"; do
 		tail -n 20 "$out_dir/$name.log" >&2
 		[ "$failed" -ne 124 ] || echo "capture: $name: stopped after $VIEW_SECONDS s, as hung" >&2
 		echo "capture: $name: the program failed (exit $failed, log: $out_dir/$name.log): ${view_args[$name]}" >&2
-		status=1
+		status=1 undone+=("$name")
 		continue
 	fi
 	issues="$(headless_validation_issues "$out_dir/$name.log")"
 	if [ -n "$issues" ]; then
 		echo "$issues" | head -n 10 >&2
 		echo "capture: $name: the validation layer reported the above" >&2
-		status=1
+		status=1 undone+=("$name")
 		continue
 	fi
 	if [ -n "$gpu" ]; then
@@ -262,7 +265,7 @@ for index in "${!pids[@]}"; do
 	fi
 	if [ ! -f "$frames_dir/$name.png" ]; then
 		echo "capture: $name: no reference (scripts/capture.sh --references --update $name)" >&2
-		status=1
+		status=1 undone+=("$name")
 		continue
 	fi
 	allowed=0
@@ -276,11 +279,12 @@ for index in "${!pids[@]}"; do
 	fi
 	if ! [[ "$differing" =~ ^[0-9]+$ ]] || [ "$differing" -gt "$allowed" ]; then
 		echo "capture: $name: differs from the reference by $differing, of $allowed allowed (a sum, and not a count of pixels; see $out_dir/$name-diff.png)" >&2
-		status=1
+		status=1 undone+=("$name")
 	else
 		echo "capture: $name: differs by $differing, of $allowed allowed"
 	fi
 done
+printf '%s' "${undone[*]-}" >"$out_dir/undone"
 # Those that failed were beside each other, and one that takes the card may take the other with it.
 if [ "${#pids[@]}" -lt "${#names[@]}" ]; then
 	echo "capture: ${#pids[@]} of ${#names[@]} views drawn, and none after the failure; up to $jobs were drawn at once" >&2

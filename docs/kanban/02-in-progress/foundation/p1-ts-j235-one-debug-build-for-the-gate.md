@@ -36,15 +36,17 @@ and **9.5** in `clang-headless`, where the longest source compiled took 2. On th
 - **One tree** ([one Debug tree](../../../build-and-gates.md#one-debug-tree)): `clang-debug` has both of GLFW's backends, and the suites, the smoke test and the views run from it;
   the preset `clang-headless` is gone. X11 is named to GLFW under Xvfb, and the `window_system` test holds that the desktop's compositor is not connected to, with `WAYLAND_DISPLAY` set and not.
   The 35 views of that evening's gate came out of it the same to the bit as out of `clang-headless`, and the other 141 with no pixel past the references' fuzz.
+- **The gate goes on past a stage that fails** ([a stage that fails](../../../build-and-gates.md#a-stage-that-fails)), leaving out what needs it, builds past what does not compile, and ends with every fault.
+- **The run after it** does what failed, what was not come to and what the mend reaches. Each part keeps the tree it last passed on, and passes by the reach a passed gate is measured by, so a pass still
+  says that every part has passed on the tree it names. In the scripts' tests `ci.sh` itself runs over a small project: a suite and a view broken on purpose are told by one run and alone done by the
+  next; a mend that reaches what draws has the views chosen drawn again; what did not build is not run and not forgotten. Six ways of spoiling the script each fail one of them.
 
 ## What remains
 
-1. Done: measured, above.
-2. Done: one tree, above.
-3. Not needed: a cache shared between two trees.
-4. Done: less cooking, above.
-5. **The gate goes on past a stage that fails,** where the later ones do not need it, and ends with all that failed. It stops at the first today, so each fault costs a run.
-6. **What is run again** after that is what failed and what the mend reaches: a stage that passed on inputs that have not changed since is kept, as a whole gate is now. Only a run in which every stage has passed on the same tree counts as a pass.
+1. **A gate, by the lead:** its minutes here, beside those above. Its options are not those of the gates before it, so its first run goes through everything, `--full` or not. Roughly, from what was tried apart: the
+   smoke test on the 5070 Ti, with its tree built, took 157 s with other lanes at work.
+2. **The two faults on purpose in that gate,** a suite's and a view's, which so far only the scripts' small project has had.
+3. The old trees `build/clang-headless`, 8 GB in each worktree, are dead and can go.
 
 **Done when** a gate compiles each source once in Debug, and cooks what a change reaches and no more; the views are the same to the bit; two faults put in on purpose, in a suite and in a view, are both told by one run, and the run after the mends does those alone; and the minutes before and after are here.
 

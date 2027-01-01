@@ -302,7 +302,7 @@ runs, so a gate or build started in another worktree waits for it. Hooks run par
 
 ### Stages
 
-The stages run in this order, and a stage that fails ends the run:
+The stages run in this order. One that fails does not end the run ([below](#a-stage-that-fails)):
 
 ```mermaid
 flowchart TD
@@ -368,6 +368,30 @@ flowchart TD
 
 `--tsan` builds `clang-tsan` and runs every suite in it, on lavapipe.
 
+### A stage that fails
+
+One run tells all that is wrong (J235, 2027-01-01): a stage that fails is marked, and those that need nothing of it go on.
+
+| What failed | What is left out |
+|---|---|
+| The document checks, the format check, clang-tidy, a suite | Nothing |
+| A tree's configure or its build, which goes on past what does not compile to say all that does not | Its suites, which would be an earlier build's; for `clang-debug` the smoke test and the views too, and with no configure of it every later stage, whose reach is read from its target graph |
+| The smoke test | The other card's, and the views on the cards: what hangs a card takes the desktop with it |
+| A reference view, or a view on a card | Nothing |
+
+The run ends with each failed stage's errors, the summary and `gate FAILED`.
+
+**The run after it** does what failed, what was not come to and what the mend reaches, and no more. For each of the gate's parts (each tree's
+suites, the smoke test, the reference views, the views on the cards, the sanitised runs) the failed run keeps the tree it last passed on and
+the names of the suites or views that failed there, in `build/gate-passed/attempt-*`, one for each set of options and toolchain. The
+next run measures what each part has to do from that tree, by [the same reach](#a-gate-runs-what-the-change-reaches) as
+from a passed gate, and adds the names. Where a mend reaches what draws the views, all those chosen for the change are
+drawn again. It passes only when no part has anything left on the tree it is run on, and only then is a pass recorded.
+
+What is kept is not taken up with `--force`, by other drivers, by a `--full` run after one that was not, or when the tree was
+edited while the failed gate ran, which then keeps nothing; the run is then measured from the last pass, as the first was. A run
+without `--full` after a `--full` one that failed goes on with that one, its Release and CPU trees with it.
+
 ### Release and CPU trees
 
 A gate builds both trees with `--full`, but runs only the suites that carry a CTest label (`LABELS` of
@@ -388,7 +412,7 @@ The run ends with a summary, a line per stage (`ok` with its seconds, `skip` or 
 `gate passed` or `gate FAILED`. With `--log <file>` the build's own output goes to the file alone,
 opened before the first check, so a failed check at the start leaves its own text there and not a
 earlier run's,
-and the terminal gets the stages, the summary and, for a failed stage, its error lines (a compiler's
+and the terminal gets the stages, the summary and, for each failed stage, its error lines (a compiler's
 `error:`, Ninja's `FAILED:`, an assertion, a `[vulkan:error]`) and its last lines. That is the form
 for when only the verdict matters, as for an agent: a passing gate is about 20
 lines.
@@ -431,6 +455,7 @@ codemodel, asked for before each configure), so no list kept by hand falls behin
   script module's source, the test content or the reference views (`source/test`), a shader
   (`assets`). A directory the tree did not add (`render` in `clang-cpu`, the consumer check) holds
   nothing of that tree's.
+- The reference views' lines and pictures (`source/test/frames`) are no target's: they reach the views alone.
 - A directory's `CMakeLists.txt` is that directory's targets' and those of the directories beneath it. Until 2026-12-30 one
   of them anywhere reached everything, so nearly every batch, which adds a file somewhere, did.
 - A target compiled with a definition naming a path (`JETTISON_TEST_CONTENT_DIR`, say) reads there: a
@@ -486,7 +511,7 @@ file API before each configure, reads `gate_base` and passes `--base` and `--hea
 | `--llvmpipe` | Run the smoke test on lavapipe under Xvfb, through the swapchain; implied with no `/dev/dri` |
 | `--preset NAME` | The Debug preset (default `clang-debug`), whose tree the suites, the smoke test and the reference views run from |
 | `--log FILE` | Full output to the file; stages, summary and a failure's errors to the terminal |
-| `--force` | Run even when the inputs are those of a passed gate |
+| `--force` | Run even when the inputs are those of a passed gate, and take up nothing of [one that failed](#a-stage-that-fails) |
 | `--full` | Build and run everything the gate runs, not what the change since the last pass reaches ([above](#a-gate-runs-what-the-change-reaches)), and not the sanitisers or the full Release and CPU suites, which are `--weekly`'s; on inputs that passed too |
 
 Environment: `CTEST_PARALLEL_LEVEL` overrides the suites' parallelism (default `nproc`).

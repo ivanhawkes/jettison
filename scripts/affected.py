@@ -73,7 +73,7 @@ def words_alone(path, before, after):
 
 def views_due(now, before, changed, turn):
     """The reference views to draw for a change: those whose line or picture is new or whose line names a
-    changed file, and every VIEWS_SHAREth of the rest, by turn."""
+    changed file, and every VIEWS_SHAREth of the rest, by turn, or none of them where it is None."""
     def lines(text):
         return dict((line.split(None, 1) + [""])[:2] for line in text.splitlines()
                     if line.strip() and not line.startswith("#"))
@@ -82,7 +82,7 @@ def views_due(now, before, changed, turn):
     names = {path.rsplit("/", 1)[-1] for path in changed if path.endswith(".yaml")}
     return [name for index, (name, rest) in enumerate(lines(now).items())
             if past.get(name) != rest or f"{name}.png" in pictures or any("/" + each in rest for each in names)
-            or index % VIEWS_SHARE == turn % VIEWS_SHARE]
+            or turn is not None and index % VIEWS_SHARE == turn % VIEWS_SHARE]
 
 
 def changed_files(root, base, head):
@@ -163,6 +163,9 @@ class Codemodel:
         return readers | self.owned(path)
 
     def owned(self, path):
+        if path.startswith(VIEWS.rsplit("/", 1)[0] + "/"):
+            # The reference views' lines and pictures, which scripts/capture.sh reads and no target.
+            return set()
         if path.endswith("/CMakeLists.txt"):
             # It makes its directory's targets and brings in the directories beneath.
             top = path.rsplit("/", 1)[0]
@@ -200,8 +203,9 @@ def suites(build_dir):
     return json.loads(output)["tests"]
 
 
-def selection(model, reached, tests):
-    """The suites to run and the targets to build: what is reached, and the selected suites' targets."""
+def selection(model, reached, tests, owed=()):
+    """The suites to run and the targets to build: what is reached, the suites owed whatever changed, and the
+    selected suites' targets."""
     selected = []
     build = set(reached)
     for test in tests:
@@ -210,7 +214,7 @@ def selection(model, reached, tests):
         own = set(model.build_directories.get(str(Path(properties.get("WORKING_DIRECTORY", "")).resolve()), set()))
         if str(Path(command[0]).resolve()) in model.artifacts:
             own.add(model.artifacts[str(Path(command[0]).resolve())])
-        if (own & reached) or (not own and reached):
+        if (own & reached) or (not own and reached) or test["name"] in owed:
             selected.append(test["name"])
             build |= own
     # An interface library is no build target.
@@ -225,6 +229,8 @@ def main():
     parser.add_argument("--build-dir", help="a configured tree, from the root; needed for targets and tests")
     parser.add_argument("--everything", action="append", default=[], help="a pattern that reaches everything")
     parser.add_argument("--documents", action="append", default=[], help="a pattern of documents")
+    parser.add_argument("--owed", default="", help="suites to run whatever changed, space-separated: those that failed")
+    parser.add_argument("--touched", action="store_true", help="of the views, those the change touches alone")
     parser.add_argument("--print", nargs="+", required=True, choices=["scope", "changed", "targets", "tests", "views"],
                         help="a line each, the names space-separated")
     arguments = parser.parse_args()
@@ -236,13 +242,13 @@ def main():
     lines = {"scope": scope(changed, EVERYTHING + arguments.everything, DOCUMENTS + arguments.documents),
              "changed": " ".join(changed),
              "views": " ".join(views_due(text_at(root, arguments.head, VIEWS), text_at(root, arguments.base, VIEWS),
-                                         changed, zlib.crc32(arguments.head.encode())))}
+                                         changed, None if arguments.touched else zlib.crc32(arguments.head.encode())))}
     if {"targets", "tests"} & set(arguments.print):
         if not arguments.build_dir:
             parser.error("targets and tests need --build-dir")
         build_dir = root / arguments.build_dir
         model = Codemodel(build_dir)
-        selected, build = selection(model, model.reached(changed), suites(build_dir))
+        selected, build = selection(model, model.reached(changed), suites(build_dir), arguments.owed.split())
         lines["targets"] = " ".join(build)
         lines["tests"] = " ".join(selected)
     for item in arguments.print:

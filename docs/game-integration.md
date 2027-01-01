@@ -111,6 +111,9 @@ done.
 - The preset `clang-headless` is gone, and `JETTISON_GLFW_X11=ON` adds X11 to Wayland where it took its place; a tree that wants X11
   alone sets `JETTISON_GLFW_WAYLAND=OFF` ([one Debug tree](build-and-gates.md#one-debug-tree)).
 - `headless_start_xvfb` exports `DISPLAY` and `XDG_SESSION_TYPE` itself, and unsets `WAYLAND_DISPLAY`.
+- `gate_doc_checks` does all its checks before it returns 1. `affected.py` takes `--owed` (suites to run whatever changed) and
+  `--touched` (of the views, those a change touches), with which `scripts/ci.sh` goes on [past a stage that
+  fails](build-and-gates.md#a-stage-that-fails) and takes the run up again; a game's `ci.sh` stops at its first failure until it does the same.
 - The first build at the new pin cooks a game's content once more, and after that a change of engine code cooks no loose image
   again ([the cook and its code](dense-geometry-and-ray-tracing.md#the-cook-and-its-code)).
 
