@@ -2523,6 +2523,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   and FidelityFX 2 ships as binaries only; FidelityFX v1.1.4's MIT shader sources are the denoisers'
   starting point.
   [Coding standards](coding-standards.md#dependencies)
+- **The model's helper asks by cpp-httplib over Mbed TLS, and libcurl is kept in view** (2027-01-01, J212; the user's). In the helper alone, never in the engine or a game. A trial of both had it smaller, quicker to build and in modern C++; libcurl is far more widely used and may be
+  the better kept in the long run. So whenever the libraries are brought up to date, both are looked at: cpp-httplib's releases, and how soon its holes are mended. libcurl takes its place if it goes half a year without a release, leaves a known hole open for a month,
+  or if HTTP/2 or a server that it cannot speak to is wanted. What speaks HTTP stays in one file of the helper, so that the change is small.
+  [The trial](kanban/02-in-progress/runtime-and-platform/p2-ft-j212-games-driven-by-an-ai-model.md#the-chat-in-the-game)
 - **A driver is tried, not trusted** (2026-12-30, J206; the user's, from a hang the gate had passed). The gate remembers the drivers it passed by, and another has everything
   tried again. The reference views, with every scene of the test content, are then drawn on every card, the monitor's last. After a change of a shader they are
   drawn on the first card alone: one driver serves both. They are drawn beside lavapipe's reference frames, which use the cores and not the card. A gate that could not draw them leaves

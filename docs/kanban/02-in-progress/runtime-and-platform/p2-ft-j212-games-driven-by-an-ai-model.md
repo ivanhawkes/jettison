@@ -126,7 +126,7 @@ What is whose, proposed by the Oddkind session (its K33) and agreed here:
 - **Typed.** [Spoken](../../01-to-do/runtime-and-platform/p6-ft-j231-speaking-to-a-model.md) is a card of its own, for later.
 - The helper is in C++, so that no player needs Python, with `scripts/model_server.py` kept for development.
 
-**The library, proposed:** [cpp-httplib](https://github.com/yhirose/cpp-httplib) v0.73.0 (MIT) over [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 4.3.0 (Apache-2.0 by choice), read and tried on 2027-01-01 beside libcurl 8.24.0 (its own MIT-like licence) over the same:
+**The library,** approved by the user on 2027-01-01 for the helper alone, with [libcurl kept in view](../../../decisions.md#build-and-platform): [cpp-httplib](https://github.com/yhirose/cpp-httplib) v0.73.0 (MIT) over [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 4.3.0 (Apache-2.0 by choice), read and tried on 2027-01-01 beside libcurl 8.24.0 (its own MIT-like licence) over the same:
 
 | | cpp-httplib | libcurl |
 | --- | --- | --- |
