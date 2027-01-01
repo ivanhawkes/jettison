@@ -213,6 +213,27 @@ TEST_CASE("HUD panels: hidden and put back, by the screen's buttons, and kept so
 }
 
 
+TEST_CASE("HUD panels: one changed as the run ends is kept once, however few frames were left")
+{
+	for (int updates = 0; updates <= 2; ++updates)
+	{
+		CAPTURE(updates);
+		Core::Config settings;
+		Fixture fixture{settings};
+		fixture.panels->Flush();
+		CHECK(fixture.saved == 0);
+		fixture.panels->Command(Words{"hide", "ui/hud.rml"});
+		for (int update = 0; update < updates; ++update)
+			fixture.panels->Update();
+		fixture.panels->Flush();
+		CHECK(fixture.saved == 1);
+		fixture.panels->Flush();
+		fixture.Frame();
+		CHECK(fixture.saved == 1);
+	}
+}
+
+
 TEST_CASE(
     "HUD panels: what is not shown is not arranged, and with nothing to arrange it does not begin")
 {

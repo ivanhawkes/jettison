@@ -82,6 +82,9 @@ class HudPanels
 	// Once a frame before the UI lays out: the arranging screen filled, and what has come to rest kept.
 	void Update();
 
+	// Saves what Update has not yet, as it waits for a drag to end: for the run's end.
+	void Flush();
+
 	// The console's: [arrange | done | move <panel> <across> <down> | size <panel> <width> <height> |
 	// hide <panel> | show <panel> | reset <panel>], a panel by its document as Describe names it.
 	// Throws std::invalid_argument, saying why, for anything else.

@@ -673,6 +673,7 @@ gamepad and the keys do the same, and so does the console's `panels`.
 - **Where one stands** is the player's setting, by its document (`panels.` in `settings.yaml`), and is there when the mod
   opens it again. It is kept as a share of the room left beside the panel, so one at an edge stays at the edge, and every one is
   whole on the screen, at any size of the frame and of the interface. A size is in dp. One never moved stands where its document has it.
+  It is written once a drag has ended, or as the run does.
 - **The game says where on the screen they may stand:** `UiSystem::SetPanelRoom`, in shares of the frame, all of it unless
   it is called. A game whose readings are on a cabin's screens gives mods a [screen](#a-document-on-a-screen) instead
   (`Shell::GiveModsPlace`), and no one drags those.

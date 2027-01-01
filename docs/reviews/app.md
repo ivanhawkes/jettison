@@ -41,21 +41,6 @@ The shell has strong windowless tests for world composition, restoration and fra
   wait against `source/engine/app/include/jettison/app/Game.h:366-374`. No frame speedup measured.
 - **Effort:** small, in the overlay and the game tests.
 
-### 16. [bug] [medium] Closing after a HUD change can lose the last panel layout
-
-- **Where:** `source/engine/app/src/HudPanels.cpp:198-211,407-410,435-452` (`Place`, `Update`, `Command`)
-  and `source/engine/app/src/Application.cpp:2174-2188,4339-4341` (`InitUi`, `Shutdown`).
-- **Now:** A move or hide changes the in-memory settings. The first update records that a save is
-  due and only a later quiet update writes it. Closing in that interval destroys the panels with
-  the change still pending. A scripted layout followed by quit can therefore succeed and disappear.
-- **Better:** Give the panels a flush operation that saves once if either dirty flag is set. Call it
-  on normal close while settings and input are available. Keep the delay during drags. Test by
-  reopening the saved file after zero, one and two updates.
-- **Checked:** Hid a game panel with `panels hide ui/hud.rml`, ran one panel update and shut down.
-  The UI reported it hidden and the settings file had no panel entry. The drag fixture at
-  `source/engine/app/tests/HudPanelsTests.cpp:95-96` supplies both updates.
-- **Effort:** small, in panel persistence, shell completion and the panel tests.
-
 ### 17. [bug] [medium] The content check accepts shake definitions that stop startup
 
 - **Where:** `source/engine/app/src/Application.cpp:1826-1848,2262-2267` (`CheckContent`,

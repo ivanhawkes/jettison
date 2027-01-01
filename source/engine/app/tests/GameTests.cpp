@@ -1977,6 +1977,43 @@ TEST_CASE("Game: a cue shakes the gamepad of whom it happened to, but unfocused,
 }
 
 
+namespace
+{
+class HudGame final : public App::Game
+{
+  public:
+	void OpenUi(Ui::UiSystem &ui, App::Shell &shell) override
+	{
+		const Ui::DocumentHandle hud = ui.LoadDocument("ui/hud.rml");
+		ui.Show(hud);
+		shell.AllowPanel(hud);
+	}
+};
+} // namespace
+
+
+TEST_CASE("Game: a panel a script hides just before the run ends is hidden at the next start")
+{
+	const Test::Scratch scratch{"game-panels-tests"};
+	scratch.Put("content/ui/hud.rml", "<rml><head><title>Speed</title></head><body/></rml>");
+	App::AppArguments arguments = WindowlessArguments(scratch.Path("user"));
+	arguments.content = scratch.Path("content");
+	HudGame game;
+	const auto shown = [&](std::string_view line)
+	{
+		App::Application shell{arguments, "Panels", &game};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::OpenUi(shell, std::make_unique<App::QuietRenderer>());
+		const std::string told = App::ApplicationProbe::Ask(shell, line);
+		App::ApplicationProbe::Shutdown(shell);
+		return told;
+	};
+	CHECK(shown("panels").ends_with("at 0, 0"));
+	CHECK(shown("panels hide ui/hud.rml").ends_with("hidden by the player"));
+	CHECK(shown("panels").ends_with("hidden by the player"));
+}
+
+
 TEST_CASE("Game: subtitles are offered as settings where the content has a document that shows them")
 {
 	const auto user = std::filesystem::temp_directory_path() /

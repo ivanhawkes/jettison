@@ -411,6 +411,14 @@ void HudPanels::Update()
 }
 
 
+void HudPanels::Flush()
+{
+	const bool moved = std::exchange(m_moved, false);
+	if (std::exchange(m_unsaved, false) || moved)
+		m_save();
+}
+
+
 const HudPanels::Entry &HudPanels::Named(std::string_view path) const
 {
 	for (const Entry &entry : m_panels)

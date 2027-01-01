@@ -4402,6 +4402,8 @@ void Application::Shutdown() noexcept
 		m_glfwInput.Detach();
 		if (m_modSettings)
 			m_modSettings->Write();
+		if (m_pPanels)
+			m_pPanels->Flush();
 
 		// First of what is felt or heard, so nothing shakes through the rest.
 		m_padMotors.reset();
