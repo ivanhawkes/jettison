@@ -4,7 +4,7 @@ description: 'Two trees compile the same code twice'
 date: '2027-01-01'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2027-01-02'
     due: null
     dependencies: null
     references: null
@@ -25,7 +25,7 @@ The two trees are both `-O0` Debug with tests, and differ in two options alone: 
 **And the content is cooked anew in each** (found 2027-01-01, in `ninja`'s logs). The cook's record names the cook by [the hash of its whole program](../../../dense-geometry-and-ray-tracing.md#the-cook), so a change to anything it links, physics or the scene included, cooks every model, picture and sound again, by a cook built with `-O0`. It took **11.8 minutes** in `clang-debug`
 and **9.5** in `clang-headless`, where the longest source compiled took 2. On the evening of the same day nothing else ran for the last five minutes and more of it, on a third of the cores.
 
-## Built
+## What was built
 
 - **Measured** (the gate of the evening of 1 January, by `ninja`'s logs, with 24 cores and 46 GB free): `clang-debug`'s build took 680 s, 60 minutes of it
   compiling over all the cores and 594 s the cook, which the last suites waited for. `clang-headless`' took 615 s, 22 minutes compiling the same sources
@@ -41,12 +41,23 @@ and **9.5** in `clang-headless`, where the longest source compiled took 2. On th
   says that every part has passed on the tree it names. In the scripts' tests `ci.sh` itself runs over a small project: a suite and a view broken on purpose are told by one run and alone done by the
   next; a mend that reaches what draws has the views chosen drawn again; what did not build is not run and not forgotten. Six ways of spoiling the script each fail one of them.
 
-## What remains
+## The gate itself (2 January)
 
-1. **A gate, by the lead:** its minutes here, beside those above. Its options are not those of the gates before it, so its first run goes through everything, `--full` or not. Roughly, from what was tried apart: the
-   smoke test on the 5070 Ti, with its tree built, took 157 s with other lanes at work.
-2. **The two faults on purpose in that gate,** a suite's and a view's, which so far only the scripts' small project has had.
-3. The old trees `build/clang-headless`, 8 GB in each worktree, are dead and can go.
+With 20 jobs to build and 16 to test, everything gone through, since its options are new:
+
+| | 1 January, 24 jobs, 35 views | 2 January, all of it |
+| --- | --- | --- |
+| `clang-debug`, built and cooked | 680 s | 277 s |
+| The second Debug tree and its cook | 615 s | none |
+| Smoke test on the 5070 Ti | 694 s with that tree | 70 to 73 s |
+| Suites of `clang-debug` | 549 s | 576 to 587 s |
+| Release, and the CPU tree, built | not run | 336 and 191 s |
+| Reference views | 203 s for 35 | 1,395 s for 176, beside all of them on both cards (1,688 s) |
+
+- **A gate of a usual day is then some 17 to 20 minutes** in place of 36, reckoned from these: none such has run yet.
+- **The two faults, put in on purpose** (a count in `SpatialTests.cpp`, and the view `trim` drawn of another scene): one run told both, the suite's in both builds, and nothing else. The run after the mends built two targets, ran two suites in each tree
+  and drew that one view, and passed in 135 s, 66 of them the scripts' own tests.
+- **Found by it:** the first run was killed at the memory the lanes share, as a view was allowed three gigabytes and many take four. It is five now, and what had passed was kept.
 
 **Done when** a gate compiles each source once in Debug, and cooks what a change reaches and no more; the views are the same to the bit; two faults put in on purpose, in a suite and in a view, are both told by one run, and the run after the mends does those alone; and the minutes before and after are here.
 
