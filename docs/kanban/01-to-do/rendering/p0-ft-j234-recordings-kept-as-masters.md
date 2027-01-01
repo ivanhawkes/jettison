@@ -28,7 +28,8 @@ A recording is made once, from perfect pictures, at the smallest size that keeps
    pictures change (a zoom, another speed, words or captions on it, a wipe, another size or rate) is drawn whole, by the same settings.
    Tried on 2027-01-01 by ffmpeg's `concat`: three pieces of two films, each cut inside a group at both ends, 290 pictures with none lost and even times. The 180 copied were the same to the bit; the 110 drawn, at quality 16, were 51 to 55 dB from the film. A piece merely copied to inside a group lost three pictures at its end, so the
    end is drawn too. Players other than ffmpeg are still to be tried.
-6. **Made again from what is written** (the user's): a film's `film.yaml` and `script.md`, in git, are its edit list; no EDL files are written (the user's, 2027-01-01). `film/cut` learns the size and the kind of file to write, which are fixed in it now, at 1920x1080 and H.264. And each recording carries in itself the command and the commit it was made by, so that a clip, too, can be made again, larger or
+6. **Made again from what is written** (the user's): a film's `film.yaml` and `script.md`, in git, are its edit list; no EDL files are written (the user's, 2027-01-01). `film/cut` learns the size and the kind of file to write, which are fixed in it now, at 1920x1080 and H.264, and in the two films' own graphics.
+   **The engine's footage is at 2560x1440 and a finished film at 3840x2160** (the user's, 2027-01-01): clips are enlarged, and words, captions, graphics and the terminal are drawn at the full size; drafts stay at 1920x1080. So a film at 4K copies no clip, and what 5 saves is for films at the clips' own size and for joining clips to keep. And each recording carries in itself the command and the commit it was made by, so that a clip, too, can be made again, larger or
    otherwise.
 
 `--quality` by hand stays, and the lossless copy can be kept by asking.
@@ -40,6 +41,6 @@ A recording is made once, from perfect pictures, at the smallest size that keeps
 - **Whole colour (4:4:4) or a quarter of it (4:2:0),** which blurs small coloured text and red edges. Whether the cutting tool and the card's decoder take it, and what it adds.
 - **A whole picture every half second,** not every two as now, so that little is drawn again at a cut. Measured at quality 22, ten seconds at 1440p: forest from the air 11.9 MB with one every two seconds, 16.0 every half, 43.7 every tenth; water 48.7, 50.9 and 62.4. So a half.
 
-**Done when** a recording of a forest and one of a fog come out at qualities of their own, over the floor the user picked, from one compression; a run that is stopped and begun again gives the same film; a film cut from plain clips has their pictures to the bit; and the lossless copy is gone after it.
+**Done when** a recording of a forest and one of a fog come out at qualities of their own, over the floor the user picked, from one compression; a run that is stopped and begun again gives the same film; `the-coat` is made at 4K with its words drawn at that size, and looked at beside itself at 1440p; a film cut from plain clips at their own size has their pictures to the bit; and the lossless copy is gone after it.
 
 **Feature doc:** [recording](../../../recording.md).
