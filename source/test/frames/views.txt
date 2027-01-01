@@ -182,7 +182,7 @@ ground-tunnel --ground --run sequence|tunnel
 ground-wood --ground --run wood|on --run sequence|wood-corner
 # The hills' dip as a lake (docs/sample-game.md, "The lake"), by rays: ground that slopes into it, wet at the edge, reeds in its
 # shallows and weed on its bed, a boulder and the bridge mirrored.
-ground-lake --ground --ray-shadows --ray-reflections --run lake|on --run sequence|lake
+ground-lake --ground --ray-shadows --ray-reflections --run sequence|lake
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
 # tables (assets/strings/de): its title, the empty list's line and the footer, which name
 # two keys (docs/build-and-gates.md, "Tests use the defaults").
