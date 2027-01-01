@@ -710,6 +710,34 @@ TEST_CASE("Mods: how far one may go is the player's, in the game's areas that it
 }
 
 
+TEST_CASE("Mods: one turned on before a start is counted as gone well is new to the next start still")
+{
+	const Player player;
+	player.Put("newcomer");
+	player.scratch.Put("config/mods.yaml", "version: 1\nmods: [{mod: late, enabled: false}]\n");
+	player.Put("late");
+	const auto start = [&](App::Mods &mods)
+	{
+		Vfs::FileSystem files;
+		mods.GuardStart();
+		App::MountAssets(
+		    files, JETTISON_ASSET_SOURCE_DIR, {}, player.scratch.Path("user"), player.list, &mods);
+	};
+	App::Mods first;
+	start(first);
+	first.Carry(App::ModDeed::On, "late", first.Plan(App::ModDeed::On, "late"));
+	first.FinishStart();
+
+	// This one breaks, and the newcomer has been through a start that did not.
+	App::Mods second;
+	start(second);
+	CHECK(second.Doubted().empty());
+	App::Mods third;
+	start(third);
+	CHECK(third.Doubted() == Names{"late"});
+}
+
+
 TEST_CASE("Mods: what was turned on before a start that did not finish is left out of the next")
 {
 	const Player player;

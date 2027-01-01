@@ -471,8 +471,10 @@ void Mods::BeginStart()
 			    Core::Severity::Warning, kMounts,
 			    "The last start did not finish, and the mod {} was new to it", entry.mod);
 		}
-	m_list.starting = std::ranges::any_of(
-	    m_list.mods, [](const ModEntry &entry) { return entry.enabled && entry.fresh; });
+	for (const ModEntry &entry : m_list.mods)
+		if (entry.enabled && entry.fresh)
+			m_starting.push_back(entry.mod);
+	m_list.starting = !m_starting.empty();
 	if (m_list == before || m_file.empty())
 		return;
 	try
@@ -494,11 +496,12 @@ void Mods::FinishStart()
 	try
 	{
 		Change(
-		    [](ModList &list)
+		    [this](ModList &list)
 		    {
 			    list.starting = false;
 			    for (ModEntry &entry : list.mods)
-				    entry.fresh = false;
+				    if (std::ranges::find(m_starting, entry.mod) != m_starting.end())
+					    entry.fresh = false;
 		    });
 	}
 	catch (const std::exception &problem)

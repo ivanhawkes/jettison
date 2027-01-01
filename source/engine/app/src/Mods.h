@@ -201,8 +201,8 @@ class Mods
 		m_guarded = true;
 	}
 
-	// The start went well: what was turned on before it is trusted. Once a run; any call after does
-	// nothing.
+	// The start went well: what was turned on before it is trusted, and not what was turned on since.
+	// Once a run; any call after does nothing.
 	void FinishStart();
 
 	// Those left out since a start with them did not finish.
@@ -294,6 +294,9 @@ class Mods
 	std::vector<std::string> m_pinned;
 	bool m_noted{false};
 	bool m_guarded{false};
+
+	// The fresh ones this start is with. One turned on since is not, and waits for a start of its own.
+	std::vector<std::string> m_starting;
 	std::size_t m_listed{0};
 	std::vector<std::string> m_back;
 };
