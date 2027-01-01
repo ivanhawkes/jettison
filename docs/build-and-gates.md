@@ -1211,7 +1211,7 @@ on the gate or a cross-review while the next tasks start in the others.
   checkout shares the cache, as worktrunk's `worktree-path` (`~/projects/<repo>.<branch>`) keeps any
   worktree it makes.
 - **Heavy work takes turns.** `scripts/heavy.sh <command>` runs a command holding one lock for
-  every lane of both repositories (`~/.cache/jettison/heavy.lock`, or `JETTISON_HEAVY_LOCK`), and
+  every lane of the engine and of every game (`~/.cache/jettison/heavy.lock`, or `JETTISON_HEAVY_LOCK`), and
   `scripts/ci.sh` takes it itself, so a second gate or build waits behind the first rather than
   sharing the cores and the memory ([the gate](#the-gate)). Editing, reading and a cross-review's
   own reasoning need no lock; the reviewer builds through `heavy.sh`.
