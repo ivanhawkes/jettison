@@ -45,6 +45,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/cluster_lights.comp
 	shaders/deform.comp
 	shaders/depth_pyramid.comp
+	shaders/cost.frag
 	shaders/depth_of_field.frag
 	shaders/depth_of_field_circles.frag
 	shaders/depth_of_field_mix.frag
@@ -128,6 +129,11 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/water_beneath.frag OUTPUT shaders/water_beneath_traced.frag DEFINES TRACES_HALF RAY_QUERY)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/water_beneath.frag OUTPUT shaders/water_beneath_laid.frag DEFINES READS_HALF)
+# The views of cost (docs/rendering.md, "The views of cost"), which nothing else is drawn by.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/cost.vert DEFINES COSTS)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/cost.mesh DEFINES COSTS)
 # The sun's shadow pass: the mesh vertex stage alone, into a cascade.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/shadow_depth.vert DEFINES SHADOW_DEPTH)

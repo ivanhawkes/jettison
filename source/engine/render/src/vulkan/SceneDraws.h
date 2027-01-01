@@ -18,11 +18,30 @@
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/Culling.h>
+#include <jettison/render/DrawBatches.h>
 #include <jettison/render/FrameData.h>
 #include <jettison/scene/Components.h>
 
 namespace Jettison::Render
 {
+// assets/shaders/include/draw.glsl. What differs between the instances of a draw is in the instance
+// buffer (GpuInstance).
+struct DrawPushConstants
+{
+	uint32_t materialOffset{};
+	uint32_t shadowCascade{};
+	VkDeviceAddress streams{0};
+};
+static_assert(sizeof(DrawPushConstants) == 16);
+static_assert(offsetof(DrawPushConstants, streams) == 8);
+
+// A batch's front face, dynamic state of every mesh pipeline (PipelineCache::Create): a mirrored
+// transform reverses its triangles' winding, so its fronts are wound the other way.
+inline VkFrontFace FrontFace(const BatchKey &key)
+{
+	return key.mirrored ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
+}
+
 class Model;
 class ModelCache;
 struct ModelSet;

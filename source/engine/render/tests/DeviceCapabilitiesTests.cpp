@@ -228,6 +228,18 @@ TEST_CASE("Device paths: soft shadows are asked for, on the traced shadows")
 }
 
 
+TEST_CASE("Device paths: the views of cost need a fragment that can write, and nothing else does")
+{
+	DeviceCapabilities capabilities = Lavapipe();
+	const DevicePaths without = ChoosePaths(capabilities, {});
+	CHECK(without.costViews.off == PathOff::Device);
+	CHECK(without.costViews.why.find("fragmentStoresAndAtomics") != std::string::npos);
+	CHECK(without.meshlets.enabled);
+	capabilities.fragmentStoresAndAtomics = true;
+	CHECK(ChoosePaths(capabilities, {}).costViews.enabled);
+}
+
+
 TEST_CASE("Device paths: the UI stencil is the stencil alone, else one beside a depth, unless forced")
 {
 	DeviceCapabilities capabilities = Lavapipe();

@@ -532,6 +532,11 @@ class Application final : private Shell
 
 	void AddOverlay(ViewOverlay overlay) override;
 
+	void SetCostMarks(const Render::CostMarks &marks) override;
+
+	// What is at the pointer as the view of cost that is on has it, in words; empty for nothing.
+	std::string DescribeCost() const;
+
 	// An overlay on or off, as a command that is for it alone asks, or the other way for no argument.
 	void SwitchOverlay(std::string_view name, std::span<const std::string> arguments);
 

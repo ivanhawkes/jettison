@@ -292,6 +292,12 @@ class Shell
 	{
 	}
 
+	// What the dev tools' views of cost hold the game's things against (docs/rendering.md, "The views
+	// of cost"). Nothing in a shell with no dev tools.
+	virtual void SetCostMarks(const Render::CostMarks & /*marks*/)
+	{
+	}
+
 	// The player the shell's controls are for.
 	virtual Sim::Controller Player() const = 0;
 

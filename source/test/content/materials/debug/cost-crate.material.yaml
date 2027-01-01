@@ -1,0 +1,6 @@
+# A crate's side of 512 texels a metre on a box a metre across (scene/costs.yaml).
+version: 1
+program: mesh
+textures:
+  - slot: baseColor
+    path: textures/debug/costs/cost-crate-color.png

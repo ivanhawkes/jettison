@@ -1,6 +1,7 @@
 #pragma once
 
 #include <entt/entity/fwd.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include <array>
@@ -17,6 +18,7 @@
 
 #include <jettison/math/Bounds.h>
 #include <jettison/render/Clusters.h>
+#include <jettison/render/Costs.h>
 #include <jettison/render/DebugViews.h>
 #include <jettison/render/DisplayState.h>
 #include <jettison/render/FrameStats.h>
@@ -338,6 +340,18 @@ class IRenderer
 	virtual void SetDebugView(DebugView view) = 0;
 
 	virtual DebugView GetDebugView() const = 0;
+
+	// What the views of cost are held against, and where over the frame the pointer is, each from 0 to
+	// 1, or nowhere. Nothing is read of them while no such view is on.
+	virtual void SetCosts(const CostMarks &marks, std::optional<glm::vec2> pointer) = 0;
+
+	// What was at the pointer a few frames ago, as the GPU found it: nothing while no view of cost is
+	// on, or where nothing was drawn.
+	virtual std::optional<CostAtPointer> CostUnderPointer() const = 0;
+
+	// The textures that are loaded in parts and have been drawn in this run, those with the most to
+	// save first (docs/rendering.md, "The views of cost").
+	virtual std::vector<TextureUse> TextureUses() const = 0;
 
 	// Ambient occlusion over the opaque surfaces' image-based light, from the depth prepass's depth and
 	// normals (docs/rendering-effects.md, "Ambient occlusion").

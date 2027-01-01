@@ -1,0 +1,33 @@
+# Two planted faults for the views of cost (docs/rendering.md, "The views of cost"): of three crates the middle one
+# has four times the texels of the others, and of three balls the middle one ten times the triangles, and the picture
+# shows neither. Made by scripts/make-cost-fixtures.py.
+version: 3
+entities:
+  - id: sun
+    transform: {translation: [5.0e10, 9.0e10, 8.0e10]}
+    sun: {color: [1, 0.95, 0.88], lux: 3400}
+  - id: floor
+    transform: {translation: [0, -0.05, 0], scale: [6, 0.05, 6]}
+    mesh: {shape: box, color: [0.3, 0.31, 0.34]}
+  - id: crate-left
+    transform: {translation: [-1.5, 0.5, -1], scale: [0.5, 0.5, 0.5]}
+    mesh: {shape: box, material: materials/debug/cost-crate.material.yaml}
+  - id: crate-fine
+    transform: {translation: [0, 0.5, -1], scale: [0.5, 0.5, 0.5]}
+    mesh: {shape: box, material: materials/debug/cost-crate-fine.material.yaml}
+  - id: crate-right
+    transform: {translation: [1.5, 0.5, -1], scale: [0.5, 0.5, 0.5]}
+    mesh: {shape: box, material: materials/debug/cost-crate.material.yaml}
+  - id: ball-left
+    transform: {translation: [-1.3, 0.5, 0.7]}
+    mesh: {model: models/debug/cost-ball.glb}
+  - id: ball-dense
+    transform: {translation: [0, 0.5, 0.7]}
+    mesh: {model: models/debug/cost-ball-dense.glb}
+  - id: ball-right
+    transform: {translation: [1.3, 0.5, 0.7]}
+    mesh: {model: models/debug/cost-ball.glb}
+  - id: stage
+    transform: {translation: [0, 0.55, 0]}
+  - id: camera
+    camera: {fov: 45, near: 0.05, active: true, orbit: {target: stage, distance: 4.4, yaw: 0, pitch: 0.35, minDistance: 0.5}}

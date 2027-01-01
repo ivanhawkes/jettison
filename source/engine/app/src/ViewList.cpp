@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 #include <iterator>
 #include <stdexcept>
@@ -19,7 +20,7 @@ constexpr char kSetSeparator = ';';
 constexpr char kSetNameEnd = '=';
 
 // The console's words, which no view or overlay may be named by.
-constexpr std::array<std::string_view, 4> kWords{"off", "next", "set", "key"};
+constexpr std::array<std::string_view, 5> kWords{"off", "next", "set", "key", "mark"};
 
 const Render::DebugViewInfo *FindPainted(std::string_view name)
 {
@@ -44,6 +45,15 @@ void Takes(std::span<const std::string> arguments, std::size_t count, std::strin
 {
 	if (arguments.size() != count)
 		throw std::invalid_argument{std::format("{} takes {}", arguments[0], what)};
+}
+
+
+float ParseAmount(const std::string &text)
+{
+	const std::optional<float> value = Core::ParseNumber<float>(text);
+	if (!value)
+		throw std::invalid_argument{std::format("'{}' is not a number", text)};
+	return *value;
 }
 
 
@@ -151,6 +161,18 @@ void ViewList::Set(std::string_view overlay, std::string_view setting, float val
 		throw std::invalid_argument{
 		    std::format("'{}' of '{}' is from {} to {}", setting, overlay, found->least, found->most)};
 	found->value = value;
+}
+
+
+void ViewList::SetMark(std::string_view view, const Render::CostMark &mark)
+{
+	const Render::DebugViewInfo *pView = FindPainted(view);
+	if (pView == nullptr || pView->pMark == nullptr)
+		throw std::invalid_argument{std::format("'{}' is no view that is held against a mark", view)};
+	if (!(mark.right > 0.0f) || !std::isfinite(mark.right) || !(mark.span > 1.0f) ||
+	    !std::isfinite(mark.span))
+		throw std::invalid_argument{"a mark is over 0, and far too much is over 1 times it"};
+	marks.*pView->pMark = mark;
 }
 
 
@@ -312,7 +334,14 @@ std::vector<std::string> ViewList::Command(std::span<const std::string> argument
 			        why.empty() ? "" : std::format(" (not in this run: {})", why)));
 		};
 		for (const Render::DebugViewInfo &view : Render::kDebugViews)
+		{
 			say(view.name, view.title, view.view == m_painted, WhyNot(view));
+			if (view.pMark != nullptr)
+				lines.push_back(
+				    std::format(
+				        "       mark {} {:g} {:g}: {}, and how many times that is far too much",
+				        view.name, (marks.*view.pMark).right, (marks.*view.pMark).span, view.unit));
+		}
 		for (std::size_t index = 0; index < m_overlays.size(); ++index)
 		{
 			const ViewOverlay &overlay = m_overlays[index];
@@ -339,10 +368,12 @@ std::vector<std::string> ViewList::Command(std::span<const std::string> argument
 	else if (word == "set")
 	{
 		Takes(arguments, 4, "an overlay, its setting and a number");
-		const std::optional<float> value = Core::ParseNumber<float>(arguments[3]);
-		if (!value)
-			throw std::invalid_argument{std::format("'{}' is not a number", arguments[3])};
-		Set(arguments[1], arguments[2], *value);
+		Set(arguments[1], arguments[2], ParseAmount(arguments[3]));
+	}
+	else if (word == "mark")
+	{
+		Takes(arguments, 4, "a view of cost, what is right, and how many times that is far too much");
+		SetMark(arguments[1], {ParseAmount(arguments[2]), ParseAmount(arguments[3])});
 	}
 	else if (word == "key")
 	{

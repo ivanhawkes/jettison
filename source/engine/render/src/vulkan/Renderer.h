@@ -371,6 +371,19 @@ class Renderer : private GradeTables
 		m_debugView = view;
 	}
 
+	void SetCosts(const CostMarks &marks, std::optional<glm::vec2> pointer)
+	{
+		m_costMarks = marks;
+		m_costPointer = pointer;
+	}
+
+	const std::optional<CostAtPointer> &CostUnderPointer() const
+	{
+		return m_costAtPointer;
+	}
+
+	std::vector<TextureUse> TextureUses() const;
+
 	DebugView GetDebugView() const
 	{
 		return m_debugView;
@@ -650,6 +663,19 @@ class Renderer : private GradeTables
 
   private:
 	// What the CPU writes for a frame that every view reads, and the commands that draw them all.
+	// What the views of cost read and write in a frame: their constants, a word beside each slot of
+	// each material's block (cost.glsl), and what is at the pointer; and whose the draws were, until
+	// that is read: the model of each batch's primitive, and the view's draws' entities.
+	struct CostSlot
+	{
+		Buffer constants{};
+		Buffer words{};
+		Buffer under{};
+		std::vector<std::string> models;
+		std::vector<entt::entity> entities;
+		bool pending{false};
+	};
+
 	struct FrameData
 	{
 		Owned<VkCommandBuffer> commandBuffer;
@@ -672,6 +698,9 @@ class Renderer : private GradeTables
 		// they are, until they are read; none of a frame that was not drawn.
 		Buffer debrisReadback{};
 		std::optional<std::vector<DebrisRead>> debrisReads;
+
+		// The views of cost's (RendererCosts.cpp), once one has been on.
+		CostSlot costs;
 
 		// The canopy, once there has been a tree, and which drawing of it that is (m_canopyVersion).
 		Buffer canopy{};
@@ -701,6 +730,9 @@ class Renderer : private GradeTables
 	std::uint32_t DrawPushBytes() const;
 
 	void CreatePassList();
+
+	// The orders the passes run in, which leave out those the run or the debug view has no use for.
+	void CompilePlans();
 
 	// The image the frame of a slot leaves its antialiased colour in.
 	const Target &Hdr(std::uint32_t slot) const
@@ -828,6 +860,24 @@ class Renderer : private GradeTables
 	void RecordDebrisReadback(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
 	void ReadDebris(FrameData &frame);
+
+	// The views of cost (RendererCosts.cpp; docs/rendering.md, "The views of cost"). Before the frame
+	// begins: their pass is in the plans, and their programs are made, only for a view that needs them.
+	void PlanCosts();
+
+	// Once the materials are placed.
+	void WriteCosts(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
+
+	// The slot's last frame's, once its fence is waited on.
+	void ReadCosts(FrameData &frame);
+
+	// The window's view painted over, and the debug lines again over what paints the whole of it.
+	void RecordCosts(const ViewFrame &frame, VkCommandBuffer commandBuffer);
+
+	void RecordCostBatch(VkCommandBuffer commandBuffer, const DrawBatch &batch, CostSlot &slot);
+
+	// Within a rendering to the frame with its depth and stencil.
+	void RecordLines(const ViewFrame &frame, VkCommandBuffer commandBuffer) const;
 
 	// The debris that is out, to be drawn in the view: until the next call.
 	DrawsAfter DebrisDraws(const entt::registry &registry);
@@ -1784,6 +1834,17 @@ class Renderer : private GradeTables
 
 	float m_clusterRange{kDefaultClusterRange};
 	DebugView m_debugView{DebugView::Shaded};
+
+	// The views of cost: what they are held against, where the pointer is over the frame, what was last
+	// found there, whether their pass is in the plans, and what they draw with, by meshlets or not, and
+	// what is transparent by whether both its faces are seen.
+	CostMarks m_costMarks;
+	std::optional<glm::vec2> m_costPointer;
+	std::optional<CostAtPointer> m_costAtPointer;
+	bool m_costsPlanned{false};
+	PipelineRef m_costPipeline;
+	PipelineRef m_costMeshletPipeline;
+	std::array<PipelineRef, 2> m_costTransparentPipelines;
 	bool m_checkClusters{false};
 	bool m_checkMeshlets{false};
 	MeshletCheckTotals m_meshletChecks;
@@ -2017,6 +2078,7 @@ class Renderer : private GradeTables
 	uint32_t m_structuresPass{kNoPass};
 	uint32_t m_rayCheckPass{kNoPass};
 	uint32_t m_raysViewPass{kNoPass};
+	uint32_t m_costPass{kNoPass};
 
 	// The files the next frame is to be written to.
 	std::vector<ScreenshotRequest> m_screenshotRequests;

@@ -93,6 +93,12 @@ class ViewList
 	// Whether what is on is there again at the next start.
 	bool again{false};
 
+	// What the views of cost are held against, which a game sets; for this run.
+	Render::CostMarks marks;
+
+	// Throws std::invalid_argument for a view with no mark, and for numbers that make none.
+	void SetMark(std::string_view view, const Render::CostMark &mark);
+
 	// The console's "view" and "views", without the word: what each prints. The first only shows; what
 	// the second changes is kept in the settings. Each throws std::invalid_argument, saying why.
 	std::vector<std::string> Command(std::span<const std::string> arguments);

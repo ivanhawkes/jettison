@@ -830,9 +830,8 @@ Application::Application(
 	m_console.RegisterCommand(
 	    "view",
 	    "Paints the surfaces by a view or lays an overlay over the picture, as the Views panel and "
-	    "cycle_debug_view do; alone, lists them all: view [<name> [on|off] | next | off | set "
-	    "<overlay> "
-	    "<setting> <number> | key <on|off>]",
+	    "cycle_debug_view do; alone, lists them all: view [<name> [on|off] | next | off | "
+	    "set <overlay> <setting> <number> | mark <view> <right> <times> | key <on|off>]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    const std::vector<std::string> lines = m_views.Command(arguments);
@@ -841,11 +840,26 @@ Application::Application(
 			    console.Print(line);
 	    });
 	m_console.RegisterCommand(
+	    "costs",
+	    "Lists the textures larger than anything in this run has wanted, those with the most to save "
+	    "first: costs textures [how many, 20]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    constexpr std::size_t kListed = 20;
+		    if (arguments.empty() || arguments[0] != "textures" || arguments.size() > 2)
+			    throw std::invalid_argument{"takes textures, and how many"};
+		    const std::optional<std::size_t> most =
+		        arguments.size() == 2 ? Core::ParseNumber<std::size_t>(arguments[1]) : kListed;
+		    if (!most)
+			    throw std::invalid_argument{std::format("'{}' is not a number", arguments[1])};
+		    for (const std::string &line : DescribeWaste(m_pRenderer->TextureUses(), *most))
+			    console.Print(line);
+	    });
+	m_console.RegisterCommand(
 	    "views",
 	    "Keeps the views and overlays that are on as a set by a name, shows a set or forgets it, or "
-	    "has "
-	    "the last ones there again at the next start; alone, lists the sets: views [keep <set> | use "
-	    "<set> | forget <set> | again <on|off>]; what changes is kept in the settings",
+	    "has the last ones there again at the next start; alone, lists the sets: views [keep <set> | "
+	    "use <set> | forget <set> | again <on|off>]; what changes is kept in the settings",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    const std::vector<std::string> lines = m_views.SetsCommand(arguments);
@@ -1558,6 +1572,8 @@ void Application::RegisterFrameSystems()
 		     HoldForModels();
 		     ApplyFade();
 		     m_pRenderer->SetDebugView(m_views.Painted());
+		     if (Render::IsCostView(m_views.Painted()))
+			     m_pRenderer->SetCosts(m_views.marks, PointerShare());
 		     std::vector<Render::ScreenSource> screens =
 		         m_pUi ? m_pUi->Screens() : std::vector<Render::ScreenSource>{};
 		     if (m_pFilms)
@@ -2987,13 +3003,16 @@ void Application::DrawUI()
 		DrawScenePanel();
 		DrawCuesPanel();
 		DrawAnimationPanel();
-		if (DrawViewsPanel(m_views, m_viewsPanel))
+		if (DrawViewsPanel(
+		        m_views, m_viewsPanel,
+		        m_views.Painted() == Render::DebugView::TexelsEver ? m_pRenderer->TextureUses()
+		                                                           : std::vector<Render::TextureUse>{}))
 			KeepViews();
 	}
 	else if (m_devTools.showConsole)
 		DevTools::DrawConsole(m_console, m_devTools.console, m_theme, &m_devTools.showConsole);
 	DrawPicked();
-	DrawViewKeys(m_views);
+	DrawViewKeys(m_views, DescribeCost());
 	m_pRenderer->EndUi();
 }
 
@@ -4757,6 +4776,31 @@ void Application::AddOverlays()
 void Application::AddOverlay(ViewOverlay overlay)
 {
 	m_views.AddOverlay(std::move(overlay));
+}
+
+
+void Application::SetCostMarks(const Render::CostMarks &marks)
+{
+	for (const Render::DebugViewInfo &view : Render::kDebugViews)
+		if (view.pMark != nullptr)
+			m_views.SetMark(view.name, marks.*view.pMark);
+}
+
+
+std::string Application::DescribeCost() const
+{
+	const std::optional<Render::CostAtPointer> at = m_pRenderer->CostUnderPointer();
+	if (!at)
+		return {};
+	const entt::registry &registry = m_pScene->Registry();
+	const auto *pProxy =
+	    registry.valid(at->entity) ? registry.try_get<Scene::SimProxyComponent>(at->entity) : nullptr;
+	std::optional<std::string> name =
+	    pProxy != nullptr ? m_pGame->Describe(pProxy->simEntity) : std::nullopt;
+	if (!name && registry.valid(at->entity))
+		if (const auto *pId = registry.try_get<Scene::SceneEntityId>(at->entity))
+			name = pId->value;
+	return DescribeCostAt(Render::InfoOf(m_views.Painted()), *at, name);
 }
 
 

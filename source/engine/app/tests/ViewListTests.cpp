@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <jettison/app/AppArguments.h>
+#include <jettison/render/Costs.h>
 #include <jettison/render/DebugDraw.h>
 #include <jettison/test/HeadlessImGui.h>
 
@@ -290,4 +291,60 @@ TEST_CASE("ViewList: the key of colours is on the picture with the panel shut, u
 	CHECK(keyed());
 	(void)Command(views, {"key", "off"});
 	CHECK_FALSE(keyed());
+}
+
+
+TEST_CASE("ViewList: a mark is a game's or the console's to set, and the colours are at its amounts")
+{
+	ViewList views;
+	(void)Command(views, {"mark", "texels-metre", "256", "4"});
+	CHECK(views.marks.texelsAMetre.right == 256.0f);
+	CHECK(views.marks.texelsAMetre.span == 4.0f);
+	const Names listed = Command(views, {});
+	CHECK(
+	    std::ranges::any_of(
+	        listed, [](const std::string &line)
+	        { return line.find("mark texels-metre 256 4: texels a metre") != std::string::npos; }));
+	for (const Names &wrong :
+	     {Names{"mark", "normals", "1", "2"}, Names{"mark", "texels", "0", "2"},
+	      Names{"mark", "texels", "1", "1"}, Names{"mark", "texels", "1"},
+	      Names{"mark", "texels", "one", "2"}})
+	{
+		CAPTURE(wrong[1]);
+		CHECK_THROWS_AS(Command(views, wrong), std::invalid_argument);
+	}
+	CHECK(views.marks.texels.right == 1.0f);
+}
+
+
+TEST_CASE("Views of cost: textures larger than was wanted are listed with what they would save")
+{
+	const std::vector<Render::TextureUse> textures{
+	    {"textures/wall.ktx2", 2048, 1024, 4 << 20, 2, 3 << 20},
+	    {"textures/door.ktx2", 512, 512, 2 << 20, 1, 1 << 20},
+	    {"textures/floor.ktx2", 512, 512, 2 << 20, 0, 0}};
+	const Names all = DescribeWaste(textures, 20);
+	REQUIRE(all.size() == 3);
+	CHECK(all[0].starts_with("2 of the 3 textures"));
+	CHECK(all[0].find("4.0 MiB") != std::string::npos);
+	CHECK(all[1] == "textures/wall.ktx2: 2048 x 1024, 512 x 256 would do, 3.0 MiB of 4.0 less");
+	CHECK(DescribeWaste(textures, 1).back() == "and 1 more");
+}
+
+
+TEST_CASE(
+    "Views of cost: what is at the pointer is said in the view's words, by its name where it has one")
+{
+	const Render::DebugViewInfo &metre = Render::InfoOf(Render::DebugView::TexelsAMetre);
+	const Render::DebugViewInfo &ever = Render::InfoOf(Render::DebugView::TexelsEver);
+	const Render::CostAtPointer crate{entt::null, "models/crate.glb", "textures/crate.ktx2", 1023.6f};
+	CHECK(
+	    DescribeCostAt(metre, crate, "The crate") ==
+	    "The crate: 1024 texels a metre\nmodels/crate.glb\ntextures/crate.ktx2");
+	CHECK(
+	    DescribeCostAt(ever, {entt::null, "procedural:box:1,1,1", "", 2.0f}, std::nullopt) ==
+	    "a box: 4 times as wide as was wanted");
+	CHECK(
+	    DescribeCostAt(metre, {entt::null, "models/crate.glb", "", -1.0f}, std::nullopt) ==
+	    "models/crate.glb: nothing to measure");
 }

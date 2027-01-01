@@ -138,6 +138,23 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetCosts(const Render::CostMarks & /*marks*/, std::optional<glm::vec2> /*pointer*/) override
+	{
+	}
+
+
+	std::optional<Render::CostAtPointer> CostUnderPointer() const override
+	{
+		return std::nullopt;
+	}
+
+
+	std::vector<Render::TextureUse> TextureUses() const override
+	{
+		return {};
+	}
+
+
 	void SetAmbientOcclusion(bool /*enabled*/) override
 	{
 	}

@@ -119,6 +119,9 @@ struct RenderPaths
 	// structures; its texture looked into at every crossing without, the same picture.
 	PathState opacityMicromaps;
 
+	// The debug views of cost (docs/rendering.md, "The views of cost"), which nothing else needs.
+	PathState costViews;
+
 	// Cluster acceleration structures, built on the ray tracing path's structures; plain
 	// bottom-level structures without.
 	PathState megaGeometry;

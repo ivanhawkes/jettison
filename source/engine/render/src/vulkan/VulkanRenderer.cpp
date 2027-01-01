@@ -237,6 +237,24 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void SetCosts(const CostMarks &marks, std::optional<glm::vec2> pointer) override
+	{
+		m_pRenderer->SetCosts(marks, pointer);
+	}
+
+
+	std::optional<CostAtPointer> CostUnderPointer() const override
+	{
+		return m_pRenderer->CostUnderPointer();
+	}
+
+
+	std::vector<TextureUse> TextureUses() const override
+	{
+		return m_pRenderer->TextureUses();
+	}
+
+
 	void SetAmbientOcclusion(bool enabled) override
 	{
 		m_pRenderer->SetAmbientOcclusion(enabled);

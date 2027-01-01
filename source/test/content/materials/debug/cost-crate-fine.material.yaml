@@ -1,0 +1,6 @@
+# The same side with four times the texels, which nothing of it shows: a planted fault (scene/costs.yaml).
+version: 1
+program: mesh
+textures:
+  - slot: baseColor
+    path: textures/debug/costs/cost-crate-fine-color.png

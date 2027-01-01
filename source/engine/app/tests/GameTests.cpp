@@ -2391,6 +2391,7 @@ class WellsGame final : public App::Game
   public:
 	void Register(App::Shell &shell) override
 	{
+		shell.SetCostMarks({.texels = {2.0f, 4.0f}, .texelsAMetre = {256.0f, 2.0f}});
 		shell.AddOverlay(
 		    {.name = "wells",
 		     .title = "Wells",
@@ -2418,6 +2419,8 @@ TEST_CASE("Game: its own overlay is among the engine's, and the old commands tur
 	CHECK(
 	    names ==
 	    std::vector<std::string>{"lights", "bodies", "navigation", "rooms", "picked", "wells"});
+	CHECK(views.marks.texels.right == 2.0f);
+	CHECK(views.marks.texelsAMetre.right == 256.0f);
 	CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "navigation on"));
 	for (const std::string command : {"bodies", "rooms"})
 	{

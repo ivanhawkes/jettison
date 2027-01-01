@@ -19,6 +19,7 @@ jettison_add_module(render
 		include/jettison/render/Camera.h
 		include/jettison/render/Canopy.h
 		include/jettison/render/Clusters.h
+		include/jettison/render/Costs.h
 		include/jettison/render/ColourGrade.h
 		include/jettison/render/Culling.h
 		include/jettison/render/DebugDraw.h
@@ -137,6 +138,7 @@ jettison_add_module(render
 		src/vulkan/RayScene.cpp
 		src/vulkan/RayScene.h
 		src/vulkan/Renderer.cpp
+		src/vulkan/RendererCosts.cpp
 		src/vulkan/RendererDebris.cpp
 		src/vulkan/RendererDecals.cpp
 		src/vulkan/RendererHaze.cpp
@@ -183,6 +185,7 @@ jettison_add_module(render
 		tests/DecalTests.cpp
 		tests/DeformTests.cpp
 		tests/DebugDrawTests.cpp
+		tests/CostViewTests.cpp
 		tests/DebugViewTests.cpp
 		tests/DepthPyramidTests.cpp
 		tests/DeviceCapabilitiesTests.cpp

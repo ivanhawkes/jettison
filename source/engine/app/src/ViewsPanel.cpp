@@ -3,10 +3,14 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <format>
 #include <span>
 #include <stdexcept>
 #include <string_view>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/math/Colour.h>
 #include <jettison/render/DebugViews.h>
 
@@ -30,6 +34,14 @@ const char *GroupTitle(Render::ViewGroup group)
 }
 
 
+// As many digits as an artist has a use for.
+std::string Rounded(float amount)
+{
+	constexpr float kWhole = 10.0f;
+	return amount >= kWhole ? std::format("{:.0f}", amount) : std::format("{:.2g}", amount);
+}
+
+
 void Text(std::string_view text)
 {
 	ImGui::PushTextWrapPos(0.0f);
@@ -46,10 +58,25 @@ void Tip(const std::string &text)
 }
 
 
-void DrawKey(std::span<const Render::ViewColour> key)
+// Against a view's mark the colours have the amounts they stand for.
+void DrawKey(
+    std::span<const Render::ViewColour> key, const Render::CostMark *pMark = nullptr,
+    std::string_view unit = {})
 {
-	for (const Render::ViewColour &line : key)
+	const std::array<float, Render::kCostSteps> steps =
+	    Render::CostSteps(pMark != nullptr ? *pMark : Render::CostMark{});
+	for (std::size_t index = 0; index < key.size(); ++index)
 	{
+		const Render::ViewColour &line = key[index];
+		std::string means{line.means};
+		if (pMark != nullptr && index < steps.size())
+		{
+			const std::string_view end = index == 0                  ? " or fewer"
+			                             : index + 1 == steps.size() ? " or more"
+			                                                         : "";
+			means = std::format(
+			    "{} {}{}{}{}", Rounded(steps[index]), unit, end, means.empty() ? "" : ": ", means);
+		}
 		const auto shown = [](float linear)
 		{ return Math::LinearToSrgb(std::clamp(linear, 0.0f, 1.0f)); };
 		ImGui::PushID(&line);
@@ -59,8 +86,18 @@ void DrawKey(std::span<const Render::ViewColour> key)
 		    {ImGui::GetTextLineHeight(), ImGui::GetTextLineHeight()});
 		ImGui::PopID();
 		ImGui::SameLine();
-		ImGui::TextUnformatted(line.means.data(), line.means.data() + line.means.size());
+		ImGui::TextUnformatted(means.c_str());
 	}
+}
+
+
+// The textures larger than anything has wanted, those with the most to save first.
+void DrawWaste(std::span<const Render::TextureUse> textures)
+{
+	constexpr std::size_t kMostSaid = 20;
+	ImGui::SeparatorText("Larger than was wanted");
+	for (const std::string &line : DescribeWaste(textures, kMostSaid))
+		Text(line);
 }
 
 
@@ -198,7 +235,80 @@ bool DrawSets(ViewList &views, ViewsPanelState &state)
 } // namespace
 
 
-bool DrawViewsPanel(ViewList &views, ViewsPanelState &state)
+std::vector<std::string> DescribeWaste(std::span<const Render::TextureUse> textures, std::size_t most)
+{
+	const auto mebibytes = [](std::uint64_t bytes)
+	{ return static_cast<double>(bytes) / static_cast<double>(Core::kMebibyte); };
+	std::uint64_t saved = 0;
+	std::size_t larger = 0;
+	std::vector<std::string> lines;
+	for (const Render::TextureUse &texture : textures)
+	{
+		if (texture.neverWanted == 0)
+			continue;
+		saved += texture.saved;
+		if (++larger <= most)
+			lines.push_back(
+			    std::format(
+			        "{}: {} x {}, {} x {} would do, {:.1f} MiB of {:.1f} less", texture.path,
+			        texture.width, texture.height, std::max(texture.width >> texture.neverWanted, 1u),
+			        std::max(texture.height >> texture.neverWanted, 1u), mebibytes(texture.saved),
+			        mebibytes(texture.bytes)));
+	}
+	lines.insert(
+	    lines.begin(),
+	    std::format(
+	        "{} of the {} textures drawn so far are larger than anything has wanted: {:.1f} "
+	        "MiB would be saved",
+	        larger, textures.size(), mebibytes(saved)));
+	if (larger > most)
+		lines.push_back(std::format("and {} more", larger - most));
+	return lines;
+}
+
+
+std::string DescribeCostAt(
+    const Render::DebugViewInfo &view, const Render::CostAtPointer &at,
+    const std::optional<std::string> &name)
+{
+	std::string amount = "nothing to measure";
+	if (at.amount >= 0.0f && view.pMark != nullptr)
+		amount = std::format("{} {}", Rounded(at.amount), view.unit);
+	else if (at.amount > 0.0f)
+		amount = std::format("{:.0f} times as wide as was wanted", std::exp2(at.amount));
+	else if (at.amount == 0.0f)
+		amount = "all of it has been wanted";
+
+	// A shape's name has how it was made after what it is.
+	constexpr std::string_view kShape = "procedural:";
+	std::string model = at.model;
+	if (model.starts_with(kShape))
+	{
+		model.erase(0, kShape.size());
+		model = "a " + model.substr(0, model.find(':'));
+	}
+	std::string text = std::format("{}: {}", name ? *name : model, amount);
+	if (name)
+		text += "\n" + model;
+	if (!at.texture.empty())
+		text += "\n" + at.texture;
+	return text;
+}
+
+
+std::optional<glm::vec2> PointerShare()
+{
+	const ImGuiIO &io = ImGui::GetIO();
+	if (!ImGui::IsMousePosValid(&io.MousePos) || !(io.DisplaySize.x > 0.0f && io.DisplaySize.y > 0.0f))
+		return std::nullopt;
+	const glm::vec2 share{io.MousePos.x / io.DisplaySize.x, io.MousePos.y / io.DisplaySize.y};
+	const bool inside = share.x >= 0.0f && share.x < 1.0f && share.y >= 0.0f && share.y < 1.0f;
+	return inside ? std::optional{share} : std::nullopt;
+}
+
+
+bool DrawViewsPanel(
+    ViewList &views, ViewsPanelState &state, std::span<const Render::TextureUse> textures)
 {
 	// Beside the Cues and the Animation panels, until the player moves it.
 	constexpr ImVec2 kPlace{1230.0f, 24.0f};
@@ -216,6 +326,8 @@ bool DrawViewsPanel(ViewList &views, ViewsPanelState &state)
 		ImGui::SameLine();
 		ImGui::Checkbox("Say what the colours mean", &views.showKey);
 		changed |= DrawPainted(views);
+		if (!textures.empty())
+			DrawWaste(textures);
 		changed |= DrawOverlays(views);
 		changed |= DrawSets(views, state);
 		ImGui::Separator();
@@ -226,7 +338,7 @@ bool DrawViewsPanel(ViewList &views, ViewsPanelState &state)
 }
 
 
-void DrawViewKeys(const ViewList &views)
+void DrawViewKeys(const ViewList &views, const std::string &atPointer)
 {
 	if (!views.showKey)
 		return;
@@ -253,7 +365,14 @@ void DrawViewKeys(const ViewList &views)
 		if (!painted.key.empty())
 		{
 			ImGui::TextUnformatted(std::string{painted.title}.c_str());
-			DrawKey(painted.key);
+			DrawKey(
+			    painted.key, painted.pMark != nullptr ? &(views.marks.*painted.pMark) : nullptr,
+			    painted.unit);
+			if (!atPointer.empty())
+			{
+				ImGui::SeparatorText("At the pointer, a moment ago");
+				ImGui::TextUnformatted(atPointer.c_str());
+			}
 		}
 		for (const ViewOverlay &overlay : views.Overlays())
 			if (!overlay.key.empty() && views.OverlayOn(overlay.name))

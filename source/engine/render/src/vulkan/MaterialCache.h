@@ -25,6 +25,7 @@
 #include "vulkan/PipelineCache.h"
 #include "vulkan/TextureUpload.h"
 #include <jettison/geometry/Material.h>
+#include <jettison/render/Costs.h>
 #include <jettison/render/FrameData.h>
 #include <jettison/render/Texture.h>
 #include <jettison/render/WaterWaves.h>
@@ -78,6 +79,7 @@ struct TextureStream
 	std::uint32_t first{0};
 	std::uint32_t wanted{~std::uint32_t{0}};
 	std::uint64_t lastWant{0};
+
 	std::uint32_t planned{0};
 	bool reading{false};
 
@@ -95,6 +97,23 @@ struct TextureStream
 	std::uint32_t texture{kNoTexture};
 };
 
+// A texture of a path as the run has had it, kept once it is released: what the views of cost say of
+// it.
+struct TextureRun
+{
+	std::uint32_t width{0};
+	std::uint32_t height{0};
+	std::uint32_t levels{0};
+	TextureFormat format{TextureFormat::Rgba8Srgb};
+
+	// The finest level any draw has wanted; every bit set before the first.
+	std::uint32_t everWanted{~std::uint32_t{0}};
+
+	// Its element of the texture table: its stream's where it has one, else as it was uploaded.
+	std::uint32_t texture{kNoTexture};
+	std::weak_ptr<TextureStream> pStream;
+};
+
 // A texture as a resource: decoded on the I/O worker (TextureData), uploaded on the main thread by
 // the loader's finish, which frees the CPU copy and gives it its element of the texture table. A
 // reload or the last release hands the image and the element to the material cache's deferred
@@ -108,6 +127,7 @@ struct TextureResource
 	Owned<VkImageView> view;
 	std::uint32_t texture{kNoTexture};
 	std::shared_ptr<TextureStream> pStream;
+	TextureRun *pRun{nullptr};
 
 	// The mount its file was in.
 	std::size_t mount{0};
@@ -524,6 +544,26 @@ class MaterialCache
 	// its address may be the next one's.
 	void Forget(const Model &model);
 
+	// Whether the blocks placed from the next BeginFrame on have beside them what the views of cost
+	// read of their textures, and those words: at a block's offset in the frame's parameters, a word a
+	// slot (cost.glsl).
+	void MeasureCosts(bool measures)
+	{
+		m_measuresCosts = measures;
+	}
+
+	const std::vector<glm::uvec4> &CostWords() const
+	{
+		return m_costWords;
+	}
+
+	// The path of the texture in an element of the table; empty for a fallback, or an image of a
+	// model's or of the renderer's own.
+	std::string TexturePath(std::uint32_t element) const;
+
+	// IRenderer::TextureUses.
+	std::vector<TextureUse> TextureUses() const;
+
 	// Reads again each program whose descriptor changed on the disk, and returns how many were. A
 	// program is replaced where it is, which the default program's pointer and every holder's
 	// reference stay valid through, and the named materials resolve again on their next use, as do
@@ -743,8 +783,7 @@ class MaterialCache
 	// presentation time.
 	void AppendBlock(
 	    const TextureSlots &slots, const Geometry::MaterialSets &sets,
-	    const Geometry::ResolvedMaterial &material, double time,
-	    std::vector<glm::vec4> &parameters) const;
+	    const Geometry::ResolvedMaterial &material, double time, std::vector<glm::vec4> &parameters);
 
 	static TextureSlots FallbackSlots(const Geometry::ResolvedMaterial &material);
 
@@ -752,6 +791,9 @@ class MaterialCache
 	// a streamed texture whose finer levels are fading in, the level its draws sample no finer than
 	// (material_block.glsl's MaterialTextureMinLod), the fade begun on its first frame drawn.
 	std::uint32_t SlotWord(const TextureResource &texture);
+
+	// A texture just uploaded, and the run's own word of its path.
+	void KeepRun(TextureResource &texture, std::string_view path);
 
 	// The levels a draw of the material on the model's sets wants of its streamed textures, at most
 	// pixelsPerUnit pixels a unit of the model, or castPixelsPerUnit for a masked material's base
@@ -841,6 +883,14 @@ class MaterialCache
 	// What each element of the table holds on the device, and all of them together; and the most they
 	// came to, which the destructor logs.
 	std::vector<std::uint64_t> m_elementBytes;
+	bool m_measuresCosts{false};
+	std::vector<glm::uvec4> m_costWords;
+
+	// Every texture a path has had loaded in this run.
+	std::map<std::string, TextureRun> m_runs;
+
+	// Of each element in this frame, the part of the words that is its texture's own.
+	std::vector<std::uint32_t> m_elementCosts;
 	std::uint64_t m_textureBytes{0};
 	std::uint64_t m_mostTextureBytes{0};
 	std::uint64_t m_textureBudget{kDefaultTextureBudget};

@@ -3691,6 +3691,9 @@ turned off (`view key off`), as the reference frames have it.
 | `DebugView::Normals` | `view normals` | The normal each surface is shaded with, its [normal map](#normal-maps) applied, in the world's axes as colour (n * 0.5 + 0.5), unlit. |
 | `DebugView::Wrinkles` | `view wrinkles` | Where `mesh`'s wrinkles variant draws, each wrinkle map's weight at the pixel (its masks' regions times their weights) as red, green and blue, unlit, black for none, a blended surface's covering its alpha of what is behind it; other surfaces shaded ([wrinkle maps](characters.md#wrinkle-maps)). |
 | `DebugView::Rays` | `view rays` | What a ray through each pixel [hits](#ray-tracing): its material's base colour, brighter the squarer it is seen, all of it fetched through the hit; dark blue for nothing. The shaded scene where the ray-tracing path is off. |
+| `DebugView::Texels` | `view texels` | [Texels a pixel](#the-views-of-cost) of each surface's finest texture, by its largest level, loaded or not |
+| `DebugView::TexelsAMetre` | `view texels-metre` | Texels along a metre of the surface, the same from anywhere |
+| `DebugView::TexelsEver` | `view texels-ever` | How much larger each texture is than anything in the run has wanted |
 | `DebugView::Motion` | `view motion` | How far each pixel moved over the last frame, by which [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing) finds it there, right as red and down as green: a half is still, and an eighth is a pixel. |
 
 | Overlay | Console | Shows |
@@ -3710,6 +3713,49 @@ shell.AddOverlay({.name = "wells", .title = "Wells", .shows = "Where the water i
                   .missing = {}, .draw = [this](Render::DebugDraw &draw, std::span<const App::ViewSetting> settings)
                   { DrawWells(draw, settings[0].value); }});
 ```
+
+#### The views of cost
+
+The views of cost paint each thing by what it costs against what would do: blue for less than is wanted, green for right, red for
+more. The key gives each colour's amount, and under it the name, the model, the texture and the amount of what was **at the pointer**
+a moment ago, or in the middle of the picture while the pointer is not free: the GPU writes it into a buffer as it draws, which is
+read when that frame's fence is next waited on, and nothing waits for it.
+
+What is right, and how many times as much is all red (as many times fewer is all blue), are **marks**, a game's own to set:
+
+```cpp
+shell.SetCostMarks({.texelsAMetre = {.right = 256.0f, .span = 2.0f}});  // In Game::Register.
+```
+
+The console's `view mark texels-metre 256 2` sets one for the run. The engine's own are 1 texel a pixel with a span of 4, and 512
+texels a metre with a span of 2.
+
+- **Texels, from here** counts a texture's own texels whether or not its [finer levels](#streaming-textures) are loaded, along a
+  pixel's side. Each thing far off is red by right: its levels are what is drawn, and this is about the file.
+- **Texels, in the world** is the one to compare things by.
+- **Texels, ever** goes by the finest level the draws of the run have [wanted](#streaming-textures) of each texture, kept by its path
+  though it is let go and loaded again. Green was wanted whole, and each step to red is a halving of its width that nothing drawn
+  would show. The list of them with the memory that would be saved is in the Views panel, and `costs textures [how many]` at the
+  console. A want keeps a level more than is sampled, so what is named is waste; a texture whose program reads it in a way of its own
+  (`streams` in [its descriptor](#streaming-textures)) counts as wanted whole.
+
+Of a surface's textures the one that is finest over it is measured, base colour, normal map and the rest alike.
+
+**How they are drawn.** The lit programs know nothing of them. While one is on, the pass `view-of-cost` clears the finished frame to
+the dark grey of what is not measured and draws the scene's draws once more with `cost.frag`, at the depths that are there
+(`RendererCosts.cpp`); the vertex and mesh stages are the lit ones built with `COSTS`, which hand on which thing it is. With none on
+the pass is not in the frame's plan, no word is written and no program of theirs is made. Temporal anti-aliasing's jitter, bloom,
+the lens, the grade and the tonemap are off under one, so a colour is the key's.
+
+**What they cover:** all that is drawn with a mesh's own draws: models whole, instanced, skinned, morphed or of cloth, terrain and its
+patches, trees near enough to be models, glass, and what the GPU chooses to draw. The key says what they do not, which is dark:
+the sky, water, plants, smoke and fire, and trees far enough off to be [pictures](#pictures-of-trees). Nor are these measured:
+another view than the first (a split screen's second half, a camera shown on a screen), and how much was ever wanted of a texture
+inside a model's own file, which is not streamed and has no path to be named by. At the pointer, a thing the GPU chose is named by
+its model. A device must let a fragment write to a buffer (`fragmentStoresAndAtomics`); on one that does not they are greyed.
+
+`source/test/content/scene/costs.yaml` has two planted faults to see them by, a crate of four times its neighbours' texels and a ball of
+ten times its neighbours' triangles, made by `scripts/make-cost-fixtures.py`.
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the
 frame, in double precision, their colours in the [display's whites](#light-units). The renderer makes them camera-relative and draws them into the HDR

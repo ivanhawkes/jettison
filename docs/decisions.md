@@ -2592,6 +2592,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   user's). They had been a table of names, two commands, a box and F2's switch, each with a part of them. F3 goes on from the views to
   each overlay alone, so that it has all of them. What shows is `view`, which a model may be given, and what writes the player's
   settings is `views`. [The debug views](rendering.md#the-debug-views)
+- **What things cost is measured in a pass of its own, and no lit program has a branch for it** (2027-01-02, J238). The other views are
+  branches of the lit programs, paid for in each of them; these need the thing's number, its textures' sizes and a buffer to
+  write, which a lit program does not. Drawing the scene twice is slower while one is on and costs nothing with none. Best guesses,
+  open to change: 1 texel a pixel with a span of 4, and 512 texels a metre with a span of 2.
+  [The views of cost](rendering.md#the-views-of-cost)
+- **How much of a texture was ever wanted is kept for each path, whatever its file** (2027-01-02, J238), not only for those that are
+  loaded by levels: a colour map packed the smallest way is always loaded whole, so it is the one that most needs saying.
 
 ## Build and platform
 

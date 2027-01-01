@@ -23,7 +23,9 @@
 // stage (depth_prepass.frag) the view-space normal and the object's ID. Each built with ALPHA_TEST too,
 // as shadow_depth_masked and depth_prepass_masked, for an alpha-tested material, whose fragment stage
 // reads its base colour's alpha through the sets and colour the lit stages are given.
-#if defined(SHADOW_DEPTH) || defined(DEPTH_PREPASS)
+//
+// Built as cost with COSTS, for cost.frag: the position, the sets and the object's ID.
+#if defined(SHADOW_DEPTH) || defined(DEPTH_PREPASS) || defined(COSTS)
 #define DEPTH_ONLY
 #endif
 
@@ -43,9 +45,13 @@ invariant gl_Position;
 // colour is the material's colour set's with its alpha, white for none; the texture coordinate sets are the ones the
 // material's slots read, fetched from the model's streams, two to a vec4 and zeros for the rest
 // (mesh_tex_coords.glsl).
-#if (!defined(DEPTH_ONLY) || defined(ALPHA_TEST)) && !defined(PLANET)
+#if (!defined(DEPTH_ONLY) || defined(ALPHA_TEST) || defined(COSTS)) && !defined(PLANET)
 #define PULLS_SETS
+#ifdef COSTS
+layout(location = 1) flat out uint fragObject PER_VERTEX;
+#else
 layout(location = 0) out vec4 fragColor PER_VERTEX;
+#endif
 layout(location = 10) out vec4 fragTexCoordSets PER_VERTEX[4];
 #endif
 #if !defined(UNLIT) && !defined(DEPTH_ONLY)
@@ -155,7 +161,12 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 #endif
 #ifdef PULLS_SETS
 	uvec4 sets = MaterialSets();
+#ifdef COSTS
+	// Less the mark of its outline.
+	VERTEX_OUT(fragObject) = instance.skin.w & 0xffffu;
+#else
 	VERTEX_OUT(fragColor) = sets.y == 0u ? vec4(1.0) : FetchColor(streams, sets.y - 1u, vertex);
+#endif
 	vec4 texCoordSets[4] = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
 	for (uint set = 0u; set < kVertexSets; ++set)
 	{

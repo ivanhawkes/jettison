@@ -236,6 +236,7 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 	capabilities.dynamicRenderingLocalRead = features14.dynamicRenderingLocalRead == VK_TRUE;
 	capabilities.hostImageCopy = features14.hostImageCopy == VK_TRUE;
 	capabilities.multiDrawIndirect = features.features.multiDrawIndirect == VK_TRUE;
+	capabilities.fragmentStoresAndAtomics = features.features.fragmentStoresAndAtomics == VK_TRUE;
 	capabilities.drawIndirectCount = features12.drawIndirectCount == VK_TRUE;
 	capabilities.bufferDeviceAddress = features12.bufferDeviceAddress == VK_TRUE;
 	capabilities.descriptorIndexing = features12.descriptorIndexing == VK_TRUE;
@@ -352,6 +353,9 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	         {"the ray tracing path", paths.rayTracing.enabled}}),
 	    capabilities.clusterAccelerationStructure ? OffWith(paths.rayTracing, PathOff::RayTracing)
 	                                              : PathOff::Device);
+	paths.costViews = Decide(
+	    true, "", Lacking({{"fragmentStoresAndAtomics", capabilities.fragmentStoresAndAtomics}}),
+	    PathOff::Device);
 	ChooseUiStencil(capabilities, settings.uiStencil, paths);
 	return paths;
 }
@@ -409,6 +413,7 @@ std::vector<std::string> DescribeCapabilities(
 	lines.push_back("Path " + PathText("glossy reflections", paths.glossyReflections));
 	lines.push_back("Path " + PathText("opacity micromaps", paths.opacityMicromaps));
 	lines.push_back("Path " + PathText("mega geometry", paths.megaGeometry));
+	lines.push_back("Path " + PathText("views of cost", paths.costViews));
 
 	const std::array<StencilChoice, kStencilFormats> choices = StencilChoices(c);
 	lines.push_back(

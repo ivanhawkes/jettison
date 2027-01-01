@@ -16,6 +16,9 @@
 #include "meshlet_cull.glsl"
 #include "sky.glsl"
 #include "wind.glsl"
+#ifdef COSTS
+#include "cost.glsl"
+#endif
 
 layout(set = 0, binding = 0) uniform FrameConstants
 {
@@ -104,6 +107,10 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	vec4 farHills[2];
 	// The water the camera is in (hazed.glsl).
 	Underwater underwater;
+#ifdef COSTS
+	// The address of the views of cost's constants (cost.glsl).
+	uvec2 costs;
+#endif
 } frame;
 
 // The exposure, which exposure.comp makes before anything is lit, and meter.comp counts the finished frame's light

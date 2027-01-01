@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "vulkan/SceneDraws.h"
 #include "vulkan/TextureUpload.h"
 #include "vulkan/WaterTiles.h"
+#include <glm/gtc/packing.hpp>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
@@ -68,6 +70,7 @@ using namespace glm;
 #define JETTISON_PARTICLE_SHEET_LAYOUT
 #include "particle_sheet.glsl"
 #undef JETTISON_PARTICLE_SHEET_LAYOUT
+#include "cost.glsl"
 } // namespace Glsl
 
 // A material block's slot indices go four to a vec4 (assets/shaders/include/material_block.glsl).
@@ -92,6 +95,7 @@ static_assert(Geometry::MaterialSets::kNoSet < (1u << kSetBitsPerSlot));
 // the texture's draws sample no finer than, in steps of a 256th of a level
 // (material_block.glsl's kMaterialLodShift and kMaterialLodStep).
 constexpr std::uint32_t kSlotLodShift = 16;
+constexpr std::uint32_t kSlotElementMask = (1u << kSlotLodShift) - 1u;
 constexpr float kSlotLodSteps = 256.0f;
 static_assert(DeviceContext::kTextureTableSize <= (1u << kSlotLodShift));
 
@@ -299,6 +303,27 @@ void MaterialCache::Init(
 }
 
 
+void MaterialCache::KeepRun(TextureResource &texture, std::string_view path)
+{
+	TextureRun &run = m_runs[std::string{path}];
+	const TextureStream *pStream = texture.pStream.get();
+	TextureRun now{
+	    .width = pStream ? pStream->pSource->levels.width : texture.data.width,
+	    .height = pStream ? pStream->pSource->levels.height : texture.data.height,
+	    .levels = static_cast<std::uint32_t>(
+	        pStream ? pStream->pSource->levels.levels.size() : texture.data.levels.size()),
+	    .format = texture.data.format,
+	    .texture = texture.texture,
+	    .pStream = texture.pStream};
+
+	// Another file in its place is another texture, whose levels are not those wanted before.
+	if (run.width == now.width && run.height == now.height)
+		now.everWanted = run.everWanted;
+	run = std::move(now);
+	texture.pRun = &run;
+}
+
+
 void MaterialCache::RegisterLoaders()
 {
 	if (m_loadersRegistered)
@@ -315,6 +340,7 @@ void MaterialCache::RegisterLoaders()
 		            texture.data, "texture-" + std::string{path},
 		            pStream ? pStream->image : texture.image, pStream ? pStream->view : texture.view);
 		        (pStream ? pStream->texture : texture.texture) = element;
+		        KeepRun(texture, path);
 		        if (pStream)
 			        m_streams.insert(
 			            std::ranges::find_if(
@@ -333,6 +359,10 @@ void MaterialCache::RegisterLoaders()
 	            [this](TextureResource &texture)
 	        {
 		        Retire({m_frame, std::move(texture.image), std::move(texture.view), texture.texture});
+
+		        // A reload's new texture has its element before the old one goes.
+		        if (texture.pRun != nullptr && texture.pRun->texture == texture.texture)
+			        texture.pRun->texture = kNoTexture;
 		        texture.texture = kNoTexture;
 		        if (TextureStream *pStream = texture.pStream.get())
 		        {
@@ -405,6 +435,7 @@ std::uint32_t MaterialCache::LightPicture(const std::string &virtualPath)
 		pTexture->pStream->wanted = 0;
 		pTexture->pStream->lastWant = m_frame;
 	}
+	pTexture->pRun->everWanted = 0;
 	return pTexture->Element();
 }
 
@@ -432,6 +463,25 @@ void MaterialCache::BeginFrame(std::uint64_t frameNumber, std::vector<glm::vec4>
 	StreamTextures();
 	m_screenBindings.clear();
 	m_waterLengths.clear();
+	m_costWords.clear();
+	if (m_measuresCosts)
+	{
+		m_elementCosts.assign(m_elementBytes.size(), 0);
+		for (const auto &[path, run] : m_runs)
+		{
+			const std::shared_ptr<TextureStream> pStream = run.pStream.lock();
+			const std::uint32_t element = pStream ? pStream->texture : run.texture;
+			if (element == kNoTexture)
+				continue;
+			const std::uint32_t first = pStream ? pStream->first : 0;
+			const std::uint32_t never = run.everWanted == ~std::uint32_t{0}
+			                                ? 0
+			                                : std::min(run.everWanted, Glsl::kCostLevelMask - 1) + 1;
+			m_elementCosts.at(element) =
+			    (std::min(first, Glsl::kCostLevelMask) << Glsl::kCostLoadedShift) |
+			    (never << Glsl::kCostNeverShift);
+		}
+	}
 
 	parameters.clear();
 	if (m_pDefaultProgram != nullptr)
@@ -1025,10 +1075,14 @@ void MaterialCache::WantWhole(const NamedMaterial &material)
 	for (const Resource::Held<TextureResource> &held : material.textures)
 		if (const TextureResource *pTexture =
 		        held.Handle().IsNull() ? nullptr : m_resources.TryGet(held.Handle());
-		    pTexture != nullptr && pTexture->pStream)
+		    pTexture != nullptr)
 		{
-			pTexture->pStream->wanted = 0;
-			pTexture->pStream->lastWant = m_frame;
+			pTexture->pRun->everWanted = 0;
+			if (pTexture->pStream)
+			{
+				pTexture->pStream->wanted = 0;
+				pTexture->pStream->lastWant = m_frame;
+			}
 		}
 }
 
@@ -1443,8 +1497,18 @@ void MaterialCache::ReleaseImage(Image image, Owned<VkImageView> view, std::uint
 
 void MaterialCache::AppendBlock(
     const TextureSlots &slots, const Geometry::MaterialSets &sets,
-    const Geometry::ResolvedMaterial &material, double time, std::vector<glm::vec4> &parameters) const
+    const Geometry::ResolvedMaterial &material, double time, std::vector<glm::vec4> &parameters)
 {
+	if (m_measuresCosts)
+	{
+		m_costWords.resize(parameters.size() + (slots.size() / kSlotsPerVector), glm::uvec4{0u});
+		for (std::size_t slot = 0; slot < slots.size(); ++slot)
+			m_costWords[parameters.size() + (slot / kSlotsPerVector)]
+			           [static_cast<glm::length_t>(slot % kSlotsPerVector)] =
+			               glm::packHalf2x16({material.repeats[slot], 0.0f}) |
+			               m_elementCosts.at(slots[slot] & kSlotElementMask);
+	}
+
 	// The indices' bits in floats' places, since the buffer is the parameters' vec4s: the shader
 	// reads them back as uints, and nothing on the way does arithmetic on them.
 	for (std::size_t slot = 0; slot < slots.size(); slot += kSlotsPerVector)
@@ -1537,10 +1601,9 @@ void MaterialCache::WantLevels(
 		if (material.textures[slot].Handle().IsNull() || !(pixels > 0.0))
 			continue;
 		const TextureResource *pTexture = m_resources.TryGet(material.textures[slot].Handle());
-		if (pTexture == nullptr || !pTexture->pStream)
+		if (pTexture == nullptr)
 			continue;
-		TextureStream &stream = *pTexture->pStream;
-		const Ktx2Levels &levels = stream.pSource->levels;
+		TextureRun &run = *pTexture->pRun;
 
 		// A program that does not read the set as it is, or a slot that reads none and is not laid by
 		// the metre, samples what it will: every level.
@@ -1550,10 +1613,50 @@ void MaterialCache::WantLevels(
 		if (material.streams && (repeats > 0.0f || set < model.m_texCoordDensity.size()))
 			wanted = WantedTextureLevel(
 			    pixels / (repeats > 0.0f ? repeats * kLeastLaidFacing : model.m_texCoordDensity[set]),
-			    levels.width, levels.height, static_cast<std::uint32_t>(levels.levels.size()));
+			    run.width, run.height, run.levels);
+		run.everWanted = std::min(run.everWanted, wanted);
+		if (!pTexture->pStream)
+			continue;
+		TextureStream &stream = *pTexture->pStream;
 		stream.wanted = stream.lastWant == m_frame ? std::min(stream.wanted, wanted) : wanted;
 		stream.lastWant = m_frame;
 	}
+}
+
+
+std::string MaterialCache::TexturePath(std::uint32_t element) const
+{
+	for (const auto &[path, run] : m_runs)
+	{
+		const std::shared_ptr<TextureStream> pStream = run.pStream.lock();
+		if (element != kNoTexture && (pStream ? pStream->texture : run.texture) == element)
+			return path;
+	}
+	return {};
+}
+
+
+std::vector<TextureUse> MaterialCache::TextureUses() const
+{
+	std::vector<TextureUse> uses;
+	for (const auto &[path, run] : m_runs)
+	{
+		if (run.everWanted == ~std::uint32_t{0})
+			continue;
+		TextureUse use{path, run.width, run.height, 0, run.everWanted, 0};
+		for (std::uint32_t level = 0; level < run.levels; ++level)
+		{
+			const std::uint64_t bytes = TextureLevelBytes(
+			    run.format, std::max(run.width >> level, 1u), std::max(run.height >> level, 1u));
+			use.bytes += bytes;
+			use.saved += level < run.everWanted ? bytes : 0;
+		}
+		uses.push_back(std::move(use));
+	}
+	std::ranges::sort(
+	    uses, [](const TextureUse &a, const TextureUse &b)
+	    { return std::tie(b.saved, a.path) < std::tie(a.saved, b.path); });
+	return uses;
 }
 
 

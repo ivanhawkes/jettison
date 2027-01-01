@@ -88,16 +88,6 @@ using EntityLod = ViewState::EntityLod;
 
 static_assert(kViewTurns == Renderer::kFramesInFlight);
 
-// assets/shaders/include/draw.glsl. What differs between the instances of a draw is in the instance
-// buffer (GpuInstance).
-struct DrawPushConstants
-{
-	uint32_t materialOffset{};
-	uint32_t shadowCascade{};
-	VkDeviceAddress streams{0};
-};
-static_assert(sizeof(DrawPushConstants) == 16);
-static_assert(offsetof(DrawPushConstants, streams) == 8);
 constexpr VkShaderStageFlags kDrawStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 constexpr VkShaderStageFlags kMeshletStages =
     VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT;
@@ -433,12 +423,6 @@ const Scene::SkyComponent *FindSky(const entt::registry &sceneRegistry)
 }
 
 
-// A batch's front face, dynamic state of every mesh pipeline (PipelineCache::Create): a mirrored
-// transform reverses its triangles' winding, so its fronts are wound the other way.
-VkFrontFace FrontFace(const BatchKey &key)
-{
-	return key.mirrored ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
-}
 } // namespace
 
 
@@ -600,6 +584,7 @@ void Renderer::ReadSlot(std::uint32_t slot)
 	if (m_pRays)
 		m_pRays->ReadCheck(slot);
 	ReadDebris(frame);
+	ReadCosts(frame);
 	if (std::exchange(frame.screenshotPending, false) && !frame.screenshotRequests.empty())
 		SaveScreenshot(frame);
 }
@@ -1606,6 +1591,15 @@ void Renderer::CreatePassList()
 		     {m_deformedResource, Usage::StorageReadFragment},
 		     {m_structuresResource, Usage::StructuresReadFragment}});
 
+	// The views of cost, drawn over the frame likewise; and the debug lines over those and the two that
+	// show something of the whole frame.
+	m_costPass = m_passes.AddPass(
+	    "view-of-cost", PassKind::Graphics,
+	    {{m_hdrResource, Usage::ColorAttachment},
+	     {m_deformedResource, Usage::StorageReadVertex},
+	     {m_depthResource, Usage::DepthAttachment},
+	     {m_stencilResource, Usage::StencilAttachment}});
+
 	// A cinematic's depth of field: the finished frame gathered at half its size over each pixel's
 	// circle of confusion, from its depth, and laid over the copy of it before bloom is taken. The near
 	// field is gathered apart, by how far it reaches into each tile, into bloom's first level, which
@@ -1737,6 +1731,13 @@ void Renderer::CreatePassList()
 	// Offscreen the image is read back, if at all, and never presented.
 	m_passes.Export(
 	    m_swapchainResource, m_pSwapchain->IsOffscreen() ? Usage::TransferRead : Usage::Present);
+	CompilePlans();
+}
+
+
+void Renderer::CompilePlans()
+{
+	const bool rays = m_pDeviceContext->Paths().rayTracing.enabled;
 	const auto compile = [&](std::span<const std::uint32_t> withoutRays)
 	{
 		const auto plans = [&](std::vector<std::uint32_t> otherParticles)
@@ -1745,6 +1746,8 @@ void Renderer::CreatePassList()
 			{
 				without.insert(without.end(), otherParticles.begin(), otherParticles.end());
 				without.push_back(m_viewOutputPass);
+				if (!m_costsPlanned)
+					without.push_back(m_costPass);
 				without.insert(without.end(), withoutRays.begin(), withoutRays.end());
 				return m_passes.Compile(without);
 			};
@@ -1760,11 +1763,11 @@ void Renderer::CreatePassList()
 		return std::array{plans({m_landingParticlePass, m_debrisPrepassPass}), plans({m_particlePass})};
 	};
 	m_sharedPasses = {
-	    m_screensPass,         m_exposureReadbackPass, m_canopyPass,        m_farHillsPass,
-	    m_deformPass,          m_structuresPass,       m_probesPass,        m_landingParticlePass,
-	    m_rayCheckPass,        m_raysViewPass,         m_viewsPass,         m_outputPass,
-	    m_clusterReadbackPass, m_screenshotPass,       m_debrisPrepassPass, m_debrisReadbackPass,
-	    m_waterWavesPass};
+	    m_screensPass,        m_exposureReadbackPass, m_canopyPass,     m_farHillsPass,
+	    m_deformPass,         m_structuresPass,       m_probesPass,     m_landingParticlePass,
+	    m_rayCheckPass,       m_raysViewPass,         m_costPass,       m_viewsPass,
+	    m_outputPass,         m_clusterReadbackPass,  m_screenshotPass, m_debrisPrepassPass,
+	    m_debrisReadbackPass, m_waterWavesPass};
 	std::erase(m_sharedPasses, kNoPass);
 	const auto viewPlan = [&](std::initializer_list<std::uint32_t> without)
 	{ return m_passes.Compile(std::vector<std::uint32_t>{without}, m_sharedPasses); };
@@ -3445,8 +3448,8 @@ void Renderer::WriteFrame(
 	{
 		m_lensRefused = lensRefused;
 
-		// The rays' debug view is drawn over the frame, and not over its copy.
-		m_depthOfFieldShown = lensRefused || m_debugView == DebugView::Rays ? 0.0f : m_depthOfField;
+		// The debug views of the rays and of cost are drawn over the frame, and not over its copy.
+		m_depthOfFieldShown = lensRefused || PaintsOver(m_debugView) ? 0.0f : m_depthOfField;
 	}
 	if (const Scene::SkyComponent *pSky = FindSky(sceneRegistry))
 		constants.sky = PackSky(*pSky);
@@ -3504,7 +3507,12 @@ void Renderer::WriteFrame(
 	    m_frameProbes, m_pView->mirroredLights.size(), m_plantDetail == PlantDetail::High ? 1u : 0u};
 	WriteDecals(frame, sceneRegistry, camera);
 	constants.counts.x = static_cast<uint32_t>(m_pView->lightScratch.size());
-	constants.counts.y = static_cast<uint32_t>(m_debugView);
+
+	// No lit program knows of the views of cost, which are shown with no tonemap.
+	constants.counts.y =
+	    static_cast<uint32_t>(IsCostView(m_debugView) ? DebugView::Linear : m_debugView);
+	if (window && IsCostView(m_debugView))
+		constants.costs = m_pDeviceContext->GetBufferAddress(m_frames[m_currentFrame].costs.constants);
 	WriteBodies(frame, draws);
 	constants.counts.w = static_cast<uint32_t>(m_pView->bodyScratch.size());
 	if (m_checkClusters && window)
@@ -3656,10 +3664,10 @@ void Renderer::PlanHistory(FrameUBO &constants, const CameraView &camera, double
 	constants.meshletAhead.x = PagesAhead();
 	PlanLens(camera);
 
-	// The rays' debug view is drawn over the frame, with nothing to smooth it.
-	m_pView->jitter = m_debugView == DebugView::Rays ? glm::vec2{0.0f}
-	                  : MeansSamples()               ? SampleJitter(m_sample->index)
-	                                                 : TemporalJitter(m_pView->jitterIndex);
+	// The debug views of the rays and of cost are drawn over the frame, with nothing to smooth them.
+	m_pView->jitter = PaintsOver(m_debugView) ? glm::vec2{0.0f}
+	                  : MeansSamples()        ? SampleJitter(m_sample->index)
+	                                          : TemporalJitter(m_pView->jitterIndex);
 	if (MeansSamples() && IsWindowView())
 		PlanMean(camera, seconds);
 	const VkExtent2D extent = m_pView->targets.extent;
@@ -6413,6 +6421,7 @@ bool Renderer::Render(
 	std::erase_if(
 	    m_retired,
 	    [&](const Retired &retired) { return retired.frame + kFramesInFlight <= m_frameNumber; });
+	PlanCosts();
 	m_pPipelines->Take();
 	std::uint32_t fits = scene.Registry().view<const Scene::DecalComponent>().empty() ? 0 : kFitsDecals;
 	for (const auto [entity, light] : scene.Registry().view<const Scene::LightComponent>().each())
@@ -6442,6 +6451,7 @@ bool Renderer::Render(
 	}
 	if (fits != 0)
 		m_pPipelines->FitLights(fits);
+	m_pMaterials->MeasureCosts(IsCostView(m_debugView));
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
 	if (m_pRays)
@@ -6580,6 +6590,7 @@ bool Renderer::Render(
 		PlaceMaterials(presentationTime);
 		ForOtherViews([&](ViewState &) { PlaceMaterials(presentationTime); });
 		WriteMaterials(frame, scene.Registry(), presentationTime);
+		WriteCosts(frame, draws);
 	}
 	if (sceneReplaced)
 	{
@@ -7025,6 +7036,8 @@ void Renderer::RecordPasses(
 				    m_currentFrame, commandBuffer, viewFrame.frameSet, Hdr(m_pView->turn).view,
 				    m_pView->targets.extent);
 		}
+		else if (planned.pass == m_costPass)
+			RecordCosts(viewFrame, commandBuffer);
 		else if (planned.pass == m_shadowPass)
 			RecordShadows(viewFrame, commandBuffer);
 		else if (planned.pass == m_stillThingsPass)
@@ -8185,23 +8198,29 @@ void Renderer::RecordOverOpaque(
 	}
 
 	// From the window's camera.
-	if (m_lineVertices != 0 && IsWindowView())
+	if (IsWindowView())
+		RecordLines(frame, commandBuffer);
+}
+
+
+void Renderer::RecordLines(const ViewFrame &frame, VkCommandBuffer commandBuffer) const
+{
+	if (m_lineVertices == 0)
+		return;
+	const VkDeviceSize offset = 0;
+	vkCmdBindVertexBuffers(commandBuffer, 0, 1, &m_frames[m_currentFrame].lines.handle, &offset);
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_lineLayout, 0, 1, &frame.frameSet, 0,
+	    nullptr);
+	if (m_testedLineVertices != 0)
 	{
-		const VkDeviceSize offset = 0;
-		vkCmdBindVertexBuffers(commandBuffer, 0, 1, &m_frames[m_currentFrame].lines.handle, &offset);
-		vkCmdBindDescriptorSets(
-		    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_lineLayout, 0, 1, &frame.frameSet, 0,
-		    nullptr);
-		if (m_testedLineVertices != 0)
-		{
-			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_linePipeline);
-			vkCmdDraw(commandBuffer, m_testedLineVertices, 1, 0, 0);
-		}
-		if (m_lineVertices > m_testedLineVertices)
-		{
-			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_lineOverlayPipeline);
-			vkCmdDraw(commandBuffer, m_lineVertices - m_testedLineVertices, 1, m_testedLineVertices, 0);
-		}
+		vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_linePipeline);
+		vkCmdDraw(commandBuffer, m_testedLineVertices, 1, 0, 0);
+	}
+	if (m_lineVertices > m_testedLineVertices)
+	{
+		vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_lineOverlayPipeline);
+		vkCmdDraw(commandBuffer, m_lineVertices - m_testedLineVertices, 1, m_testedLineVertices, 0);
 	}
 }
 
@@ -8522,6 +8541,14 @@ void Renderer::RecordOutput(const ViewFrame &frame, VkCommandBuffer commandBuffe
 	        m_letterbox, m_grade.FromStrength(), m_grade.Mix(),
 	        mean && m_pMean->Restarts() ? 1.0f : 0.0f},
 	    glm::vec4{m_grade.SequenceStrength(), m_grade.SequenceWeight(), 0.0f, 0.0f}};
+
+	// The colours of a view of cost are those its key has, with no light about them and no grade.
+	if (IsCostView(m_debugView))
+	{
+		output.second.y = output.second.w = 0.0f;
+		output.third.y = 0.0f;
+		output.fourth = glm::vec4{0.0f};
+	}
 	if (mean)
 	{
 		SetViewport(commandBuffer);

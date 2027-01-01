@@ -205,8 +205,12 @@ struct FrameUBO
 	// The shadows of far hills (Render::FarHills::Placed).
 	alignas(16) std::array<glm::vec4, 2> farHills{};
 	alignas(16) GpuUnderwater underwater{};
+
+	// The address of the views of cost's constants, which their own programs alone declare.
+	alignas(16) std::uint64_t costs{0};
 };
-static_assert(sizeof(FrameUBO) == 4720);
+static_assert(sizeof(FrameUBO) == 4736);
+static_assert(offsetof(FrameUBO, costs) == 4720);
 static_assert(offsetof(FrameUBO, underwater) == 4640);
 static_assert(offsetof(FrameUBO, farHills) == 4608);
 static_assert(offsetof(FrameUBO, projection) == 64);

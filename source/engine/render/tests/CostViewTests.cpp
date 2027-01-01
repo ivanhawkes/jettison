@@ -1,0 +1,198 @@
+#include <jettison/render/DebugViews.h>
+
+#include <doctest/doctest.h>
+#include <glm/ext/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "Stage.h"
+
+using namespace Jettison;
+using namespace Jettison::Render;
+
+namespace
+{
+constexpr const char *kFine = "textures/debug/costs/cost-crate-fine-color.ktx2";
+
+// The box a camera looks at and one beside it, each two metres across; the first with a texture of 1024
+// texels a side and the second with one of 512.
+struct Crates : Stage
+{
+	Crates() : Stage{StageOptions(), 0}
+	{
+		if (!pRenderer)
+			return;
+		files.AddMount({"test", JETTISON_COOKED_CONTENT_DIR, false});
+		entt::registry &registry = scene.Registry();
+		registry.get<Scene::MeshComponent>(box).material =
+		    "materials/debug/cost-crate-fine.material.yaml";
+		beside = registry.create();
+		auto &mesh = registry.emplace<Scene::MeshComponent>(beside);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material = "materials/debug/cost-crate.material.yaml";
+		registry.emplace<Scene::WorldTransformComponent>(beside).matrix =
+		    glm::translate(glm::dmat4{1.0}, glm::dvec3{3.0, 0.0, 0.0});
+		Frames(kLoaded);
+	}
+
+	// What the view has where its entity is, once the GPU has said.
+	std::optional<CostAtPointer> At(DebugView view, double metresRight)
+	{
+		pRenderer->SetDebugView(view);
+		const double pixels = metresRight / kFaceDistance * kFocal;
+		pRenderer->SetCosts({}, glm::vec2{0.5 + pixels / StageOptions().windowWidth, 0.5});
+		Frames(kUntilSaid);
+		return pRenderer->CostUnderPointer();
+	}
+
+	void Nearer(double distance)
+	{
+		scene.Registry().get<Scene::CameraComponent>(camera).position.z = distance;
+		Frames(kLoaded);
+	}
+
+	static constexpr int kUntilSaid = 4;
+	entt::entity beside{entt::null};
+};
+
+
+// Whether the middle of a frame is a colour, given linear.
+bool Shows(const TextureData &frame, const glm::vec3 &colour, std::uint32_t x)
+{
+	constexpr int kNear = 3;
+	for (glm::length_t channel = 0; channel < 3; ++channel)
+	{
+		const float linear = colour[channel];
+		const float encoded =
+		    linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
+		if (std::abs(
+		        Channel(frame, x, frame.height / 2, static_cast<std::size_t>(channel)) -
+		        static_cast<int>(std::lround(encoded * 255.0f))) > kNear)
+			return false;
+	}
+	return true;
+}
+} // namespace
+
+
+TEST_CASE("Views of cost: texels along a metre are the file's, and what is at the pointer is named")
+{
+	Crates stage;
+	if (!stage.pRenderer)
+		return;
+	const std::optional<CostAtPointer> fine = stage.At(DebugView::TexelsAMetre, 0.0);
+	REQUIRE(fine);
+	CHECK(fine->entity == stage.box);
+	CHECK(fine->texture == kFine);
+	CHECK(fine->amount == doctest::Approx(512.0).epsilon(0.01));
+	const std::optional<CostAtPointer> plain = stage.At(DebugView::TexelsAMetre, 2.6);
+	REQUIRE(plain);
+	CHECK(plain->entity == stage.beside);
+	CHECK(plain->amount == doctest::Approx(256.0).epsilon(0.01));
+
+	// What is right is green, and half of it blue: the key's own colours.
+	const TextureData shot = stage.Shot();
+	CHECK(Shows(shot, kCostColours[2], shot.width / 2));
+	const auto besideAt =
+	    shot.width / 2 + static_cast<std::uint32_t>(2.6 / Stage::kFaceDistance * Stage::kFocal);
+	const float facing = 1.0f / std::sqrt(1.0f + 2.6f * 2.6f / 49.0f);
+	CHECK(Shows(shot, kCostColours[0] * (0.55f + 0.45f * facing), besideAt));
+
+	// As far again, a pixel has twice as many.
+	const std::optional<CostAtPointer> here = stage.At(DebugView::Texels, 0.0);
+	REQUIRE(here);
+	CHECK(here->amount == doctest::Approx(512.0 * Stage::kFaceDistance / Stage::kFocal).epsilon(0.02));
+	CHECK_FALSE(stage.At(DebugView::Texels, 1.5));
+
+	// Nothing is said once no view asks.
+	stage.pRenderer->SetDebugView(DebugView::Shaded);
+	stage.Frames(1);
+	CHECK_FALSE(stage.pRenderer->CostUnderPointer());
+}
+
+
+TEST_CASE("Views of cost: a texture is larger than was wanted until something comes near enough to it")
+{
+	Crates stage;
+	if (!stage.pRenderer)
+		return;
+	stage.Nearer(30.0);
+	const auto fine = [&]
+	{
+		const std::vector<TextureUse> uses = stage.pRenderer->TextureUses();
+		const auto found = std::ranges::find(uses, kFine, &TextureUse::path);
+		REQUIRE(found != uses.end());
+		return *found;
+	};
+
+	// From nearer than this it was seen already, and that counts for the run.
+	const TextureUse far = fine();
+	CHECK(far.width == 1024);
+	REQUIRE(far.neverWanted >= 1);
+	CHECK(far.saved > far.bytes / 2);
+	const std::optional<CostAtPointer> at = stage.At(DebugView::TexelsEver, 0.0);
+	REQUIRE(at);
+	CHECK(at->amount == static_cast<float>(far.neverWanted));
+	stage.Nearer(2.0);
+	CHECK(fine().neverWanted == 0);
+	CHECK(fine().saved == 0);
+	stage.Nearer(30.0);
+	CHECK(fine().neverWanted == 0);
+}
+
+
+TEST_CASE("Views of cost: the picture is the same once one has been on and off as with none")
+{
+	Crates stage;
+	if (!stage.pRenderer)
+		return;
+	stage.Restart();
+	stage.Frames(Stage::kLoaded);
+	const TextureData before = stage.Shot();
+	stage.At(DebugView::TexelsAMetre, 0.0);
+	stage.pRenderer->SetDebugView(DebugView::Shaded);
+	stage.Restart();
+	stage.Frames(Stage::kLoaded);
+	CHECK(Difference(before, stage.Shot()) == 0);
+}
+
+
+TEST_CASE("Views of cost: a debug line is seen over one, and over what rays meet")
+{
+	Crates stage;
+	if (!stage.pRenderer)
+		return;
+	stage.pRenderer->SetDebugView(DebugView::TexelsAMetre);
+	DebugDraw lines;
+	constexpr double kBefore = 1.1;
+	for (int row = -3; row <= 3; ++row)
+		lines.Line(
+		    {-0.5, row * 0.005, kBefore}, {0.5, row * 0.005, kBefore}, {1.0f, 1.0f, 1.0f, 1.0f},
+		    DebugDepth::Tested);
+	const std::filesystem::path path = stage.Path("lines.png");
+	stage.pRenderer->RequestScreenshot(path);
+	stage.pRenderer->BeginUi();
+	stage.pRenderer->EndUi();
+	stage.pRenderer->Render(stage.scene, lines, stage.frameUi, stage.screens, stage.seconds + 1.0);
+	stage.pRenderer->Finish();
+	const TextureData shot = DecodeImageTopLevel(Core::ReadFile(path), false, "lines.png");
+	CHECK(Shows(shot, glm::vec3{1.0f}, shot.width / 2));
+}
+
+
+TEST_CASE("Views of cost: a mark's colours are at its amounts")
+{
+	const std::array<float, kCostSteps> steps = CostSteps({512.0f, 4.0f});
+	CHECK(steps == std::array<float, kCostSteps>{128.0f, 256.0f, 512.0f, 1024.0f, 2048.0f});
+	for (const DebugViewInfo &view : kDebugViews)
+	{
+		CAPTURE(view.name);
+		CHECK((view.pMark == nullptr || view.key.size() >= kCostSteps));
+		CHECK((view.pMark == nullptr) == view.unit.empty());
+		CHECK((!IsCostView(view.view) || view.pNeeds == &RenderPaths::costViews));
+	}
+}
