@@ -267,7 +267,7 @@ build/clang-release/source/samples/ground/ground --run 'mist on' --run 'sequence
 ### The lake
 
 The hills' dip is filled to 3 m under the level ground, a [lake](rendering.md#water) 48 m across and 5 deep at its middle, with the second road's bridge over it. `lake off` drains it, and `lake on` fills it again. It is there from the
-start since 2027-01-01 (the user's): timings of the sample in these documents were taken without it unless they name the lake. It is a flat box where the hills' terrain has its [water](terrain.md#water), as wide as the dip, whose sides are in the ground (`DrawWater`), with three of the cave's boulders by its south shore.
+start since 2027-01-01 (the user's): timings of the sample in these documents were taken without it unless they name the lake. It is a box where the hills' terrain has its [water](terrain.md#water), as wide and as deep as the dip, whose sides are in the ground (`DrawWater`), with three of the cave's boulders by its south shore.
 It is the scene's alone and in no save, so nothing floats in it and the rover drives along its bed.
 
 **Its edge is wet** by a [decal](rendering.md#decals) as wide as the lake, whose picture `scripts/make-ground-paint.py` makes from the heights: as far up as water soaks, from nothing to some 70 cm of height by noise, so that it is wide on flat ground, narrow on steep and nowhere a line; fainter on turf than on sand

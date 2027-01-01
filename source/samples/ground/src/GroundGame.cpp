@@ -81,11 +81,10 @@ constexpr glm::vec3 kMistLight{420.0f, 450.0f, 490.0f};
 constexpr float kMistDensity = 0.02f;
 constexpr float kMistHeight = 6.0f;
 
-// The waters of the hills, by their order in their terrain: each a flat box as wide as its bounds whose
-// top is its surface, this thick each way.
+// The waters of the hills, by their order in their terrain: each a box as wide as its bounds whose top
+// is its surface.
 constexpr std::size_t kLake = 0;
 constexpr std::size_t kPool = 1;
-constexpr float kWaterHalfThickness = 0.01f;
 
 // What lies or stands in a water, by its place from the middle of the surface.
 struct WaterPiece
@@ -96,12 +95,14 @@ struct WaterPiece
 	float scale{1.0f};
 };
 
-// How one is drawn: its surface; what it does to the ground at its edge, a decal as wide laid from
-// above, whose middle is so far over the surface and which reaches so far up and down from there; and
-// its pieces.
+// How one is drawn: its surface; half its box's depth, as deep as the dip where an eye can be in the
+// water, for the water is what the box holds; what it does to the ground at its edge, a decal as wide
+// laid from above, whose middle is so far over the surface and which reaches so far up and down from
+// there; and its pieces.
 struct WaterLook
 {
 	const char *surface{};
+	float halfDepth{0.0f};
 	const char *edge{};
 	double edgeMiddle{0.0};
 	float edgeReach{0.0f};
@@ -113,8 +114,12 @@ constexpr std::array kLakeBoulders{
     WaterPiece{"models/landforms/boulder-1.glb", {9.0, 0.0, 22.5}, 2.1f, 1.0f},
     WaterPiece{"models/landforms/boulder-2.glb", {-8.0, -0.3, 22.0}, 3.9f, 0.8f},
 };
-constexpr WaterLook kLakeLook{
-    "materials/lake.material.yaml", "materials/lake-edge.material.yaml", -0.6, 2.3f, kLakeBoulders};
+constexpr WaterLook kLakeLook{"materials/lake.material.yaml",
+                              2.75f,
+                              "materials/lake-edge.material.yaml",
+                              -0.6,
+                              2.3f,
+                              kLakeBoulders};
 
 constexpr const char *kStalks = "models/plants/dead-stalks.glb";
 constexpr std::array kPoolStalks{
@@ -134,7 +139,11 @@ constexpr std::array kPoolStalks{
     WaterPiece{kStalks, {12.3, 0.22, 5.9}, 3.3f, 1.7f},
 };
 constexpr WaterLook kPoolLook{
-    "materials/pool-sludge.material.yaml", "materials/pool-crust.material.yaml", 0.0, 0.9f,
+    "materials/pool-sludge.material.yaml",
+    0.01f,
+    "materials/pool-crust.material.yaml",
+    0.0,
+    0.9f,
     kPoolStalks};
 
 // How often ground that has been edited is looked for, in seconds.
@@ -216,7 +225,7 @@ entt::entity DrawWater(
 	    drawn, glm::dvec3{water.middle.x, water.height, water.middle.y});
 	const entt::entity surface = Draw(
 	    scene, drawn, Scene::Shape::Box, glm::vec3{1.0f},
-	    {{}, {}, glm::vec3{half.x, kWaterHalfThickness, half.y}});
+	    {{0.0, -double{look.halfDepth}, 0.0}, {}, glm::vec3{half.x, look.halfDepth, half.y}});
 	scene.get<Scene::MeshComponent>(surface).material = look.surface;
 
 	const entt::entity edge = scene.create();
