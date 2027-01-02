@@ -1,15 +1,18 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <jettison/input/MidiOutput.h>
 #include <jettison/time/MusicClock.h>
 
 #include "LabKeys.h"
+#include "LabWire.h"
 
 namespace Jettison::SoundLab
 {
@@ -61,6 +64,17 @@ class LabSend
 	}
 
 
+	// Sends one message, of any length, as it was typed. Throws std::invalid_argument for bytes that
+	// are none, and while no port is chosen.
+	void SendMessage(std::vector<std::uint8_t> bytes);
+
+	// Has all that goes shown there as well, which outlives it.
+	void Watch(LabWire &wire)
+	{
+		m_pWire = &wire;
+	}
+
+
 	// Once a frame, with what the lab's music goes by, null for none, and whether that is the clock of
 	// other gear.
 	void Update(const Time::MusicClock *pClock, bool follows, Clock::time_point now = Clock::now());
@@ -77,9 +91,11 @@ class LabSend
 
   private:
 	void Choose(std::string port);
+	void Gone(const Input::MidiMessage &message);
 
-	// Before the output, which tells it of what is let go as that ends.
+	// Before the output, which tells them of what is let go as that ends.
 	LabKeys m_keys;
+	LabWire *m_pWire{nullptr};
 	std::optional<Input::MidiOutput> m_output;
 	std::string m_port;
 	bool m_none{false};

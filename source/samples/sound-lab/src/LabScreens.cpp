@@ -346,6 +346,12 @@ void RegisterScreens()
 		    .Field<&MidiRow::music>("music")
 		    .Field<&MidiRow::shown>("shown")
 		    .Field<&MidiRow::from>("from");
+		RegisterType<WireRow>("SoundLab.WireRow")
+		    .Field<&WireRow::time>("time")
+		    .Field<&WireRow::sent>("sent")
+		    .Field<&WireRow::port>("port")
+		    .Field<&WireRow::size>("size")
+		    .Field<&WireRow::bytes>("bytes");
 		RegisterType<ClockRow>("SoundLab.ClockRow")
 		    .Field<&ClockRow::said>("said")
 		    .Field<&ClockRow::onBeat>("onBeat");
@@ -370,6 +376,8 @@ void RegisterScreens()
 		    .Field<&PanelScreen::midi>("midi")
 		    .Field<&PanelScreen::notes>("notes")
 		    .Field<&PanelScreen::clocks>("clocks")
+		    .Field<&PanelScreen::watches>("watches")
+		    .Field<&PanelScreen::wire>("wire")
 		    .Field<&PanelScreen::send>("send")
 		    .Field<&PanelScreen::music>("music")
 		    .Field<&PanelScreen::live>("live")
@@ -429,6 +437,7 @@ void LabGame::OpenUi(Ui::UiSystem &ui, App::Shell &shell)
 	m_pUi = &ui;
 	m_pModel = &ui.CreateDataModel("lab");
 	m_pModel->Bind("screen", &m_shown);
+	shell.GiveModsMidi(&m_modsMidi);
 	const auto on = [&](std::string_view event, std::size_t count, auto act)
 	{
 		m_pModel->BindEvent(
@@ -510,6 +519,8 @@ void LabGame::OpenUi(Ui::UiSystem &ui, App::Shell &shell)
 
 void LabGame::UpdateUi(App::Shell &shell)
 {
+	m_modsOut.Update({});
+	m_modsMidi.Update();
 	if (!m_tuning || m_pModel == nullptr)
 		return;
 	Update(*m_pModel, m_shown, BuildPanel(shell));
@@ -570,6 +581,8 @@ PanelScreen LabGame::BuildPanel(App::Shell &shell)
 	screen.midi = m_midi.Said(shell.Audio());
 	screen.notes = m_midi.Rows();
 	screen.clocks = m_midi.Clocks();
+	screen.watches = m_wire.Shows();
+	screen.wire = m_wire.Rows();
 	screen.send = m_send.Said();
 	screen.music = m_music.Said(shell.Audio(), m_midi.Followed());
 	const LabKeys::Clock::time_point now = LabKeys::Clock::now();

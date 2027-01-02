@@ -16,6 +16,9 @@
 
 #include <jettison/app/Game.h>
 #include <jettison/input/Actions.h>
+#include <jettison/input/Midi.h>
+#include <jettison/input/MidiExchange.h>
+#include <jettison/input/MidiOutput.h>
 #include <jettison/scene/Components.h>
 
 #include "LabKeys.h"
@@ -90,6 +93,10 @@ struct PanelScreen
 	std::string midi{};
 	std::vector<MidiRow> notes;
 	std::vector<ClockRow> clocks;
+
+	// What comes and goes as bytes, in the notes' place, while it is asked for.
+	bool watches{false};
+	std::vector<WireRow> wire;
 
 	// All that is held and turned, of what has come and of what is sent, each while there is any.
 	std::vector<PlayedRow> played;
@@ -416,6 +423,13 @@ class LabGame final : public App::Game
 	double m_gone{0.0};
 	bool m_left{false};
 
+	// For the mods that control an instrument (docs/midi-mods.md): apart from the lab's own below.
+	Input::MidiInput m_modsIn;
+	Input::MidiOutput m_modsOut;
+	Input::MidiExchange m_modsMidi{m_modsIn, m_modsOut};
+
+	// Before both, which show in it what comes and goes.
+	LabWire m_wire;
 	LabMidi m_midi;
 	LabMusic m_music;
 	LabSend m_send;

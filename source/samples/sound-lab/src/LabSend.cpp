@@ -78,8 +78,7 @@ void LabSend::Open(std::string_view port)
 	m_none = m_none && port.empty();
 	m_output.reset();
 	if (!port.empty())
-		m_output.emplace().Tell([this](const Input::MidiMessage &message)
-		                        { m_keys.Hear(message, Clock::now()); });
+		m_output.emplace().Tell([this](const Input::MidiMessage &message) { Gone(message); });
 	Choose(std::string{port});
 }
 
@@ -89,11 +88,32 @@ void LabSend::OpenTo(std::function<void(const Input::MidiMessage &)> gone)
 	m_output.emplace(
 	    [this, gone = std::move(gone)](const Input::MidiMessage &message)
 	    {
-		    m_keys.Hear(message, Clock::now());
+		    Gone(message);
 		    if (gone)
 			    gone(message);
 	    });
 	Choose("no port, to be seen here");
+}
+
+
+void LabSend::Gone(const Input::MidiMessage &message)
+{
+	m_keys.Hear(message, Clock::now());
+	if (m_pWire != nullptr)
+		m_pWire->Hear(message, m_port, true);
+}
+
+
+void LabSend::SendMessage(std::vector<std::uint8_t> bytes)
+{
+	constexpr std::uint8_t kExclusive = 0xF0;
+	if (!m_output)
+		throw std::invalid_argument{"no port is chosen: N, or send open and its name"};
+	Input::MidiOutput::Check(bytes);
+	if (bytes.front() == kExclusive)
+		m_output->SendExclusive(0, std::move(bytes));
+	else
+		m_output->Send({.at = Clock::now(), .port = 0, .bytes = std::move(bytes)});
 }
 
 

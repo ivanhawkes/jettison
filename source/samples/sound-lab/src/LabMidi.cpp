@@ -157,6 +157,8 @@ void LabMidi::Update(const Time::MusicClock *pMusic)
 	for (const Input::MidiMessage &message : m_midi->Take())
 	{
 		m_keys.Hear(message, now);
+		if (m_pWire != nullptr)
+			m_pWire->Hear(message, PortName(message.port), false);
 		Follow(message);
 		MidiRow row;
 		if (const std::optional<Input::MidiNote> note = Input::NoteOf(message))

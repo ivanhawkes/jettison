@@ -14,6 +14,8 @@ add_library(jettison_sample_sound_lab STATIC
 	src/LabScreens.cpp
 	src/LabSend.cpp
 	src/LabSend.h
+	src/LabWire.cpp
+	src/LabWire.h
 	src/LabWorld.cpp
 	src/LabWorld.h
 	src/Plan.cpp

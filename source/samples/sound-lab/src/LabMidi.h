@@ -16,6 +16,7 @@
 #include <jettison/input/MidiFollower.h>
 
 #include "LabKeys.h"
+#include "LabWire.h"
 
 namespace Jettison::SoundLab
 {
@@ -74,6 +75,13 @@ class LabMidi
 	// Once a frame, with what the lab's music goes by, null for none.
 	void Update(const Time::MusicClock *pMusic);
 
+	// Has every message that comes shown there as well, which outlives it.
+	void Watch(LabWire &wire)
+	{
+		m_pWire = &wire;
+	}
+
+
 	// Empty for one that is off and has been given nothing.
 	std::string Said(const Audio::AudioSystem *pAudio) const;
 
@@ -115,6 +123,7 @@ class LabMidi
 	std::optional<Clock::time_point> m_struck;
 	std::deque<MidiRow> m_rows;
 	LabKeys m_keys;
+	LabWire *m_pWire{nullptr};
 
 	// How many of the ports were there.
 	std::ptrdiff_t m_connected{0};

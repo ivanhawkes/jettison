@@ -1080,6 +1080,42 @@ TEST_CASE("The lab: notes that are fed are shown with their times and their plac
 
 
 TEST_CASE(
+    "The lab: what comes and goes is watched byte by byte, and a line typed goes to a port chosen")
+{
+	LabWire wire;
+	LabSend send;
+	send.Watch(wire);
+	const std::vector<std::string> words{"F0", "7e7F", "06", "01", "f7"};
+	const std::vector<std::uint8_t> ask{0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7};
+	CHECK(BytesIn(words) == ask);
+	for (const char *wrong : {"F", "0x41", "G0", "F0 4"})
+		CHECK_THROWS_AS(BytesIn(std::vector<std::string>{wrong}), std::invalid_argument);
+
+	// To no port, nothing.
+	CHECK_THROWS_WITH_AS(
+	    send.SendMessage(ask), doctest::Contains("no port is chosen"), std::invalid_argument);
+	std::vector<Input::MidiMessage> sent;
+	send.OpenTo([&](const Input::MidiMessage &message) { sent.push_back(message); });
+	CHECK_THROWS_AS(send.SendMessage({0xF0, 0x41}), std::invalid_argument);
+	wire.Show(true);
+	send.SendMessage(ask);
+	const auto now = std::chrono::steady_clock::now();
+	for (int frame = 0; frame < 20; ++frame)
+		send.Update(nullptr, false, now + frame * std::chrono::milliseconds{10});
+	REQUIRE(sent.size() == 1);
+	CHECK(sent[0].bytes == ask);
+	wire.Hear({.at = now, .port = 0, .bytes = {0xF8}}, "Synth", false);
+	wire.Hear({.at = now, .port = 0, .bytes = std::vector<std::uint8_t>(5000, 1)}, "Synth", false);
+	const std::vector<WireRow> rows = wire.Rows();
+	REQUIRE(rows.size() == 2);
+	CHECK(rows[0].size == "5000");
+	CHECK(rows[0].bytes.ends_with("01 01 ..."));
+	CHECK(rows[1].sent);
+	CHECK(rows[1].bytes == "F0 7E 7F 06 01 F7");
+}
+
+
+TEST_CASE(
     "The lab: a MIDI clock that is fed is shown with its tempo, whether it is locked, and the beat")
 {
 	Played lab;
