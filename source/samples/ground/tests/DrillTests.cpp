@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 using namespace Jettison;
 
@@ -115,7 +116,7 @@ TEST_CASE(
     "Drill: over two bouts that shake, a wing turns once at each mark each way, and never flickers")
 {
 	Show show;
-	show.Set("play");
+	show.Set("shake");
 	std::map<std::string, int> turns;
 	std::map<std::string, bool> before;
 	constexpr double kTwoBouts = 24.0;
@@ -142,6 +143,29 @@ TEST_CASE(
 
 	// With the one mark alone it would have.
 	CHECK(turns["one mark"] > 4);
+	CHECK(show.ui->Problems() == 0);
+}
+
+
+TEST_CASE(
+    "Drill: as it plays a hit or a heal comes a second apart, and is told once, with its true value")
+{
+	Show show;
+	show.Set("group");
+	show.Set("play");
+	std::string before = show.ui->ElementAttribute(show.wings, "health", "value");
+	std::vector<double> changes;
+	while (show.now < 13.5)
+	{
+		show.Frame();
+		const std::string value = show.ui->ElementAttribute(show.wings, "health", "value");
+		if (value != before)
+			changes.push_back(show.now);
+		before = value;
+	}
+	REQUIRE(changes.size() > 10);
+	for (std::size_t each = 1; each < changes.size(); ++each)
+		CHECK(changes[each] - changes[each - 1] == doctest::Approx(1.0).epsilon(0.05));
 	CHECK(show.ui->Problems() == 0);
 }
 

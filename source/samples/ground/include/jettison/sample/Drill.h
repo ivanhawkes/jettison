@@ -2,6 +2,8 @@
 
 #include <jettison/ui/Amount.h>
 
+#include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -66,7 +68,7 @@ class Drill
 	// throws std::invalid_argument for another.
 	void Set(std::string_view state, double now);
 
-	// Moves it on while it plays.
+	// Moves it on while it plays or shakes.
 	void Update(double now);
 
 	static std::span<const std::string_view> States();
@@ -85,5 +87,9 @@ class Drill
 	std::vector<DrillScore> m_scores;
 	Ui::Published *m_pPublished{nullptr};
 	bool m_plays{false};
+	bool m_shakes{false};
+
+	// The last beat it played.
+	std::optional<std::size_t> m_beat;
 };
 } // namespace Jettison::Sample

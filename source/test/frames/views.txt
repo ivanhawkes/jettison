@@ -208,6 +208,12 @@ clip-masks-d32 --scene $CONTENT/scene/orbit.yaml --ui-stencil d32 --run document
 # and three in a chain) on a light panel; a mask image; blurred box shadows, from a layer RmlUi keeps
 # as a texture; and backdrop filters over the planet (docs/ui.md, "The game UI").
 ui-effects --scene $CONTENT/scene/orbit.yaml --run document|ui/effects.rml
+# The round buttons' bench (ui/round-buttons.rml, J245), over a light ground and a dark one: 24, 48 and 96
+# pixels across, with a picture that has an alpha channel and one that has none, in a solid border and one seen
+# through; the same with a glow; an arc, a sweep and a picture in a box that is turned; and fills that end partway
+# through a pixel, each way and mirrored. Lavapipe draws it without smooth edges (docs/ui.md, "The game UI"), so what
+# it holds is the shapes: that each is round, and its picture and its border are cut by one circle.
+round-buttons --scene $CONTENT/scene/orbit.yaml --run document|ui/round-buttons.rml
 # The normal map's bench (scene/relief.yaml): the station panel's plating drawn with a tangent-space
 # normal map through its trim set, under a low sun, so the sunk seams, bevelled plates and domed rivets
 # catch the light; then the same with meshlets forced off, the panel at the level its indexed cut takes,

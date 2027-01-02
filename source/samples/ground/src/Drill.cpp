@@ -36,15 +36,22 @@ constexpr std::size_t kCharged = 2;
 constexpr double kCharges = 3.0;
 constexpr std::size_t kWorking = 3;
 
-// While it plays: how long health takes to go and come back, what it shakes by from one frame to the
-// next, which takes it to and fro over any mark, and the share of its time that an ability waits.
+// While it plays: a hit or a heal a beat, which leave health at each of these in turn and round again,
+// down past the marks a display may have and back, each fighter so many behind another; and the share
+// of its time that an ability waits.
+constexpr double kBeat = 1.0;
+constexpr std::array kBlows{100.0, 86.0, 91.0, 72.0, 55.0, 41.0, 47.0, 24.0, 12.0, 38.0, 58.0, 80.0};
+constexpr std::size_t kBehind = 3;
+constexpr double kWaiting = 0.5;
+
+// While it shakes: how long health takes to go and come back, and what it shakes by from one frame to
+// the next, which takes it to and fro over any mark.
 constexpr double kBout = 12.0;
 constexpr double kShake = 1.0;
 constexpr double kShakePace = 97.0;
-constexpr double kWaiting = 0.7;
 
-constexpr std::array<std::string_view, 10> kStates{"rest",  "hurt", "low",  "ready", "waits",
-                                                   "group", "raid", "play", kDriver, kWalker};
+constexpr std::array<std::string_view, 11> kStates{"rest", "hurt", "low",   "ready", "waits", "group",
+                                                   "raid", "play", "shake", kDriver, kWalker};
 constexpr std::array<std::string_view, 12> kAbilities{"Dash", "Grip", "Horn",  "Lamp", "Tow", "Brace",
                                                       "Jack", "Plow", "Flare", "Cool", "Dig", "Lift"};
 constexpr std::array<std::string_view, 5> kPeople{"Ash", "Birch", "Cedar", "Elm", "Hazel"};
@@ -152,6 +159,8 @@ void Drill::Set(std::string_view state, double now)
 		return;
 	}
 	m_plays = state == "play";
+	m_shakes = state == "shake";
+	m_beat.reset();
 	m_fighting = state != "rest";
 	m_target = m_fighting ? Fighter("target", "Boulder", kWalker, kHurt) : DrillFighter{};
 	if (state == "raid" || state == "group")
@@ -176,16 +185,27 @@ void Drill::Set(std::string_view state, double now)
 
 void Drill::Update(double now)
 {
-	if (!m_plays)
+	const auto beat = static_cast<std::size_t>(std::max(now, 0.0) / kBeat);
+	if (!m_shakes && (!m_plays || beat == m_beat))
 		return;
-	const double turn = 2.0 * std::numbers::pi * now / kBout;
-	const double shake = std::remainder(now * kShakePace, 1.0) * 2.0 * kShake;
-	const auto swing = [&](double ahead)
-	{ return std::clamp(kFull * (1.0 + std::cos(turn + ahead)) / 2.0 + shake, 0.0, kFull); };
-	m_player.health.now = swing(0.0);
-	m_player.energy.now = swing(1.0);
-	m_target.health.now = swing(2.0);
-	m_target.energy.now = swing(3.0);
+	m_beat = beat;
+	const auto left = [&](std::size_t behind)
+	{
+		if (m_plays)
+			return kBlows[(beat + kBehind * behind) % kBlows.size()];
+		const double turn = 2.0 * std::numbers::pi * now / kBout + static_cast<double>(behind);
+		const double shake = std::remainder(now * kShakePace, 1.0) * 2.0 * kShake;
+		return std::clamp(kFull * (1.0 + std::cos(turn)) / 2.0 + shake, 0.0, kFull);
+	};
+	m_player.health.now = left(0);
+	m_player.energy.now = left(1);
+	m_target.health.now = left(2);
+	m_target.energy.now = left(3);
+	for (std::size_t each = 0; each < m_members.size(); ++each)
+	{
+		m_members[each].health.now = left(each);
+		m_members[each].energy.now = left(each + 1);
+	}
 	for (std::size_t each = 0; each < m_abilities.size(); ++each)
 	{
 		DrillAbility &ability = m_abilities[each];
@@ -225,7 +245,6 @@ void Drill::Tell() const
 		return;
 	for (const char *name : {"fighting", "player", "target", "abilities"})
 		m_pPublished->Changed(name);
-	if (!m_plays)
-		m_pPublished->Changed("members");
+	m_pPublished->Changed("members");
 }
 } // namespace Jettison::Sample

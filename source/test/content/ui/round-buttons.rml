@@ -1,0 +1,104 @@
+<rml>
+<head>
+	<title>Round buttons</title>
+	<!-- The round shapes' bench (the round-buttons reference view): buttons of 24, 48 and 96 pixels over a light
+	     ground and a dark one. A row each: a picture with an alpha channel in a whole border, one without in
+	     the same, both again in a border that is see-through, and the two with a glow. At the right of each
+	     ground what else is not straight along the pixels: a ring cut to an arc, a sweep, a box turned with its
+	     picture in it, and fills that end part of the way through a pixel, one of them in a mirror. -->
+	<style>
+		div, img, progress { display: block; }
+		.ground { position: absolute; top: 20dp; width: 450dp; height: 500dp; }
+		#light { left: 20dp; background-color: #e6e9ef; }
+		#dark { left: 490dp; background-color: #181825; }
+
+		.button {
+			position: absolute; width: 48dp; height: 48dp; box-sizing: border-box; overflow: hidden;
+			border: 3dp #40a02b; border-radius: 24dp;
+		}
+		.button img { width: 100%; height: 100%; }
+		.small { left: 20dp; width: 24dp; height: 24dp; border-width: 2dp; }
+		.middle { left: 60dp; }
+		.large { left: 124dp; width: 96dp; height: 96dp; border-width: 6dp; border-radius: 48dp; }
+		.leaf { background-color: #7287fd; }
+		.through { border-color: #40a02b80; }
+		.glow { box-shadow: #df8e1d 0 0 8dp 2dp; }
+		.row { position: absolute; left: 0; }
+
+		.ring {
+			position: absolute; left: 250dp; width: 90dp; height: 90dp; box-sizing: border-box;
+			border: 10dp #1e66f5; border-radius: 45dp;
+		}
+		#light .ring, #dark .ring { mask-image: conic-gradient(from 215deg, #ffff 0deg, #ffff 230deg, #fff0 230deg); }
+		.sweep {
+			position: absolute; left: 350dp; width: 90dp; height: 90dp; border-radius: 45dp;
+			decorator: conic-gradient(#0000 0deg, #0000 130deg, #d20f39 130deg);
+		}
+		.turned {
+			position: absolute; left: 270dp; top: 140dp; width: 120dp; height: 70dp; overflow: hidden;
+			border: 2dp #df8e1d; border-radius: 12dp; transform: rotate(20deg);
+		}
+		.turned img { width: 120dp; height: 120dp; }
+		progress { position: absolute; width: 60dp; height: 60dp; fill-image: hill.png; }
+		.up { left: 250dp; top: 260dp; }
+		.right { left: 320dp; top: 260dp; }
+		.down { left: 250dp; top: 330dp; }
+		.left { left: 320dp; top: 330dp; }
+		.mirror { left: 390dp; top: 260dp; transform: scaleX(-1); }
+	</style>
+</head>
+<body>
+	<div class="ground" id="light">
+		<div class="button leaf small" style="top: 16dp;"><img src="leaf.png"/></div>
+		<div class="button leaf middle" style="top: 16dp;"><img src="leaf.png"/></div>
+		<div class="button leaf large" style="top: 16dp;"><img src="leaf.png"/></div>
+		<div class="button small" style="top: 124dp;"><img src="hill.png"/></div>
+		<div class="button middle" style="top: 124dp;"><img src="hill.png"/></div>
+		<div class="button large" style="top: 124dp;"><img src="hill.png"/></div>
+		<div class="button through small" style="top: 232dp;"><img src="leaf.png"/></div>
+		<div class="button through middle" style="top: 232dp;"><img src="leaf.png"/></div>
+		<div class="button through large" style="top: 232dp;"><img src="leaf.png"/></div>
+		<div class="button through small" style="top: 340dp;"><img src="hill.png"/></div>
+		<div class="button through middle" style="top: 340dp;"><img src="hill.png"/></div>
+		<div class="button through large" style="top: 340dp;"><img src="hill.png"/></div>
+		<div class="button glow small" style="top: 446dp;"><img src="hill.png"/></div>
+		<div class="button glow middle" style="top: 444dp;"><img src="hill.png"/></div>
+		<div class="button leaf glow middle" style="top: 444dp; left: 124dp;"><img src="leaf.png"/></div>
+		<div class="button through glow middle" style="top: 444dp; left: 188dp;"><img src="leaf.png"/></div>
+		<div class="ring" style="top: 20dp;"/>
+		<div class="sweep" style="top: 20dp;"/>
+		<div class="turned"><img src="hill.png"/></div>
+		<progress class="up" direction="top" value="0.508"/>
+		<progress class="right" direction="right" value="0.508"/>
+		<progress class="down" direction="bottom" value="0.508"/>
+		<progress class="left" direction="left" value="0.508"/>
+		<progress class="mirror" direction="right" value="0.508"/>
+	</div>
+	<div class="ground" id="dark">
+		<div class="button leaf small" style="top: 16dp;"><img src="leaf.png"/></div>
+		<div class="button leaf middle" style="top: 16dp;"><img src="leaf.png"/></div>
+		<div class="button leaf large" style="top: 16dp;"><img src="leaf.png"/></div>
+		<div class="button small" style="top: 124dp;"><img src="hill.png"/></div>
+		<div class="button middle" style="top: 124dp;"><img src="hill.png"/></div>
+		<div class="button large" style="top: 124dp;"><img src="hill.png"/></div>
+		<div class="button through small" style="top: 232dp;"><img src="leaf.png"/></div>
+		<div class="button through middle" style="top: 232dp;"><img src="leaf.png"/></div>
+		<div class="button through large" style="top: 232dp;"><img src="leaf.png"/></div>
+		<div class="button through small" style="top: 340dp;"><img src="hill.png"/></div>
+		<div class="button through middle" style="top: 340dp;"><img src="hill.png"/></div>
+		<div class="button through large" style="top: 340dp;"><img src="hill.png"/></div>
+		<div class="button glow small" style="top: 446dp;"><img src="hill.png"/></div>
+		<div class="button glow middle" style="top: 444dp;"><img src="hill.png"/></div>
+		<div class="button leaf glow middle" style="top: 444dp; left: 124dp;"><img src="leaf.png"/></div>
+		<div class="button through glow middle" style="top: 444dp; left: 188dp;"><img src="leaf.png"/></div>
+		<div class="ring" style="top: 20dp;"/>
+		<div class="sweep" style="top: 20dp;"/>
+		<div class="turned"><img src="hill.png"/></div>
+		<progress class="up" direction="top" value="0.508"/>
+		<progress class="right" direction="right" value="0.508"/>
+		<progress class="down" direction="bottom" value="0.508"/>
+		<progress class="left" direction="left" value="0.508"/>
+		<progress class="mirror" direction="right" value="0.508"/>
+	</div>
+</body>
+</rml>

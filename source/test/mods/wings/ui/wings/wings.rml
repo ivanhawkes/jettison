@@ -9,8 +9,9 @@
 		body.fighting { opacity: 1; }
 
 		/* What is full, green at half strength; orange and stronger by the first mark; red and whole by the
-		   second. Under the second both classes are on, and the later here wins. */
-		.full { opacity: 0.5; image-color: #a6e3a1; transition: opacity image-color 0.2s; }
+		   second. Under the second both classes are on, and the later here wins. A value that changes at a
+		   blow is glided to. */
+		.full { opacity: 0.5; image-color: #a6e3a1; transition: opacity image-color 0.2s, value 0.3s cubic-out; }
 		.full.hurt { opacity: 0.8; image-color: #fab387; }
 		.full.low { opacity: 1; image-color: #f38ba8; }
 
@@ -24,19 +25,21 @@
 		.picture.empty { image-color: #11111b; opacity: 0.6; }
 		.mirror { transform: scaleX(-1); }
 
-		/* A picture cut to a circle, ready until a rule says otherwise; of several that do, the later here wins. */
+		/* A picture cut to a circle, with a ring that the world shows through a little: one picture has an alpha
+		   channel, and lies on the background; the other has none, and covers it. Ready until a rule says
+		   otherwise; of several that do, the later here wins. */
 		.icon {
 			position: absolute; left: -26dp; top: -26dp; width: 52dp; height: 52dp; box-sizing: border-box;
-			border: 3dp #a6e3a1; border-radius: 26dp; overflow: hidden; text-align: center;
+			border: 3dp #a6e3a1d0; border-radius: 26dp; overflow: hidden; text-align: center; background-color: #1e1e2ed0;
 		}
 		.icon img { position: absolute; left: 0; top: 0; width: 46dp; height: 46dp; }
-		.icon.unpaid { border-color: #89b4fa; }
+		.icon.unpaid { border-color: #89b4fad0; }
 		.icon.unpaid img { image-color: #89b4fa; }
-		.icon.waiting { border-color: #6c7086; }
+		.icon.waiting { border-color: #6c7086d0; }
 		.icon.waiting img { image-color: #6c7086; }
 		.icon.working { box-shadow: #f9e2af 0 0 10dp 3dp; }
-		.seconds { position: absolute; left: 0; right: 0; top: 10dp; font-size: 24dp; }
-		.count { position: absolute; left: 0; right: 0; bottom: 1dp; font-size: 12dp; }
+		.seconds { position: absolute; left: 0; right: 0; top: 10dp; font-size: 24dp; font-effect: glow(2dp #11111b); }
+		.count { position: absolute; left: 0; right: 0; bottom: 1dp; font-size: 12dp; font-effect: glow(2dp #11111b); }
 
 		/* A row a member, and a grid five across for more than five. */
 		#group { position: absolute; left: 0; top: 20dp; width: 200dp; }
@@ -47,10 +50,13 @@
 		}
 		.cells .member { width: 56dp; }
 		.cells .ailment { display: none; }
-		.bar { position: absolute; left: 0; bottom: 4dp; height: 10dp; background-color: #a6e3a1; }
-		.walker .bar { background-color: #cba6f7; }
-		.hurt .bar { background-color: #f38ba8; }
-		.bar.thin { bottom: 0; height: 3dp; background-color: #89b4fa; }
+		.bar {
+			display: block; position: absolute; left: 0; bottom: 4dp; width: 100%; height: 10dp;
+			fill-image: /ui/white.png; image-color: #a6e3a1; transition: value 0.3s cubic-out;
+		}
+		.walker .bar { image-color: #cba6f7; }
+		.hurt .bar { image-color: #f38ba8; }
+		.bar.thin { bottom: 0; height: 3dp; image-color: #89b4fa; }
 		.member.away { opacity: 0.35; }
 	</style>
 </head>
@@ -96,9 +102,9 @@
 			data-rule-unpaid="player.energy.now < ability.cost"
 			data-rule-waiting="ability.charges.now == 0"
 			data-rule-working="ability.working">
-			<img src="ability.png"/>
+			<img data-attr-src="i < 6 ? 'leaf.png' : 'hill.png'"/>
 			<div class="over" data-style-decorator="ability.wait.share | sweep('#000000b0')"/>
-			<div class="seconds" data-rule-shown="ability.wait.left > 0">{{ability.wait.left | decimal(0)}}</div>
+			<div class="seconds" data-rule-shown="ability.wait.left > 0">{{ability.wait.left | ceil}}</div>
 			<div class="count" data-rule-shown="ability.charges.most > 1">{{ability.charges.now | decimal(0)}}</div>
 		</div>
 	</div>
@@ -108,8 +114,8 @@
 			data-rule-away="member.away" data-rule-walker="member.role == 'walker'"
 			data-rule-hurt="member.health.share < 0.3; until: member.health.share > 0.4">
 			{{member.name}} <span class="ailment warning">{{member.ailment}}</span>
-			<div class="bar" data-style-width="100 * member.health.share + '%'"/>
-			<div class="bar thin" data-style-width="100 * member.energy.share + '%'"/>
+			<progress class="bar" data-attr-value="member.health.share"/>
+			<progress class="bar thin" data-attr-value="member.energy.share"/>
 		</div>
 	</div>
 </body>

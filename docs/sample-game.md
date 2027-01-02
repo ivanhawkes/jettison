@@ -307,7 +307,8 @@ each is. A decal lays the crust over its edge and out onto it. Round it up to 8 
 The sample has no fight, so that a mod's display has one to be tried on it pretends one: `Sample::Drill`, numbers alone, which touch nothing of the world. It publishes what a game with fights would, in every form there is ([UI](ui.md#the-forms-of-what-is-published)): `fighting`, the `player` and the `target` with health and energy,
 `abilities` with waits, costs and charges, `members`, `lines` said and `scores`.
 
-`drill rest|hurt|low|ready|waits|group|raid|play` in the console sets it, and `drill driver|walker` what the player is. `play` goes on by the world's clock, health and energy going and coming back and shaking over any mark. The test mod `source/test/mods/wings`
+`drill rest|hurt|low|ready|waits|group|raid|play|shake` in the console sets it, and `drill driver|walker` what the player is. `play` goes on by the world's clock as a fight does, a hit or a heal a second, down past any mark and back. `shake` has every value move a little each
+frame, to and fro over any mark, as no fight does: it is for trying that rules with two marks hold. The test mod `source/test/mods/wings`
 ([making a HUD mod](hud-mods.md)) shows all of it, from a user directory of its own:
 
 ```bash
@@ -432,7 +433,7 @@ a session over the sample's content, as the shell does, and checks that:
   and metal's sounds differ from each other and from the common one, which the rubber has;
 - the cave and the tunnel are rooms all the way along their sequences' rails and are heard outside by their mouths alone, which are crossed with
   no step; a clap outside, in the cave and in the tunnel is over in 0.1 s, in some 0.6 s and in 1 s, and one in the tunnel rings 10 m out by its mouth's area and distance;
-- the drill is shown by the test mod with wings: each colour at its marks, and over two bouts that shake a wing turns once at each mark each way; an icon's looks, a group's rows and a raid's cells;
+- the drill is shown by the test mod with wings: each colour at its marks, and over two bouts that shake a wing turns once at each mark each way; as it plays a hit or a heal comes a second apart; an icon's looks, a group's rows and a raid's cells;
 - with the numbers taken out of its definition, the tunnel is worked out to within a tenth of them, but for `across`, 12 % over;
 - the cliff answers whoever stands before it, and the wood's edge does while the wood stands;
 - the lander's landing is one cue, and lights the lamp over its pad, which goes out;
