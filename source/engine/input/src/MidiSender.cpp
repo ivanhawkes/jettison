@@ -131,6 +131,17 @@ void MidiSender::JoinAll()
 void MidiSender::Leave(Target &target)
 {
 	Core::Log(Core::Severity::Info, kMidi, "A MIDI port has gone; it is sent to again when it is back");
+
+	// Or the kernel gives it to whatever has that address next, which may be the same, turned on again.
+	if (!m_ended)
+	{
+		const std::uint16_t address = target.address;
+		snd_seq_remove_events waiting{};
+		waiting.remove_mode = SNDRV_SEQ_REMOVE_OUTPUT | SNDRV_SEQ_REMOVE_DEST;
+		waiting.queue = static_cast<unsigned char>(m_client.Queue());
+		waiting.dest = {static_cast<unsigned char>(address >> 8), static_cast<unsigned char>(address)};
+		m_client.Control(SNDRV_SEQ_IOCTL_REMOVE_EVENTS, &waiting, "taking messages back");
+	}
 	target.address = 0;
 	for (std::atomic<std::uint64_t> &word : target.sounding)
 		word = 0;
