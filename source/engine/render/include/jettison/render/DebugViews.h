@@ -143,7 +143,7 @@ struct CostMarks
 	// At a pixel, what is seen there the first of them.
 	CostMark overdraw{4.0f, 4.0f};
 
-	RealSurfaces surfaces;
+	RealSurfaces surfaces{};
 
 	// What the whole of a scene may come to.
 	CostTotals scene{
