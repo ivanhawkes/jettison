@@ -72,7 +72,6 @@
     vulkan-tools # Provides vulkaninfo, vkcube, etc.
     shaderc # GLSL to SPIR-V compiler (glslc)
     spirv-tools # spirv-val, which checks every program the build compiles
-    mesa # lavapipe: software Vulkan for scripts/smoke-test.sh --llvmpipe
     glfw # Or SDL2, if your app uses it for windowing
     wayland
     wayland-protocols
@@ -122,6 +121,8 @@
   env = {
     VULKAN_SDK = "${pkgs.vulkan-headers}";
     VK_LAYER_PATH = "${pkgs.vulkan-validation-layers}/share/vulkan/explicit_layer.d";
+    # Lavapipe, the software Vulkan, by name alone: as one of the packages it would be loaded beside the
+    # system's own, and two of them in a process break each other (docs/faults-of-others.md).
     JETTISON_LAVAPIPE_ICD = "${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json";
 
     # ccache rewrites absolute paths under its base directory to relative ones before it hashes, so

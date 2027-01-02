@@ -365,8 +365,7 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	         {"geometryShader", capabilities.geometryShader}}),
 	    PathOff::Device);
 
-	// On a CPU only where it is asked for: each sample is work there, and lavapipe crashes at several
-	// with an sRGB image in some versions (docs/faults-of-others.md).
+	// On a CPU only where it is asked for: each sample is work there.
 	if (capabilities.cpu && !settings.smoothUi)
 		paths.smoothUi = {false, "the device is a CPU, on which --smooth-ui turns it on", PathOff::Cpu};
 	else

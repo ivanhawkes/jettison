@@ -8,7 +8,10 @@
 #include <cstdlib>
 #include <exception>
 #include <format>
+#include <fstream>
+#include <set>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 // In place of the one the module calls (the target's link options).
@@ -26,11 +29,35 @@ namespace Jettison::Render
 {
 namespace
 {
-// Before main, and so before the first instance: the loader opens lavapipe's driver alone, by its
-// manifest's file name, since a driver it only lists holds its cards open all the same. A machine
-// without lavapipe has no driver then, and its tests are not run.
-[[maybe_unused]] const bool kLavapipeAlone =
-    std::getenv(kProbeCard) == nullptr && ::setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0) == 0;
+// Before main, and so before the first instance: the loader opens lavapipe's driver alone, since a
+// driver it only lists holds its cards open all the same. It is the shell's, where that names one, as
+// two of them in a process break each other (docs/faults-of-others.md); or any, by its manifest's file
+// name. A machine without lavapipe has no driver then, and its tests are not run.
+[[maybe_unused]] const bool kLavapipeAlone = []
+{
+	if (std::getenv(kProbeCard) != nullptr)
+		return false;
+	const char *pManifest = std::getenv("JETTISON_LAVAPIPE_ICD");
+	return pManifest != nullptr ? ::setenv("VK_DRIVER_FILES", pManifest, 0) == 0
+	                            : ::setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0) == 0;
+}();
+
+
+// Two lavapipes, each on an LLVM of its own, break each other with no word of it.
+void CheckOneCompiler()
+{
+	std::ifstream maps{"/proc/self/maps"};
+	std::set<std::string> compilers;
+	for (std::string line; std::getline(maps, line);)
+		if (const std::size_t path = line.find('/'); line.find("libLLVM") != std::string::npos)
+			compilers.insert(line.substr(path));
+	if (compilers.size() > 1)
+		throw std::runtime_error(
+		    std::format(
+		        "two LLVMs are loaded, {} and {}: lavapipe draws wrong or crashes by them, so give "
+		        "VK_DRIVER_FILES one driver (docs/faults-of-others.md)",
+		        *compilers.begin(), *compilers.rbegin()));
+}
 } // namespace
 
 
@@ -42,7 +69,6 @@ TestDevice::TestDevice(const char *requested)
 	{
 		window->Init(true, kDefaultWindowWidth, kDefaultWindowHeight);
 		context->Init();
-		return;
 	}
 	catch (const std::exception &error)
 	{
@@ -50,6 +76,9 @@ TestDevice::TestDevice(const char *requested)
 		context.reset();
 		window.reset();
 	}
+	CheckOneCompiler();
+	if (context)
+		return;
 
 	const char *required = std::getenv(kRequireDevice);
 	if (required != nullptr && *required != '\0')

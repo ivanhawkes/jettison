@@ -33,7 +33,7 @@ A round button, a ring and a border blend with whatever is behind them, and a ba
 ## What was decided
 
 - Samples, and not a soft rim on each shape or a shader for a rounded box: [decisions](../../../decisions.md). Four, and not eight, which cost 0.184 ms and looked the same enlarged six times.
-- Off on a CPU unless asked for: the shell's lavapipe crashes on it or draws it wrong ([faults of others](../../../faults-of-others.md#drivers-and-tools-gone-round)). The edges' tests run on a card, by the gate as it tries the views.
+- Off on a CPU unless asked for, where each sample is work. It was first thought that lavapipe draws it wrong, which was [two of them in one process](../../../faults-of-others.md#drivers-and-tools-gone-round): the edges' tests run on lavapipe with the rest.
 
 ## What it costs
 

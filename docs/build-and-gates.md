@@ -585,10 +585,9 @@ that is skipped and that another runs as a process of its own.
 ### Tests use the defaults
 
 **No test draws on a card**, which others may be using and a test may hang. The render suite and `hall` have the Vulkan loader open lavapipe's
-driver alone (`VK_LOADER_DRIVERS_SELECT`, if it is not set already), by hand as by ctest, for a driver that is only listed holds its cards open. A renderer
+driver alone ([the shell's](faults-of-others.md#drivers-and-tools-gone-round), by `VK_DRIVER_FILES`, if it is not set already), by hand as by ctest, for a driver that is only listed holds its cards open. A renderer
 that lavapipe refuses fails its test with why. The one way to a card is `JETTISON_PROBE_GPU`, for
-[a probe that may hang it](faults-of-others.md#a-probe-that-may-hang-a-card) and for the UI's edges, which lavapipe does not draw as it should: the gate
-runs those as it [tries the views](#tried-on-the-cards).
+[a probe that may hang it](faults-of-others.md#a-probe-that-may-hang-a-card).
 
 A suite, a script and a reference frame run on the engine's and the game's own defaults, never on the
 settings, the saves or the controllers of whoever runs them:
@@ -1022,8 +1021,6 @@ test content and the settings they are drawn with, are also drawn on the cards t
 ./scripts/capture.sh --no-build --references --gpu 5070              # every view
 ./scripts/capture.sh --no-build --references --gpu 5070 cutouts      # one
 ```
-
-After them the UI's edges are held there (`OverlayRenderer: …` in `render`), which [lavapipe does not draw as it should](faults-of-others.md#drivers-and-tools-gone-round).
 
 A view fails by its exit, by what the validation layer says, or by taking more than five minutes (`VIEW_SECONDS`), and its
 name and settings are printed. No picture is compared, since a card rounds otherwise than lavapipe. Three are drawn at once

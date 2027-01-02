@@ -20,6 +20,10 @@ SLOT = SOUND_RATE // RATE * 2
 WALL = (0.05, 0.25, 0.2, 0.6)
 SPARKS = (0.25, 0.55, 0.2, 0.85)
 
+# No card's driver so much as opened, and the shell's lavapipe alone where it names one (docs/faults-of-others.md).
+LAVAPIPE = ({"VK_DRIVER_FILES": os.environ["JETTISON_LAVAPIPE_ICD"]} if "JETTISON_LAVAPIPE_ICD" in os.environ
+            else {"VK_LOADER_DRIVERS_SELECT": "*lvp*"})
+
 program, content, folder = sys.argv[1:]
 
 
@@ -33,7 +37,7 @@ def record(name, start, end, lead, *arguments):
              "--run", "volume music 0", "--run", "sequence hall", *arguments, "--record", str(start), str(end),
              "--record-lead", str(lead), "--record-pictures", base + ".raw", "--record-sound", base + ".wav"],
             stdout=log, stderr=subprocess.STDOUT, check=False,
-            env={"VK_LOADER_DRIVERS_SELECT": "*lvp*", **os.environ})  # no card's driver so much as opened
+            env={**LAVAPIPE, **os.environ})
     assert run.returncode == 0, f"the run failed: {base}.log"
     with open(base + ".raw", "rb") as file:
         raw = file.read()

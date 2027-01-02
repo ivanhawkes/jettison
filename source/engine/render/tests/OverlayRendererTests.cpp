@@ -116,17 +116,6 @@ class Stage
 		return m_pRenderer != nullptr;
 	}
 
-	// Whether the device lights what is partly covered as it should. Mesa 26.2.5's lavapipe does not,
-	// nor draws to an sRGB image of several samples (docs/faults-of-others.md): what is held of an edge
-	// is held on a card, by the gate's try of the views on it.
-	bool Edges() const
-	{
-		if (!*this || m_format == VK_FORMAT_R8G8B8A8_SRGB)
-			return m_pRenderer != nullptr;
-		MESSAGE("not run: lavapipe's edges are not as they should be");
-		return false;
-	}
-
 	// A part of a pixel's colour as light, 0 to 1, or where the image does not encode, as what is
 	// blended.
 	float Light(std::uint8_t encoded) const
@@ -411,7 +400,7 @@ TEST_CASE(
 TEST_CASE("OverlayRenderer: a curve's pixels are lit by as much of each as it covers")
 {
 	Stage stage;
-	if (!stage.Edges())
+	if (!stage)
 		return;
 	const auto check = [&](const std::vector<Pixel> &pixels)
 	{
@@ -449,7 +438,7 @@ TEST_CASE(
     "OverlayRenderer: an opaque picture never shows outside its ring, nor the ground between them")
 {
 	Stage stage;
-	if (!stage.Edges())
+	if (!stage)
 		return;
 	const std::vector<Pixel> pixels = stage.Draw(Button(kRed, kBlue), kGreen);
 	std::uint32_t both = 0;
@@ -473,7 +462,7 @@ TEST_CASE(
 TEST_CASE("OverlayRenderer: a border that is seen through shows half of light and dark ground alike")
 {
 	Stage stage;
-	if (!stage.Edges())
+	if (!stage)
 		return;
 	const Pixel half{0, 0, 128, 128};
 	for (const Pixel &ground : {kBlack, kWhite})
@@ -537,7 +526,7 @@ TEST_CASE(
 TEST_CASE("OverlayRenderer: an edge partway through a pixel lights it by the part, on each side")
 {
 	Stage stage;
-	if (!stage.Edges())
+	if (!stage)
 		return;
 	Overlay overlay;
 	Put(overlay, Box({10.5f, 20.5f}, {30.5f, 40.5f}, kWhite));

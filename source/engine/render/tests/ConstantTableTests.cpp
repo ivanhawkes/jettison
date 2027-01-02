@@ -1,6 +1,6 @@
 // A fragment shader that looks up a table of 4,096 in the program itself, which hung an RTX 5070 Ti
-// (docs/faults-of-others.md). On lavapipe, or on the card JETTISON_PROBE_GPU names, which only
-// scripts/driver-probe.sh sets, since it may hang it.
+// (docs/faults-of-others.md). Drawn only on the card JETTISON_PROBE_GPU names, which
+// scripts/driver-probe.sh sets, since it may hang it: lavapipe takes ten minutes to compile it.
 
 #include <doctest/doctest.h>
 
@@ -37,13 +37,10 @@ glm::vec4 Entry(std::uint32_t x, std::uint32_t y)
 TEST_CASE("Constant table: one of 4,096 in a fragment shader is read as it is written")
 {
 	const char *asked = std::getenv(kProbeCard);
-	const TestDevice device{asked != nullptr ? asked : kTestDevice};
-	if (!device.context)
-	{
-		REQUIRE(asked == nullptr);
-		MESSAGE("no Vulkan device, not run: " << device.why);
+	if (asked == nullptr)
 		return;
-	}
+	const TestDevice device{asked};
+	REQUIRE(device.context);
 	DeviceContext &context = *device.context;
 	Vfs::FileSystem files;
 	files.AddMount({"tests", JETTISON_RENDER_TEST_SHADER_DIR, false});

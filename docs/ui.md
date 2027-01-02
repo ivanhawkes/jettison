@@ -578,7 +578,7 @@ A gradient's hard edge, as an arc's and a sweep's, is no edge of a triangle, so 
 
 - **It costs** 0.075 ms of the output pass at 2560x1440 on an RTX 5070 Ti, whatever the UI has: 0.157 ms with the test mod's wings up in place of 0.082, and with no UI 0.038 as before (2027-01-02, Release). Eight samples cost 0.184 ms, and looked the same enlarged six times.
   It holds 88 MB of the card's memory there, and each layer 59 MB in place of 15.
-- **`render.smoothUi`** turns it off, or `--no-smooth-ui`; the next start has it. On a CPU it is on only where `--smooth-ui` asks, since [the shell's lavapipe](faults-of-others.md#drivers-and-tools-gone-round) does not draw it, so the reference views are without it. A screen in the world has it as the window does.
+- **`render.smoothUi`** turns it off, or `--no-smooth-ui`; the next start has it. On a CPU, where each sample is work, it is on only where `--smooth-ui` asks, so the reference views are without it. A screen in the world has it as the window does.
 - **The tests** of the edges, `OverlayRenderer: …` in `render`, are therefore run on a card, by the gate [as it tries the views](build-and-gates.md#tried-on-the-cards) or by hand: `JETTISON_PROBE_GPU=5070 jettison_render_tests -tc='OverlayRenderer:*'`.
 - **RmlUi is patched** for it ([why](faults-of-others.md#libraries-patched)): a round corner is round whatever the border's width, and a glow is laid under its box and not in one picture with it.
 
