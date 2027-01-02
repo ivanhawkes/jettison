@@ -688,8 +688,8 @@ void Model::Finish()
 		const auto drawn = std::span{m_indices}.subspan(primitive.firstIndex, primitive.indexCount);
 		primitive.surface = Surface(m_vertices, drawn);
 		if (primitive.baseColorTexCoord < m_texCoordSets.size())
-			primitive.texCoordDensity = MeanCoordinatesPerUnit(
-			    m_vertices, drawn, m_texCoordSets[primitive.baseColorTexCoord]);
+			primitive.texCoordDensity =
+			    MeanCoordinatesPerUnit(m_vertices, drawn, m_texCoordSets[primitive.baseColorTexCoord]);
 	}
 	m_texCoordDensity.clear();
 	for (const VertexSetStream &set : m_texCoordSets)
