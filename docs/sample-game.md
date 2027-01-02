@@ -302,6 +302,19 @@ build/clang-release/source/samples/ground/ground --ray-reflections --run 'sequen
 In a dip of its own by the rolling ground (x -62, z 158), some 20 m across: muck that nothing lives in, a second [water](terrain.md#water) of the hills, of the kind `barren`. It is not seen through, so it is no water to draw: a flat box of the program `mesh`, with a picture of muck and scum and one of how dull
 each is. A decal lays the crust over its edge and out onto it. Round it up to 8 m of dead earth, which is the dirt's own images tinted grey, and dead stalks, which are models placed by hand, as the plants' rule lets none grow there. `sequence pool` looks over it from its south bank.
 
+### The drill
+
+The sample has no fight, so that a mod's display has one to be tried on it pretends one: `Sample::Drill`, numbers alone, which touch nothing of the world. It publishes what a game with fights would, in every form there is ([UI](ui.md#the-forms-of-what-is-published)): `fighting`, the `player` and the `target` with health and energy,
+`abilities` with waits, costs and charges, `members`, `lines` said and `scores`.
+
+`drill rest|hurt|low|ready|waits|group|raid|play` in the console sets it, and `drill driver|walker` what the player is. `play` goes on by the world's clock, health and energy going and coming back and shaking over any mark. The test mod `source/test/mods/wings`
+([making a HUD mod](hud-mods.md)) shows all of it, from a user directory of its own:
+
+```bash
+mkdir -p build/drill/data/mods && cp -r source/test/mods/wings build/drill/data/mods/
+build/clang-debug/source/samples/ground/ground --user-dir build/drill --run "drill group" --run "@1s drill play"
+```
+
 ### Walkers
 
 The walker of the stroll goes by the clock alone. The console's `ramblers on` sends twenty more from the start by a
@@ -332,12 +345,12 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
 | `Register` | As the shell is made: the game's input actions, and what it listens for | The rover's keys and pad, and the lamp that answers the lander's landing |
-| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate`, `trailer`, `wood`, `mist` and `lake`, and `board`, `players` and `drive`, the vehicles |
+| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate`, `trailer`, `wood`, `mist` and `lake`, `drill`, the pretend fight, and `board`, `players` and `drive`, the vehicles |
 | `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the vehicles' wheels are, the lander's landing and its lamp, and the engine of the one driven, before the shell's sound |
 | `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the vehicles', the walker's, the lander's, the cones', the gate's and any trailer's proxies and draws the proving ground and any wood, takes the drive context |
 | `Loaded` | A save loaded into the world | [Mends](persistence.md#a-save-and-a-changed-level) the walker's steps, named content, to what the sample has now; finds the vehicles, the walker and the lander again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
-| `Publish` | Before the game UI's documents open | `speed`, with the most it may be, for a mod to show ([a HUD mod with no code](ui.md#a-hud-mod-with-no-code)) |
+| `Publish` | Before the game UI's documents open | `speed`, with the most it may be, and [the drill](#the-drill), for a mod to show ([a HUD mod with no code](ui.md#a-hud-mod-with-no-code)) |
 | `OpenUi` | Once the game UI is made | Its settings screen's data model, the player's palette and [display settings](app-shell.md#display-settings) (`ui/settings.rml`, shown by the console's `document ui/settings.rml`) |
 | `PollInput` | The input phase | Sends the driven vehicle's controls when the keys change, or gets into the next, the walker's when its stroll does, and the lander's as its height asks |
 | `Hears` | Each event: whether the player hears it | The physics events that name the vehicle driven; no sound of the sample's answers them |
@@ -419,6 +432,7 @@ a session over the sample's content, as the shell does, and checks that:
   and metal's sounds differ from each other and from the common one, which the rubber has;
 - the cave and the tunnel are rooms all the way along their sequences' rails and are heard outside by their mouths alone, which are crossed with
   no step; a clap outside, in the cave and in the tunnel is over in 0.1 s, in some 0.6 s and in 1 s, and one in the tunnel rings 10 m out by its mouth's area and distance;
+- the drill is shown by the test mod with wings: each colour at its marks, and over two bouts that shake a wing turns once at each mark each way; an icon's looks, a group's rows and a raid's cells;
 - with the numbers taken out of its definition, the tunnel is worked out to within a tenth of them, but for `across`, 12 % over;
 - the cliff answers whoever stands before it, and the wood's edge does while the wood stands;
 - the lander's landing is one cue, and lights the lamp over its pad, which goes out;

@@ -95,6 +95,10 @@ TEST_CASE(
 	{
 		mod = "gauge";
 	}
+	SUBCASE("wings")
+	{
+		mod = "wings";
+	}
 	CAPTURE(mod);
 	const Test::Scratch scratch{"setup-text-tests"};
 	const std::filesystem::path source = std::filesystem::path{JETTISON_TEST_MODS_DIR} / mod;

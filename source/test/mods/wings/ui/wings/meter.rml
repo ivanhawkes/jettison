@@ -1,0 +1,17 @@
+<rml>
+<head>
+	<title>Meter</title>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<style>
+		body { right: 24dp; bottom: 24dp; width: 220dp; height: 110dp; padding: 10dp; overflow: hidden; }
+		.row { position: relative; height: 18dp; margin-bottom: 4dp; font-size: 13dp; }
+		.share { position: absolute; left: 0; top: 0; height: 18dp; background-color: #89b4fa60; }
+	</style>
+</head>
+<body data-model="game" class="panel">
+	<div class="row" data-for="score : scores">
+		<div class="share" data-style-width="100 * score.done.share + '%'"/>
+		{{score.name}} <span class="muted">{{score.done.now | decimal(0)}}</span>
+	</div>
+</body>
+</rml>

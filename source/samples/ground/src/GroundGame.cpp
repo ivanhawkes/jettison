@@ -460,6 +460,7 @@ GroundGame::GroundGame()
 		    .Field<&ChoiceRow::text>("text")
 		    .Field<&ChoiceRow::chosen>("chosen")
 		    .Field<&ChoiceRow::refused>("refused");
+		RegisterDrillTypes();
 		Reflect::RegisterType<SettingRow>("Ground.SettingRow")
 		    .Field<&SettingRow::key>("key")
 		    .Field<&SettingRow::name>("name")
@@ -567,6 +568,15 @@ void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    if (arguments.size() != 1 || (arguments[0] != "on" && arguments[0] != "off"))
 			    throw std::invalid_argument{"takes on or off"};
 		    shell.World().Commands().Push(SendRamblers{arguments[0] == "on"});
+	    });
+	console.RegisterCommand(
+	    "drill",
+	    "Sets the pretend fight that mods' displays are tried on: drill "
+	    "rest|hurt|low|ready|waits|group|raid|play",
+	    [this, &shell](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    m_drill.Set(
+		        arguments.size() == 1 ? arguments[0] : std::string{}, shell.World().Clock().Now());
 	    });
 	console.RegisterCommand(
 	    "board", "Gets into a vehicle, by name: board rover|truck",
@@ -769,6 +779,7 @@ void GroundGame::Publish(Ui::Published &values)
 {
 	m_pPublished = &values;
 	values.Bind("speed", &m_shownSpeed, "How fast the vehicle driven goes, in kilometres an hour");
+	m_drill.Publish(values);
 }
 
 
@@ -826,6 +837,7 @@ void GroundGame::UpdateUi(App::Shell &shell)
 		speed.most = pDriven->topSpeed * kKilometresAnHour;
 	if (std::exchange(m_shownSpeed, speed) != speed)
 		m_pPublished->Changed("speed");
+	m_drill.Update(shell.World().Clock().Now());
 }
 
 

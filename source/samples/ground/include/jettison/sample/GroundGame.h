@@ -18,6 +18,7 @@
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PieceWatch.h>
 #include <jettison/physics/Wheels.h>
+#include <jettison/sample/Drill.h>
 #include <jettison/sample/PadLamp.h>
 #include <jettison/sample/RoverInput.h>
 #include <jettison/scene/CameraRigs.h>
@@ -338,6 +339,7 @@ class GroundGame final : public App::Game
 
 	// What mods may show, in kilometres an hour.
 	Ui::Amount m_shownSpeed;
+	Drill m_drill;
 	Ui::Published *m_pPublished{nullptr};
 	const Ui::UiSystem *m_pUi{nullptr};
 	Ui::DataModel *m_pSettings{nullptr};

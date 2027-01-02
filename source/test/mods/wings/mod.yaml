@@ -1,0 +1,8 @@
+# The engine's test mod of a display that reacts (docs/hud-mods.md): no script, and each means used once.
+# What it shows is the ground sample's drill.
+version: 1
+name: Wings
+release: 1.0.0
+author: The engine's tests
+about: Two wings that light as they run low, what you can do round them, your group, chat and a meter.
+side: client

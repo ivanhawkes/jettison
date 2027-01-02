@@ -12,7 +12,7 @@ params:
         - p6-ft-j229-aimed-actions-and-macros
 ---
 
-A small scene to play, where one player has a team of five and one key has each of them do their own part. It shows [displays that react](p2-ft-j228-hud-displays-that-react.md) and [aimed actions and macros](p6-ft-j229-aimed-actions-and-macros.md) at work together.
+A small scene to play, where one player has a team of five and one key has each of them do their own part. It shows [displays that react](../../03-done/ui-and-localisation/p2-ft-j228-hud-displays-that-react.md) and [aimed actions and macros](p6-ft-j229-aimed-actions-and-macros.md) at work together.
 
 <!--more-->
 

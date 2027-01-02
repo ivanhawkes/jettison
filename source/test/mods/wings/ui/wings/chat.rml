@@ -1,0 +1,13 @@
+<rml>
+<head>
+	<title>Chat</title>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<style>
+		body { left: 24dp; bottom: 24dp; width: 320dp; height: 90dp; padding: 10dp; overflow: hidden; }
+	</style>
+</head>
+<!-- A panel of its own, so that the player drags it by itself. -->
+<body data-model="game" class="panel">
+	<p data-for="line : lines"><span class="muted">{{line.from}}:</span> {{line.text}}</p>
+</body>
+</rml>

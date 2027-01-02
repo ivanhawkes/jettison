@@ -29,7 +29,7 @@ target taken: the heal goes to the one hovered over, or to the main tank, or to 
 - **A list of choices on an action,** the first that fits taken: what is hovered, what is selected, one the player has named (the tank), oneself; each on conditions the game answers by a hook: friend, enemy, neutral, alive, in the
   group.
 - **What does not fit is passed over, never an error:** a heal with an enemy hovered or selected goes on down its list to the tank or to oneself, and the enemy stays selected (the user's, 2027-01-02).
-- **A macro** is such a list with the command each choice sends, made by the player as a line of text or in a panel, and bound to a key as any action is. Shared as text as a [display](p2-ft-j228-hud-displays-that-react.md) is.
+- **A macro** is such a list with the command each choice sends, made by the player as a line of text or in a panel, and bound to a key as any action is. Shared as text as a [display](../../03-done/ui-and-localisation/p2-ft-j228-hud-displays-that-react.md) is.
 - **A rotation on one key:** each press does the next in a list, or the first in it that is ready and can be paid for, and the list begins again after a time, at a new target or as a fight ends.
 - **One key for several characters,** each answering it in its own way. The user played five at once so in World of Warcraft (2027-01-02): a tank on two abilities, the ranged ones each on a rotation, a healer. Where a game lets one player have
   several, a press goes to all of them or to some, and each has its own list for it; five programs side by side would each need the press sent on, which is to be looked into first.

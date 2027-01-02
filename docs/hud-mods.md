@@ -123,7 +123,43 @@ None of these asks for a picture, and the first takes any.
 - **Angles** are in degrees clockwise from the top: 90 is the right, 270 the left. `arc` fills from the first to the second, so `arc(145, 35)` goes up the right side, and `arc(0, 360)` is a whole ring.
 - **The classes** `ring`, `over`, `hub`, `members` and `cells` are in the engine's `/ui/hud.rcss`, a few lines each with no colours of their own: link it, or write your own.
 - **`i`** is a row's place: `data-for="ability, i : abilities"`. To have half a list at each side: `i < 6 ? (i | along(6, 225, 315, 270)) : (i - 6 | along(6, 135, 45, 270))`.
-- **What costs.** A `mask-image` and a `filter` are each drawn in a layer of the screen's size, so a few are fine and one on each of forty rows is not. A `progress` with a picture, a sweep, a transform and a cut by `overflow` need none.
+- **What costs.** A `mask-image` and a `filter` are each drawn in a layer of the screen's size, about 0.3 ms each at 2560x1440 on a 5070 Ti, so two or three are fine and one on each of forty rows is not. A `progress` with a picture, a sweep, a transform and a cut by `overflow` need none: the whole of the test mod below
+  is 0.1 ms.
+
+The engine's test mod, `source/test/mods/wings`, has each of these but the arc once, in one file: two wings in three colours with the target's in a mirror, icons in four looks, a group that becomes a raid's grid; and chat and a meter as panels of their own. It shows [the ground sample's drill](sample-game.md#the-drill), a pretend fight.
+
+The smallest bar along an arc is a whole document:
+
+```xml
+<rml>
+<head>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<link type="text/rcss" href="/ui/hud.rcss"/>
+	<style>
+		body { left: 50%; top: 50%; width: 360dp; height: 360dp; margin: -180dp 0 0 -180dp; }
+		.ring { border-width: 12dp; }
+		.empty { border-color: #11111ba0; mask-image: conic-gradient(from 215deg, #ffff 0deg, #ffff 110deg, #fff0 110deg); }
+		.full { border-color: #a6e3a1; }
+	</style>
+</head>
+<body data-model="game">
+	<div class="over ring empty"/>
+	<div class="over ring full" data-style-mask-image="health.share | arc(215, 325)"/>
+</body>
+</rml>
+```
+
+## What it cannot do
+
+| Wanted | How |
+| --- | --- |
+| Rows in another order than the game's | By a [script](scripts.md#a-screen-of-the-mods-own), which has rows of its own |
+| Something pressed, by the mouse or by a key | By a script: a window takes the mouse, and [a key of the mod's](scripts.md#keys-of-the-mods-own) is heard. A panel takes no input |
+| A memory: what was so, how often, the most there has been | By a script |
+| Another page while a key is held | Not yet: a mod hears a key pressed, and not held or let go, unless the game publishes it |
+| A display that stays over a thing in the world, as a name or a number that rises from what was hit | Not yet: no mod is told where on the screen a thing is |
+| Light that adds to what is behind it | Not yet: a glow is laid over it |
+| A set-up for each character | Not yet: the places of panels are the player's |
 
 ## Giving it to others
 

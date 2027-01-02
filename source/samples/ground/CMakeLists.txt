@@ -1,11 +1,13 @@
 # The ground sample (docs/sample-game.md): a rover driven on the ground under gravity and a walker on
 # a stroll, a game of no space composed into the shell (App::Game). It links the shell alone, and the smoke test runs it.
 add_library(jettison_sample_ground STATIC
+	include/jettison/sample/Drill.h
 	include/jettison/sample/GroundGame.h
 	include/jettison/sample/PadLamp.h
 	include/jettison/sample/RoverInput.h
 	src/Course.cpp
 	src/Course.h
+	src/Drill.cpp
 	src/Ground.cpp
 	src/Ground.h
 	src/GroundGame.cpp
@@ -86,7 +88,7 @@ if(JETTISON_BUILD_TESTS)
 	add_dependencies(ground jettison_biome_ground)
 
 	add_executable(jettison_sample_ground_tests
-		tests/AuthoredTests.cpp tests/CourseTests.cpp tests/GroundTests.cpp tests/HillsTests.cpp
+		tests/AuthoredTests.cpp tests/CourseTests.cpp tests/DrillTests.cpp tests/GroundTests.cpp tests/HillsTests.cpp
 		tests/JointedTests.cpp tests/RamblersTests.cpp tests/VehicleTests.cpp)
 	target_include_directories(jettison_sample_ground_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 	# The prediction cases play their network on the net module's DelayLine.
@@ -98,7 +100,8 @@ if(JETTISON_BUILD_TESTS)
 		JETTISON_GROUND_CONTENT="${CMAKE_CURRENT_SOURCE_DIR}/assets"
 		JETTISON_GROUND_COOKED="${ground_cooked}"
 		JETTISON_GROUND_SCENE="${CMAKE_CURRENT_SOURCE_DIR}/assets/scene/main.yaml"
-		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets")
+		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets"
+		JETTISON_TEST_MODS_DIR="${PROJECT_SOURCE_DIR}/source/test/mods")
 	add_dependencies(jettison_sample_ground_tests jettison_sample_ground_assets)
 	set_property(TARGET jettison_sample_ground_tests PROPERTY FOLDER "Test")
 	add_test(NAME sample-ground COMMAND jettison_sample_ground_tests)

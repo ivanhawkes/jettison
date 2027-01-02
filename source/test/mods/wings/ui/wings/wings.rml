@@ -1,0 +1,116 @@
+<rml>
+<head>
+	<title>Wings</title>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<link type="text/rcss" href="/ui/hud.rcss"/>
+	<style>
+		/* Faint at rest, and strong in a fight. */
+		body { left: 15%; top: 20%; width: 70%; height: 600dp; opacity: 0.4; transition: opacity 0.3s; }
+		body.fighting { opacity: 1; }
+
+		/* What is full, green at half strength; orange and stronger by the first mark; red and whole by the
+		   second. Under the second both classes are on, and the later here wins. */
+		.full { opacity: 0.5; image-color: #a6e3a1; transition: opacity image-color 0.2s; }
+		.full.hurt { opacity: 0.8; image-color: #fab387; }
+		.full.low { opacity: 1; image-color: #f38ba8; }
+
+		.reading { position: absolute; left: 50%; top: 50%; width: 130dp; margin: 138dp 0 0 -244dp; text-align: right; font-size: 14dp; }
+		.reading.right { margin-left: 114dp; text-align: left; }
+
+		/* Bars that are pictures, white on nothing, filled by their alpha; the empty part is the same, dark. */
+		.picture { position: absolute; display: block; left: -215dp; width: 200dp; }
+		.upper { top: -200dp; height: 240dp; fill-image: upper.png; }
+		.lower { top: 48dp; left: -175dp; width: 160dp; height: 140dp; fill-image: lower.png; }
+		.picture.empty { image-color: #11111b; opacity: 0.6; }
+		.mirror { transform: scaleX(-1); }
+
+		/* A picture cut to a circle, ready until a rule says otherwise; of several that do, the later here wins. */
+		.icon {
+			position: absolute; left: -26dp; top: -26dp; width: 52dp; height: 52dp; box-sizing: border-box;
+			border: 3dp #a6e3a1; border-radius: 26dp; overflow: hidden; text-align: center;
+		}
+		.icon img { position: absolute; left: 0; top: 0; width: 46dp; height: 46dp; }
+		.icon.unpaid { border-color: #89b4fa; }
+		.icon.unpaid img { image-color: #89b4fa; }
+		.icon.waiting { border-color: #6c7086; }
+		.icon.waiting img { image-color: #6c7086; }
+		.icon.working { box-shadow: #f9e2af 0 0 10dp 3dp; }
+		.seconds { position: absolute; left: 0; right: 0; top: 10dp; font-size: 24dp; }
+		.count { position: absolute; left: 0; right: 0; bottom: 1dp; font-size: 12dp; }
+
+		/* A row a member, and a grid five across for more than five. */
+		#group { position: absolute; left: 0; top: 20dp; width: 200dp; }
+		#group.cells { width: 300dp; }
+		.member {
+			box-sizing: border-box; width: 196dp; height: 40dp; margin: 0 4dp 4dp 0; padding: 3dp 5dp;
+			position: relative; overflow: hidden; background-color: #1e1e2ec0; font-size: 12dp;
+		}
+		.cells .member { width: 56dp; }
+		.cells .ailment { display: none; }
+		.bar { position: absolute; left: 0; bottom: 4dp; height: 10dp; background-color: #a6e3a1; }
+		.walker .bar { background-color: #cba6f7; }
+		.hurt .bar { background-color: #f38ba8; }
+		.bar.thin { bottom: 0; height: 3dp; background-color: #89b4fa; }
+		.member.away { opacity: 0.35; }
+	</style>
+</head>
+<body id="hud" data-model="game" data-rule-fighting="fighting">
+	<!-- A wing is two pictures: the upper feathers fill upward with health, the lower sideways with energy.
+	     Three states by two marks, and a way back to each, so that nothing flickers at one. -->
+	<div class="hub">
+		<progress class="picture upper empty" direction="top" value="1"/>
+		<progress id="health" class="picture upper full" direction="top" data-attr-value="player.health.share"
+			data-rule-hurt="player.health.share <= 0.6; until: player.health.share > 0.63"
+			data-rule-low="player.health.share < 0.3; until: player.health.share > 0.33"/>
+		<progress class="picture lower empty" direction="left" value="1"/>
+		<progress id="energy" class="picture lower full" direction="left" data-attr-value="player.energy.share"
+			data-rule-hurt="player.energy.share <= 0.6; until: player.energy.share > 0.63"
+			data-rule-low="player.energy.share < 0.3; until: player.energy.share > 0.33"/>
+	</div>
+	<div class="reading">
+		{{player.health.now | decimal(0)}} ({{100 * player.health.share | decimal(0)}}%)<br/>
+		{{player.energy.now | decimal(0)}} ({{100 * player.energy.share | decimal(0)}}%)
+	</div>
+
+	<!-- The same in a mirror, while someone is picked out. -->
+	<div id="target" class="hub mirror" data-rule-shown="target.name != ''">
+		<progress class="picture upper empty" direction="top" value="1"/>
+		<progress class="picture upper full" direction="top" data-attr-value="target.health.share"
+			data-rule-hurt="target.health.share <= 0.6; until: target.health.share > 0.63"
+			data-rule-low="target.health.share < 0.3; until: target.health.share > 0.33"/>
+		<progress class="picture lower empty" direction="left" value="1"/>
+		<progress class="picture lower full" direction="left" data-attr-value="target.energy.share"
+			data-rule-hurt="target.energy.share <= 0.6; until: target.energy.share > 0.63"
+			data-rule-low="target.energy.share < 0.3; until: target.energy.share > 0.33"/>
+	</div>
+
+	<div class="reading right" data-rule-shown="target.name != ''">
+		{{target.name}}<br/>
+		{{100 * target.health.share | decimal(0)}}%
+	</div>
+
+	<!-- A driver alone has these: six along an arc at the left, and the rest at the right. -->
+	<div id="abilities" class="hub" data-rule-shown="player.role == 'driver'">
+		<div class="icon" data-for="ability, i : abilities" data-attr-id="ability.id"
+			data-style-transform="i < 6 ? (i | along(6, 225, 315, 290)) : (i - 6 | along(6, 135, 45, 290))"
+			data-rule-unpaid="player.energy.now < ability.cost"
+			data-rule-waiting="ability.charges.now == 0"
+			data-rule-working="ability.working">
+			<img src="ability.png"/>
+			<div class="over" data-style-decorator="ability.wait.share | sweep('#000000b0')"/>
+			<div class="seconds" data-rule-shown="ability.wait.left > 0">{{ability.wait.left | decimal(0)}}</div>
+			<div class="count" data-rule-shown="ability.charges.most > 1">{{ability.charges.now | decimal(0)}}</div>
+		</div>
+	</div>
+
+	<div id="group" class="members" data-rule-cells="members.size > 5">
+		<div class="member" data-for="member : members"
+			data-rule-away="member.away" data-rule-walker="member.role == 'walker'"
+			data-rule-hurt="member.health.share < 0.3; until: member.health.share > 0.4">
+			{{member.name}} <span class="ailment warning">{{member.ailment}}</span>
+			<div class="bar" data-style-width="100 * member.health.share + '%'"/>
+			<div class="bar thin" data-style-width="100 * member.energy.share + '%'"/>
+		</div>
+	</div>
+</body>
+</rml>
