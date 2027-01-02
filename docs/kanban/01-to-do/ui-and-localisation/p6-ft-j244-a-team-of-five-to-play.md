@@ -24,7 +24,8 @@ friend to draw those out of its reach. The ranged ones each work through a rotat
 ## What remains
 
 - **One program, one player, five characters.** The player steers one, the others follow and keep their places, and the player may step into another. No window or key has to be sent on by anything outside.
-- **The same key, five answers,** each character's own list for it ([J229](p6-ft-j229-aimed-actions-and-macros.md)), some sent to all and some to one.
+- **The same key, five answers,** each character's own list for it ([J229](p6-ft-j229-aimed-actions-and-macros.md)), some sent to all and some to one. What the mouse is over, in the hall or
+  in the five's frames, is who it is for: each character's list or script is told whether to help, hurt or ignore them.
 - **Enemies worth it,** in one hall with a pillar: some that strike close by and some that cast. Each goes for whoever has drawn it most, and a caster that cannot see its target walks until it can.
 - **The HUD, by rules alone:** the five's frames with health, resource and waits; who is next to need help; who each enemy is on.
 - **Its rules of play are the scene's own,** in the sample or the test content: threat, healing and abilities are no part of the engine. Plain shapes and the figures there are will do.
