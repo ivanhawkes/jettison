@@ -216,6 +216,8 @@ struct RotationAnimationComponent
   the file in its refusal (`Geometry::GltfFile::Parse`, a pack's index in `Vfs`); a format a
   library parses is checked before the library reads it. What each format's loader checks is in
   [files and mods](files-and-mods.md#what-a-loader-checks).
+- **Content is read through the virtual file system alone** (`Vfs::FileSystem`): the engine's, a game's and a mod's, by our code and by a library's. A library that opens files by itself has that taken out or is given the bytes, as a path in a file it parses could otherwise name any file on the disk.
+  What is no content is opened directly: devices, the system's own files, and what the engine writes for itself beside the user's data, as settings, caches, recordings and crash reports are.
 - No exceptions inside per-frame or per-step hot paths. Programming errors there are assertions.
 - No returned error is dropped. Every `VkResult`, errno, `std::error_code` or failed call's result
   is checked, or a comment beside the call says why its failure cannot matter there.

@@ -55,14 +55,17 @@ std::runtime_error LookupError(const std::filesystem::path &path, const std::err
 class DirectorySource final : public Detail::Source
 {
   public:
-	explicit DirectorySource(std::filesystem::path root) : m_root{std::move(root)}
+	DirectorySource(std::filesystem::path root, bool confined) : m_root{std::move(root)}
 	{
+		if (confined)
+			m_within = std::filesystem::canonical(m_root);
 	}
 
 
 	std::optional<FileInfo> Find(std::string_view virtualPath) const override
 	{
 		const std::filesystem::path path = m_root / virtualPath;
+		CheckWithin(path);
 		struct stat status{};
 		if (::stat(path.c_str(), &status) != 0)
 		{
@@ -99,6 +102,7 @@ class DirectorySource final : public Detail::Source
 	void List(std::string_view virtualDirectory, std::vector<std::string> &paths) const override
 	{
 		const std::filesystem::path root = m_root / virtualDirectory;
+		CheckWithin(root);
 		std::error_code error;
 		const bool isDirectory = std::filesystem::is_directory(root, error);
 		if (error && !Detail::IsAbsent(error))
@@ -112,10 +116,28 @@ class DirectorySource final : public Detail::Source
 			    std::string path = file.lexically_relative(m_root).generic_string();
 			    if (FileSystem::IsValidPath(path))
 				    paths.push_back(std::move(path));
-		    });
+		    },
+		    [this](const std::filesystem::path &link) { CheckWithin(link); });
 	}
 
   private:
+	// Throws for a path that leads out of a confined mount by a link. What is not there leads nowhere.
+	void CheckWithin(const std::filesystem::path &path) const
+	{
+		if (!m_within)
+			return;
+		std::error_code error;
+		const std::filesystem::path real = std::filesystem::canonical(path, error);
+		if (error && Detail::IsAbsent(error))
+			return;
+		if (error)
+			throw LookupError(path, error);
+		if (std::ranges::mismatch(*m_within, real).in1 != m_within->end())
+			throw std::runtime_error{
+			    std::format("Vfs: {} is a link that leads out of {}", path.string(), m_root.string())};
+	}
+
+
 	// The size bytes from the offset, or to the end with no size. A file found is checked after its
 	// bytes are read too, so one written in place as they were read fails as well.
 	std::optional<std::vector<std::byte>> ReadRangeIf(
@@ -123,6 +145,7 @@ class DirectorySource final : public Detail::Source
 	    std::optional<std::uint64_t> size) const
 	{
 		const std::filesystem::path path = m_root / virtualPath;
+		CheckWithin(path);
 		const std::optional<Detail::File> file = Detail::File::Open(path);
 		if (!file)
 			return std::nullopt;
@@ -140,6 +163,9 @@ class DirectorySource final : public Detail::Source
 	}
 
 	std::filesystem::path m_root;
+
+	// The root with its own links followed, of a confined mount alone.
+	std::optional<std::filesystem::path> m_within;
 };
 
 // A mount's source, counting the bytes its reads return.
@@ -218,7 +244,8 @@ bool Detail::IsAbsent(const std::error_code &error)
 
 void Detail::VisitFiles(
     const std::filesystem::path &directory,
-    const std::function<void(const std::filesystem::path &)> &visit)
+    const std::function<void(const std::filesystem::path &)> &visit,
+    const std::function<void(const std::filesystem::path &)> &check)
 {
 	std::error_code error;
 	for (auto entry =
@@ -227,6 +254,8 @@ void Detail::VisitFiles(
 	     !error && entry != std::filesystem::recursive_directory_iterator{}; entry.increment(error))
 	{
 		std::error_code entryError;
+		if (check && entry->is_symlink(entryError))
+			check(entry->path());
 		const bool isFile = entry->is_regular_file(entryError);
 		if (entryError && !IsAbsent(entryError))
 			throw LookupError(entry->path(), entryError);
@@ -239,9 +268,10 @@ void Detail::VisitFiles(
 }
 
 
-std::shared_ptr<const Detail::Source> Detail::MakeDirectorySource(std::filesystem::path root)
+std::shared_ptr<const Detail::Source> Detail::MakeDirectorySource(
+    std::filesystem::path root, bool confined)
 {
-	return std::make_shared<DirectorySource>(std::move(root));
+	return std::make_shared<DirectorySource>(std::move(root), confined);
 }
 
 
@@ -391,7 +421,7 @@ void FileSystem::AddMount(Mount mount)
 	}
 	std::shared_ptr<const Detail::Source> source;
 	if (std::filesystem::is_directory(mount.source, error))
-		source = Detail::MakeDirectorySource(mount.source);
+		source = Detail::MakeDirectorySource(mount.source, mount.confined);
 	else if (!mount.writable && std::filesystem::is_regular_file(mount.source, error))
 	{
 		try

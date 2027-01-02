@@ -64,7 +64,8 @@ bool MountMod(Vfs::FileSystem &files, Mods &mods, const ModEntry &entry, bool hi
 	{
 		files.AddMount(
 		    {std::string{Host::kModMountPrefix} + entry.mod, mod.source, false,
-		     entry.key.empty() ? std::nullopt : Vfs::ParsePackKey(entry.key), hidden});
+		     entry.key.empty() ? std::nullopt : Vfs::ParsePackKey(entry.key), hidden,
+		     Host::kModsConfined});
 		const std::optional<Vfs::PackKey> signer = files.SignerOf(files.Mounts().size() - 1);
 		if (signer && entry.key.empty())
 			mods.Pin(entry.mod, Vfs::PackKeyText(*signer));

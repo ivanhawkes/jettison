@@ -140,6 +140,23 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Set-up text: a file that a link brings from outside the mod is not sent to others")
+{
+	const Test::Scratch scratch{"setup-text-tests"};
+	std::filesystem::create_directories(scratch.Path("user/mods"));
+	std::filesystem::copy(
+	    std::filesystem::path{JETTISON_TEST_MODS_DIR} / "gauge", scratch.Path("user/mods/gauge"),
+	    std::filesystem::copy_options::recursive);
+	const Start start{scratch};
+	scratch.Put("private.txt", "private");
+	std::filesystem::create_symlink(
+	    scratch.Path("private.txt"), scratch.Path("user/mods/gauge/ui/private.txt"));
+	CHECK_THROWS_WITH_AS(
+	    (void)App::WriteSetup(start.mods, *start.mods.Find("gauge")), doctest::Contains("leads out of"),
+	    std::runtime_error);
+}
+
+
 TEST_CASE("Set-up text: one that holds more than a display has is refused, and nothing is put anywhere")
 {
 	const Test::Scratch scratch{"setup-text-tests"};

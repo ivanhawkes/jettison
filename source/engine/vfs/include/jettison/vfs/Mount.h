@@ -25,5 +25,10 @@ struct Mount
 	// Mounted and not seen, until FileSystem::SetHidden shows it: a mod that is off, which may be
 	// turned on as the game runs.
 	bool hidden{false};
+
+	// A directory whose links are followed only as long as they stay in it: one that leads out of it is
+	// an error, in a lookup, a read and a listing. For files that came from someone else, whose link
+	// could name any file of the player's.
+	bool confined{false};
 };
 } // namespace Jettison::Vfs

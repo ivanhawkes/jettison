@@ -141,7 +141,7 @@ std::string WriteSetup(const Mods &mods, const FoundMod &mod)
 	{
 		// What is beside its description, and its sources, are its maker's and stay out.
 		Vfs::FileSystem alone;
-		alone.AddMount({"setup", mod.source});
+		alone.AddMount({.name = "setup", .source = mod.source, .confined = true});
 		Vfs::PackOptions options;
 		for (const std::string &path : alone.EnumerateInMount(0, {}))
 		{

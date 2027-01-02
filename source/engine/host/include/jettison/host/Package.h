@@ -28,6 +28,14 @@ inline constexpr std::uint32_t kPackageFormatVersion = 1;
 // shell's mounts, its session's and a server's, so one mod is one package on every end.
 inline constexpr std::string_view kModMountPrefix = "mod:";
 
+// Whether a mod is held to its own directory (Vfs::Mount::confined), as it is for players. In a
+// development build a link may lead out of it, to where its maker keeps what they work on.
+#ifdef NDEBUG
+inline constexpr bool kModsConfined = true;
+#else
+inline constexpr bool kModsConfined = false;
+#endif
+
 // The engine's own assets' mount, under a game's content, which a package's requires names them by.
 inline constexpr std::string_view kEngineMount = "engine";
 

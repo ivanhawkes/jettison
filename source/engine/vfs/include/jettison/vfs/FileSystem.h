@@ -81,7 +81,8 @@ struct PatchedFile
 // data cannot name a file outside a mount, and a path a mod uses means the same on every platform.
 // A path that breaks these rules is an error in the data that names it, and every call below
 // throws std::invalid_argument for one rather than answering as if the file were absent. Paths
-// are case-sensitive, as the disk is. A symbolic link inside a mounted directory is followed.
+// are case-sensitive, as the disk is. A symbolic link inside a mounted directory is followed, but
+// for one that leads out of a confined mount (Mount::confined), which is a std::runtime_error.
 //
 // Mounts are added at start-up, before any reader runs; after that the const calls are safe from
 // any thread, the resource manager's I/O worker included, and as SetHidden is called too.

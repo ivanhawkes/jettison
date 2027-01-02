@@ -289,7 +289,10 @@ std::optional<Inventory> Examine(
 	mod.source = source;
 	try
 	{
-		own.AddMount({std::string{Host::kModMountPrefix} + mod.mod, source});
+		own.AddMount(
+		    {.name = std::string{Host::kModMountPrefix} + mod.mod,
+		     .source = source,
+		     .confined = Host::kModsConfined});
 		mod.description = Host::DescribePackage(own, 0).value_or(Host::PackageDescription{});
 		if (std::ranges::find(kOwnMounts, mod.mod) != kOwnMounts.end() || packages.contains(mod.mod))
 			mod.problem = Reason(

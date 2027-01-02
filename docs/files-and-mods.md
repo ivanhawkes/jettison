@@ -60,7 +60,8 @@ A pack is never writable. `Write` replaces a file whole through `Core::WriteFile
 reader, crash or power cut finds half a file ([durable writes](persistence.md#durable-writes)).
 
 `Enumerate` leaves out a file whose name is not a valid virtual path, since nothing could read it.
-A symbolic link inside a mounted directory is followed.
+A symbolic link inside a mounted directory is followed. **A mod's may not lead out of its directory:** its mount is confined (`Mount::confined`), so that a mod from a stranger cannot have a file of the player's read through a link, and one with such a link is left out, the link named on the screen
+of the mods. A link within the mod is followed, and `mods/<name>` may itself be a link, as it is the player who puts it there. In a development build a mod's links may lead anywhere (`Host::kModsConfined`), but a [set-up as text](#a-set-up-as-text) is never made with a file from outside. A game's own server, which mounts its mods itself, sets `confined` to the same.
 
 Mounts are added at start-up, before anything reads; after that the `const` calls, `Refresh` too, are
 safe from any thread, so the I/O worker and the main thread read at once.

@@ -99,6 +99,27 @@ struct Start
 } // namespace
 
 
+TEST_CASE("Mods: one with a link out of its directory is refused for a player, and loads for its maker")
+{
+	const Player player;
+	player.Put("fine");
+	player.Put("leaky");
+	player.scratch.Put("private.txt", "private");
+	std::filesystem::create_symlink(
+	    player.scratch.Path("private.txt"), player.scratch.Path("user/mods/leaky/notes.txt"));
+	const Start start{player};
+	CHECK(start.Line("fine").loaded);
+	const App::ModStatus leaky = start.Line("leaky");
+	CHECK(leaky.loaded == !Host::kModsConfined);
+	if (Host::kModsConfined)
+	{
+		REQUIRE(leaky.why.has_value());
+		CHECK(leaky.why->why == ModWhy::Unreadable);
+		CHECK(leaky.why->told.find("leads out of") != std::string::npos);
+	}
+}
+
+
 TEST_CASE("Mods: why each is not loaded is told by its kind, naming what is lacking")
 {
 	const Player player;

@@ -518,6 +518,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   rejected. [Files, packs and mods](files-and-mods.md#the-shells-mounts)
 - **A set-up as text is a mod's pack in base64, and comes in as a mod of its own** (2027-01-02, J228). So there is one form of a mod, and what bounds a pack bounds the text. It never goes over a mod the player has, which could not be undone, but beside it. It waits for the next
   start, as a mount is made at a start alone, before other threads read the files. It may hold screens and words alone, and its bounds (1,048,576 characters, 256 files, 8 MiB) are best guesses, open to change. [Files, packs and mods](files-and-mods.md#a-set-up-as-text)
+- **A mod is held to its own folder, links and all** (2027-01-02, J247, the user's). Mods are strangers' files and are on by default, and a link in one could name any file of the player's. It is a check of where a path leads, at each lookup in such a folder, rather than a ban on links, so a mod may still link within itself. Development
+  builds leave it off, as a modder's files are often linked in from where they work. [Files, packs and mods](files-and-mods.md)
 - **Pack files are compressed with zstd, one copy shared with libktx** (2026-11-13). libktx compiles
   its own zstd with public symbols and no option for another, so the engine builds zstd 1.5.7 once
   and builds `ktx_read` against it, taking libktx's copy out of its sources in

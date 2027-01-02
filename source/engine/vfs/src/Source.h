@@ -89,13 +89,15 @@ std::filesystem::file_time_type TimeOf(const timespec &time);
 bool IsAbsent(const std::error_code &error);
 
 // Calls visit with the path of every regular file below the directory, links followed, in no order.
-// Throws std::runtime_error naming a directory that cannot be listed or a file that cannot be looked
-// up.
+// check, when there is one, has each link before it is followed, and throws to stop. Throws
+// std::runtime_error naming a directory that cannot be listed or a file that cannot be looked up.
 void VisitFiles(
     const std::filesystem::path &directory,
-    const std::function<void(const std::filesystem::path &)> &visit);
+    const std::function<void(const std::filesystem::path &)> &visit,
+    const std::function<void(const std::filesystem::path &)> &check = {});
 
-std::shared_ptr<const Source> MakeDirectorySource(std::filesystem::path root);
+// confined is Mount::confined.
+std::shared_ptr<const Source> MakeDirectorySource(std::filesystem::path root, bool confined);
 
 // Throws std::runtime_error naming the pack and what is wrong with it.
 std::shared_ptr<const Source> MakePackSource(const std::filesystem::path &pack);

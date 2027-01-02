@@ -162,6 +162,89 @@ TEST_CASE("Vfs: a file under a directory that cannot be searched fails to read, 
 }
 
 
+TEST_CASE(
+    "Vfs: a link that leads out of a confined mount is refused, and one that stays in it is followed")
+{
+	const Scratch scratch;
+	scratch.Put("outside/private.txt", "private");
+	scratch.Put("mod-two/private.txt", "another's");
+	scratch.Put("base/defs/a.txt", "base");
+	scratch.Put("mod/defs/a.txt", "mod");
+	const auto link = [&](const std::filesystem::path &to, const char *pName, bool directory = false)
+	{
+		const std::filesystem::path from = scratch.Path(std::string{"mod/"} + pName);
+		if (directory)
+			std::filesystem::create_directory_symlink(to, from);
+		else
+			std::filesystem::create_symlink(to, from);
+	};
+	const auto mounted = [&](bool confined)
+	{
+		FileSystem files;
+		files.AddMount({"base", scratch.Path("base")});
+		files.AddMount({.name = "mod", .source = scratch.Path("mod"), .confined = confined});
+		return files;
+	};
+	link("a.txt", "defs/b.txt");
+	link("defs", "same", true);
+	link("nowhere.txt", "dangling.txt");
+	std::filesystem::create_directory_symlink(scratch.Path("mod"), scratch.Path("to-mod"));
+	FileSystem files = mounted(true);
+	CHECK(Text(files.Read("defs/b.txt")) == "mod");
+	CHECK(Text(files.Read("same/a.txt")) == "mod");
+	CHECK_FALSE(files.Find("dangling.txt"));
+	CHECK(
+	    files.EnumerateInMount(1, "") ==
+	    std::vector<std::string>{"defs/a.txt", "defs/b.txt", "same/a.txt", "same/b.txt"});
+
+	// The mount's own source may be a link: the directory it leads to is the mod's.
+	FileSystem linked;
+	linked.AddMount({.name = "mod", .source = scratch.Path("to-mod"), .confined = true});
+	CHECK(Text(linked.Read("defs/b.txt")) == "mod");
+
+	// A file by its whole path and by a way up, a directory, one whose name begins as the mod's does,
+	// and by a link to a link. A file of the mount below at the path does not stand in for it.
+	std::string path;
+	SUBCASE("whole path")
+	{
+		path = "defs/out.txt";
+		link(scratch.Path("outside/private.txt"), "defs/out.txt");
+		scratch.Put("base/defs/out.txt", "base");
+	}
+	SUBCASE("way up")
+	{
+		path = "defs/out.txt";
+		link("../../outside/private.txt", "defs/out.txt");
+	}
+	SUBCASE("directory")
+	{
+		path = "out/private.txt";
+		link(scratch.Path("outside"), "out", true);
+	}
+	SUBCASE("a name that begins the same")
+	{
+		path = "out/private.txt";
+		link("../mod-two", "out", true);
+	}
+	SUBCASE("link to a link")
+	{
+		path = "second.txt";
+		link("../outside/private.txt", "first.txt");
+		link("first.txt", "second.txt");
+	}
+	CAPTURE(path);
+	CHECK_THROWS_WITH_AS((void)files.Find(path), doctest::Contains("leads out of"), std::runtime_error);
+	CHECK_THROWS_WITH_AS((void)files.Read(path), doctest::Contains("leads out of"), std::runtime_error);
+	CHECK_THROWS_AS((void)files.ReadRangeInMount(1, path, 0, 1), std::runtime_error);
+	CHECK_THROWS_WITH_AS(
+	    (void)files.EnumerateInMount(1, ""), doctest::Contains("leads out of"), std::runtime_error);
+	CHECK(Text(files.Read("defs/a.txt")) == "mod");
+
+	// Elsewhere it is followed.
+	CHECK_NOTHROW((void)mounted(false).Read(path).value());
+}
+
+
 TEST_CASE("Vfs: a file system is moved, never copied, and reads and counts as it did after the move")
 {
 	static_assert(!std::is_copy_constructible_v<FileSystem> && !std::is_copy_assignable_v<FileSystem>);
