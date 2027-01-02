@@ -1,0 +1,83 @@
+<rml>
+<head>
+	<title>[[synth.title]]</title>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<link type="text/rcss" href="synth.rcss"/>
+</head>
+<!-- What the script sets (src/synth.rs): state, instrument, count, number, find; and the rows of ports,
+     sounds, faders and copies. -->
+<body data-model="synth">
+	<div id="window" class="panel">
+		<button id="close" data-event-click="press('close')">[[synth.close]]</button>
+		<h1>[[synth.title]] <span id="instrument" class="muted">{{instrument}}</span></h1>
+		<p id="state">
+			<span data-if="state == 'none'">[[synth.state.none]]</span>
+			<span data-if="state == 'away'" class="warning">[[synth.state.away]]</span>
+			<span data-if="state == 'asking'" class="muted">[[synth.state.asking]]</span>
+			<span data-if="state == 'ready'" class="muted">[[synth.state.ready]]</span>
+			<span data-if="state == 'silent'" class="warning">[[synth.state.silent]]</span>
+			<span data-if="state == 'refused'" class="warning">[[synth.state.refused]]</span>
+			<span data-if="state == 'wrong'" class="warning">[[synth.state.wrong]]</span>
+			<span data-if="state == 'changed'">[[synth.state.changed]]</span>
+			<span data-if="state == 'unkept'" class="danger">[[synth.state.unkept]]</span>
+			<span data-if="state == 'stored'">[[synth.state.stored]]</span>
+		</p>
+		<tabset>
+			<tab id="tab-port">[[synth.tab.port]]</tab>
+			<panel>
+				<div class="tools"><span class="muted rest">[[synth.ports]]</span>
+					<button id="look" data-event-click="press('look')">[[synth.look]]</button></div>
+				<p class="faint" data-if="ports.size == 0">[[synth.no_ports]]</p>
+				<div class="line" data-for="each, i : ports" data-class-chosen="each.used">
+					<span class="name" data-attr-id="'port-' + i">{{each.name}}</span>
+					<button data-attr-id="'use-' + i" data-event-click="press('use', each.name)">[[synth.use]]</button>
+				</div>
+			</panel>
+			<tab id="tab-sounds">[[synth.tab.sounds]]</tab>
+			<panel>
+				<div class="tools"><span class="muted">[[synth.find]]</span>
+					<input id="find" class="field" type="text" data-value="find"/>
+					<span id="count" class="muted rest">{{count}}</span></div>
+				<div class="scrolled">
+					<div class="line" data-for="each, i : sounds" data-class-chosen="each.number == number">
+						<span class="number" data-attr-id="'number-' + i">{{each.number}}</span>
+						<span class="name" data-attr-id="'sound-' + i">{{each.name}}</span>
+						<button data-attr-id="'get-' + i" data-event-click="press('get', each.number)">[[synth.get]]</button>
+					</div>
+				</div>
+			</panel>
+			<tab id="tab-edit">[[synth.tab.edit]]</tab>
+			<panel>
+				<p class="faint" data-if="number < 0">[[synth.nothing]]</p>
+				<div data-if="number >= 0">
+					<p>[[synth.sound]] <span id="number">{{number}}</span> <strong id="sound">{{sound}}</strong></p>
+					<div class="fader"><span class="name">[[synth.cutoff]]</span>
+						<input id="cutoff" type="range" min="0" max="127" step="1" data-value="cutoff"/>
+						<span class="number" id="cutoff-is">{{cutoff}}</span></div>
+					<div class="fader"><span class="name">[[synth.resonance]]</span>
+						<input id="resonance" type="range" min="0" max="127" step="1" data-value="resonance"/>
+						<span class="number" id="resonance-is">{{resonance}}</span></div>
+					<div class="fader"><span class="name">[[synth.attack]]</span>
+						<input id="attack" type="range" min="0" max="127" step="1" data-value="attack"/>
+						<span class="number" id="attack-is">{{attack}}</span></div>
+					<div class="fader"><span class="name">[[synth.release]]</span>
+						<input id="release" type="range" min="0" max="127" step="1" data-value="release"/>
+						<span class="number" id="release-is">{{release}}</span></div>
+					<div class="tools"><button id="store" data-event-click="press('store')">[[synth.store]]</button>
+						<button id="again" data-event-click="press('again')">[[synth.again]]</button></div>
+				</div>
+			</panel>
+			<tab id="tab-copies">[[synth.tab.copies]]</tab>
+			<panel>
+				<p class="faint" data-if="copies.size == 0">[[synth.no_copies]]</p>
+				<div class="scrolled">
+					<div class="line" data-for="each, i : copies">
+						<span class="name" data-attr-id="'copy-' + i">{{each.name}}</span>
+						<button data-attr-id="'restore-' + i" data-event-click="press('restore', each.name)">[[synth.restore]]</button>
+					</div>
+				</div>
+			</panel>
+		</tabset>
+	</div>
+</body>
+</rml>

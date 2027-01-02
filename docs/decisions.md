@@ -2014,9 +2014,25 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   - **The clock goes one way a port**, by its name and in the whole program: gear may send it back, and the music would follow itself. Notes go both ways, since a game that hears a piano and plays a part on it, by its one USB port, is what this is for. What comes back is not marked: MIDI does not say where a message is from, and a guess by its bytes and its time would now and then take a player's own note for an echo, which is the game's to weigh.
   - **The end of the program is a hook on its signals** (`Platform::AtSuddenEnd`), since the kernel drops what a dead client had waiting and lets nothing go for it. The releases are written by the handler, straight to the sequencer.
   - **`kill -9` is not answered.** A second process that watched could let go, for a process to every game that sends. MIDI's active sensing could, for gear that knows it, which then goes silent 0.3 s after we do; it also cuts what the player holds as we close. Neither is worth it until it is asked for.
-  - **No system exclusive**: it can change what an instrument has stored, and no part needs it.
 
   [MIDI output](ui.md#midi-output)
+- **System exclusive messages are sent, of any length, in pieces of our own timing** (2027-01-02, the user's; J248: "I want to be able to send and receive SysEx data to and from synthesisers and samplers"). It was ruled out before, as it can change what an instrument has stored; so nothing of the engine's sends one unasked.
+  - **The pieces are ours, since the kernel does not wait for the cable.** Read in Linux 6.18 (`sound/core/seq/seq_midi.c`, `sound/core/rawmidi.c`): a port has 4096 bytes waiting for its cable, and what comes as it is full is dropped with a line in the kernel's log and no error to who sent it. The sequencer's own memory for a client is at most
+    2000 cells of 28 bytes, and an event of more than it has is refused whole. So each piece is an event with a time of its own, no faster than the cable, and a message is no more than 500 cells ahead.
+  - **A piece is 28 bytes unasked**: one cell, and 9 ms of the cable, so a clock's tick never waits longer behind one, and is mostly sent before it.
+  - **An output subscribes to its port** before it sends. What goes straight to a hardware port that nobody has subscribed to is dropped with no error (seen on the user's own machine, 2027-01-02).
+  - **The end of the program sends `F7`** by the hook that lets go of the notes. `kill -9` leaves the message open, which most gear ends at the next status byte.
+  - **One question at a time a port**, for all who use it, since an answer does not say whose it is. Each asker having a port of its own would not help: the instrument answers on the one.
+
+  [System exclusive messages](ui.md#system-exclusive-messages), [asking](ui.md#asking-an-instrument)
+- **A mod's script has the instruments by a grant of its own, and is told of what comes** (2027-01-02, J248; that a mod controls an instrument from a panel with tabs is the user's).
+  - **Of the client's scripts alone.** The world is to come out the same with and without an instrument, and the server has none.
+  - **An answer is an event, and its bytes are read by the handler.** An event's own memory is 64 KiB in a script, and a sampler's dump is not. A call that waited would stop the frame.
+  - **The engine asks, matches, waits and asks again**, and not each mod: two mods at one port would take each other's answers.
+  - **The player can turn it off for a mod, and it is on until then**, as every area is ([files and mods](#files-packs-and-mods)). Whether a port was the player's choice is not checked, which would take a chooser of the engine's own.
+  - **The ways makers pack data are a library in the mod's language**, not imports: they are arithmetic, and a mod may need one that no other does.
+
+  [A mod for an instrument](midi-mods.md)
 - **A game replaces the shell's defaults, and its own screen edits the bindings** (2026-12-13, the
   user's; J120). The shell's actions are ordinary ones in the input system, so a game sets its
   defaults and lists them among its own controls; the engine has no controls screen.

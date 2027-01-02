@@ -417,6 +417,10 @@ std::vector<ModStatus> DescribeMods(
 void HoldMods(
     const Mods &mods, std::span<const Area> areas, Script::ScriptHost &scripts, ModScreens *pScreens);
 
+// The game's areas and the engine's own after them: "midi", the player's instruments, unless the game
+// has one of that name, with limits of its own.
+std::vector<Area> WithOwnAreas(std::vector<Area> areas);
+
 // What the program does with the list: a change of it done to the run, the mods as they are, and the
 // game's areas.
 struct ModWays

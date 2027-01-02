@@ -101,6 +101,60 @@ void jettison_ui_flag(const char *name, uint32_t size, uint32_t row, int32_t fla
 /* How many rows a list has: those past it go, and those it gains are empty. */
 JETTISON_IMPORT("ui_rows") void jettison_ui_rows(const char *list, uint32_t size, uint32_t count);
 
+/* Granted by "midi", for a handler of a script under ui/scripts alone: the instruments the player has, by
+ * the ports the game offers. Where there is no MIDI, or the player keeps it from the mod, there are no
+ * ports and nothing opens or is sent, and the script goes on. A refusal traps.
+ *
+ * The name of a port there is now, by its place from 0, as much as fits: its size, or -1 past the last. */
+JETTISON_IMPORT("midi_port")
+int32_t jettison_midi_port(uint32_t index, char *buffer, uint32_t capacity);
+/* Listens and sends to the port of that name from now on, each time it is plugged in: one the player has
+ * chosen, and no other. The number to call it by, or -1. Midi.Port says at once, and each time that
+ * changes, whether it is there. */
+JETTISON_IMPORT("midi_open") int32_t jettison_midi_open(const char *name, uint32_t size);
+/* How fast the port is sent system exclusive messages: so many bytes at a time, 1024 at the most, so many
+ * seconds from one such piece to the next, and from one message's end to the next one's beginning. Unasked
+ * it is what a cable carries, 28 bytes each 0.00896, and 0 between messages. */
+JETTISON_IMPORT("midi_pace")
+void jettison_midi_pace(uint32_t port, uint32_t piece, double every, double between);
+/* Sends a whole message, a note or a system exclusive one of any length, in its turn and in no time of
+ * the script's. Its number, of which Midi.Sent says when it has gone; or 0 where too many wait. */
+JETTISON_IMPORT("midi_send")
+uint32_t jettison_midi_send(uint32_t port, const uint8_t *message, uint32_t size);
+/* Sends one that is answered, once whatever was asked before at the port has been, by whichever mod.
+ * What answers it is told by how it begins: each from its F0, one after the other, with FF for any data
+ * byte. One of the last ones ends the question; after one of the more ones others come. It is given up
+ * once nothing has come for so many seconds, since it was sent or since the last answer; and asked so
+ * many times in all while nothing has come at all. Its number, which Midi.Answered has; or 0. */
+JETTISON_IMPORT("midi_ask")
+uint32_t jettison_midi_ask(
+    uint32_t port, const uint8_t *message, uint32_t size, const uint8_t *last, uint32_t last_size,
+    const uint8_t *more, uint32_t more_size, double seconds, uint32_t tries);
+/* Stops what is sent or asked by that number. An instrument half way through one is told its end. */
+JETTISON_IMPORT("midi_stop") void jettison_midi_stop(uint32_t number);
+/* While the script hears Midi.Heard or Midi.Answered: copies the message's bytes from a place on, as many
+ * as fit, and returns how many that was. */
+JETTISON_IMPORT("midi_read")
+uint32_t jettison_midi_read(uint32_t from, uint8_t *buffer, uint32_t capacity);
+/* How many bytes of what is sent have gone; and have come at a port of a message that has not ended. */
+JETTISON_IMPORT("midi_gone") uint32_t jettison_midi_gone(uint32_t number);
+JETTISON_IMPORT("midi_coming") uint32_t jettison_midi_coming(uint32_t port);
+
+/* Granted by "files", for a handler of a script under ui/scripts alone: files in a folder of the mod's own
+ * among the player's, by a name of letters, digits, spaces and -_.() of 64 at the most; any other traps.
+ *
+ * Writes one whole, in place of one of that name. 1, or 0 where the mod has all it may have. */
+JETTISON_IMPORT("file_write")
+int32_t jettison_file_write(const char *name, uint32_t name_size, const void *data, uint32_t size);
+/* Copies a file's bytes from a place on, as many as fit: the file's size, or -1 for none of that name. */
+JETTISON_IMPORT("file_read")
+int32_t jettison_file_read(
+    const char *name, uint32_t name_size, uint32_t from, void *buffer, uint32_t capacity);
+/* The name of one of the mod's files, by its place from 0, as much as fits: its size, or -1 past the
+ * last. */
+JETTISON_IMPORT("file_name")
+int32_t jettison_file_name(uint32_t index, char *buffer, uint32_t capacity);
+
 /* For a handler of a script whose definition lists what it tells: an event of its own by its name, of the
  * type listed, to each script that hears it, after every other event of the frame. Its value is copied. */
 JETTISON_IMPORT("tell") void jettison_tell(const char *name, uint32_t size, const void *value);
@@ -132,6 +186,70 @@ typedef struct Action_Pressed
 _Static_assert(sizeof(Action_Pressed) == 16, "Action.Pressed is laid out as the host lays it out");
 _Static_assert(offsetof(Action_Pressed, name) == 0, "Action.Pressed.name");
 _Static_assert(offsetof(Action_Pressed, arguments) == 8, "Action.Pressed.arguments");
+
+/* Midi.Reply */
+typedef uint8_t Midi_Reply;
+#define Midi_Reply_More ((Midi_Reply)0u)
+#define Midi_Reply_Last ((Midi_Reply)1u)
+#define Midi_Reply_Nothing ((Midi_Reply)2u)
+#define Midi_Reply_Stopped ((Midi_Reply)3u)
+#define Midi_Reply_Lost ((Midi_Reply)4u)
+
+/* Midi.Answered */
+typedef struct Midi_Answered
+{
+	uint32_t question;
+	Midi_Reply reply;
+	uint32_t which;
+	uint32_t size;
+	double seconds;
+} Midi_Answered;
+_Static_assert(sizeof(Midi_Answered) == 24, "Midi.Answered is laid out as the host lays it out");
+_Static_assert(offsetof(Midi_Answered, question) == 0, "Midi.Answered.question");
+_Static_assert(offsetof(Midi_Answered, reply) == 4, "Midi.Answered.reply");
+_Static_assert(offsetof(Midi_Answered, which) == 8, "Midi.Answered.which");
+_Static_assert(offsetof(Midi_Answered, size) == 12, "Midi.Answered.size");
+_Static_assert(offsetof(Midi_Answered, seconds) == 16, "Midi.Answered.seconds");
+
+/* Midi.Heard */
+typedef struct Midi_Heard
+{
+	uint32_t port;
+	uint32_t size;
+	double seconds;
+} Midi_Heard;
+_Static_assert(sizeof(Midi_Heard) == 16, "Midi.Heard is laid out as the host lays it out");
+_Static_assert(offsetof(Midi_Heard, port) == 0, "Midi.Heard.port");
+_Static_assert(offsetof(Midi_Heard, size) == 4, "Midi.Heard.size");
+_Static_assert(offsetof(Midi_Heard, seconds) == 8, "Midi.Heard.seconds");
+
+/* Midi.Port */
+typedef struct Midi_Port
+{
+	uint32_t port;
+	bool listens;
+	bool sends;
+} Midi_Port;
+_Static_assert(sizeof(Midi_Port) == 8, "Midi.Port is laid out as the host lays it out");
+_Static_assert(offsetof(Midi_Port, port) == 0, "Midi.Port.port");
+_Static_assert(offsetof(Midi_Port, listens) == 4, "Midi.Port.listens");
+_Static_assert(offsetof(Midi_Port, sends) == 5, "Midi.Port.sends");
+
+/* Midi.End */
+typedef uint8_t Midi_End;
+#define Midi_End_Gone ((Midi_End)0u)
+#define Midi_End_Stopped ((Midi_End)1u)
+#define Midi_End_Lost ((Midi_End)2u)
+
+/* Midi.Sent */
+typedef struct Midi_Sent
+{
+	uint32_t number;
+	Midi_End end;
+} Midi_Sent;
+_Static_assert(sizeof(Midi_Sent) == 8, "Midi.Sent is laid out as the host lays it out");
+_Static_assert(offsetof(Midi_Sent, number) == 0, "Midi.Sent.number");
+_Static_assert(offsetof(Midi_Sent, end) == 4, "Midi.Sent.end");
 
 /* Mod.Ready */
 typedef struct Mod_Ready
@@ -381,6 +499,10 @@ uint32_t jettison_find_Test_Hold(jettison_entity after, jettison_entity *found, 
  * section, which only assembly makes for wasm32. */
 __asm__(".section .custom_section.jettison_layouts,\"\",@\n"
         "\t.ascii \"Action.Pressed 963ee347b93cd994\\n\"\n"
+        "\t.ascii \"Midi.Answered 32656151c2f0d2cc\\n\"\n"
+        "\t.ascii \"Midi.Heard 19aef3a27038261d\\n\"\n"
+        "\t.ascii \"Midi.Port f7a3a8d122ff6036\\n\"\n"
+        "\t.ascii \"Midi.Sent 3a77c37e8c009812\\n\"\n"
         "\t.ascii \"Mod.Ready 21576fd56042b0a8\\n\"\n"
         "\t.ascii \"Screen.Closed 99471096f38206fd\\n\"\n"
         "\t.ascii \"Screen.Pressed 45177724424aaee9\\n\"\n"

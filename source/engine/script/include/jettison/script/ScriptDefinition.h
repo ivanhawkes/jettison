@@ -93,9 +93,9 @@ struct ScriptDefinition
 	std::uint32_t memoryPages{16};
 
 	// What the module may ask of the host beyond its inputs' (docs/scripts.md, "Imports are
-	// capabilities"): "log", "store", "settings", "time", "actions", "ui", "send:", "read:" or "find:"
-	// with the registered name of the command or the component, and "call:" with a function of another
-	// mod's, "tally/add".
+	// capabilities"): "log", "store", "settings", "time", "actions", "ui", "midi", "files", "send:",
+	// "read:" or "find:" with the registered name of the command or the component, and "call:" with a
+	// function of another mod's, "tally/add".
 	std::vector<std::string> capabilities;
 	std::vector<EventHandler> events;
 	std::vector<InputFunction> inputs;
@@ -125,8 +125,9 @@ inline constexpr std::string_view kScriptDirectory = "defs/scripts";
 inline constexpr std::string_view kScreenScriptDirectory = "ui/scripts";
 
 // What a script's place lets it reach, whatever it asks for. One of the screen's alone may have every
-// capability, since what it sends is a command, recorded as the player's own are, but it answers no
-// input: that is inside the step, and a server and the other players do not have the script.
+// capability, "midi" and "files" among them, which are of the player's machine and no other's, since
+// what it sends is a command, recorded as the player's own are, but it answers no input: that is inside
+// the step, and a server and the other players do not have the script.
 enum class Reach : std::uint8_t
 {
 	World,
@@ -147,6 +148,20 @@ inline constexpr char kTimeStepImport[] = "time_step";
 inline constexpr char kTimerStartImport[] = "timer_start";
 inline constexpr char kTimerStopImport[] = "timer_stop";
 inline constexpr char kActionsCapability[] = "actions";
+inline constexpr char kMidiCapability[] = "midi";
+inline constexpr char kMidiPortImport[] = "midi_port";
+inline constexpr char kMidiOpenImport[] = "midi_open";
+inline constexpr char kMidiPaceImport[] = "midi_pace";
+inline constexpr char kMidiSendImport[] = "midi_send";
+inline constexpr char kMidiAskImport[] = "midi_ask";
+inline constexpr char kMidiStopImport[] = "midi_stop";
+inline constexpr char kMidiReadImport[] = "midi_read";
+inline constexpr char kMidiGoneImport[] = "midi_gone";
+inline constexpr char kMidiComingImport[] = "midi_coming";
+inline constexpr char kFilesCapability[] = "files";
+inline constexpr char kFileWriteImport[] = "file_write";
+inline constexpr char kFileReadImport[] = "file_read";
+inline constexpr char kFileNameImport[] = "file_name";
 inline constexpr char kScreenCapability[] = "ui";
 inline constexpr char kScreenOpenImport[] = "ui_open";
 inline constexpr char kScreenCloseImport[] = "ui_close";

@@ -2,6 +2,7 @@
 
 #include <jettison/core/Log.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/script/Midi.h>
 #include <jettison/script/Screens.h>
 #include <jettison/script/ScriptEvents.h>
 #include <jettison/serialise/Archive.h>
@@ -71,6 +72,33 @@ void RegisterTypes()
 		RegisterType<ScreenClosed>("Screen.Closed", Attribute::Script)
 		    .Field<&ScreenClosed::document>("document")
 		    .Field<&ScreenClosed::byPlayer>("byPlayer");
+		RegisterType<MidiPort>("Midi.Port", Attribute::Script)
+		    .Field<&MidiPort::port>("port")
+		    .Field<&MidiPort::listens>("listens")
+		    .Field<&MidiPort::sends>("sends");
+		RegisterType<MidiHeard>("Midi.Heard", Attribute::Script)
+		    .Field<&MidiHeard::port>("port")
+		    .Field<&MidiHeard::size>("size")
+		    .Field<&MidiHeard::seconds>("seconds");
+		RegisterEnum<MidiReply>("Midi.Reply")
+		    .Value<MidiReply::More>("More")
+		    .Value<MidiReply::Last>("Last")
+		    .Value<MidiReply::Nothing>("Nothing")
+		    .Value<MidiReply::Stopped>("Stopped")
+		    .Value<MidiReply::Lost>("Lost");
+		RegisterType<MidiAnswered>("Midi.Answered", Attribute::Script)
+		    .Field<&MidiAnswered::question>("question")
+		    .Field<&MidiAnswered::reply>("reply")
+		    .Field<&MidiAnswered::which>("which")
+		    .Field<&MidiAnswered::size>("size")
+		    .Field<&MidiAnswered::seconds>("seconds");
+		RegisterEnum<MidiEnd>("Midi.End")
+		    .Value<MidiEnd::Gone>("Gone")
+		    .Value<MidiEnd::Stopped>("Stopped")
+		    .Value<MidiEnd::Lost>("Lost");
+		RegisterType<MidiSent>("Midi.Sent", Attribute::Script)
+		    .Field<&MidiSent::number>("number")
+		    .Field<&MidiSent::end>("end");
 		return true;
 	}();
 	(void)registered;

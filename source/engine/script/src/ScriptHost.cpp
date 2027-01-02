@@ -8,6 +8,8 @@
 #include <jettison/platform/Cores.h>
 #include <jettison/platform/Crash.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/script/Files.h>
+#include <jettison/script/Midi.h>
 #include <jettison/script/Screens.h>
 #include <jettison/script/ScriptEvents.h>
 #include <jettison/serialise/Binary.h>
@@ -259,6 +261,54 @@ void ScreenRowsNative(
     wasm_exec_env_t environment, const char *pList, std::uint32_t listSize, std::uint32_t count);
 
 
+std::int32_t MidiPortNative(
+    wasm_exec_env_t environment, std::uint32_t index, std::byte *pBuffer, std::uint32_t capacity);
+
+
+std::int32_t MidiOpenNative(wasm_exec_env_t environment, const char *pName, std::uint32_t size);
+
+
+void MidiPaceNative(
+    wasm_exec_env_t environment, std::uint32_t port, std::uint32_t piece, double every, double between);
+
+
+std::uint32_t MidiSendNative(
+    wasm_exec_env_t environment, std::uint32_t port, const std::uint8_t *pMessage, std::uint32_t size);
+
+
+std::uint32_t MidiAskNative(
+    wasm_exec_env_t environment, std::uint32_t port, const std::uint8_t *pMessage, std::uint32_t size,
+    const std::uint8_t *pLast, std::uint32_t lastSize, const std::uint8_t *pMore,
+    std::uint32_t moreSize, double seconds, std::uint32_t tries);
+
+
+void MidiStopNative(wasm_exec_env_t environment, std::uint32_t number);
+
+
+std::uint32_t MidiReadNative(
+    wasm_exec_env_t environment, std::uint32_t from, std::byte *pBuffer, std::uint32_t capacity);
+
+
+std::uint32_t MidiGoneNative(wasm_exec_env_t environment, std::uint32_t number);
+
+
+std::uint32_t MidiComingNative(wasm_exec_env_t environment, std::uint32_t port);
+
+
+std::int32_t FileWriteNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t nameSize, const std::byte *pData,
+    std::uint32_t size);
+
+
+std::int32_t FileReadNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t nameSize, std::uint32_t from,
+    std::byte *pBuffer, std::uint32_t capacity);
+
+
+std::int32_t FileNameNative(
+    wasm_exec_env_t environment, std::uint32_t index, std::byte *pBuffer, std::uint32_t capacity);
+
+
 void TellNative(
     wasm_exec_env_t environment, const char *pName, std::uint32_t size, std::uint32_t offset);
 
@@ -385,6 +435,18 @@ class Runtime
 	          {kScreenNumberImport, reinterpret_cast<void *>(&ScreenNumberNative), "(*~iF)", nullptr},
 	          {kScreenFlagImport, reinterpret_cast<void *>(&ScreenFlagNative), "(*~ii)", nullptr},
 	          {kScreenRowsImport, reinterpret_cast<void *>(&ScreenRowsNative), "(*~i)", nullptr},
+	          {kMidiPortImport, reinterpret_cast<void *>(&MidiPortNative), "(i*~)i", nullptr},
+	          {kMidiOpenImport, reinterpret_cast<void *>(&MidiOpenNative), "(*~)i", nullptr},
+	          {kMidiPaceImport, reinterpret_cast<void *>(&MidiPaceNative), "(iiFF)", nullptr},
+	          {kMidiSendImport, reinterpret_cast<void *>(&MidiSendNative), "(i*~)i", nullptr},
+	          {kMidiAskImport, reinterpret_cast<void *>(&MidiAskNative), "(i*~*~*~Fi)i", nullptr},
+	          {kMidiStopImport, reinterpret_cast<void *>(&MidiStopNative), "(i)", nullptr},
+	          {kMidiReadImport, reinterpret_cast<void *>(&MidiReadNative), "(i*~)i", nullptr},
+	          {kMidiGoneImport, reinterpret_cast<void *>(&MidiGoneNative), "(i)i", nullptr},
+	          {kMidiComingImport, reinterpret_cast<void *>(&MidiComingNative), "(i)i", nullptr},
+	          {kFileWriteImport, reinterpret_cast<void *>(&FileWriteNative), "(*~*~)i", nullptr},
+	          {kFileReadImport, reinterpret_cast<void *>(&FileReadNative), "(*~i*~)i", nullptr},
+	          {kFileNameImport, reinterpret_cast<void *>(&FileNameNative), "(i*~)i", nullptr},
 	          {kTellImport, reinterpret_cast<void *>(&TellNative), "(*~i)", nullptr},
 	          {kPublishImport, reinterpret_cast<void *>(&PublishNative), "(*~i)", nullptr},
 	      }}
@@ -394,7 +456,7 @@ class Runtime
 	int m_users{0};
 
 	// WAMR keeps these pointers: the arrays live as long as the process.
-	std::array<NativeSymbol, 18> m_fixed;
+	std::array<NativeSymbol, 30> m_fixed;
 	std::map<std::string_view, std::unique_ptr<Typed>, std::less<>> m_typed;
 };
 
@@ -657,6 +719,13 @@ struct ScriptHost::Impl
 	// Whether the player keeps the type from the mod of any script the call running is for.
 	bool WithholdsNow(const entt::meta_type &type, std::set<entt::id_type> Withheld::*way) const;
 
+
+	// The instruments, to hear or to send to.
+	bool WithholdsMidi(bool sends) const
+	{
+		return WithholdsNow(entt::resolve<MidiHeard>(), sends ? &Withheld::sent : &Withheld::seen);
+	}
+
 	// Every script's keys, loaded or not.
 	ScriptStore store;
 
@@ -776,6 +845,7 @@ struct ScriptHost::Impl
 	// What its instance had under way, as the instance is lost: what the script shows is closed and
 	// forgotten, and its timers are gone.
 	void Lose(Script &script);
+	void LoseMidi(const Script &script) const;
 
 
 	~Impl()
@@ -860,6 +930,12 @@ struct ScriptHost::Script
 	bool shows{false};
 	bool ready{false};
 	bool toldNone{false};
+
+	// Granted "midi"; the message its handler is told of, and whether it has been told that there is no
+	// MIDI, or none for it.
+	bool plays{false};
+	std::span<const std::uint8_t> message;
+	bool toldNoMidi{false};
 
 
 	Script() = default;
@@ -1409,7 +1485,260 @@ void ScreenRowsNative(
 	    environment, kScreenRowsImport, AllUtf8(list),
 	    [&](Screens &screens, const ScreenOwner &owner) { screens.SetRows(owner, list, count); });
 }
+
+
+// Calls act with the machine's MIDI and the script that asks, and gives what it answers, or what is for
+// none where there is none for it: no MIDI here, or the player keeps it from the mod, or lets it only
+// listen and it would send. What act throws is the call's trap.
+template <typename Act>
+auto OnMidi(
+    wasm_exec_env_t environment, std::string_view import, bool sends,
+    std::invoke_result_t<Act, Midi &, HostScript &> none, Act &&act)
+{
+	HostScript *pScript = HandlerCalling(environment, import);
+	if (pScript == nullptr)
+		return none;
+	Midi *pMidi = pScript->pHost->host.PlayedOn();
+	const bool withheld = pScript->pHost->WithholdsMidi(sends);
+	if (pMidi == nullptr || withheld)
+	{
+		if (!std::exchange(pScript->toldNoMidi, true))
+			Core::Log(
+			    Core::Severity::Info, kScript, "Script '{}' asks for MIDI, and {}", pScript->name,
+			    withheld ? "the player keeps it from that mod" : "there is none here");
+		return none;
+	}
+	try
+	{
+		return std::forward<Act>(act)(*pMidi, *pScript);
+	}
+	catch (const std::exception &error)
+	{
+		Refuse(environment, *pScript, std::format("{}: {}", import, error.what()));
+		return none;
+	}
+}
+
+
+// Copies as much of a text as fits: its size.
+std::int32_t CopyText(std::string_view text, std::byte *pBuffer, std::uint32_t capacity)
+{
+	if (const std::size_t count = std::min<std::size_t>(text.size(), capacity); count > 0)
+		std::memcpy(pBuffer, text.data(), count);
+	return static_cast<std::int32_t>(text.size());
+}
+
+
+std::int32_t MidiPortNative(
+    wasm_exec_env_t environment, std::uint32_t index, std::byte *pBuffer, std::uint32_t capacity)
+{
+	return OnMidi(
+	    environment, kMidiPortImport, false, -1,
+	    [&](Midi &midi, const HostScript &)
+	    {
+		    const std::vector<std::string> ports = midi.Ports();
+		    return index < ports.size() ? CopyText(ports[index], pBuffer, capacity) : -1;
+	    });
+}
+
+
+std::int32_t MidiOpenNative(wasm_exec_env_t environment, const char *pName, std::uint32_t size)
+{
+	return OnMidi(
+	    environment, kMidiOpenImport, false, -1,
+	    [&](Midi &midi, const HostScript &script)
+	    {
+		    const std::optional<std::uint32_t> port = midi.Open(script.name, Text(pName, size));
+		    return port ? static_cast<std::int32_t>(*port) : -1;
+	    });
+}
+
+
+void MidiPaceNative(
+    wasm_exec_env_t environment, std::uint32_t port, std::uint32_t piece, double every, double between)
+{
+	OnMidi(
+	    environment, kMidiPaceImport, true, false,
+	    [&](Midi &midi, const HostScript &script)
+	    {
+		    midi.SetPace(script.name, port, piece, every, between);
+		    return true;
+	    });
+}
+
+
+std::uint32_t MidiSendNative(
+    wasm_exec_env_t environment, std::uint32_t port, const std::uint8_t *pMessage, std::uint32_t size)
+{
+	return OnMidi(
+	    environment, kMidiSendImport, true, std::uint32_t{0}, [&](Midi &midi, const HostScript &script)
+	    { return midi.Send(script.name, port, {pMessage, size}); });
+}
+
+
+std::uint32_t MidiAskNative(
+    wasm_exec_env_t environment, std::uint32_t port, const std::uint8_t *pMessage, std::uint32_t size,
+    const std::uint8_t *pLast, std::uint32_t lastSize, const std::uint8_t *pMore,
+    std::uint32_t moreSize, double seconds, std::uint32_t tries)
+{
+	return OnMidi(
+	    environment, kMidiAskImport, true, std::uint32_t{0},
+	    [&](Midi &midi, const HostScript &script)
+	    {
+		    return midi.Ask(
+		        script.name, {.port = port,
+		                      .message = {pMessage, size},
+		                      .last = {pLast, lastSize},
+		                      .more = {pMore, moreSize},
+		                      .seconds = seconds,
+		                      .tries = tries});
+	    });
+}
+
+
+void MidiStopNative(wasm_exec_env_t environment, std::uint32_t number)
+{
+	OnMidi(
+	    environment, kMidiStopImport, false, false,
+	    [&](Midi &midi, const HostScript &script)
+	    {
+		    midi.Stop(script.name, number);
+		    return true;
+	    });
+}
+
+
+std::uint32_t MidiReadNative(
+    wasm_exec_env_t environment, std::uint32_t from, std::byte *pBuffer, std::uint32_t capacity)
+{
+	const HostScript *pScript = HandlerCalling(environment, kMidiReadImport);
+	if (pScript == nullptr || from >= pScript->message.size())
+		return 0;
+	const std::size_t count = std::min<std::size_t>(pScript->message.size() - from, capacity);
+	if (count > 0)
+		std::memcpy(pBuffer, pScript->message.data() + from, count);
+	return static_cast<std::uint32_t>(count);
+}
+
+
+std::uint32_t MidiGoneNative(wasm_exec_env_t environment, std::uint32_t number)
+{
+	return OnMidi(
+	    environment, kMidiGoneImport, false, std::uint32_t{0},
+	    [&](Midi &midi, const HostScript &script) { return midi.Gone(script.name, number); });
+}
+
+
+std::uint32_t MidiComingNative(wasm_exec_env_t environment, std::uint32_t port)
+{
+	return OnMidi(
+	    environment, kMidiComingImport, false, std::uint32_t{0},
+	    [&](Midi &midi, const HostScript &script) { return midi.Coming(script.name, port); });
+}
+
+
+// Calls act with what keeps the mods' files and the mod, or gives what is for none.
+template <typename Act>
+std::int32_t OnFiles(wasm_exec_env_t environment, std::string_view import, std::int32_t none, Act &&act)
+{
+	HostScript *pScript = HandlerCalling(environment, import);
+	if (pScript == nullptr)
+		return none;
+	Files *pFiles = pScript->pHost->host.KeptBy();
+	if (pFiles == nullptr)
+		return none;
+	try
+	{
+		return std::forward<Act>(act)(*pFiles, MountOf(*pScript));
+	}
+	catch (const std::exception &error)
+	{
+		Refuse(environment, *pScript, std::format("{}: {}", import, error.what()));
+		return none;
+	}
+}
+
+
+void CheckFileName(std::string_view name)
+{
+	if (!IsFileName(name))
+		throw std::invalid_argument{
+		    "a file's name is of letters, digits, spaces and -_.() and has no directory"};
+}
+
+
+std::int32_t FileWriteNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t nameSize, const std::byte *pData,
+    std::uint32_t size)
+{
+	return OnFiles(
+	    environment, kFileWriteImport, 0,
+	    [&](Files &files, std::string_view mount)
+	    {
+		    const std::string_view name = Text(pName, nameSize);
+		    CheckFileName(name);
+		    return files.Write(mount, name, {pData, size}) ? 1 : 0;
+	    });
+}
+
+
+std::int32_t FileReadNative(
+    wasm_exec_env_t environment, const char *pName, std::uint32_t nameSize, std::uint32_t from,
+    std::byte *pBuffer, std::uint32_t capacity)
+{
+	return OnFiles(
+	    environment, kFileReadImport, -1,
+	    [&](const Files &files, std::string_view mount)
+	    {
+		    const std::string_view name = Text(pName, nameSize);
+		    CheckFileName(name);
+		    const std::optional<std::vector<std::byte>> bytes = files.Read(mount, name);
+		    if (!bytes)
+			    return -1;
+		    if (from < bytes->size() && capacity > 0)
+			    std::memcpy(
+			        pBuffer, bytes->data() + from,
+			        std::min<std::size_t>(bytes->size() - from, capacity));
+		    return static_cast<std::int32_t>(bytes->size());
+	    });
+}
+
+
+std::int32_t FileNameNative(
+    wasm_exec_env_t environment, std::uint32_t index, std::byte *pBuffer, std::uint32_t capacity)
+{
+	return OnFiles(
+	    environment, kFileNameImport, -1,
+	    [&](const Files &files, std::string_view mount)
+	    {
+		    const std::vector<std::string> names = files.Names(mount);
+		    return index < names.size() ? CopyText(names[index], pBuffer, capacity) : -1;
+	    });
+}
 } // namespace
+
+
+bool IsFileName(std::string_view name)
+{
+	constexpr std::string_view kMarks = " -_.";
+	const auto isLetter = [](char c)
+	{ return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); };
+	const auto isMark = [&](char c) { return kMarks.find(c) != std::string_view::npos; };
+	const auto allowed = [&](char c) { return isLetter(c) || c == '(' || c == ')' || isMark(c); };
+	if (name.empty() || name.size() > kMaxKeyBytes || isMark(name.front()) || isMark(name.back()) ||
+	    !std::ranges::all_of(name, allowed))
+		return false;
+
+	// What Windows has for devices, with any ending.
+	std::string stem{name.substr(0, name.find('.'))};
+	std::ranges::transform(
+	    stem, stem.begin(),
+	    [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
+	constexpr std::array<std::string_view, 4> kDevices{"CON", "PRN", "AUX", "NUL"};
+	const bool numbered = stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
+	                      stem[3] >= '0' && stem[3] <= '9';
+	return !numbered && std::ranges::find(kDevices, stem) == kDevices.end();
+}
 
 
 ScriptHost::ScriptHost(const Vfs::FileSystem &fileSystem, HostLimits limits)
@@ -1715,6 +2044,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 	std::vector<Need> needs;
 	bool shows = false;
 	bool presses = false;
+	bool plays = false;
 	for (const std::string &capability : definition.capabilities)
 	{
 		if (capability == kLogCapability)
@@ -1738,6 +2068,29 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 		{
 			for (const char *pImport :
 			     {kTimeSecondsImport, kTimeStepImport, kTimerStartImport, kTimerStopImport})
+				allowed.emplace(pImport);
+			continue;
+		}
+		if (capability == kMidiCapability || capability == kFilesCapability)
+		{
+			// The world is to come out the same on a machine that has neither.
+			if (reach == Reach::World)
+				throw fail(
+				    std::format(
+				        "it is granted '{}', which is the player's own machine's: a script under {} "
+				        "may "
+				        "have it, and none of the world's",
+				        capability, kScreenScriptDirectory));
+			if (capability == kFilesCapability)
+			{
+				for (const char *pImport : {kFileWriteImport, kFileReadImport, kFileNameImport})
+					allowed.emplace(pImport);
+				continue;
+			}
+			plays = true;
+			for (const char *pImport :
+			     {kMidiPortImport, kMidiOpenImport, kMidiPaceImport, kMidiSendImport, kMidiAskImport,
+			      kMidiStopImport, kMidiReadImport, kMidiGoneImport, kMidiComingImport})
 				allowed.emplace(pImport);
 			continue;
 		}
@@ -1798,8 +2151,8 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 		if (!capability.starts_with(kSendPrefix))
 			throw fail(
 			    std::format(
-			        "'{}' is not a capability: log, store, settings, time, actions, ui, "
-			        "send:<command>, read:<component>, find:<component> or "
+			        "'{}' is not a capability: log, store, settings, time, actions, ui, midi, "
+			        "files, send:<command>, read:<component>, find:<component> or "
 			        "call:<mod>/<function>",
 			        capability));
 		const std::string_view command = std::string_view{capability}.substr(kSendPrefix.size());
@@ -1826,6 +2179,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 	pScript->reach = reach;
 	pScript->status.name = pScript->name;
 	pScript->shows = shows;
+	pScript->plays = plays;
 	pScript->needs = std::move(needs);
 
 	for (const EventHandler &handler : definition.events)
@@ -2112,6 +2466,8 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition,
 		Script &before = *found->second;
 		if (!pScript->shows || before.moduleInfo->mount != pScript->moduleInfo->mount)
 			m_pImpl->Lose(before);
+		else
+			m_pImpl->LoseMidi(before);
 		m_pImpl->Remove(found);
 	}
 	Script &loaded = *m_pImpl->scripts.emplace(std::string{name}, std::move(pScript)).first->second;
@@ -2341,13 +2697,28 @@ std::uint64_t ScriptHost::Step() const
 }
 
 
-void ScriptHost::Tell(std::string_view script, entt::meta_any event)
+void ScriptHost::Tell(
+    std::string_view script, entt::meta_any event, std::span<const std::uint8_t> message)
 {
 	const auto found = m_pImpl->scripts.find(script);
 	if (found == m_pImpl->scripts.end() || !event)
 		return;
 	bool asked = false;
+	found->second->message = message;
 	m_pImpl->Give(*found->second, Sim::SimEvent{.event = std::move(event)}, asked);
+	found->second->message = {};
+}
+
+
+void ScriptHost::PlayOn(Midi *pMidi)
+{
+	m_pMidi = pMidi;
+}
+
+
+void ScriptHost::KeepFilesBy(Files *pFiles)
+{
+	m_pFiles = pFiles;
 }
 
 
@@ -2364,6 +2735,14 @@ void ScriptHost::Impl::Lose(Script &script)
 	script.timers.clear();
 	if ((script.shows || !script.definition.publishes.empty()) && host.m_pScreens != nullptr)
 		host.m_pScreens->Forget(script.name);
+	LoseMidi(script);
+}
+
+
+void ScriptHost::Impl::LoseMidi(const Script &script) const
+{
+	if (script.plays && host.m_pMidi != nullptr)
+		host.m_pMidi->Forget(script.name);
 }
 
 
@@ -2398,7 +2777,13 @@ void ScriptHost::Withhold(
 				types.insert(type.info().hash());
 		return types;
 	};
-	m_pImpl->withheld.insert_or_assign(std::string{mod}, Impl::Withheld{hashes(sent), hashes(seen)});
+	const Impl::Withheld &own =
+	    m_pImpl->withheld.insert_or_assign(std::string{mod}, Impl::Withheld{hashes(sent), hashes(seen)})
+	        .first->second;
+	if (m_pMidi != nullptr && own.sent.contains(entt::resolve<MidiHeard>().info().hash()))
+		for (const auto &[name, pScript] : m_pImpl->scripts)
+			if (pScript->plays && pScript->status.mod == mod)
+				m_pMidi->Still(name);
 }
 
 

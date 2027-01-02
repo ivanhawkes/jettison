@@ -36,6 +36,8 @@ mods:
     actions: 'a ses propres touches, que vous choisissez'
     settings: 'garde des choses pour vous d’une partie à l’autre'
     store: 'garde des choses dans vos sauvegardes'
+    midi: 'écoute vos instruments et leur envoie des données, par MIDI'
+    files: 'garde des fichiers pour vous dans un dossier à lui'
     send: 'donne des commandes au jeu : {0}'
     read: 'lit {0}'
     find: 'trouve tout ce qui a {0}'

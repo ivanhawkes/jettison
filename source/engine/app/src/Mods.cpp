@@ -212,9 +212,9 @@ class Inventory
 				if (capability != Script::kLogCapability && capability != Script::kTimeCapability)
 					m_asks.insert(capability);
 
-			// What it hears of its own screens, keys and timers goes with those.
-			constexpr std::array<std::string_view, 5> kOwnEvents{
-			    "Script.", "Screen.", "Action.", "Time.", "Mod."};
+			// What it hears of its own screens, keys, timers and instruments goes with those.
+			constexpr std::array<std::string_view, 6> kOwnEvents{"Script.", "Screen.", "Action.",
+			                                                     "Time.",   "Mod.",    "Midi."};
 			for (const Script::EventHandler &handler : script.events)
 				if (std::ranges::none_of(
 				        kOwnEvents,
@@ -1028,7 +1028,8 @@ void Mods::SeeAsks(std::string_view mod)
 
 namespace
 {
-// Whether what is asked for has a type of the area's: a command, a component or an event.
+// Whether what is asked for has a type of the area's: a command, a component or an event; or is the
+// area's own, as "midi".
 bool IsOf(std::span<const std::string> asks, const Area &area)
 {
 	return std::ranges::any_of(
@@ -1036,8 +1037,8 @@ bool IsOf(std::span<const std::string> asks, const Area &area)
 	    [&](const std::string &ask)
 	    {
 		    const std::size_t colon = ask.find(':');
-		    return colon != std::string::npos &&
-		           std::ranges::find(area.types, ask.substr(colon + 1)) != area.types.end();
+		    const std::string type = colon != std::string::npos ? ask.substr(colon + 1) : ask;
+		    return std::ranges::find(area.types, type) != area.types.end();
 	    });
 }
 
@@ -1153,6 +1154,17 @@ std::vector<ModStatus> DescribeMods(
 			line.why = Reason(ModWhy::GoesNextStart, {}, "it goes at the next start");
 	}
 	return lines;
+}
+
+
+std::vector<Area> WithOwnAreas(std::vector<Area> areas)
+{
+	constexpr std::string_view kMidi = Script::kMidiCapability;
+	if (std::ranges::find(areas, kMidi, &Area::name) == areas.end())
+		areas.push_back(
+		    {.name = std::string{kMidi},
+		     .types = {std::string{kMidi}, "Midi.Answered", "Midi.Heard", "Midi.Port", "Midi.Sent"}});
+	return areas;
 }
 
 

@@ -510,6 +510,7 @@ dot, as `ui.press` has. The shell's own:
 | `navigation [on or off]` | Draws where walkers may go, light where their ground ends and dark between its polygons, with links in yellow and the walkers' ways in white ([AI](ai.md#navigation-meshes)) |
 | `scripts` | Lists the loaded scripts, their calls, traps and fuel ([scripts](scripts.md)) |
 | `script_bindings <directory>` | Writes the C and Rust bindings for this build's types, and for what the mods loaded offer each other |
+| `mod_midi` | The MIDI ports the game lets mods have, and what each of their scripts has open and waits to send ([a mod for an instrument](midi-mods.md)) |
 | `log [severity]`, `log <category> <severity or off>` | Says the log levels, or sets the general one or a category's, `off` giving it back to the general one; for the run, not kept ([logging](runtime.md#logging)) |
 | `slow_frame [milliseconds]` | Sets how long a frame takes before it says in the log what took it, or says it; for the run, 50 by default. The lines are at debug in `frames` ([slow frames](runtime.md#slow-frames)) |
 | `crash fault, assert or exception` | Ends the run as a defect would, to see the crash report |

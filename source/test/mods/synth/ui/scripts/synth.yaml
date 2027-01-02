@@ -1,0 +1,12 @@
+version: 1
+module: ui/scripts/synth.wasm
+# A list of some hundreds of sounds, filled at once.
+fuel: 2000000
+capabilities: [ui, midi, files, settings]
+events:
+  - {event: Screen.Ready, function: on_ready}
+  - {event: Screen.Pressed, function: on_pressed}
+  - {event: Screen.Typed, function: on_typed}
+  - {event: Midi.Port, function: on_port}
+  - {event: Midi.Heard, function: on_heard}
+  - {event: Midi.Answered, function: on_answered}

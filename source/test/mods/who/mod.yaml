@@ -1,0 +1,7 @@
+# The mod that docs/midi-mods.md makes step by step: it asks an instrument what it is. The app suite runs it.
+version: 1
+name: Who is there
+release: 1.0.0
+author: The engine's tests
+about: Asks an instrument what it is.
+side: client

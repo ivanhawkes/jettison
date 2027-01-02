@@ -105,6 +105,74 @@ const _: () = assert!(size_of::<Action_Pressed>() == 16);
 const _: () = assert!(offset_of!(Action_Pressed, name) == 0);
 const _: () = assert!(offset_of!(Action_Pressed, arguments) == 8);
 
+/// Midi.Reply
+pub type Midi_Reply = u8;
+pub const Midi_Reply_More: Midi_Reply = 0;
+pub const Midi_Reply_Last: Midi_Reply = 1;
+pub const Midi_Reply_Nothing: Midi_Reply = 2;
+pub const Midi_Reply_Stopped: Midi_Reply = 3;
+pub const Midi_Reply_Lost: Midi_Reply = 4;
+
+/// Midi.Answered
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Midi_Answered {
+    pub question: u32,
+    pub reply: Midi_Reply,
+    pub which: u32,
+    pub size: u32,
+    pub seconds: f64,
+}
+const _: () = assert!(size_of::<Midi_Answered>() == 24);
+const _: () = assert!(offset_of!(Midi_Answered, question) == 0);
+const _: () = assert!(offset_of!(Midi_Answered, reply) == 4);
+const _: () = assert!(offset_of!(Midi_Answered, which) == 8);
+const _: () = assert!(offset_of!(Midi_Answered, size) == 12);
+const _: () = assert!(offset_of!(Midi_Answered, seconds) == 16);
+
+/// Midi.Heard
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Midi_Heard {
+    pub port: u32,
+    pub size: u32,
+    pub seconds: f64,
+}
+const _: () = assert!(size_of::<Midi_Heard>() == 16);
+const _: () = assert!(offset_of!(Midi_Heard, port) == 0);
+const _: () = assert!(offset_of!(Midi_Heard, size) == 4);
+const _: () = assert!(offset_of!(Midi_Heard, seconds) == 8);
+
+/// Midi.Port
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Midi_Port {
+    pub port: u32,
+    pub listens: bool,
+    pub sends: bool,
+}
+const _: () = assert!(size_of::<Midi_Port>() == 8);
+const _: () = assert!(offset_of!(Midi_Port, port) == 0);
+const _: () = assert!(offset_of!(Midi_Port, listens) == 4);
+const _: () = assert!(offset_of!(Midi_Port, sends) == 5);
+
+/// Midi.End
+pub type Midi_End = u8;
+pub const Midi_End_Gone: Midi_End = 0;
+pub const Midi_End_Stopped: Midi_End = 1;
+pub const Midi_End_Lost: Midi_End = 2;
+
+/// Midi.Sent
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Midi_Sent {
+    pub number: u32,
+    pub end: Midi_End,
+}
+const _: () = assert!(size_of::<Midi_Sent>() == 8);
+const _: () = assert!(offset_of!(Midi_Sent, number) == 0);
+const _: () = assert!(offset_of!(Midi_Sent, end) == 4);
+
 /// Mod.Ready
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -443,6 +511,37 @@ unsafe extern "C" {
     pub fn jettison_tell(name: *const u8, size: u32, value: *const u8);
     #[link_name = "publish"]
     pub fn jettison_publish(name: *const u8, size: u32, value: *const u8);
+    /// Granted by "midi", for a handler: see midi_port and the rest below.
+    #[link_name = "midi_port"]
+    pub fn jettison_midi_port(index: u32, buffer: *mut u8, capacity: u32) -> i32;
+    #[link_name = "midi_open"]
+    pub fn jettison_midi_open(name: *const u8, size: u32) -> i32;
+    #[link_name = "midi_pace"]
+    pub fn jettison_midi_pace(port: u32, piece: u32, every: f64, between: f64);
+    #[link_name = "midi_send"]
+    pub fn jettison_midi_send(port: u32, message: *const u8, size: u32) -> u32;
+    #[link_name = "midi_ask"]
+    pub fn jettison_midi_ask(
+        port: u32, message: *const u8, size: u32, last: *const u8, last_size: u32, more: *const u8,
+        more_size: u32, seconds: f64, tries: u32,
+    ) -> u32;
+    #[link_name = "midi_stop"]
+    pub fn jettison_midi_stop(number: u32);
+    #[link_name = "midi_read"]
+    pub fn jettison_midi_read(from: u32, buffer: *mut u8, capacity: u32) -> u32;
+    #[link_name = "midi_gone"]
+    pub fn jettison_midi_gone(number: u32) -> u32;
+    #[link_name = "midi_coming"]
+    pub fn jettison_midi_coming(port: u32) -> u32;
+    /// Granted by "files", for a handler: see file_write and the rest below.
+    #[link_name = "file_write"]
+    pub fn jettison_file_write(name: *const u8, name_size: u32, data: *const u8, size: u32) -> i32;
+    #[link_name = "file_read"]
+    pub fn jettison_file_read(
+        name: *const u8, name_size: u32, from: u32, buffer: *mut u8, capacity: u32,
+    ) -> i32;
+    #[link_name = "file_name"]
+    pub fn jettison_file_name(index: u32, buffer: *mut u8, capacity: u32) -> i32;
     /// Granted by "send:Test.Pong": the command, into the game's queue, applied at the start of the
     /// next step and recorded with the player's.
     #[link_name = "send:Test.Pong"]
@@ -556,6 +655,95 @@ pub fn publish<T>(name: &str, value: &T) {
     unsafe { jettison_publish(name.as_ptr(), name.len() as u32, (value as *const T).cast()) }
 }
 
+/// Granted by "midi", for a handler of a script under ui/scripts alone: the name of a port there is now,
+/// by its place from 0, as much of it as fits in the buffer. None past the last, and where there is no MIDI
+/// or the player keeps it from the mod: then nothing opens or is sent either, and the script goes on.
+pub fn midi_port(index: u32, buffer: &mut [u8]) -> Option<&str> {
+    let size = unsafe { jettison_midi_port(index, buffer.as_mut_ptr(), buffer.len() as u32) };
+    if size < 0 { None } else { core::str::from_utf8(&buffer[..buffer.len().min(size as usize)]).ok() }
+}
+
+/// Listens and sends to the port of that name from now on, each time it is plugged in: one the player has
+/// chosen, and no other. Gives the number to call it by. Midi.Port says at once, and each time that
+/// changes, whether it is there.
+pub fn midi_open(name: &str) -> Option<u32> {
+    let port = unsafe { jettison_midi_open(name.as_ptr(), name.len() as u32) };
+    if port < 0 { None } else { Some(port as u32) }
+}
+
+/// How fast the port is sent system exclusive messages: so many bytes at a time, 1024 at the most, so many
+/// seconds from one such piece to the next, and from one message's end to the next one's beginning. Unasked
+/// it is what a cable carries, 28 bytes each 0.00896, and 0 between messages.
+pub fn midi_pace(port: u32, piece: u32, every: f64, between: f64) {
+    unsafe { jettison_midi_pace(port, piece, every, between) }
+}
+
+/// Sends a whole message, a note or a system exclusive one of any length, in its turn and in no time of the
+/// script's. Gives its number, of which Midi.Sent says when it has gone; none where too many wait.
+pub fn midi_send(port: u32, message: &[u8]) -> Option<u32> {
+    let number = unsafe { jettison_midi_send(port, message.as_ptr(), message.len() as u32) };
+    if number == 0 { None } else { Some(number) }
+}
+
+/// Sends one that is answered, once whatever was asked before at the port has been, by whichever mod. What
+/// answers it is told by how it begins: each from its F0, one after the other, with FF for any data byte.
+/// One of the last ones ends the question; after one of the more ones others come. It is given up once
+/// nothing has come for so many seconds, since it was sent or since the last answer; and asked so many times
+/// in all while nothing has come at all. Gives its number, which Midi.Answered has.
+pub fn midi_ask(
+    port: u32, message: &[u8], last: &[u8], more: &[u8], seconds: f64, tries: u32,
+) -> Option<u32> {
+    let (size, last_size, more_size) = (message.len() as u32, last.len() as u32, more.len() as u32);
+    let (message, last, more) = (message.as_ptr(), last.as_ptr(), more.as_ptr());
+    let number = unsafe {
+        jettison_midi_ask(port, message, size, last, last_size, more, more_size, seconds, tries)
+    };
+    if number == 0 { None } else { Some(number) }
+}
+
+/// Stops what is sent or asked by that number. An instrument half way through one is told its end.
+pub fn midi_stop(number: u32) {
+    unsafe { jettison_midi_stop(number) }
+}
+
+/// While the script hears Midi.Heard or Midi.Answered: the message's bytes from a place on, as many as fit.
+pub fn midi_read(from: u32, buffer: &mut [u8]) -> &[u8] {
+    let count = unsafe { jettison_midi_read(from, buffer.as_mut_ptr(), buffer.len() as u32) };
+    &buffer[..count as usize]
+}
+
+/// How many bytes of what is sent have gone.
+pub fn midi_gone(number: u32) -> u32 {
+    unsafe { jettison_midi_gone(number) }
+}
+
+/// How many bytes have come at a port of a message that has not ended.
+pub fn midi_coming(port: u32) -> u32 {
+    unsafe { jettison_midi_coming(port) }
+}
+
+/// Granted by "files", for a handler of a script under ui/scripts alone: writes a file whole, in place of one
+/// of that name, in a folder of the mod's own among the player's. A name is of letters, digits, spaces and
+/// -_.() and of 64 at the most; any other traps. False where the mod has all it may have.
+pub fn file_write(name: &str, data: &[u8]) -> bool {
+    let (name_size, size) = (name.len() as u32, data.len() as u32);
+    unsafe { jettison_file_write(name.as_ptr(), name_size, data.as_ptr(), size) != 0 }
+}
+
+/// A file's size, and as many of its bytes from a place on as fit copied into the buffer.
+pub fn file_read(name: &str, from: u32, buffer: &mut [u8]) -> Option<usize> {
+    let (name_size, capacity) = (name.len() as u32, buffer.len() as u32);
+    let size =
+        unsafe { jettison_file_read(name.as_ptr(), name_size, from, buffer.as_mut_ptr(), capacity) };
+    if size < 0 { None } else { Some(size as usize) }
+}
+
+/// The name of one of the mod's files, by its place from 0.
+pub fn file_name(index: u32, buffer: &mut [u8]) -> Option<&str> {
+    let size = unsafe { jettison_file_name(index, buffer.as_mut_ptr(), buffer.len() as u32) };
+    if size < 0 { None } else { core::str::from_utf8(&buffer[..buffer.len().min(size as usize)]).ok() }
+}
+
 pub fn send_Test_Pong(command: &Test_Pong) {
     unsafe { jettison_send_Test_Pong(command) }
 }
@@ -578,8 +766,12 @@ pub fn find_Test_Hold(after: jettison_entity, buffer: &mut [jettison_entity]) ->
 /// built against other bindings is refused for a type it uses whose layout has changed.
 #[used]
 #[unsafe(link_section = "jettison_layouts")]
-static JETTISON_LAYOUTS: [u8; 350] = *b"\
+static JETTISON_LAYOUTS: [u8; 463] = *b"\
     Action.Pressed 963ee347b93cd994\n\
+    Midi.Answered 32656151c2f0d2cc\n\
+    Midi.Heard 19aef3a27038261d\n\
+    Midi.Port f7a3a8d122ff6036\n\
+    Midi.Sent 3a77c37e8c009812\n\
     Mod.Ready 21576fd56042b0a8\n\
     Screen.Closed 99471096f38206fd\n\
     Screen.Pressed 45177724424aaee9\n\

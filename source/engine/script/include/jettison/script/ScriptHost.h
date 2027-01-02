@@ -33,6 +33,8 @@ struct Snapshot;
 
 namespace Jettison::Script
 {
+class Files;
+class Midi;
 class Screens;
 
 // The Wasm host for mod behaviour (docs/scripts.md): scripts as definitions, each a
@@ -71,11 +73,11 @@ struct HostLimits
 	std::uint32_t storeKeys{256};
 
 	// What each script may show (Screens): documents open at once, values and lists' columns by name,
-	// rows in a list, and the bytes of all its text together. More than a window for a guild's bids
-	// takes, and little enough that laying it out costs a frame nothing to speak of.
+	// rows in a list, and the bytes of all its text together. An instrument's sounds are some hundreds,
+	// a thousand in a large one.
 	std::uint32_t documents{4};
 	std::uint32_t values{64};
-	std::uint32_t rows{256};
+	std::uint32_t rows{1024};
 	std::uint32_t textBytes{64 * 1024};
 
 	// Timers a script may have running at once (Advance).
@@ -97,6 +99,21 @@ struct HostLimits
 
 	// Events of its own one script may tell in a frame, each to every script that hears it.
 	std::uint32_t told{64};
+
+	// What each script may have of MIDI (Midi): ports open, messages and questions that wait their turn
+	// at them, the bytes of those, and what it is told of in a frame, messages and their bytes. An
+	// instrument's whole memory goes in one message, and a clock with a player at the keys is some
+	// hundreds in a second.
+	std::uint32_t midiPorts{8};
+	std::uint32_t midiWaiting{64};
+	std::uint32_t midiBytes{4 * 1024 * 1024};
+	std::uint32_t midiHeard{512};
+
+	// The files a mod may have (Files), how large one may be, and all of them: some hundreds of an
+	// instrument's dumps.
+	std::uint32_t files{256};
+	std::uint32_t fileBytes{4 * 1024 * 1024};
+	std::uint32_t filesBytes{64 * 1024 * 1024};
 
 	// A call's wall time. Fuel bounds what a script does; this bounds what fuel cannot see (a
 	// machine stalled, a definition with fuel enough for seconds), well past what the most fuel
@@ -297,8 +314,18 @@ class ScriptHost
 	void TellReady();
 
 	// Gives an event to that script alone, if it has a handler for its type; nothing for a script not
-	// loaded. What it sends is from whom the game's Sender says for the event, as in Dispatch.
-	void Tell(std::string_view script, entt::meta_any event);
+	// loaded. What it sends is from whom the game's Sender says for the event, as in Dispatch. With a
+	// message, that is what the handler reads by its midi import.
+	void Tell(
+	    std::string_view script, entt::meta_any event, std::span<const std::uint8_t> message = {});
+
+	// What has the machine's MIDI, until it is given null: each script granted "midi" has ports by it.
+	// Without, they find none. What was of one it replaces is gone.
+	void PlayOn(Midi *pMidi);
+
+	// What has the player's folder, until it is given null: each script granted "files" has its mod's
+	// own there. Without, none is kept and none is found.
+	void KeepFilesBy(Files *pFiles);
 
 	// Presentation's seconds, which never go back, given once a frame by what drives the host, before
 	// the scripts' screens: each script whose handlers have not heard ScriptReady since their instance
@@ -323,10 +350,20 @@ class ScriptHost
 	// The name of one of the mounts the scripts are read from.
 	std::string_view MountOf(std::size_t mount) const;
 
-	// What ShowOn gave, null for none.
+	// What ShowOn gave, null for none, and PlayOn and KeepFilesBy.
 	Screens *ShownOn() const
 	{
 		return m_pScreens;
+	}
+
+	Midi *PlayedOn() const
+	{
+		return m_pMidi;
+	}
+
+	Files *KeptBy() const
+	{
+		return m_pFiles;
 	}
 
 	// Loads a script under its name: its definition checked against the host's limits, its module
@@ -444,6 +481,8 @@ class ScriptHost
 	Sender m_sender;
 	const Sim::Snapshot *m_pSnapshot{nullptr};
 	Screens *m_pScreens{nullptr};
+	Midi *m_pMidi{nullptr};
+	Files *m_pFiles{nullptr};
 	double m_seconds{0.0};
 
 	// The sender the call running now sends as.

@@ -47,6 +47,7 @@ struct WorldContent;
 namespace Jettison::Input
 {
 class InputSystem;
+class MidiExchange;
 enum class PlayerDevice : std::uint8_t;
 } // namespace Jettison::Input
 namespace Jettison::Resource
@@ -183,6 +184,15 @@ class Shell
 	// (Scene::SequenceShot::cinematicHair). The player's setting is where it starts. Nothing in a shell
 	// with no renderer, as a test's.
 	virtual void SetCinematicHair(bool /*enabled*/)
+	{
+	}
+
+	// Lets the mods' scripts that ask for "midi" listen and send to the player's instruments, by this
+	// exchange (docs/midi-mods.md), until it is given null. The game makes it, leaves out of it the
+	// ports that are no mod's, and updates it and the output under it each frame; it outlives the shell
+	// or is taken back. In OpenUi, so the scripts have it from their first frame. None is given by
+	// itself, and the scripts then find no ports. Nothing in a shell with no scripts, as a test's.
+	virtual void GiveModsMidi(Input::MidiExchange * /*pExchange*/)
 	{
 	}
 

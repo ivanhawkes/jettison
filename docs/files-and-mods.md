@@ -265,7 +265,7 @@ until the player has seen it, by `mods seen` or on the screen.
 
 A game may name its parts (`App::Game::Areas`), each with the commands, components and events that are of it, by their registered names. For each that a mod asks for anything of, by itself or through a library, the player lets it do nothing, look or act (`App::Allowance`). It begins at act, all that it
 asks for, unless the game begins the area lower (`Area::mods`), and a game may hold mods below act in one whatever the player says (`Area::modsMost`), or out of it. A mod that may only look has its commands dropped; one that may do nothing finds the components on no entity and hears of none of the events (`ScriptHost::Withhold`). Its scripts run on. The types of no area are not asked about, and what
-the game [publishes](ui.md#a-hud-mod-with-no-code) is every mod's. An area's name has its words in the game's string tables, `areas.name.<name>`.
+the game [publishes](ui.md#a-hud-mod-with-no-code) is every mod's. An area's name has its words in the game's string tables, `areas.name.<name>`. One is the engine's, in every game: `midi`, [the player's instruments](midi-mods.md#for-a-game).
 
 A mod's windows that open by themselves do not take the keyboard until the player says yes for that mod (`keyboard`).
 

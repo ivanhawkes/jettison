@@ -38,6 +38,8 @@ mods:
     actions: 'has keys of its own, which you choose'
     settings: 'keeps things for you from one game to the next'
     store: 'keeps things in your saved games'
+    midi: 'listens to your instruments and sends to them, by MIDI'
+    files: 'keeps files for you in a folder of its own'
     send: 'gives the game commands: {0}'
     read: 'reads {0}'
     find: 'finds all that have {0}'

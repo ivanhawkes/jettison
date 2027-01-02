@@ -1,0 +1,8 @@
+# The engine's test mod for an instrument (docs/midi-mods.md): a panel with tabs for a made-up synthesiser,
+# which the app suite plays at a port of its own. For the client alone.
+version: 1
+name: Made-up synthesiser
+release: 1.0.0
+author: The engine's tests
+about: The sounds of an instrument that there is none of, chosen, changed and stored.
+side: client

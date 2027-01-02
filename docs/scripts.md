@@ -84,7 +84,7 @@ A mod for the client alone (`side: client`, [packages](files-and-mods.md#package
 world's, which a server compares with its players'. A server loads none of them and is not asked for them, so a player brings a meter to any server. A mod for both sides may have some
 there too, for what only a screen needs.
 
-Such a script may have every capability, and may not answer an [input](#two-kinds-of-call-handlers-and-inputs), which is inside the step: the definition is refused, naming the script and the input. So is one that has the name of a script
+Such a script may have every capability, `midi` and `files` being such a script's alone, and may not answer an [input](#two-kinds-of-call-handlers-and-inputs), which is inside the step: the definition is refused, naming the script and the input. So is one that has the name of a script
 under `defs/scripts/`, which keeps it. A command it sends goes into the world its client runs, as one from a script of both sides does there, and a server hears only what the game sends it.
 
 What a definition needs and is not there, a command, a component or an event of the game's or a function of another mod's, leaves the script out as it loads with a reason that names it: `it needs the event 'Dock.Landed', which this game does not give scripts`.
@@ -103,6 +103,8 @@ the definition:
 | `time` | `time_seconds`, `time_step`, `timer_start`, `timer_stop` | Read the time, and be called after a while or every so often ([below](#time-and-timers)) |
 | `actions` | None: it lets the definition list `actions` | Hear keys of the mod's own ([below](#keys-of-the-mods-own)) |
 | `ui` | `ui_open`, `ui_close`, `ui_text`, `ui_number`, `ui_flag`, `ui_rows` | Open a document of the script's own mod, and set what it shows ([below](#a-screen-of-the-mods-own)) |
+| `midi` | `midi_port`, `midi_open`, `midi_send`, `midi_ask`, `midi_stop`, `midi_read`, `midi_gone`, `midi_coming`, `midi_pace` | Hear the player's instruments and send to them ([a mod for an instrument](midi-mods.md)). For a [script of the client's alone](#a-script-of-the-clients-alone) |
+| `files` | `file_write`, `file_read`, `file_name` | Keep files in a folder of the mod's own ([below](#files-of-the-mods-own)). Likewise |
 | `read:<Component>` | `read:<Component>` | Read an entity's copy of a component from the newest snapshot (below) |
 | `find:<Component>` | `find:<Component>` | Which entities have a component in the newest snapshot (below) |
 | `call:<mod>/<function>` | `call:<mod>/<function>` | Call a function that another mod offers ([below](#mods-that-serve-other-mods)) |
@@ -218,6 +220,11 @@ A meter's colours and a lesson's best score are the player's, whichever game is 
 
 The shell writes the file whole and durably, so a crash leaves the one before it: at once for the first change, then every five
 seconds at the most while a script goes on changing them, and as the run ends. A server has no player, and keeps them for the run alone.
+
+### Files of the mod's own
+
+A script of the client's granted `files` writes, reads and lists files in the player's folder, `mod-files/<mod>/`, and can name no other place: a name is 1 to 64 letters, digits, spaces and `-_.()`, and any other traps. It is for what the player
+may want to copy or give away, and for more than the 64 KiB of [what it keeps](#what-a-mod-keeps-for-the-player). None can be taken away by a script. The [functions, and why one wants them](midi-mods.md#copies-before-anything-is-stored).
 
 ### Time and timers
 
@@ -368,7 +375,7 @@ A type that the player keeps from a mod is not heard by it in an event of a libr
 | `storeBytes` | 64 KiB | A script's keys and their bytes together |
 | `storeKeys` | 256 | How many keys a script may keep; a key is 1 to 64 bytes. Both hold again for what a mod keeps for the player |
 | `documents` | 4 | Documents a script may have open at once |
-| `values`, `rows` | 64, 256 | Names a script may set, a list's columns each one, and rows in a list |
+| `values`, `rows` | 64, 1024 | Names a script may set, a list's columns each one, and rows in a list |
 | `actions` | 16 | Actions a script may declare |
 | `found` | 256 | Entities one find gives |
 | `textBytes` | 64 KiB | All the text a script's documents show together |
@@ -377,6 +384,8 @@ A type that the player keeps from a mod is not heard by it in an event of a libr
 | `calls` | 8 | How deep calls from one script into another may go |
 | `told` | 64 | Events of its own a script may tell in a frame. `values` bounds how many values it may publish |
 | `time` | 250 ms | A call's wall time, the host's alone |
+
+What bounds MIDI and files is in [a mod for an instrument](midi-mods.md#limits).
 
 Fuel is WAMR's instruction metering, counted the same on every run, so a call out of fuel traps at
 the same instruction in every build. The time limit covers what fuel cannot see: a stalled machine,
@@ -781,7 +790,7 @@ The shell's console has two commands for script authors:
 
 | Command | What it does |
 | --- | --- |
-| `script_bindings <directory>` | Writes `jettison_script.h` and `jettison_script.rs` for this build's types, and `<mod>.h` and `<mod>.rs` for each mod loaded that [offers others something](#mods-that-serve-other-mods) |
+| `script_bindings <directory>` | Writes `jettison_script.h` and `jettison_script.rs` for this build's types, `jettison_midi.h` and `.rs`, and `<mod>.h` and `<mod>.rs` for each mod loaded that [offers others something](#mods-that-serve-other-mods) |
 | `mod_screens [close \| take \| return \| press <script> <name> [value...]]` | Lists the documents the scripts have open; closes the front window, gives it the keyboard or gives that back; or presses something for a script to hear |
 | `<mod> [<action> [value...]]` | Lists the [keys of that mod's own](#keys-of-the-mods-own), or does what one does |
 | `mods [on <name> [needs] \| off <name> \| up <name> \| down <name> \| all off \| all back]` | Lists the player's mods, and turns them [on and off](files-and-mods.md#on-and-off) |
@@ -810,6 +819,9 @@ The settled choices are in [decisions](decisions.md#scripts).
 | `source/engine/app/src/ModScreens.h` | The scripts' screens joined to the game UI |
 | `source/engine/app/src/ModActions.h` | The mods' keys and console commands |
 | `source/engine/app/src/ModSettings.h` | The file of what mods keep for the player |
+| `source/engine/script/include/jettison/script/Midi.h`, `Files.h` | What does `midi` and `files` for a host, and the `Midi.` events |
+| `source/engine/app/src/ModMidi.h`, `ModFiles.h` | Both for the shell, over `Input::MidiExchange` and the player's folder |
+| `assets/bindings/` | `jettison_midi.h` and `.rs`, which `script_bindings` writes out |
 | `source/engine/script/include/jettison/script/ScriptEvents.h` | `Script.Ready`, `Mod.Ready`, `Time.Due`, `Action.Pressed`, `Script.Values` |
 | `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction`, `FunctionOffer`, `NamedShape` |
 | `source/external/wamr/fuel-left.patch` | The change to WAMR that hands back the fuel a call left, and lets an import take some |

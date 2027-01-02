@@ -1,0 +1,38 @@
+# The test mod's window (ui/synth/synth.rml).
+version: 1
+synth:
+  title: Made-up synthesiser
+  close: Close
+  # What is going on, by what the script sets as the state.
+  state:
+    none: Choose the port that your instrument is at.
+    away: It is not plugged in, or is off. It is asked again when it is there.
+    asking: Asking it.
+    ready: Ready.
+    silent: Nothing came from it. Is it on, and does its MIDI go both ways?
+    refused: It said no. Its memory may be protected.
+    wrong: What came from it was damaged on the way. Ask again.
+    changed: Changed, and not stored yet.
+    unkept: No copy could be kept of the sound that was there, so nothing was stored.
+    stored: Stored. What was there before is under Copies.
+  tab:
+    port: Instrument
+    sounds: Sounds
+    edit: Edit
+    copies: Copies
+  ports: Ports
+  look: Look again
+  use: Use
+  find: Find
+  get: Get
+  sound: Sound
+  store: Store in the instrument
+  again: Get it again
+  nothing: No sound has been got yet. Get one under Sounds.
+  no_ports: There is no instrument here.
+  no_copies: No copies yet. One is kept each time a sound is stored.
+  restore: Put it back
+  cutoff: Cutoff
+  resonance: Resonance
+  attack: Attack
+  release: Release

@@ -1,0 +1,7 @@
+version: 1
+module: ui/scripts/who.wasm
+capabilities: [ui, midi]
+events:
+  - {event: Screen.Ready, function: on_ready}
+  - {event: Screen.Pressed, function: on_pressed}
+  - {event: Midi.Answered, function: on_answered}

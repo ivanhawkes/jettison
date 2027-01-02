@@ -9,6 +9,8 @@ jettison_add_module(script
 		sim
 		vfs
 	HEADERS
+		include/jettison/script/Files.h
+		include/jettison/script/Midi.h
 		include/jettison/script/Screens.h
 		include/jettison/script/ScriptDefinition.h
 		include/jettison/script/ScriptEvents.h
@@ -26,6 +28,7 @@ jettison_add_module(script
 		tests/BindingsTests.cpp
 		tests/EverydayTests.cpp
 		tests/LibraryTests.cpp
+		tests/MidiTests.cpp
 		tests/ScriptTests.cpp
 )
 
@@ -40,14 +43,14 @@ if(TARGET jettison_script_tests)
 	set(modules actions actions.c actions_rs actions.rs limits limits.rs rogue rogue.rs library library.c library_rs library.rs caller caller.c caller_rs
 		caller.rs events events.c events_rs events.rs find find.c find_rs find.rs keys
 		keys.c keys_rs
-		keys.rs reads reads.c reads_rs reads.rs screens screens.c screens_rs screens.rs settings settings.c settings_rs settings.rs time time.c
+		keys.rs midi midi.c midi_rs midi.rs reads reads.c reads_rs reads.rs screens screens.c screens_rs screens.rs settings settings.c settings_rs settings.rs time time.c
 		time_rs time.rs)
 	while(modules)
 		list(POP_FRONT modules name source)
 		jettison_add_script(jettison_script_test_${name} ALL
 			OUTPUT "${script_test_modules}/${name}.wasm"
 			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/${source}"
-			INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts")
+			INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts" "${PROJECT_SOURCE_DIR}/assets/bindings")
 	endwhile()
 	# A component read kept past its read, in each of three ways, is refused as the script compiles.
 	if(JETTISON_RUSTC)

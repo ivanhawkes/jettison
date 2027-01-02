@@ -3,6 +3,7 @@
 
 #include <jettison/core/File.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/script/Midi.h>
 #include <jettison/script/Screens.h>
 #include <jettison/script/ScriptDefinition.h>
 #include <jettison/script/ScriptEvents.h>
@@ -229,7 +230,11 @@ TEST_CASE(
 	    entt::resolve<Script::ScreenReady>(),
 	    entt::resolve<Script::ScreenPressed>(),
 	    entt::resolve<Script::ScreenTyped>(),
-	    entt::resolve<Script::ScreenClosed>()};
+	    entt::resolve<Script::ScreenClosed>(),
+	    entt::resolve<Script::MidiPort>(),
+	    entt::resolve<Script::MidiHeard>(),
+	    entt::resolve<Script::MidiAnswered>(),
+	    entt::resolve<Script::MidiSent>()};
 	const std::array commands{entt::resolve<Pong>()};
 	const std::array reads{entt::resolve<ScriptTest::Hold>()};
 	const std::string header = Script::Header(bindings, types, commands, reads);

@@ -36,6 +36,8 @@ mods:
     actions: 'hat eigene Tasten, die du wählst'
     settings: 'merkt sich für dich etwas von Spiel zu Spiel'
     store: 'legt etwas in deinen Spielständen ab'
+    midi: 'hört deinen Instrumenten zu und sendet ihnen Daten, über MIDI'
+    files: 'legt Dateien für dich in einem eigenen Ordner ab'
     send: 'gibt dem Spiel Befehle: {0}'
     read: 'liest {0}'
     find: 'findet alles, was {0} hat'

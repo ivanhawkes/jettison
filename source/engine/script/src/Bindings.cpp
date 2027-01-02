@@ -677,6 +677,60 @@ void jettison_ui_flag(const char *name, uint32_t size, uint32_t row, int32_t fla
 /* How many rows a list has: those past it go, and those it gains are empty. */
 JETTISON_IMPORT("ui_rows") void jettison_ui_rows(const char *list, uint32_t size, uint32_t count);
 
+/* Granted by "midi", for a handler of a script under ui/scripts alone: the instruments the player has, by
+ * the ports the game offers. Where there is no MIDI, or the player keeps it from the mod, there are no
+ * ports and nothing opens or is sent, and the script goes on. A refusal traps.
+ *
+ * The name of a port there is now, by its place from 0, as much as fits: its size, or -1 past the last. */
+JETTISON_IMPORT("midi_port")
+int32_t jettison_midi_port(uint32_t index, char *buffer, uint32_t capacity);
+/* Listens and sends to the port of that name from now on, each time it is plugged in: one the player has
+ * chosen, and no other. The number to call it by, or -1. Midi.Port says at once, and each time that
+ * changes, whether it is there. */
+JETTISON_IMPORT("midi_open") int32_t jettison_midi_open(const char *name, uint32_t size);
+/* How fast the port is sent system exclusive messages: so many bytes at a time, 1024 at the most, so many
+ * seconds from one such piece to the next, and from one message's end to the next one's beginning. Unasked
+ * it is what a cable carries, 28 bytes each 0.00896, and 0 between messages. */
+JETTISON_IMPORT("midi_pace")
+void jettison_midi_pace(uint32_t port, uint32_t piece, double every, double between);
+/* Sends a whole message, a note or a system exclusive one of any length, in its turn and in no time of
+ * the script's. Its number, of which Midi.Sent says when it has gone; or 0 where too many wait. */
+JETTISON_IMPORT("midi_send")
+uint32_t jettison_midi_send(uint32_t port, const uint8_t *message, uint32_t size);
+/* Sends one that is answered, once whatever was asked before at the port has been, by whichever mod.
+ * What answers it is told by how it begins: each from its F0, one after the other, with FF for any data
+ * byte. One of the last ones ends the question; after one of the more ones others come. It is given up
+ * once nothing has come for so many seconds, since it was sent or since the last answer; and asked so
+ * many times in all while nothing has come at all. Its number, which Midi.Answered has; or 0. */
+JETTISON_IMPORT("midi_ask")
+uint32_t jettison_midi_ask(
+    uint32_t port, const uint8_t *message, uint32_t size, const uint8_t *last, uint32_t last_size,
+    const uint8_t *more, uint32_t more_size, double seconds, uint32_t tries);
+/* Stops what is sent or asked by that number. An instrument half way through one is told its end. */
+JETTISON_IMPORT("midi_stop") void jettison_midi_stop(uint32_t number);
+/* While the script hears Midi.Heard or Midi.Answered: copies the message's bytes from a place on, as many
+ * as fit, and returns how many that was. */
+JETTISON_IMPORT("midi_read")
+uint32_t jettison_midi_read(uint32_t from, uint8_t *buffer, uint32_t capacity);
+/* How many bytes of what is sent have gone; and have come at a port of a message that has not ended. */
+JETTISON_IMPORT("midi_gone") uint32_t jettison_midi_gone(uint32_t number);
+JETTISON_IMPORT("midi_coming") uint32_t jettison_midi_coming(uint32_t port);
+
+/* Granted by "files", for a handler of a script under ui/scripts alone: files in a folder of the mod's own
+ * among the player's, by a name of letters, digits, spaces and -_.() of 64 at the most; any other traps.
+ *
+ * Writes one whole, in place of one of that name. 1, or 0 where the mod has all it may have. */
+JETTISON_IMPORT("file_write")
+int32_t jettison_file_write(const char *name, uint32_t name_size, const void *data, uint32_t size);
+/* Copies a file's bytes from a place on, as many as fit: the file's size, or -1 for none of that name. */
+JETTISON_IMPORT("file_read")
+int32_t jettison_file_read(
+    const char *name, uint32_t name_size, uint32_t from, void *buffer, uint32_t capacity);
+/* The name of one of the mod's files, by its place from 0, as much as fits: its size, or -1 past the
+ * last. */
+JETTISON_IMPORT("file_name")
+int32_t jettison_file_name(uint32_t index, char *buffer, uint32_t capacity);
+
 /* For a handler of a script whose definition lists what it tells: an event of its own by its name, of the
  * type listed, to each script that hears it, after every other event of the frame. Its value is copied. */
 JETTISON_IMPORT("tell") void jettison_tell(const char *name, uint32_t size, const void *value);
@@ -1047,6 +1101,132 @@ pub fn publish<T>(name: &str, value: &T) {
 }
 )";
 
+// The Rust bindings' MIDI and files, likewise.
+constexpr std::string_view kRustMidiImports =
+    R"(    /// Granted by "midi", for a handler: see midi_port and the rest below.
+    #[link_name = "midi_port"]
+    pub fn jettison_midi_port(index: u32, buffer: *mut u8, capacity: u32) -> i32;
+    #[link_name = "midi_open"]
+    pub fn jettison_midi_open(name: *const u8, size: u32) -> i32;
+    #[link_name = "midi_pace"]
+    pub fn jettison_midi_pace(port: u32, piece: u32, every: f64, between: f64);
+    #[link_name = "midi_send"]
+    pub fn jettison_midi_send(port: u32, message: *const u8, size: u32) -> u32;
+    #[link_name = "midi_ask"]
+    pub fn jettison_midi_ask(
+        port: u32, message: *const u8, size: u32, last: *const u8, last_size: u32, more: *const u8,
+        more_size: u32, seconds: f64, tries: u32,
+    ) -> u32;
+    #[link_name = "midi_stop"]
+    pub fn jettison_midi_stop(number: u32);
+    #[link_name = "midi_read"]
+    pub fn jettison_midi_read(from: u32, buffer: *mut u8, capacity: u32) -> u32;
+    #[link_name = "midi_gone"]
+    pub fn jettison_midi_gone(number: u32) -> u32;
+    #[link_name = "midi_coming"]
+    pub fn jettison_midi_coming(port: u32) -> u32;
+    /// Granted by "files", for a handler: see file_write and the rest below.
+    #[link_name = "file_write"]
+    pub fn jettison_file_write(name: *const u8, name_size: u32, data: *const u8, size: u32) -> i32;
+    #[link_name = "file_read"]
+    pub fn jettison_file_read(
+        name: *const u8, name_size: u32, from: u32, buffer: *mut u8, capacity: u32,
+    ) -> i32;
+    #[link_name = "file_name"]
+    pub fn jettison_file_name(index: u32, buffer: *mut u8, capacity: u32) -> i32;
+)";
+
+constexpr std::string_view kRustMidiFunctions = R"(
+/// Granted by "midi", for a handler of a script under ui/scripts alone: the name of a port there is now,
+/// by its place from 0, as much of it as fits in the buffer. None past the last, and where there is no MIDI
+/// or the player keeps it from the mod: then nothing opens or is sent either, and the script goes on.
+pub fn midi_port(index: u32, buffer: &mut [u8]) -> Option<&str> {
+    let size = unsafe { jettison_midi_port(index, buffer.as_mut_ptr(), buffer.len() as u32) };
+    if size < 0 { None } else { core::str::from_utf8(&buffer[..buffer.len().min(size as usize)]).ok() }
+}
+
+/// Listens and sends to the port of that name from now on, each time it is plugged in: one the player has
+/// chosen, and no other. Gives the number to call it by. Midi.Port says at once, and each time that
+/// changes, whether it is there.
+pub fn midi_open(name: &str) -> Option<u32> {
+    let port = unsafe { jettison_midi_open(name.as_ptr(), name.len() as u32) };
+    if port < 0 { None } else { Some(port as u32) }
+}
+
+/// How fast the port is sent system exclusive messages: so many bytes at a time, 1024 at the most, so many
+/// seconds from one such piece to the next, and from one message's end to the next one's beginning. Unasked
+/// it is what a cable carries, 28 bytes each 0.00896, and 0 between messages.
+pub fn midi_pace(port: u32, piece: u32, every: f64, between: f64) {
+    unsafe { jettison_midi_pace(port, piece, every, between) }
+}
+
+/// Sends a whole message, a note or a system exclusive one of any length, in its turn and in no time of the
+/// script's. Gives its number, of which Midi.Sent says when it has gone; none where too many wait.
+pub fn midi_send(port: u32, message: &[u8]) -> Option<u32> {
+    let number = unsafe { jettison_midi_send(port, message.as_ptr(), message.len() as u32) };
+    if number == 0 { None } else { Some(number) }
+}
+
+/// Sends one that is answered, once whatever was asked before at the port has been, by whichever mod. What
+/// answers it is told by how it begins: each from its F0, one after the other, with FF for any data byte.
+/// One of the last ones ends the question; after one of the more ones others come. It is given up once
+/// nothing has come for so many seconds, since it was sent or since the last answer; and asked so many times
+/// in all while nothing has come at all. Gives its number, which Midi.Answered has.
+pub fn midi_ask(
+    port: u32, message: &[u8], last: &[u8], more: &[u8], seconds: f64, tries: u32,
+) -> Option<u32> {
+    let (size, last_size, more_size) = (message.len() as u32, last.len() as u32, more.len() as u32);
+    let (message, last, more) = (message.as_ptr(), last.as_ptr(), more.as_ptr());
+    let number = unsafe {
+        jettison_midi_ask(port, message, size, last, last_size, more, more_size, seconds, tries)
+    };
+    if number == 0 { None } else { Some(number) }
+}
+
+/// Stops what is sent or asked by that number. An instrument half way through one is told its end.
+pub fn midi_stop(number: u32) {
+    unsafe { jettison_midi_stop(number) }
+}
+
+/// While the script hears Midi.Heard or Midi.Answered: the message's bytes from a place on, as many as fit.
+pub fn midi_read(from: u32, buffer: &mut [u8]) -> &[u8] {
+    let count = unsafe { jettison_midi_read(from, buffer.as_mut_ptr(), buffer.len() as u32) };
+    &buffer[..count as usize]
+}
+
+/// How many bytes of what is sent have gone.
+pub fn midi_gone(number: u32) -> u32 {
+    unsafe { jettison_midi_gone(number) }
+}
+
+/// How many bytes have come at a port of a message that has not ended.
+pub fn midi_coming(port: u32) -> u32 {
+    unsafe { jettison_midi_coming(port) }
+}
+
+/// Granted by "files", for a handler of a script under ui/scripts alone: writes a file whole, in place of one
+/// of that name, in a folder of the mod's own among the player's. A name is of letters, digits, spaces and
+/// -_.() and of 64 at the most; any other traps. False where the mod has all it may have.
+pub fn file_write(name: &str, data: &[u8]) -> bool {
+    let (name_size, size) = (name.len() as u32, data.len() as u32);
+    unsafe { jettison_file_write(name.as_ptr(), name_size, data.as_ptr(), size) != 0 }
+}
+
+/// A file's size, and as many of its bytes from a place on as fit copied into the buffer.
+pub fn file_read(name: &str, from: u32, buffer: &mut [u8]) -> Option<usize> {
+    let (name_size, capacity) = (name.len() as u32, buffer.len() as u32);
+    let size =
+        unsafe { jettison_file_read(name.as_ptr(), name_size, from, buffer.as_mut_ptr(), capacity) };
+    if size < 0 { None } else { Some(size as usize) }
+}
+
+/// The name of one of the mod's files, by its place from 0.
+pub fn file_name(index: u32, buffer: &mut [u8]) -> Option<&str> {
+    let size = unsafe { jettison_file_name(index, buffer.as_mut_ptr(), buffer.len() as u32) };
+    if size < 0 { None } else { core::str::from_utf8(&buffer[..buffer.len().min(size as usize)]).ok() }
+}
+)";
+
 // The layouts' section in C, which only assembly makes for wasm32.
 std::string SectionInC(std::span<const std::string> lines)
 {
@@ -1203,6 +1383,7 @@ std::string RustModule(
 	        "-> i32;\n";
 	text += kRustEverydayImports;
 	text += kRustScreenImports;
+	text += kRustMidiImports;
 	for (const TypeLayout *pLayout : sent)
 		text += std::format(
 		    "    /// Granted by \"{0}\": the command, into the game's queue, applied at the start of "
@@ -1240,6 +1421,7 @@ std::string RustModule(
 	    "    if kept < 0 { None } else { Some(kept as usize) }\n}\n";
 	text += kRustEverydayFunctions;
 	text += kRustScreenFunctions;
+	text += kRustMidiFunctions;
 	for (const TypeLayout *pLayout : sent)
 		text += std::format(
 		    "\npub fn send_{0}(command: &{0}) {{\n    unsafe {{ jettison_send_{0}(command) }}\n}}\n",

@@ -5,3 +5,6 @@ areas:
     nothing: 'Nothing'
     look: 'Look'
     act: 'Act'
+  # The engine's own (App::WithOwnAreas).
+  name:
+    midi: 'Your instruments (MIDI)'

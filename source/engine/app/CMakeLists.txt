@@ -67,6 +67,10 @@ jettison_add_module(app
 		src/HudPanels.h
 		src/ModActions.cpp
 		src/ModActions.h
+		src/ModFiles.cpp
+		src/ModFiles.h
+		src/ModMidi.cpp
+		src/ModMidi.h
 		src/ModScreens.cpp
 		src/ModScreens.h
 		src/ModSettings.cpp
@@ -116,6 +120,7 @@ jettison_add_module(app
 		tests/GlfwInputTests.cpp
 		tests/HudPanelsTests.cpp
 		tests/MeterModTests.cpp tests/ModActionsTests.cpp
+		tests/MidiModTests.cpp
 		tests/ModScreensTests.cpp
 		tests/ModSettingsTests.cpp
 		tests/ModsScreenTests.cpp
@@ -167,7 +172,15 @@ if(TARGET jettison_app_tests)
 			SOURCES "${test_mods}/${mod}/src/${script}"
 			INCLUDES "${script_tests}/scripts")
 	endforeach()
-	target_include_directories(jettison_app_tests PRIVATE "${script_tests}")
+	foreach(mod synth who)
+		jettison_add_script(jettison_test_mod_${mod} ALL
+			OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/test-mods/${mod}.wasm"
+			SOURCES "${test_mods}/${mod}/src/${mod}.rs")
+	endforeach()
+
+	# What the input suites play an instrument with, over the kernel's sequencer.
+	target_include_directories(jettison_app_tests PRIVATE
+		"${script_tests}" "${PROJECT_SOURCE_DIR}/source/engine" "${PROJECT_SOURCE_DIR}/source/engine/input/src")
 	target_compile_definitions(jettison_app_tests PRIVATE
 		JETTISON_SCRIPT_TEST_MODULES="${PROJECT_BINARY_DIR}/source/engine/script/test-scripts"
 		JETTISON_TEST_MODS_DIR="${test_mods}"

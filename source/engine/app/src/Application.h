@@ -63,6 +63,8 @@
 #include "GlfwInput.h"
 #include "HudPanels.h"
 #include "ModActions.h"
+#include "ModFiles.h"
+#include "ModMidi.h"
 #include "ModScreens.h"
 #include "ModSettings.h"
 #include "Mods.h"
@@ -641,6 +643,8 @@ class Application final : private Shell
 
 	Audio::Rooms *Rooms() override;
 
+	void GiveModsMidi(Input::MidiExchange *pExchange) override;
+
 	Cues::CueQueue &Cues() override;
 
 	void SetGameContext(std::string_view context) override;
@@ -870,6 +874,8 @@ class Application final : private Shell
 
 	// What the session's scripts keep for the player.
 	std::optional<ModSettings> m_modSettings;
+	std::optional<ModFiles> m_modFiles;
+	std::optional<ModMidi> m_modMidi;
 
 	// The keys and the console commands of the mods' own.
 	std::optional<ModActions> m_modActions;

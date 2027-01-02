@@ -835,6 +835,30 @@ TEST_CASE("Mods: how far one may go is the player's, in the game's areas that it
 }
 
 
+TEST_CASE(
+    "Mods: one that asks for the player's instruments has an area for them, which a game may have its "
+    "own of")
+{
+	const Player player;
+	player.Put("synth", "side: client\n");
+	player.PutScript(
+	    "synth", "synth",
+	    "capabilities: [ui, midi, files]\nevents:\n  - {event: Midi.Heard, function: on_heard}\n");
+	const Start start{player};
+	const auto status = [&](std::vector<App::Area> areas)
+	{
+		return App::DescribeMods(
+		    start.mods, start.files, nullptr, nullptr, App::WithOwnAreas(std::move(areas)))[0];
+	};
+	using Set = std::vector<App::AreaAllowance>;
+	CHECK(status({}).asks == std::vector<std::string>{"files", "midi", "ui"});
+	CHECK(status({}).areas == Set{{"midi", App::Allowance::Act}});
+	CHECK(
+	    status({{"midi", {"midi"}, App::Allowance::Act, App::Allowance::Look}}).areas ==
+	    Set{{"midi", App::Allowance::Look}});
+}
+
+
 TEST_CASE("Mods: one turned on before a start is counted as gone well is new to the next start still")
 {
 	const Player player;

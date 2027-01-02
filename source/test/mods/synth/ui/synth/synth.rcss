@@ -1,0 +1,30 @@
+/* The window of the made-up synthesiser. Its colours, its tabs and its faders are ui/base.rcss's. */
+#window {
+	position: absolute;
+	left: 50%;
+	top: 140dp;
+	width: 620dp;
+	margin-left: -310dp;
+	padding: 16dp 20dp;
+	border-width: 1dp;
+	border-radius: 6dp;
+}
+#close { float: right; }
+h1 { margin-bottom: 4dp; }
+#state { margin-bottom: 12dp; }
+#sound { margin-left: 8dp; }
+panel { height: 340dp; }
+.line { display: flex; align-items: center; height: 30dp; padding: 0dp 6dp; }
+.line .name { flex: 1; white-space: nowrap; }
+.line .number { width: 52dp; font-family: Hack; text-align: right; margin-right: 14dp; }
+.scrolled { height: 268dp; overflow: hidden auto; }
+.tools { display: flex; align-items: center; margin-bottom: 8dp; }
+.tools .rest { flex: 1; margin-left: 8dp; }
+button { white-space: nowrap; }
+button:focus { border-color: #89b4fa; }
+#find { width: 180dp; height: 18dp; margin-left: 8dp; }
+.chosen .name { color: #89b4fa; }
+.fader { display: flex; align-items: center; height: 44dp; }
+.fader .name { width: 120dp; }
+.fader .number { width: 52dp; font-family: Hack; text-align: right; }
+.fader input.range { flex: 1; margin: 0dp 12dp; }

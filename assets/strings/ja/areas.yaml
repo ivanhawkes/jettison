@@ -5,3 +5,6 @@ areas:
     nothing: 'なし'
     look: '見る'
     act: '操作'
+  # The engine's own (App::WithOwnAreas).
+  name:
+    midi: '楽器（MIDI）'

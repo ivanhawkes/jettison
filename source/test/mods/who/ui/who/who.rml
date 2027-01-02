@@ -1,0 +1,20 @@
+<rml>
+<head>
+	<title>Who is there</title>
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<style>
+		#window { position: absolute; left: 40dp; top: 96dp; width: 420dp; padding: 16dp; border-width: 1dp; }
+		.line { display: flex; align-items: center; height: 30dp; }
+		.name { flex: 1; }
+	</style>
+</head>
+<body data-model="who">
+	<div id="window" class="panel">
+		<div class="line" data-for="each, i : ports">
+			<span class="name">{{each.name}}</span>
+			<button data-attr-id="'ask-' + i" data-event-click="press('ask', each.name)">Ask</button>
+		</div>
+		<p id="answer">{{answer}}</p>
+	</div>
+</body>
+</rml>

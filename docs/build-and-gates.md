@@ -80,6 +80,7 @@ The script suite's test modules (`source/engine/script/tests/scripts`) are:
 
 | Module | Languages |
 |---|---|
+| `midi` | C and Rust |
 | `limits` | Rust |
 | `rogue` | Rust |
 | `events` | C and Rust |
@@ -1176,7 +1177,7 @@ build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Stru
 build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Music benchmark*'
 ```
 
-And how late the kernel sends [a MIDI clock's ticks](ui.md#midi-output), to a port of the suite's own: ten minutes, on a machine that is as busy as is asked about.
+And how late the kernel sends [a MIDI clock's ticks](ui.md#midi-output), alone and through a [dump of 256 KiB](ui.md#system-exclusive-messages) at a cable's pace, to a port of the suite's own: thirteen minutes, on a machine that is as busy as is asked about.
 
 ```bash
 build/clang-debug/source/engine/input/jettison_input_tests --no-skip -tc='MIDI benchmark*'

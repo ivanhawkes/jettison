@@ -330,7 +330,7 @@ output.Update(music);         // once a frame, a Time::MusicClock, or follower.M
   was, or longer where that took longer to work out: past three tries in a frame, what was given goes on and the next frame tries again. After a frame of more than the two seconds, what was missed is not made up for: the gear is told anew where the music is. As it stops or jumps, what sounds is let go, pedals too. As it begins or jumps, the last of each controller, programme, channel pressure and bend before that place is sent first, so that the part sounds as if played from its start.
 - **The clock** is 24 ticks a crotchet, with a start at the music's beginning and a stop as it stands. From any other place it is a song position and a continue. That counts in semiquavers, so gear goes on from the next one, and is at
   most 4096 crotchets.
-- **`Send`** gives one message at a time of its own, which is never taken back. No system exclusive message is sent.
+- **`Send`** gives one message at a time of its own, which is never taken back. A [system exclusive message](#system-exclusive-messages) goes by `SendExclusive`.
 - **One port goes both ways**: a piano is listened to and played on at once by its one USB port. Of the clock alone it is one way: `SendClock` throws, and says why, for a port whose clock is followed, and `MidiFollower` for one that is sent ours, since gear may send it back and the music would follow itself. Only the port's name counts: a loop by way of another port is the player's to undo.
 - **What an instrument sends back cannot be told from what is played on it.** MIDI has no word for where a message is from. Few pianos do it, but gear set to echo, or to MIDI thru, does, and so do two ports joined by a cable: a game then sees each note it sent as a message like any other, a few milliseconds later, with the same bytes.
   A game that judges what is played can pass over what `Tell` told it of just before, and so loses a player's own note that is the same key at the same moment. And a key that the player and the part both hold is let go by either's release.
@@ -349,6 +349,44 @@ How late a tick is at 120 a minute, in milliseconds, over five minutes of each, 
 
 The best gear's own is 0.00 at a sample's fineness, by [an Innerclock Sync-Gen](https://www.innerclocksystems.com/litmus), and a Pioneer Squid's at most 0.30; by [one test of programs](https://simntonic.com/blogs/blog/how-much-does-u-sync-2-0-reduce-your-daw-s-midi-clock-jitter), by
 USB, their spread is 0.04 at the best, 1 in the middle and 5 at the worst. The kernel looks at what is due each 0.16 ms, its finest, which is most of ours.
+
+### System exclusive messages
+
+What an instrument has in its memory, and what its knobs and buttons do, is got at by its maker's own messages, of any length, from `F0` to `F7`:
+
+```cpp
+output.SetPace(port, {.piece = 28, .every = 8960us, .between = 50ms}); // the first two are a cable's own
+const std::uint64_t dump = output.SendExclusive(port, std::move(bytes),
+	[](Input::MidiEnd how, auto when) { /* Gone, Stopped or Lost, by an Update */ });
+output.Progress(dump); // how many bytes have gone, for a bar
+```
+
+- **It changes what an instrument has stored**, and nothing takes that back. A game sends one only as the player asks for it, to the port the player chose.
+- **It goes in pieces, at a pace.** An instrument's cable takes 3125 bytes a second, 256 KiB in 84 seconds, and [what does not fit in the kernel's 4 KiB for a port is lost with no word of it](decisions.md#ui-input-and-localisation). A piece is at most 1024 bytes. Gear by USB alone
+  takes more at a time than a cable; old gear wants a rest between messages, which is `between`.
+- **A frame does not wait for it.** The kernel is given half a second of it ahead: an `Update` takes 0.05 ms in the middle with a dump under way and 0.02 without, in a debug build (2027-01-02).
+- **The clock goes through it**, between its pieces, as MIDI lets it and nothing else: a tick of 24 a crotchet at 120 is late by what it is without, 0.08 ms in the middle, by [the benchmark](build-and-gates.md#benchmark). Notes wait for its end, and a part that would wait longer than
+  50 ms stands until then and is taken up where the music is.
+- **It is never left open**, or an instrument would take what comes next for its rest: it is ended with `F7` as it is stopped, as the output or the program ends, by a crash too, and as a port that went half way through comes back.
+- **One that comes** is a `MidiMessage` like any other, whole; `MidiInput::Coming` says how much there is of one that has not ended.
+
+### Asking an instrument
+
+An answer has nothing in it that says what it answers, so `Input::MidiExchange` (`input/MidiExchange.h`) asks one question at a time at each port, over a `MidiInput` and a `MidiOutput` it is given:
+
+```cpp
+exchange.Ask({.port = port, .message = ask, .last = {0xF0, 0x7D, 0x02}, .more = {}, .wait = 1s, .tries = 2},
+	replied); // told of each answer, or that none came
+output.Update(music);
+exchange.Update(now); // after the output's
+```
+
+- **The asker says how the answers begin**: those that end the question, and those after which more come, since one question may bring a stream of messages and then one that says it is over. `FF` stands for any byte, as a device's number.
+- **The time runs from the last byte**, of the question or of what comes, so an answer may take as long as it likes: one bank of a Korg Triton is a message of 79,004 bytes and 25 seconds. `Coming` says how much there is so far. A question is asked again only while no answer has come. That nothing came is an ordinary outcome, and apart from a port that went.
+- **What fits no question is told to all**: a knob turned at the instrument, a note, an answer that came too late.
+- **A system exclusive message by the exchange's `Send` has its turn among the questions**, so that what comes of it is not taken for an answer to one. A note goes at once.
+
+[Mods have both](midi-mods.md) by their scripts.
 
 ### Following another's clock
 
@@ -667,6 +705,24 @@ closes the one that has the keyboard.
 
 **A known limit:** a mod's picture that lets the mouse through can lie over another mod's button. Mods are not guarded from
 covering each other: the player chooses which to have.
+
+### Tabs
+
+RmlUi's own `tabset` does, with the look of `ui/base.rcss`: one `tab` and one `panel` after another, of which the first is in use as the document opens.
+
+```xml
+<tabset>
+	<tab>Sounds</tab> <panel> ... </panel>
+	<tab>Edit</tab>   <panel> ... </panel>
+</tabset>
+```
+
+- **By the keys and a gamepad** a tab is a stop like a button: the arrows go along the row and down into what it shows, and Enter, Space or the pad's button that chooses takes the one it is on.
+- **Give `panel` a height**, or the window grows and shrinks from one tab to the next.
+- **A program** presses one by its `id` as a player does, and is told which is in use (`ElementInfo::chosen`).
+- **Only what is under the tab in use is drawn**; the rest keeps what was typed in it.
+
+A **fader** is `<input type="range" min="0" max="127" step="1" data-value="cutoff"/>`, moved by the mouse or by the left and right arrows while it has the keys. `source/test/mods/synth` has both.
 
 ### Panels on the HUD
 
@@ -1340,7 +1396,7 @@ to be is in [history](history.md).
 
 - Module `input` (`source/engine/input`): `input/Actions.h` (`InputSystem`, actions and
   contexts), `input/InputCode.h` (codes, `Binding`, the text form), `input/Joysticks.h`
-  (`JoystickMap`), `input/Midi.h` (`MidiInput`), `input/MidiFollower.h`, `input/MidiOutput.h`, `src/MidiSequencer.h` and `src/MidiSender.h` (the kernel's). Tests: `InputTests.cpp`, `JoystickTests.cpp`, `MidiTests.cpp`, `MidiFollowerTests.cpp`, `MidiOutputTests.cpp`, `MidiSenderTests.cpp`.
+  (`JoystickMap`), `input/Midi.h` (`MidiInput`), `input/MidiExchange.h`, `input/MidiFollower.h`, `input/MidiOutput.h`, `src/MidiSequencer.h` and `src/MidiSender.h` (the kernel's). Tests: `InputTests.cpp`, `JoystickTests.cpp`, `MidiTests.cpp`, `MidiExchangeTests.cpp`, `MidiFollowerTests.cpp`, `MidiOutputTests.cpp`, `MidiSenderTests.cpp`.
 - Rumble, in `app`: `app/Rumble.h` (`Shake`, `Rumble`), `src/PadMotors.h`. Tests: `RumbleTests.cpp`, `PadMotorsTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
   `ui/DataModel.h`, `ui/Published.h` (what a game publishes for mods), `ui/Amount.h` (a value with its bounds, and a wait), `ui/PanelPlace.h` (where a panel stands), `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),

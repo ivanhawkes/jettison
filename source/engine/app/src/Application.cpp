@@ -566,6 +566,23 @@ Application::Application(
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    { ModScreensCommand(console, arguments); });
 	m_console.RegisterCommand(
+	    "mod_midi",
+	    "Lists the MIDI ports the game lets mods have, and what each of their scripts has open and "
+	    "waits "
+	    "to send: mod_midi",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    if (!arguments.empty())
+			    throw std::invalid_argument{"takes nothing"};
+		    if (!m_modMidi)
+			    throw std::invalid_argument{"the game gives its mods no MIDI"};
+		    const std::vector<std::string> lines = m_modMidi->Describe();
+		    if (lines.empty())
+			    console.Print("There are no MIDI ports");
+		    for (const std::string &line : lines)
+			    console.Print(line);
+	    });
+	m_console.RegisterCommand(
 	    "mods",
 	    "Lists the player's mods in order, each on or off, loaded or not and why not, or turns one on "
 	    "(with all that it needs), or off, moves it in the order, or turns all off at once and back "
@@ -620,8 +637,9 @@ Application::Application(
 	m_console.RegisterCommand(
 	    "script_bindings",
 	    "Writes the bindings a mod's scripts are built against, from this build's types, into a "
-	    "directory: jettison_script.h for C and jettison_script.rs for Rust, and the same by the name "
-	    "of each mod loaded that offers others something: script_bindings <directory>",
+	    "directory: jettison_script.h for C and jettison_script.rs for Rust, jettison_midi.h and "
+	    "jettison_midi.rs for what makers do to MIDI's data, and the same by the name of each mod "
+	    "loaded that offers others something: script_bindings <directory>",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    if (arguments.size() != 1)
@@ -631,6 +649,10 @@ Application::Application(
 		    std::vector<std::pair<std::string, std::string>> files{
 		        {"jettison_script.h", Scripts().WriteHeader()},
 		        {"jettison_script.rs", Scripts().WriteRustModule()}};
+		    for (const char *name : {"jettison_midi.h", "jettison_midi.rs"})
+			    if (const auto text = m_assets.Read(std::format("bindings/{}", name)))
+				    files.emplace_back(
+				        name, std::string{reinterpret_cast<const char *>(text->data()), text->size()});
 		    for (Script::LibraryBindings &library : Scripts().WriteLibraries())
 		    {
 			    files.emplace_back(library.mod + ".h", std::move(library.header));
@@ -2086,9 +2108,10 @@ void Application::InitResources()
 		options.refused = [this](const Serialise::FormatError &fault) { m_told(fault.what()); };
 	m_pSession = std::make_unique<Host::Session>(
 	    std::move(options), std::make_unique<ShellComposition>(std::move(m_pWorldGame)));
-	m_areas = m_pGame->Areas();
+	m_areas = WithOwnAreas(m_pGame->Areas());
 	HoldMods(m_modList, m_areas, Scripts(), nullptr);
 	m_modSettings.emplace(m_userPaths.config / kModSettingsFile, Scripts());
+	m_modFiles.emplace(m_assets, Scripts());
 	m_modActions.emplace(
 	    m_input, *m_settings, m_console, Scripts().Actions(),
 	    [this](std::string_view script, Script::ActionPressed pressed)
@@ -2727,6 +2750,8 @@ void Application::UpdateGameUi(const entt::registry &registry, double deltaTime)
 	const double presentationTime = std::chrono::duration<double>(m_frameStart - m_loopStart).count();
 	PollArranging(deltaTime);
 	m_pModsScreen->Update();
+	if (m_modMidi)
+		m_modMidi->Deliver(m_loopStart);
 	m_pModScreens->Deliver(presentationTime);
 	m_modSettings->Update(presentationTime);
 	m_pPanels->Update();
@@ -4516,6 +4541,7 @@ void Application::Shutdown() noexcept
 		m_pSubtitlesModel = nullptr;
 		m_pSubtitles.reset();
 		m_pModsScreen.reset();
+		m_modMidi.reset();
 		m_pModScreens.reset();
 		m_pPanels.reset();
 		m_pUi.reset();
@@ -5396,6 +5422,14 @@ Audio::AudioSystem *Application::Audio()
 Audio::Rooms *Application::Rooms()
 {
 	return m_rooms ? &*m_rooms : nullptr;
+}
+
+
+void Application::GiveModsMidi(Input::MidiExchange *pExchange)
+{
+	m_modMidi.reset();
+	if (pExchange != nullptr)
+		m_modMidi.emplace(*pExchange, Scripts());
 }
 
 
