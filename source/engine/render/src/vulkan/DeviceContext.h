@@ -478,7 +478,8 @@ class DeviceContext
 	// as drivers prefer for render targets.
 	Image CreateImage(
 	    uint32_t width, uint32_t height, uint32_t mipLevels, VkFormat format, VkImageTiling tiling,
-	    VkImageUsageFlags usage, const std::string &name);
+	    VkImageUsageFlags usage, const std::string &name,
+	    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
 
 	// A device-local cube map: six square layers, in Vulkan's face order (+X, -X, +Y, -Y, +Z, -Z).
 	Image CreateCubeImage(

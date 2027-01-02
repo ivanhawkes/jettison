@@ -89,20 +89,21 @@ constexpr std::uint8_t kAllStencilBits = 0xff;
 // show, and the layers they save, a box shadow each. The market screen holds three.
 constexpr std::uint32_t kMaxTextures = 512;
 
-// A layered frame's targets beside its layers: the base, a composite's three and the mask.
+// The targets of a frame drawn apart that are textures, beside its layers: the base, a composite's
+// three and the mask.
 constexpr std::uint32_t kFixedTargets = 5;
 
-// What every target of a layered frame is: drawn into, read by a filter step, and copied both ways.
+// What every target of one sample is: drawn into, read by a filter step, and copied both ways.
 constexpr VkImageUsageFlags kTargetUsage =
     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
     VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
-// Everything a layered frame does to its targets and the stencil, each rendering and copy waiting on
-// those before: drawing, clearing, testing, sampling and copying.
+// Everything a frame drawn apart does to its targets and the stencil, each rendering and copy waiting
+// on those before: drawing, clearing, testing, sampling, resolving and copying.
 constexpr VkPipelineStageFlags2 kLayerStages =
     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
     VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-    VK_PIPELINE_STAGE_2_COPY_BIT;
+    VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_RESOLVE_BIT;
 constexpr VkAccessFlags2 kLayerWrites = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
                                         VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
                                         VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -173,18 +174,43 @@ void LayerBarrier(VkCommandBuffer commandBuffer)
 }
 
 
-// A rendering of one colour target in the general layout, with the UI's stencil where one is given.
+// An image's first use, in the layout it then keeps: what it held does not matter.
+VkImageMemoryBarrier2 FirstBarrier(VkImage image, VkImageAspectFlags aspect, VkImageLayout layout)
+{
+	VkImageMemoryBarrier2 barrier{};
+	barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+	barrier.dstStageMask = kLayerStages;
+	barrier.dstAccessMask = kLayerAccesses;
+	barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	barrier.newLayout = layout;
+	barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	barrier.image = image;
+	barrier.subresourceRange = {aspect, 0, 1, 0, 1};
+	return barrier;
+}
+
+
+// A rendering of one colour target, with the UI's stencil where one is given. As it ends, the mean of
+// each pixel's samples goes to resolved, where that is given, a colour attachment of one sample.
 void BeginRendering(
     VkCommandBuffer commandBuffer, VkImageView color, VkImageLayout colorLayout, VkImageView stencil,
     VkExtent2D extent, VkAttachmentLoadOp colorLoad, VkAttachmentLoadOp stencilLoad,
-    VkAttachmentStoreOp stencilStore)
+    VkAttachmentStoreOp stencilStore, VkImageView resolved = VK_NULL_HANDLE,
+    VkAttachmentStoreOp colorStore = VK_ATTACHMENT_STORE_OP_STORE)
 {
 	VkRenderingAttachmentInfo colorAttachment{};
 	colorAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
 	colorAttachment.imageView = color;
 	colorAttachment.imageLayout = colorLayout;
 	colorAttachment.loadOp = colorLoad;
-	colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	colorAttachment.storeOp = colorStore;
+	if (resolved != VK_NULL_HANDLE)
+	{
+		colorAttachment.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+		colorAttachment.resolveImageView = resolved;
+		colorAttachment.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	}
 	VkRenderingAttachmentInfo stencilAttachment{};
 	stencilAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
 	stencilAttachment.imageView = stencil;
@@ -216,12 +242,30 @@ void CopyRegion(
 	vkCmdCopyImage(
 	    commandBuffer, source, VK_IMAGE_LAYOUT_GENERAL, destination, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
 }
+
+
+// As CopyRegion, from a source of several samples: the mean of each pixel's.
+void ResolveRegion(
+    VkCommandBuffer commandBuffer, VkImage source, VkImage destination, const VkRect2D &region,
+    VkOffset2D to)
+{
+	VkImageResolve resolve{};
+	resolve.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	resolve.srcOffset = {region.offset.x, region.offset.y, 0};
+	resolve.dstSubresource = resolve.srcSubresource;
+	resolve.dstOffset = {to.x, to.y, 0};
+	resolve.extent = {region.extent.width, region.extent.height, 1};
+	vkCmdResolveImage(
+	    commandBuffer, source, VK_IMAGE_LAYOUT_GENERAL, destination, VK_IMAGE_LAYOUT_GENERAL, 1,
+	    &resolve);
+}
 } // namespace
 
 
 OverlayPrograms::OverlayPrograms(
-    DeviceContext &deviceContext, PipelineCache &pipelines, VkFormat color, VkFormat stencil)
-    : stencilFormat{stencil}
+    DeviceContext &deviceContext, PipelineCache &pipelines, VkFormat color, VkFormat stencil,
+    VkSampleCountFlagBits samplesAPixel)
+    : stencilFormat{stencil}, samples{samplesAPixel}
 {
 	const VkDevice device = deviceContext.GetLogicalDevice();
 	const auto makeSetLayout = [&](VkDescriptorType type, const char *name)
@@ -298,6 +342,7 @@ void OverlayPrograms::SetColorFormat(PipelineCache &pipelines, VkFormat color)
 	state.blend = BlendMode::Premultiplied;
 	state.colorFormat = colorFormat;
 	state.stencilFormat = stencilFormat;
+	state.samples = samples;
 	pipeline = pipelines.Ask({"overlay", state, layout});
 	gradientPipeline = pipelines.Ask({"overlay_gradient", state, layout});
 
@@ -325,10 +370,12 @@ void OverlayPrograms::SetColorFormat(PipelineCache &pipelines, VkFormat color)
 	filter.vertices = VertexLayout::None;
 	filter.blend = BlendMode::Opaque;
 	filter.stencilFormat = VK_FORMAT_UNDEFINED;
+	filter.samples = VK_SAMPLE_COUNT_1_BIT;
 	filterPipeline = pipelines.Ask({"overlay_filter", filter, filterLayout});
 	filter.blend = BlendMode::Premultiplied;
 	filterOverPipeline = pipelines.Ask({"overlay_filter", filter, filterLayout});
 	filter.stencilFormat = stencilFormat;
+	filter.samples = samples;
 	for (const bool blended : {false, true})
 		for (const bool clip : {false, true})
 		{
@@ -491,8 +538,9 @@ void OverlayRenderer::Prepare(
 		slot.layered = slot.layered || draw.operation != OverlayOperation::Draw;
 		slot.draws.push_back(prepared);
 	}
-	if (slot.layered)
-		EnsureTargets(extent, deepest);
+	slot.apart = slot.layered || (m_pPrograms->samples != VK_SAMPLE_COUNT_1_BIT && !slot.draws.empty());
+	if (slot.apart)
+		EnsureTargets(extent, slot.layered, deepest);
 	if (slot.draws.empty())
 		return;
 
@@ -523,23 +571,7 @@ void OverlayRenderer::Prepare(
 void OverlayRenderer::BeginBase(VkCommandBuffer commandBuffer, VkImageView stencil, VkExtent2D extent)
 {
 	// The memory barrier orders the targets' use here after the frames before, which may still be
-	// running; an image made since the last layered frame is moved into the general layout.
-	std::vector<VkImageMemoryBarrier2> fresh;
-	for (const VkImage image : m_fresh)
-	{
-		VkImageMemoryBarrier2 barrier{};
-		barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-		barrier.dstStageMask = kLayerStages;
-		barrier.dstAccessMask = kLayerAccesses;
-		barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-		barrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		barrier.image = image;
-		barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-		fresh.push_back(barrier);
-	}
-	m_fresh.clear();
+	// running; an image made since the last frame drawn apart is moved into its layout.
 	VkMemoryBarrier2 before{};
 	before.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
 	before.srcStageMask = kLayerStages;
@@ -550,9 +582,10 @@ void OverlayRenderer::BeginBase(VkCommandBuffer commandBuffer, VkImageView stenc
 	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
 	dependency.memoryBarrierCount = 1;
 	dependency.pMemoryBarriers = &before;
-	dependency.imageMemoryBarrierCount = static_cast<std::uint32_t>(fresh.size());
-	dependency.pImageMemoryBarriers = fresh.data();
+	dependency.imageMemoryBarrierCount = static_cast<std::uint32_t>(m_fresh.size());
+	dependency.pImageMemoryBarriers = m_fresh.data();
 	vkCmdPipelineBarrier2(commandBuffer, &dependency);
+	m_fresh.clear();
 
 	// The scene's triangle covers every pixel, so what was there before does not matter.
 	BeginRendering(
@@ -561,21 +594,25 @@ void OverlayRenderer::BeginBase(VkCommandBuffer commandBuffer, VkImageView stenc
 }
 
 
-// A layered frame's draw list, recorded from inside the base's rendering: each draw into the top
-// layer, each operation between renderings.
+// The draw list of a frame drawn apart, recorded from inside the base's rendering: each draw into the
+// top layer, each operation between renderings.
 class OverlayRenderer::LayeredRecording
 {
   public:
 	LayeredRecording(
 	    const OverlayRenderer &renderer, VkCommandBuffer commandBuffer, const Slot &slot,
-	    VkExtent2D extent, VkImageView stencil)
+	    VkExtent2D extent, VkImageView output, VkImageView stencil)
 	    : m_renderer{renderer}, m_commandBuffer{commandBuffer}, m_slot{slot}, m_extent{extent},
-	      m_stencil{stencil}
+	      m_output{output}, m_stencil{stencil},
+	      m_smooth{renderer.m_pPrograms->samples != VK_SAMPLE_COUNT_1_BIT}
 	{
 	}
 
 	void Run()
 	{
+		if (m_smooth)
+			LayBase();
+
 		const VkDeviceSize offset = 0;
 		vkCmdBindVertexBuffers(m_commandBuffer, 0, 1, &m_slot.vertices.handle, &offset);
 		vkCmdBindIndexBuffer(m_commandBuffer, m_slot.indices.handle, 0, VK_INDEX_TYPE_UINT32);
@@ -600,39 +637,80 @@ class OverlayRenderer::LayeredRecording
 					if (Empty(region) || prepared.saved == VK_NULL_HANDLE)
 						break;
 					Close();
-					CopyRegion(
-					    m_commandBuffer, Layer(m_stack.back()).image.handle, prepared.saved, region,
+					CopyLayer(
+					    m_stack.back(), prepared.saved, region,
 					    {region.offset.x - draw.scissor->x, region.offset.y - draw.scissor->y});
 					LayerBarrier(m_commandBuffer);
 					break;
 				}
 				case OverlayOperation::SaveMask:
 					Close();
-					CopyRegion(
-					    m_commandBuffer, Layer(m_stack.back()).image.handle,
-					    m_renderer.m_targets.mask.image.handle, {{0, 0}, m_extent}, {0, 0});
+					CopyLayer(
+					    m_stack.back(), m_renderer.m_targets.mask.image.handle, {{0, 0}, m_extent},
+					    {0, 0});
 					LayerBarrier(m_commandBuffer);
 					break;
 			}
 		}
 	}
 
-	// The base copied into the output, in a rendering left open for the dev tools.
-	void Finish(VkImageView output)
+	// What was drawn on in the output, in a rendering left open for the dev tools.
+	void Finish()
 	{
 		Close();
+		if (m_smooth && m_slot.layered)
+		{
+			// Nothing is drawn in it: it resolves as it ends.
+			BeginRendering(
+			    m_commandBuffer, Layer(0).view, VK_IMAGE_LAYOUT_GENERAL, VK_NULL_HANDLE, m_extent,
+			    VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+			    VK_ATTACHMENT_STORE_OP_DONT_CARE, m_output, VK_ATTACHMENT_STORE_OP_DONT_CARE);
+			vkCmdEndRendering(m_commandBuffer);
+			LayerBarrier(m_commandBuffer);
+		}
 		BeginRendering(
-		    m_commandBuffer, output, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, m_stencil, m_extent,
-		    VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-		    VK_ATTACHMENT_STORE_OP_DONT_CARE);
-		const VkRect2D whole{{0, 0}, m_extent};
-		Step(m_renderer.m_pPrograms->compositePipelines[0][0], m_renderer.m_targets.base, whole, {});
+		    m_commandBuffer, m_output, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, m_stencil, m_extent,
+		    m_smooth ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+		    VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE);
+		if (!m_smooth)
+			CopyBase();
 	}
 
   private:
 	const DeviceTexture &Layer(std::uint32_t layer) const
 	{
-		return layer == 0 ? m_renderer.m_targets.base : m_renderer.m_targets.layers.at(layer - 1);
+		const Targets &targets = m_renderer.m_targets;
+		return layer != 0 ? targets.layers.at(layer - 1) : m_smooth ? targets.smooth : targets.base;
+	}
+
+	void CopyLayer(
+	    std::uint32_t layer, VkImage destination, const VkRect2D &region, VkOffset2D to) const
+	{
+		(m_smooth ? ResolveRegion
+		          : CopyRegion)(m_commandBuffer, Layer(layer).image.handle, destination, region, to);
+	}
+
+	// The base over the whole of what is drawn on, inside a rendering of it.
+	void CopyBase() const
+	{
+		Step(
+		    m_renderer.m_pPrograms->compositePipelines[0][0], m_renderer.m_targets.base,
+		    {{0, 0}, m_extent}, {});
+	}
+
+	// Ends the base's rendering, and begins that of the target of several samples with the base in each
+	// of them. With no layers that is the only one there is, and it resolves as it ends.
+	void LayBase()
+	{
+		vkCmdEndRendering(m_commandBuffer);
+		LayerBarrier(m_commandBuffer);
+		BeginRendering(
+		    m_commandBuffer, Layer(0).view, VK_IMAGE_LAYOUT_GENERAL, m_renderer.m_targets.stencilView,
+		    m_extent, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_LOAD_OP_CLEAR,
+		    m_slot.layered ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE,
+		    m_slot.layered ? VkImageView{VK_NULL_HANDLE} : m_output,
+		    m_slot.layered ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE);
+		CopyBase();
 	}
 
 	void Open(std::uint32_t layer)
@@ -641,7 +719,8 @@ class OverlayRenderer::LayeredRecording
 			return;
 		Close();
 		BeginRendering(
-		    m_commandBuffer, Layer(layer).view, VK_IMAGE_LAYOUT_GENERAL, m_stencil, m_extent,
+		    m_commandBuffer, Layer(layer).view, VK_IMAGE_LAYOUT_GENERAL,
+		    m_smooth ? VkImageView{m_renderer.m_targets.stencilView} : m_stencil, m_extent,
 		    VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE);
 		m_open = layer;
 	}
@@ -679,9 +758,7 @@ class OverlayRenderer::LayeredRecording
 			return;
 		Close();
 		const auto &post = m_renderer.m_targets.post;
-		CopyRegion(
-		    m_commandBuffer, Layer(draw.source).image.handle, post[0].image.handle, region,
-		    region.offset);
+		CopyLayer(draw.source, post[0].image.handle, region, region.offset);
 		LayerBarrier(m_commandBuffer);
 		std::size_t primary = 0;
 		std::size_t secondary = 1;
@@ -772,7 +849,12 @@ class OverlayRenderer::LayeredRecording
 	{
 		vkCmdSetScissor(m_commandBuffer, 0, 1, &region);
 		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-		const std::array<VkDescriptorSet, 2> sets{source.set, m_renderer.m_targets.mask.set};
+
+		// A frame with no layer has no mask, which no step of one reads: a set must be bound all the
+		// same.
+		const VkDescriptorSet mask = m_renderer.m_targets.mask.set;
+		const std::array<VkDescriptorSet, 2> sets{
+		    source.set, mask != VK_NULL_HANDLE ? mask : source.set};
 		vkCmdBindDescriptorSets(
 		    m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_renderer.m_pPrograms->filterLayout, 0,
 		    static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
@@ -791,7 +873,9 @@ class OverlayRenderer::LayeredRecording
 	VkCommandBuffer m_commandBuffer;
 	const Slot &m_slot;
 	VkExtent2D m_extent;
+	VkImageView m_output;
 	VkImageView m_stencil;
+	bool m_smooth;
 
 	// The layers pushed, the base first; the one open in a rendering, which BeginBase began.
 	std::vector<std::uint32_t> m_stack{0};
@@ -810,11 +894,11 @@ void OverlayRenderer::Record(
 	const VkViewport viewport{
 	    0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
 	vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
-	if (slot.layered)
+	if (slot.apart)
 	{
-		LayeredRecording recording{*this, commandBuffer, slot, extent, stencil};
+		LayeredRecording recording{*this, commandBuffer, slot, extent, output, stencil};
 		recording.Run();
-		recording.Finish(output);
+		recording.Finish();
 	}
 	else if (!slot.draws.empty())
 	{
@@ -953,12 +1037,32 @@ OverlayRenderer::DeviceTexture OverlayRenderer::MakeTarget(
 	    m_pDeviceContext->CreateImageView(target.image.handle, format, VK_IMAGE_ASPECT_COLOR_BIT, 1);
 	m_pDeviceContext->SetDebugName(target.view, name + "-view");
 	target.set = AllocateSet(target.view, VK_IMAGE_LAYOUT_GENERAL, name);
-	m_fresh.push_back(target.image.handle);
+	m_fresh.push_back(
+	    FirstBarrier(target.image.handle, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL));
 	return target;
 }
 
 
-void OverlayRenderer::EnsureTargets(VkExtent2D extent, std::uint32_t layers)
+OverlayRenderer::DeviceTexture OverlayRenderer::MakeDrawnTarget(
+    VkExtent2D extent, const std::string &name)
+{
+	if (m_pPrograms->samples == VK_SAMPLE_COUNT_1_BIT)
+		return MakeTarget(extent, m_pPrograms->colorFormat, kTargetUsage, name);
+	DeviceTexture target;
+	target.image = m_pDeviceContext->CreateImage(
+	    extent.width, extent.height, 1, m_pPrograms->colorFormat, VK_IMAGE_TILING_OPTIMAL,
+	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, name,
+	    m_pPrograms->samples);
+	target.view = m_pDeviceContext->CreateImageView(
+	    target.image.handle, m_pPrograms->colorFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+	m_pDeviceContext->SetDebugName(target.view, name + "-view");
+	m_fresh.push_back(
+	    FirstBarrier(target.image.handle, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL));
+	return target;
+}
+
+
+void OverlayRenderer::EnsureTargets(VkExtent2D extent, bool layered, std::uint32_t layers)
 {
 	// The extent changes only as the swapchain is made again, which lets the targets go first
 	// (ReleaseTargets), with the device idle.
@@ -967,6 +1071,26 @@ void OverlayRenderer::EnsureTargets(VkExtent2D extent, std::uint32_t layers)
 		m_targets = {};
 		m_targets.extent = extent;
 		m_targets.base = MakeTarget(extent, m_pPrograms->colorFormat, kTargetUsage, "ui-base");
+		if (m_pPrograms->samples != VK_SAMPLE_COUNT_1_BIT)
+		{
+			m_targets.smooth = MakeDrawnTarget(extent, "ui-smooth");
+			const VkFormat format = m_pPrograms->stencilFormat;
+			m_targets.stencil = m_pDeviceContext->CreateImage(
+			    extent.width, extent.height, 1, format, VK_IMAGE_TILING_OPTIMAL,
+			    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, "ui-smooth-stencil", m_pPrograms->samples);
+			m_targets.stencilView = m_pDeviceContext->CreateImageView(
+			    m_targets.stencil.handle, format,
+			    format == VK_FORMAT_S8_UINT ? VK_IMAGE_ASPECT_STENCIL_BIT
+			                                : VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
+			    1);
+			m_pDeviceContext->SetDebugName(m_targets.stencilView, "ui-smooth-stencil-view");
+			m_fresh.push_back(FirstBarrier(
+			    m_targets.stencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT,
+			    VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL));
+		}
+	}
+	if (layered && m_targets.mask.image.handle == VK_NULL_HANDLE)
+	{
 		for (std::size_t index = 0; index < m_targets.post.size(); ++index)
 			m_targets.post[index] = MakeTarget(
 			    extent, m_pPrograms->colorFormat, kTargetUsage,
@@ -974,9 +1098,8 @@ void OverlayRenderer::EnsureTargets(VkExtent2D extent, std::uint32_t layers)
 		m_targets.mask = MakeTarget(extent, m_pPrograms->colorFormat, kTargetUsage, "ui-mask");
 	}
 	while (m_targets.layers.size() < layers)
-		m_targets.layers.push_back(MakeTarget(
-		    extent, m_pPrograms->colorFormat, kTargetUsage,
-		    "ui-layer-" + std::to_string(m_targets.layers.size() + 1)));
+		m_targets.layers.push_back(
+		    MakeDrawnTarget(extent, "ui-layer-" + std::to_string(m_targets.layers.size() + 1)));
 }
 
 

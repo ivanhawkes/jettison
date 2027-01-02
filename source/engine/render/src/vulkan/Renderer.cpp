@@ -524,7 +524,8 @@ void Renderer::Init()
 		    *m_pPipelines, m_frameSetLayout, m_textureSetLayout, m_pRays->SetLayout(), m_oneStepProbes);
 	CreatePipelines();
 	m_pOverlayPrograms = std::make_shared<OverlayPrograms>(
-	    *m_pDeviceContext, *m_pPipelines, m_pSwapchain->GetImageFormat(), m_uiStencilFormat);
+	    *m_pDeviceContext, *m_pPipelines, m_pSwapchain->GetImageFormat(), m_uiStencilFormat,
+	    m_pDeviceContext->Paths().uiSamples);
 	m_pOverlay = std::make_unique<OverlayRenderer>(
 	    m_pDeviceContext, m_pOverlayPrograms, m_pSwapchain->EncodesSrgb(), kFramesInFlight);
 	m_pOverlay->Init();
@@ -8601,9 +8602,9 @@ void Renderer::RecordOutput(const ViewFrame &frame, VkCommandBuffer commandBuffe
 		m_pMean->Record(commandBuffer, sets, &output);
 	}
 
-	// A frame whose UI has layers draws the scene into the overlay's base layer, which the overlay
-	// copies into the swapchain image once its layers are composited (OverlayRenderer::Record).
-	if (m_pOverlay->Layered(m_currentFrame))
+	// A frame whose UI is drawn apart draws the scene into the overlay's base, from which the overlay
+	// brings it to the swapchain image with the UI over it (OverlayRenderer::Record).
+	if (m_pOverlay->DrawnApart(m_currentFrame))
 		m_pOverlay->BeginBase(commandBuffer, m_uiStencilView, window);
 	else
 		vkCmdBeginRendering(commandBuffer, &rendering);

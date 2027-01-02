@@ -160,6 +160,10 @@ constexpr std::array kRules{
         .name = "display.setting.meshlets",
         .path = &Render::RenderPaths::meshlets},
     Rule{
+        .key = kSmoothUiKey,
+        .name = "display.setting.smooth_ui",
+        .path = &Render::RenderPaths::smoothUi},
+    Rule{
         .key = kGeometryBudgetKey,
         .name = "display.setting.geometry_budget",
         .kind = Kind::Number,
@@ -298,6 +302,8 @@ Render::PathSettings Asking(Render::PathSettings settings, std::string_view key)
 	};
 	if (key == kMeshletsKey)
 		settings.meshlets = true;
+	else if (key == kSmoothUiKey)
+		on(settings.smoothUi);
 	else if (key == kRayTracingKey)
 		settings.rayTracing = true;
 	else if (key == kRayShadowsKey)
@@ -388,6 +394,8 @@ std::optional<std::string> DisplayControl::Held(std::string_view key) const
 		return either(m_arguments.rayReflections);
 	if (key == kSoftShadowsKey)
 		return either(m_arguments.softShadows);
+	if (key == kSmoothUiKey)
+		return either(m_arguments.smoothUi);
 	if (key == kGlossyReflectionsKey)
 		return m_arguments.glossyReflections
 		           ? std::optional{NameOf(
@@ -458,8 +466,9 @@ std::uint64_t DisplayControl::AskedBytes(std::string_view key) const
 
 Render::PathSettings DisplayControl::Paths() const
 {
-	// A part of ray tracing kept on may be from a run on a graphics card, where it is on without a
-	// word: so it is none here, and only the command line's asks a CPU device for it.
+	// A part of ray tracing kept on, or the UI's smooth edges, may be from a run on a graphics card,
+	// where it is on without a word: so it is none here, and only the command line's asks a CPU device
+	// for it.
 	const auto part = [this](std::string_view key)
 	{
 		const std::optional<bool> asked = AskedSwitch(key);
@@ -476,6 +485,7 @@ Render::PathSettings DisplayControl::Paths() const
 	paths.softShadows = AskedSwitch(kSoftShadowsKey).value_or(false);
 	if (const std::optional<std::string> glossy = Asked(kGlossyReflectionsKey))
 		paths.glossyReflections = *Named(Render::kGlossyReflectionsNames, *glossy);
+	paths.smoothUi = part(kSmoothUiKey);
 	paths.uiStencil = m_arguments.uiStencil;
 	return paths;
 }
@@ -572,7 +582,7 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 		{
 			setting.current = SwitchText((drawn.*rule.path).enabled);
 			otherwise = SwitchText((standard.*rule.path).enabled);
-			if (rule.key == kMeshletsKey || !(m_made.*rule.path).enabled)
+			if (rule.key == kMeshletsKey || rule.key == kSmoothUiKey || !(m_made.*rule.path).enabled)
 				setting.restart = true;
 			const Render::PathState on = renderer.PathsFor(Asking(asked, rule.key)).*rule.path;
 			setting.choices = {

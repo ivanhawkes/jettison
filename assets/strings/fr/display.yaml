@@ -22,6 +22,7 @@ display:
     light_shafts: "Rayons de lumière dans la brume"
     reduce_flashing: "Réduire les clignotements"
     meshlets: "Géométrie par meshlets"
+    smooth_ui: "Bords lissés de l’interface"
     geometry_budget: "Mémoire pour la géométrie"
     texture_budget: "Mémoire pour les textures"
     subtitles: "Sous-titres"
@@ -42,7 +43,7 @@ display:
     percent: "{0} %"
   why:
     device: "cette carte graphique ne le permet pas"
-    cpu: "cet ordinateur dessine sans carte graphique, bien trop lentement pour les rayons"
+    cpu: "cet ordinateur dessine sans carte graphique, bien trop lentement pour cela"
     ray_tracing: "le ray tracing doit être activé"
     ray_shadows: "les ombres en ray tracing doivent être activées"
     ray_reflections: "les reflets en ray tracing doivent être activés"

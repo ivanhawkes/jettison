@@ -61,6 +61,10 @@ struct PathSettings
 	// On the ray-traced reflections' path.
 	GlossyReflections glossyReflections{GlossyReflections::Off};
 
+	// The game UI's curves and slopes blended with what is behind them (--smooth-ui, --no-smooth-ui,
+	// the setting render.smoothUi; docs/ui.md, "Edges"); empty for on, but on a CPU.
+	std::optional<bool> smoothUi{};
+
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), so a run draws a fallback the
 	// device would not choose; empty for the first the device has. Init fails for one it lacks.
 	std::string uiStencil{};
@@ -125,5 +129,8 @@ struct RenderPaths
 	// Cluster acceleration structures, built on the ray tracing path's structures; plain
 	// bottom-level structures without.
 	PathState megaGeometry;
+
+	// The game UI drawn at several samples a pixel; at one without, its curves in steps.
+	PathState smoothUi;
 };
 } // namespace Jettison::Render

@@ -562,12 +562,17 @@ smoke_test() {
 	done
 }
 
-# The same views on the cards, one card after another.
+# The same views on the cards, one card after another, and the UI's edges, which lavapipe does not draw as it should.
 try_views() {
 	local card
 	for card in "${trying[@]}"; do
 		if ! ./scripts/capture.sh --preset "$preset" --no-build --references --gpu "$card"; then
 			echo "tried: $card FAILED in $((SECONDS - stage_start)) s"
+			return 1
+		fi
+		if ! JETTISON_PROBE_GPU="$card" "build/$preset/source/engine/render/jettison_render_tests" \
+			--test-case="OverlayRenderer:*"; then
+			echo "tried: $card FAILED the UI's edges"
 			return 1
 		fi
 		echo "tried: $card passed in $((SECONDS - stage_start)) s"
@@ -589,7 +594,7 @@ reference_views() {
 	mkdir -p "build/$preset"
 	if [ ${#trying[@]} -gt 0 ]; then
 		if [ "$smoke_due" -eq 0 ]; then
-			run cmake --build --preset "$preset" --target render_test ground || return 0
+			run cmake --build --preset "$preset" --target render_test ground jettison_render_tests || return 0
 			build=(--no-build)
 		fi
 		beside=(--beside-card)

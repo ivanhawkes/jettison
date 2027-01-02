@@ -511,7 +511,7 @@ draws the scene into a base target of the overlay's own, each layer is a target 
 and a composite runs its filters between three more, each step a full-screen triangle within the
 scissor; the base is copied into the swapchain image at the end, and the dev tools are drawn over it
 there. The overlay orders its targets with a barrier between each rendering and the next, since the
-pass list orders the output pass as a whole. A frame with no layers draws as before. At most
+pass list orders the output pass as a whole. At most
 `Render::kMaxOverlayLayers` (8) are pushed at once; one past them is logged and drawn in the layer
 under it. The test content's `ui/effects.rml` is the `ui-effects` reference view.
 
@@ -519,7 +519,7 @@ under it. The test content's `ui/effects.rml` is the `ui-effects` reference view
 clip mask where one cannot: an element with a rounded border, or a transformed one, whose scissor
 would be projected elsewhere. A transformed element is clipped by its mask only when content in its
 flow overflows it; an absolutely positioned child alone does not make it clip. The mask is a stencil
-the output pass holds for the UI alone (`ui-stencil`, single-sampled at the swapchain's size,
+the output pass holds for the UI alone (`ui-stencil`, or one of [as many samples](#the-game-ui) as the UI is drawn at, at the swapchain's size,
 `S8_UINT` where the device has it and a depth format's stencil where not, [chosen with the device's
 capabilities](rendering.md#the-device-and-its-capabilities)), cleared to 0 as the pass begins. A mask
 draw (`Render::OverlayMask`) writes the stencil and no colour: `Set` clears it and writes 1 inside
@@ -532,6 +532,20 @@ narrower one. The dev tools are drawn after the overlay in the same rendering, s
 loading what the first stored would need a barrier between them; ImGui's pipelines declare the
 stencil and do not test it. The test content's `ui/clip-masks.rml`, shown with the console's
 `document`, is the `clip-masks` reference view.
+
+**Edges.** A curve, a slope or an end that stops partway through a pixel is blended with whatever is behind it (J245). The overlay, its layers and its clip mask have four samples a pixel: two shapes that share an edge share
+the samples between them, so there is no line between a border and what it holds, and what a mask cuts is cut by samples too, at any angle and in a mirror. What lies along the pixels, text and pictures among it, is the same to the
+byte as with one. How a frame with any UI is drawn: the scene into the base, as with layers; the base laid under the draws in the target of four samples; and that, resolved in linear light, in the swapchain's image. One with none is as it was.
+A gradient's hard edge, as an arc's and a sweep's, is no edge of a triangle, so the shader mixes it across the pixel it goes through.
+
+- **It costs** 0.075 ms of the output pass at 2560x1440 on an RTX 5070 Ti, whatever the UI has: 0.157 ms with the test mod's wings up in place of 0.082, and with no UI 0.038 as before (2027-01-02, Release). Eight samples cost 0.184 ms, and looked the same enlarged six times.
+  It holds 88 MB of the card's memory there, and each layer 59 MB in place of 15.
+- **`render.smoothUi`** turns it off, or `--no-smooth-ui`; the next start has it. On a CPU it is on only where `--smooth-ui` asks, since [the shell's lavapipe](faults-of-others.md#drivers-and-tools-gone-round) does not draw it, so the reference views are without it. A screen in the world has it as the window does.
+- **The tests** of the edges, `OverlayRenderer: …` in `render`, are therefore run on a card, by the gate [as it tries the views](build-and-gates.md#tried-on-the-cards) or by hand: `JETTISON_PROBE_GPU=5070 jettison_render_tests -tc='OverlayRenderer:*'`.
+- **RmlUi is patched** for it ([why](faults-of-others.md#libraries-patched)): a round corner is round whatever the border's width, and a glow is laid under its box and not in one picture with it.
+
+**What glides.** A property that `data-style-…` sets, and the `value` of a `progress`, go to a new value by the element's own `transition`, and with none are there at once. The attribute, and so what a rule or a script reads, is the true value
+all along. A glide that has ended asks for nothing: the frames after it draw the same list. An end that fills moves by parts of a pixel, the picture it uncovers staying where it is.
 
 **Images.** A document's image (`<img src>`) is read and decoded on the I/O worker by the
 [resource manager](files-and-mods.md#resources) the shell gives the UI, which registers the loader
@@ -546,6 +560,8 @@ and counted as a problem, and its element stays blank, the document read again i
 with no resource manager, as a suite's is, decodes every image on the main thread, as the document
 lays out. An image whose file changed size between the two reads has its surface's documents read
 again, since RmlUi keeps a sprite's coordinates with its document.
+
+A PNG under `ui/` is the UI's own: the cook copies it as it is, with no map word asked of its name, where every other becomes a texture of the world's.
 
 The loads are the resource manager's, so `ResourceManager::Loading` counts them, and a captured
 frame waits for a screen's images as it waits for a scene's models: a run with `--frame-step` (the
@@ -916,6 +932,7 @@ read, so a machine's locale never changes them.
 | --- | --- | --- | --- | --- | --- | --- |
 | `Number(1250000)` | `{{v \| thousands}}` | `thousands` | 1,250,000 | 1.250.000 | 1 250 000 | 1,250,000 |
 | `Decimal(1250.5, 2)` | `{{v \| decimal(2)}}` | `thousands`, `decimal` | 1,250.50 | 1.250,50 | 1 250,50 | 1,250.50 |
+| `Decimal(std::ceil(2.1), 0)` | `{{v \| ceil}}`, for a time left: 0 is none | `thousands` | 3 | 3 | 3 | 3 |
 | `Date(2026y / November / 27d)` | `{{days \| date}}` | `date` | 11/27/2026 | 27.11.2026 | 27/11/2026 | 2026/11/27 |
 | `Time(15h + 5min)` | `{{minutes \| time}}` | `time`, `clock`, `am`, `pm` | 3:05 PM | 15:05 | 15:05 | 15:05 |
 

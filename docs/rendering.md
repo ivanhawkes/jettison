@@ -188,9 +188,9 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 14. **`output`** (graphics). The tonemap into the sRGB swapchain image, with bloom added where the stencil allows; then the colour grade, the
     fade and a cinematic's letterbox; then the game UI's overlay, clipped where RmlUi masks it by a
     stencil of the pass's own ([clipping](ui.md#the-game-ui)), and the dev tools over it. A frame
-    whose UI has layers draws the scene into a target of the overlay's instead, composites the
-    layers there, and copies it into the swapchain image before the dev tools
-    ([layers](ui.md#the-game-ui)).
+    with any UI draws the scene into a target of the overlay's instead, lays it under the UI in one of four
+    samples a pixel, and resolves that into the swapchain image before the dev tools
+    ([edges and layers](ui.md#the-game-ui)).
 15. **`debris-readback`** (transfer) copies out where the [debris](rendering-effects.md#debris) is, in a frame with any.
     **`cluster-readback`** (transfer). Copies the grid out for the cluster check, when it is on.
     **`screenshot`** (transfer) copies the swapchain image as the output pass left it, UI included,
@@ -3512,7 +3512,7 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   (`VK_EXT_opacity_micromap` of 6 subdivisions, and the ray tracing path) and Mega Geometry (the cluster extension, and that path). The
   player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion`, `--no-ray-reflections`, `--no-soft-shadows`, `--no-opacity-micromaps` or `--no-mega-geometry`, or with
   `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections`, `render.softShadows`,
-  `render.opacityMicromaps` or `render.megaGeometry` (`RendererOptions`). Shadows, ambient occlusion and reflections by rays are off on a CPU device unless
+  `render.opacityMicromaps` or `render.megaGeometry` (`RendererOptions`). [The UI's smooth edges](ui.md#the-game-ui) are a path too, which every card has. Shadows, ambient occlusion and reflections by rays are off on a CPU device unless
   `--ray-shadows`, `--ray-occlusion` or `--ray-reflections` turns them on: a setting's `true` does not, since it may have been kept on a graphics card. Each path off has its
   reason as a `PathOff` too, for a game to word ([display settings](app-shell.md#display-settings)): switched off,
   a CPU device nothing asks for rays on, the device's lack, or the path it is drawn on being off. The table holds which stencil formats are attachments, and `ChoosePaths` gives

@@ -194,7 +194,9 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 
 	set(kMeshletsKey, "false");
 	set(kGeometryBudgetKey, "512");
-	for (const std::string_view key : {kMeshletsKey, kGeometryBudgetKey})
+	CHECK(run.Of(kSmoothUiKey).value == "true");
+	set(kSmoothUiKey, "false");
+	for (const std::string_view key : {kMeshletsKey, kSmoothUiKey, kGeometryBudgetKey})
 	{
 		INFO(key);
 		CHECK(run.Of(key).restart);
@@ -207,6 +209,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(next.options.fullscreen);
 	CHECK(next.display.FrameLimit() == 72.5);
 	CHECK_FALSE(next.options.paths.meshlets);
+	CHECK(next.options.paths.smoothUi == false);
 	CHECK(next.options.cinematicHair);
 	CHECK(next.options.fineOcclusion);
 	CHECK(next.options.fineSmoke);

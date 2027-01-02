@@ -247,7 +247,7 @@ Image CreateDeviceImage(
 
 Image DeviceContext::CreateImage(
     uint32_t width, uint32_t height, uint32_t mipLevels, VkFormat format, VkImageTiling tiling,
-    VkImageUsageFlags usage, const std::string &name)
+    VkImageUsageFlags usage, const std::string &name, VkSampleCountFlagBits samples)
 {
 	VkImageCreateInfo imageInfo{};
 	imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -261,7 +261,7 @@ Image DeviceContext::CreateImage(
 	imageInfo.tiling = tiling;
 	imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	imageInfo.usage = usage;
-	imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+	imageInfo.samples = samples;
 	imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
 	Image image = CreateDeviceImage(m_allocator, imageInfo, name);

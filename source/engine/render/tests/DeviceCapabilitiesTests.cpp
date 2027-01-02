@@ -242,6 +242,20 @@ TEST_CASE("Device paths: the views of cost need what a device may lack, and noth
 }
 
 
+TEST_CASE("Device paths: the UI has several samples a pixel, but on a CPU only where it is asked for")
+{
+	DeviceCapabilities capabilities = Lavapipe();
+	CHECK(ChoosePaths(capabilities, {}).uiSamples == VK_SAMPLE_COUNT_4_BIT);
+	const DevicePaths off = ChoosePaths(capabilities, {.smoothUi = false});
+	CHECK(off.uiSamples == VK_SAMPLE_COUNT_1_BIT);
+	CHECK(off.smoothUi.off == PathOff::Switched);
+	capabilities.cpu = true;
+	CHECK(ChoosePaths(capabilities, {}).uiSamples == VK_SAMPLE_COUNT_1_BIT);
+	CHECK(ChoosePaths(capabilities, {}).smoothUi.off == PathOff::Cpu);
+	CHECK(ChoosePaths(capabilities, {.smoothUi = true}).uiSamples == VK_SAMPLE_COUNT_4_BIT);
+}
+
+
 TEST_CASE("Device paths: the UI stencil is the stencil alone, else one beside a depth, unless forced")
 {
 	DeviceCapabilities capabilities = Lavapipe();

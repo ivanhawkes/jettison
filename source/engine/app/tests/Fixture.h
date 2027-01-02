@@ -525,6 +525,8 @@ class QuietRenderer final : public Render::IRenderer
 		Render::RenderPaths paths;
 		paths.meshlets.enabled = settings.meshlets;
 		paths.meshlets.off = settings.meshlets ? Render::PathOff::None : Render::PathOff::Switched;
+		paths.smoothUi.enabled = settings.smoothUi.value_or(true);
+		paths.smoothUi.off = paths.smoothUi.enabled ? Render::PathOff::None : Render::PathOff::Switched;
 		paths.rayTracing = path(settings.rayTracing, nullptr, Render::PathOff::None);
 		paths.rayShadows = path(settings.rayShadows, &paths.rayTracing, Render::PathOff::RayTracing);
 		paths.rayOcclusion =

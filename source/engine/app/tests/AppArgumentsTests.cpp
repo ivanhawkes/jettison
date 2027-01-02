@@ -212,6 +212,10 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK(Parse({"--fine-smoke"})->fineSmoke == true);
 	CHECK(Parse({"--no-fine-smoke"})->fineSmoke == false);
 
+	CHECK_FALSE(defaults->smoothUi);
+	CHECK(Parse({"--smooth-ui"})->smoothUi == true);
+	CHECK(Parse({"--no-smooth-ui"})->smoothUi == false);
+
 	CHECK_FALSE(defaults->fineWater);
 	CHECK(Parse({"--fine-water"})->fineWater == true);
 	CHECK(Parse({"--no-fine-water"})->fineWater == false);

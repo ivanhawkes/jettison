@@ -150,6 +150,11 @@ struct AppArguments
 	// (Render::PathSettings::glossyReflections).
 	std::optional<Render::GlossyReflections> glossyReflections;
 
+	// The game UI's curves and slopes blended with what is behind them (--smooth-ui, --no-smooth-ui),
+	// over the setting render.smoothUi; the renderer's choice for the device without either
+	// (Render::PathSettings::smoothUi).
+	std::optional<bool> smoothUi;
+
 	// Ambient occlusion found for every pixel or for one in four (--fine-occlusion,
 	// --no-fine-occlusion), over the setting render.fineOcclusion; empty for the setting's
 	// (Render::IRenderer::SetFineOcclusion).

@@ -209,7 +209,8 @@ ScreenRenderer::ScreenRenderer(
     : m_pDeviceContext{std::move(pDeviceContext)}, m_pipelines{pipelines}, m_materials{materials},
       m_framesInFlight{framesInFlight},
       m_pPrograms{std::make_shared<OverlayPrograms>(
-          *m_pDeviceContext, m_pipelines, kScreenFormat, m_pDeviceContext->Paths().uiStencil)}
+          *m_pDeviceContext, m_pipelines, kScreenFormat, m_pDeviceContext->Paths().uiStencil,
+          m_pDeviceContext->Paths().uiSamples)}
 {
 	MakePicturePrograms();
 }
@@ -599,7 +600,7 @@ void ScreenRenderer::RecordOne(
 	    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, kStencilStages,
 	    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
 
-	if (target.pOverlay->Layered(slot))
+	if (target.pOverlay->DrawnApart(slot))
 		target.pOverlay->BeginBase(commandBuffer, target.stencilView, extent);
 	else
 	{

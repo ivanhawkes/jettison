@@ -25,6 +25,7 @@ display:
     light_shafts: "Light shafts in haze"
     reduce_flashing: "Reduce flashing"
     meshlets: "Meshlet geometry"
+    smooth_ui: "Smooth interface edges"
     geometry_budget: "Geometry memory"
     texture_budget: "Texture memory"
     subtitles: "Subtitles"
@@ -45,7 +46,7 @@ display:
     percent: "{0}%"
   why:
     device: "this graphics card cannot do it"
-    cpu: "this computer draws without a graphics card, far too slowly for rays"
+    cpu: "this computer draws without a graphics card, far too slowly for it"
     ray_tracing: "it needs ray tracing on"
     ray_shadows: "it needs ray-traced shadows on"
     ray_reflections: "it needs ray-traced reflections on"

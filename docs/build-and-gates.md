@@ -586,7 +586,8 @@ that is skipped and that another runs as a process of its own.
 **No test draws on a card**, which others may be using and a test may hang. The render suite and `hall` have the Vulkan loader open lavapipe's
 driver alone (`VK_LOADER_DRIVERS_SELECT`, if it is not set already), by hand as by ctest, for a driver that is only listed holds its cards open. A renderer
 that lavapipe refuses fails its test with why. The one way to a card is `JETTISON_PROBE_GPU`, for
-[a probe that may hang it](faults-of-others.md#a-probe-that-may-hang-a-card).
+[a probe that may hang it](faults-of-others.md#a-probe-that-may-hang-a-card) and for the UI's edges, which lavapipe does not draw as it should: the gate
+runs those as it [tries the views](#tried-on-the-cards).
 
 A suite, a script and a reference frame run on the engine's and the game's own defaults, never on the
 settings, the saves or the controllers of whoever runs them:
@@ -1020,6 +1021,8 @@ test content and the settings they are drawn with, are also drawn on the cards t
 ./scripts/capture.sh --no-build --references --gpu 5070              # every view
 ./scripts/capture.sh --no-build --references --gpu 5070 cutouts      # one
 ```
+
+After them the UI's edges are held there (`OverlayRenderer: …` in `render`), which [lavapipe does not draw as it should](faults-of-others.md#drivers-and-tools-gone-round).
 
 A view fails by its exit, by what the validation layer says, or by taking more than five minutes (`VIEW_SECONDS`), and its
 name and settings are printed. No picture is compared, since a card rounds otherwise than lavapipe. Three are drawn at once
@@ -1480,7 +1483,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/measure-ground.py` | Times the ground's blend at 1440p, with one, three and four materials, flat and steep ([terrain](terrain.md#measured)) |
 | `scripts/make-wide-ground.py` | Makes a ground 8 km square in the build tree, with roads and places, to fly and drive over by clusters: some 4 minutes and 2 GB ([terrain](terrain.md#clusters)) |
 | `source/samples/ground/make_biome_ground.py` | Makes a ground of four [biomes](terrain.md#biomes) that meet, in the build tree, to look at their borders and to time them, with its biomes on or off: a minute or two |
-| `scripts/make-wings-pictures.py` | Draws the pictures of the test mod with wings, so none is anyone else's work |
+| `scripts/make-wings-pictures.py` | Draws the pictures of the test mod with wings and of the round buttons' bench, so none is anyone else's work |
 | `scripts/make-sample-sounds.py` | Synthesises the test content's sounds, so none is anyone else's work |
 | `scripts/make-test-models.py` | Rebuilds the test models in Blender, headless (`blender -b --factory-startup --python ...`) |
 | `scripts/red-wall-reference.py` | Draws the red-wall scene by Cycles in Blender, headless: some eight minutes on eight threads; given a frame of the engine's, compares the two by parts ([rooms lit by probes](rendering.md#rooms-lit-by-probes)) |

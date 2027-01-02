@@ -87,6 +87,10 @@ struct StencilChoice
 };
 
 
+// The samples a pixel of the game UI has, which every device can: 8 look the same but for the brightest
+// edges, and cost over twice as much.
+constexpr VkSampleCountFlagBits kUiSamples = VK_SAMPLE_COUNT_4_BIT;
+
 // Every stencil format the UI's stencil may have.
 constexpr std::size_t kStencilFormats = 3;
 
@@ -360,6 +364,15 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	        {{"fragmentStoresAndAtomics", capabilities.fragmentStoresAndAtomics},
 	         {"geometryShader", capabilities.geometryShader}}),
 	    PathOff::Device);
+
+	// On a CPU only where it is asked for: each sample is work there, and lavapipe crashes at several
+	// with an sRGB image in some versions (docs/faults-of-others.md).
+	if (capabilities.cpu && !settings.smoothUi)
+		paths.smoothUi = {false, "the device is a CPU, on which --smooth-ui turns it on", PathOff::Cpu};
+	else
+		paths.smoothUi =
+		    Decide(settings.smoothUi.value_or(true), "--no-smooth-ui or render.smoothUi", {});
+	paths.uiSamples = paths.smoothUi.enabled ? kUiSamples : VK_SAMPLE_COUNT_1_BIT;
 	ChooseUiStencil(capabilities, settings.uiStencil, paths);
 	return paths;
 }
@@ -418,6 +431,7 @@ std::vector<std::string> DescribeCapabilities(
 	lines.push_back("Path " + PathText("opacity micromaps", paths.opacityMicromaps));
 	lines.push_back("Path " + PathText("mega geometry", paths.megaGeometry));
 	lines.push_back("Path " + PathText("views of cost", paths.costViews));
+	lines.push_back("Path " + PathText("smooth UI edges", paths.smoothUi));
 
 	const std::array<StencilChoice, kStencilFormats> choices = StencilChoices(c);
 	lines.push_back(

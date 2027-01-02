@@ -180,6 +180,9 @@ struct RenderState
 	// attached.
 	VkFormat stencilFormat{VK_FORMAT_UNDEFINED};
 
+	// The attachments' samples a pixel.
+	VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
+
 	// What the fragment stage reads of the vertices' outputs, given as specialisation constant
 	// kVertexReadsConstant: all there is, or less where what is drawn is known to need less.
 	std::uint32_t reads{~0u};

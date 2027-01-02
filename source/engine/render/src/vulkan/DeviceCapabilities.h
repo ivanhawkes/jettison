@@ -105,6 +105,9 @@ struct DevicePaths : RenderPaths
 	// not.
 	VkFormat uiStencil{VK_FORMAT_S8_UINT};
 	std::string uiStencilWhy;
+
+	// The samples a pixel of the game UI has: one where its edges are not smooth.
+	VkSampleCountFlagBits uiSamples{VK_SAMPLE_COUNT_1_BIT};
 };
 
 // Each path's state, from what the device offers and what the player allows. Throws

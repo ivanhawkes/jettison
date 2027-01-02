@@ -30,6 +30,7 @@ inline constexpr std::string_view kProbeUpdatesKey = "render.probeUpdates";
 inline constexpr std::string_view kLightShaftsKey = "render.lightShafts";
 inline constexpr std::string_view kReduceFlashingKey = "render.reduceFlashing";
 inline constexpr std::string_view kMeshletsKey = "render.meshlets";
+inline constexpr std::string_view kSmoothUiKey = "render.smoothUi";
 inline constexpr std::string_view kGeometryBudgetKey = "render.geometryBudget";
 inline constexpr std::string_view kTextureBudgetKey = "render.textureBudget";
 
@@ -46,7 +47,7 @@ inline constexpr std::string_view kRumbleKey = "pad.rumble";
 
 // Why a run is not in a value, as the key of its words in the engine's string tables
 // (strings/<language>/display.yaml), which a game may word again: the device lacks what it needs; the
-// device is a CPU, too slow for rays; it is drawn on ray tracing, or on ray-traced shadows or
+// device is a CPU, too slow for it; it is drawn on ray tracing, or on ray-traced shadows or
 // reflections, which is off; the display has no such mode; the run has no display; it is more memory
 // than the device has; the command line holds the setting for this run; or it takes a restart.
 inline constexpr std::string_view kWhyDevice = "display.why.device";

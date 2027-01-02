@@ -256,6 +256,7 @@ and ends the program with failure.
 | `--fine-occlusion`, `--no-fine-occlusion` | Ambient occlusion found [for every pixel](rendering-effects.md#two-levels-of-ambient-occlusion), or for one in four, over the setting `render.fineOcclusion` |
 | `--cinematic-hair`, `--no-cinematic-hair` | [Hair at its best](rendering.md#two-qualities-of-hair) or everyday, over the setting `render.cinematicHair` |
 | `--fine-water`, `--no-fine-water` | [Water's](rendering.md#water) rays traced at each pixel, or for one in four, over the setting `render.fineWater` |
+| `--smooth-ui`, `--no-smooth-ui` | The game UI's [curves and slopes blended](ui.md#the-game-ui) with what is behind them, or in steps, over the setting `render.smoothUi` and the renderer's choice for the device |
 | `--fine-smoke`, `--no-fine-smoke` | The light on [particles with pictures](rendering-effects.md#particles-with-pictures) worked out at each pixel, or once for each, over the setting `render.fineSmoke` |
 | `--motion-blur`, `--no-motion-blur` | What moves over the screen [blurred along its way](rendering-effects.md#motion-blur) in play, over the setting `render.motionBlur` |
 | `--probe-updates <off \| on \| high>` | How the light that bounces in a room [follows](rendering.md#probes-follow) its lamps and doors, over the setting `render.probeUpdates` |
@@ -556,6 +557,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.lightShafts` | `off`, `on`, `high` ([light shafts](rendering.md#light-shafts)) | `off` | At once |
 | `render.reduceFlashing` | `true`, `false` ([flashing held down](rendering.md#flashing-held-down)), for a player whom flashing harms | `false` | At once |
 | `render.meshlets` | `true`, `false` | `true` where the device can | From the next start |
+| `render.smoothUi` | `true`, `false` ([edges](ui.md#the-game-ui)) | `true`, but on a CPU | From the next start |
 | `render.geometryBudget` | MiB, 64 to the device's memory | 1024 | From the next start |
 | `render.textureBudget` | MiB, 64 to the device's memory | 2048 | At once |
 | `ui.subtitles` | `true`, `false`: speech in words ([subtitles](ui.md#subtitles)) | `true` | At once |

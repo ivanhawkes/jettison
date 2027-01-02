@@ -22,6 +22,7 @@ display:
     light_shafts: "Lichtstrahlen im Dunst"
     reduce_flashing: "Flackern verringern"
     meshlets: "Meshlet-Geometrie"
+    smooth_ui: "Glatte Kanten der Oberfläche"
     geometry_budget: "Speicher für Geometrie"
     texture_budget: "Speicher für Texturen"
     subtitles: "Untertitel"
@@ -42,7 +43,7 @@ display:
     percent: "{0} %"
   why:
     device: "diese Grafikkarte kann es nicht"
-    cpu: "dieser Rechner zeichnet ohne Grafikkarte, viel zu langsam für Strahlen"
+    cpu: "dieser Rechner zeichnet ohne Grafikkarte, viel zu langsam dafür"
     ray_tracing: "dafür muss Raytracing eingeschaltet sein"
     ray_shadows: "dafür müssen Raytracing-Schatten eingeschaltet sein"
     ray_reflections: "dafür müssen Raytracing-Spiegelungen eingeschaltet sein"

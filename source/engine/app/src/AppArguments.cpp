@@ -188,7 +188,8 @@ void PrintUsage(const char *argv0)
 	             "[--[no-]motion-blur] [--plants <off | on | high>] "
 	             "[--probe-updates <off | on | high>] [--one-step-probes] "
 	             "[--light-shafts <off | on | high>] "
-	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
+	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>] "
+	             "[--[no-]smooth-ui]"
 	             " [--no-sound] [--jack] "
 	             "[--screenshot <file.png> [--after-frames <n>]]"
 	             " [--frame-step <seconds | ratio>] [--record <from> <to> [--record-pictures <file>] "
@@ -349,6 +350,10 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.cinematicHair = true;
 		else if (argument == "--no-cinematic-hair")
 			arguments.cinematicHair = false;
+		else if (argument == "--smooth-ui")
+			arguments.smoothUi = true;
+		else if (argument == "--no-smooth-ui")
+			arguments.smoothUi = false;
 		else if (argument == "--fine-smoke")
 			arguments.fineSmoke = true;
 		else if (argument == "--no-fine-smoke")

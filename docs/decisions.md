@@ -2071,6 +2071,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   module it was in no build without presentation, so a server and Manifest's terminal console on
   the CPU engine had none. The palette's plain half stays in `devtools` for now.
   [UI, input and localisation](ui.md#the-console)
+- **The UI's edges are smoothed by four samples a pixel, its layers and clip mask too** (2027-01-02, J245). Three ways were weighed. Samples let two shapes that meet share each pixel's out exactly, whatever cuts, turns or mirrors them, for 0.08 ms at 2560x1440 on an
+  RTX 5070 Ti, the same however much is shown. A soft rim a pixel wide on each shape costs next to nothing, but two rims that meet let a quarter of what is behind through, a line between every border and its picture, and the clip mask stays in or out. A shader for a rounded box is the smoothest and as cheap,
+  but draws no ring that a picture is cut by, no arc, no turned fill, and would have RmlUi's boxes made another way. Eight samples cost 0.184 ms and looked the same at six times the size. [The game UI](ui.md#the-game-ui)
+- **A display's value glides by a stylesheet's `transition`, and the true one is there at once** (2027-01-02, J245): the one thing an author may know already, and it works for whatever `data-style` sets. Rejected: an attribute of our own with a time, and a value smoothed before it is published, by which a rule
+  would be late. [The game UI](ui.md#the-game-ui)
 - **The engine cuts a subtitle's rows, and by columns, not by the font** (2026-12-27, J150; best guesses, open to change:
   42 columns, 17 letters a second or 6 of Chinese and Japanese, a second at least). RmlUi breaks at spaces or
   anywhere, which is wrong for Japanese, and two rows at most needs the rows known before they are drawn. By columns
