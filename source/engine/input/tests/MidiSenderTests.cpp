@@ -168,6 +168,29 @@ std::vector<MidiMessage> OnlyTicks(const std::vector<MidiMessage> &heard)
 }
 
 
+// A system exclusive message of a size, with every data byte there is.
+Bytes Dump(std::size_t size)
+{
+	Bytes bytes(size);
+	for (std::size_t index = 0; index < size; ++index)
+		bytes[index] = static_cast<std::uint8_t>((index * 7 + index / 128) & 0x7F);
+	bytes.front() = 0xF0;
+	bytes.back() = 0xF7;
+	return bytes;
+}
+
+
+// The bytes of the pieces that system exclusive messages came in, one after the other.
+Bytes Exclusives(const std::vector<MidiMessage> &heard)
+{
+	Bytes bytes;
+	for (const MidiMessage &message : heard)
+		if (message.bytes[0] < 0x80 || message.bytes[0] == 0xF0 || message.bytes[0] == 0xF7)
+			bytes.insert(bytes.end(), message.bytes.begin(), message.bytes.end());
+	return bytes;
+}
+
+
 // Whether gear that follows the clock it was sent stands.
 bool IsStopped(const std::vector<MidiMessage> &heard)
 {
@@ -309,6 +332,77 @@ TEST_CASE(
 		    }
 		    return follower.Music();
 	    });
+}
+
+
+// The same with a dump of 256 KiB at a cable's pace on the port, which takes 84 s, and what that costs
+// a frame. By hand as well.
+TEST_CASE(
+    "MIDI benchmark: a dump at a cable's pace there and back, and the clock that goes through it" *
+    doctest::skip())
+{
+	constexpr std::chrono::microseconds kByte{320};
+	const std::string name = NameOf("dump");
+	Instrument sampler{name};
+	MidiInput input;
+	input.Open(name + " MIDI 1");
+	MidiOutput output;
+	const std::uint32_t port = output.Open(name + " MIDI 1");
+	output.SendClock(port, true);
+	Time::MusicClock music;
+	music.Set(Clock::now() + 1s, 0.0, 120.0);
+	const Bytes dump = Dump(std::size_t{256} * 1024);
+	for (const bool dumps : {false, true})
+	{
+		bool gone = false;
+		if (dumps)
+			output.SendExclusive(port, dump, [&](MidiEnd, Clock::time_point) { gone = true; });
+
+		// The ticks as they leave by a cable that has each byte wait for those before it.
+		std::vector<MidiMessage> ticks;
+		Clock::time_point free;
+		Clock::duration most{0};
+		std::vector<double> costs;
+		Bytes came;
+		std::vector<MidiMessage> back;
+		for (const Clock::time_point end = Clock::now() + 84s;
+		     dumps ? !gone || back.empty() : Clock::now() < end;)
+		{
+			const Clock::time_point before = Clock::now();
+			output.Update(music);
+			costs.push_back(Milliseconds(Clock::now() - before));
+			for (MidiMessage &each : sampler.Heard())
+			{
+				free = std::max(free, each.at);
+				most = std::max(most, free - each.at);
+				if (each.bytes[0] >= 0xF8)
+				{
+					each.at = free;
+					free += kByte;
+					ticks.push_back(std::move(each));
+					continue;
+				}
+				free += kByte * each.bytes.size();
+				sampler.Exclusive(each.bytes);
+				came.insert(came.end(), each.bytes.begin(), each.bytes.end());
+			}
+			for (MidiMessage &each : input.Take())
+				back.push_back(std::move(each));
+			std::this_thread::sleep_for(16ms);
+		}
+		std::ranges::sort(costs);
+		MESSAGE(
+		    "an Update takes, in ms: median "
+		    << costs[costs.size() / 2] << ", 99 % " << costs[costs.size() * 99 / 100] << ", most "
+		    << costs.back() << "; most on the cable at once " << Milliseconds(most) << " ms");
+		std::erase_if(ticks, [&](const MidiMessage &tick) { return !music.PlaceAt(tick.at); });
+		Against(ticks, music).Say(dumps ? "With a dump" : "The clock alone");
+		if (!dumps)
+			continue;
+		CHECK(came == dump);
+		REQUIRE(back.size() == 1);
+		CHECK(back[0].bytes == dump);
+	}
 }
 
 
@@ -596,4 +690,175 @@ TEST_CASE("MIDI sent: there is one output at a time for the machine's ports")
 	CHECK_THROWS_AS(other.Ports(), std::logic_error);
 	one.reset();
 	CHECK_NOTHROW(other.Ports());
+}
+
+
+TEST_CASE("MIDI sent: 256 KiB there and back are the same to the byte, with a clock through them")
+{
+	if (!HasSequencer())
+	{
+		MESSAGE("not checked: the machine has no MIDI sequencer");
+		return;
+	}
+	const std::string name = NameOf("dump");
+	Instrument sampler{name};
+	MidiInput input;
+	input.Open(name + " MIDI 1");
+	MidiOutput output;
+	const std::uint32_t port = output.Open(name + " MIDI 1");
+	output.SetPace(port, {.piece = 512, .every = 1ms});
+	output.SendClock(port, true);
+	Time::MusicClock music;
+	music.Set(Clock::now(), 0.0, 120.0);
+	const Bytes dump = Dump(std::size_t{256} * 1024);
+	bool gone = false;
+	output.SendExclusive(
+	    port, dump, [&](MidiEnd how, Clock::time_point) { gone = how == MidiEnd::Gone; });
+	std::vector<MidiMessage> heard;
+	double slowest = 0.0;
+	const bool all = Within(
+	    [&]
+	    {
+		    const Clock::time_point before = Clock::now();
+		    output.Update(music);
+		    slowest = std::max(slowest, Milliseconds(Clock::now() - before));
+		    for (MidiMessage &each : sampler.Heard())
+		    {
+			    if (each.bytes[0] != 0xF8 && each.bytes[0] < 0xF9)
+				    sampler.Exclusive(each.bytes);
+			    heard.push_back(std::move(each));
+		    }
+		    return gone;
+	    });
+	CHECK(all);
+	Append(heard, sampler.Heard());
+	CHECK(Exclusives(heard) == dump);
+	std::vector<MidiMessage> back;
+	CHECK(Within(
+	    [&]
+	    {
+		    Append(back, input.Take());
+		    return !back.empty();
+	    }));
+	REQUIRE(back.size() == 1);
+	CHECK(back[0].bytes == dump);
+	CHECK(OnlyTicks(heard).size() > 15);
+	MESSAGE("the slowest Update, in a debug build, took " << slowest << " ms");
+}
+
+
+TEST_CASE("MIDI sent: a port that goes within a system exclusive message is told its end as it is back")
+{
+	if (!HasSequencer())
+	{
+		MESSAGE("not checked: the machine has no MIDI sequencer");
+		return;
+	}
+	const std::string name = NameOf("pulled");
+	std::optional<Instrument> sampler{std::in_place, name};
+	MidiOutput output;
+	const std::uint32_t port = output.Open(name + " MIDI 1");
+	const Time::MusicClock music;
+	std::vector<MidiEnd> ended;
+	const auto tell = [&](MidiEnd how, Clock::time_point) { ended.push_back(how); };
+	output.SendExclusive(port, Dump(50000), tell);
+	output.SendExclusive(port, Dump(10), tell);
+	Frames(output, music, 100ms);
+	CHECK(Exclusives(sampler->Heard()).size() > 100);
+	sampler.reset();
+	CHECK(Within(
+	    [&]
+	    {
+		    output.Update(music);
+		    return !output.Connected(port);
+	    }));
+	CHECK(ended == std::vector{MidiEnd::Lost, MidiEnd::Lost});
+	output.SendExclusive(port, Dump(10), tell);
+	output.Update(music);
+	CHECK(ended.size() == 3);
+	sampler.emplace(name);
+	CHECK(Within(
+	    [&]
+	    {
+		    output.Update(music);
+		    return output.Connected(port);
+	    }));
+	output.SendExclusive(port, Dump(10), tell);
+	Frames(output, music, 100ms);
+	Bytes expected = Dump(10);
+	expected.insert(expected.begin(), 0xF7);
+	CHECK(Exclusives(sampler->Heard()) == expected);
+	CHECK(ended.back() == MidiEnd::Gone);
+
+	// Stopped, the instrument is told too, and what was given ahead is not sent.
+	const std::uint64_t dump = output.SendExclusive(port, Dump(50000), tell);
+	Frames(output, music, 100ms);
+	output.StopExclusive(dump);
+	Frames(output, music, 700ms);
+	const Bytes cut = Exclusives(sampler->Heard());
+	CHECK(cut.size() > 100);
+	CHECK(cut.size() < 800);
+	CHECK(cut.back() == 0xF7);
+	CHECK(ended.back() == MidiEnd::Stopped);
+}
+
+
+TEST_CASE("MIDI sent: a system exclusive message that is half sent ends as the program does")
+{
+	if (!HasSequencer())
+	{
+		MESSAGE("not checked: the machine has no MIDI sequencer");
+		return;
+	}
+	const Test::Scratch scratch{"midi-sender-tests"};
+	for (const int signal : {SIGSEGV, SIGTERM, 0})
+	{
+		CAPTURE(signal);
+		const std::string name = NameOf("halved");
+		Instrument sampler{name};
+		const pid_t game = fork();
+		REQUIRE(game >= 0);
+		if (game == 0)
+		{
+			for (const int number : {SIGTERM, SIGSEGV})
+				std::signal(number, SIG_DFL);
+			if (!Platform::InstallCrashHandler({scratch.Path("crashes"), "", {}, false}) &&
+			    signal == SIGSEGV)
+				_exit(0);
+			{
+				MidiOutput output;
+				output.SendExclusive(output.Open(name + " MIDI 1"), Dump(50000));
+				Frames(output, {}, signal == 0 ? 200ms : 1min);
+			}
+			_exit(0);
+		}
+		std::vector<MidiMessage> heard;
+		int status = 0;
+		bool over = false;
+		CHECK(Within(
+		    [&]
+		    {
+			    Append(heard, sampler.Heard());
+			    over = waitpid(game, &status, WNOHANG) == game;
+			    return Exclusives(heard).size() > 200 || over;
+		    }));
+		if (heard.empty())
+		{
+			MESSAGE("not checked: the sanitiser has the signals");
+			continue;
+		}
+		if (signal != 0)
+			kill(game, signal);
+		if (!over)
+			waitpid(game, &status, 0);
+		CHECK(Within(
+		    [&]
+		    {
+			    Append(heard, sampler.Heard());
+			    return Exclusives(heard).back() == 0xF7;
+		    }));
+		const Bytes cut = Exclusives(heard);
+		CHECK(cut.size() < 10000);
+		CHECK(std::ranges::count(cut, 0xF7) == 1);
+	}
 }

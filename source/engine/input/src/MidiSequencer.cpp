@@ -78,6 +78,16 @@ bool MidiSequencer::Connected(std::uint32_t port) const
 }
 
 
+std::optional<MidiComing> MidiSequencer::Coming(std::uint32_t port) const
+{
+	const std::scoped_lock lock{m_mutex};
+	for (const auto &[address, source] : m_sources)
+		if (source.port == port && !source.partial.bytes.empty())
+			return MidiComing{.bytes = source.partial.bytes.size(), .at = source.pieceAt};
+	return std::nullopt;
+}
+
+
 // Has every port that is wanted and there listened to. Under the lock, so that nothing one sends is
 // read before it is known.
 void MidiSequencer::ConnectAll()
@@ -89,7 +99,7 @@ void MidiSequencer::ConnectAll()
 		if (wanted == m_wanted.end() || m_sources.contains(port.address))
 			continue;
 		if (m_client.Join(port))
-			m_sources[port.address] = {.port = wanted->second, .partial = {}};
+			m_sources[port.address] = {.port = wanted->second, .partial = {}, .pieceAt = {}};
 	}
 }
 
@@ -206,6 +216,7 @@ void MidiSequencer::Receive(
 	else if (partial.bytes.empty())
 		return;
 	partial.bytes.insert(partial.bytes.end(), extra.begin(), extra.end());
+	source->second.pieceAt = at;
 	if (extra.back() == kExclusiveEnd)
 		m_deliver(std::exchange(partial, {}));
 	else if (partial.bytes.size() > kLongestExclusive)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -26,6 +27,15 @@ struct MidiMessage
 	std::vector<std::uint8_t> bytes;
 
 	bool operator==(const MidiMessage &) const = default;
+};
+
+// A system exclusive message that is still coming in.
+struct MidiComing
+{
+	std::size_t bytes{0};
+
+	// When its last piece came.
+	std::chrono::steady_clock::time_point at;
 };
 
 // A key struck or let go. A key struck with no strength is one let go, as MIDI has it.
@@ -91,6 +101,9 @@ class MidiInput
 	// Whether the port of that number is plugged in and listened to now. What was held on one that has
 	// gone is not let go by any message.
 	bool Connected(std::uint32_t port) const;
+
+	// How much has come of a system exclusive message that has not ended; nothing where none is coming.
+	std::optional<MidiComing> Coming(std::uint32_t port) const;
 
 	// Gives a message as if a port had: a test's, or a performance's that was recorded. It is taken in
 	// its turn, after what came before the call.

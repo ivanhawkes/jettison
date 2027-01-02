@@ -1,9 +1,12 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,6 +26,45 @@ struct MidiPartMessage
 	std::vector<std::uint8_t> bytes;
 
 	bool operator==(const MidiPartMessage &) const = default;
+};
+
+// How fast a port is given system exclusive messages: so many bytes at the most, and each such piece so
+// long after the one before. A cable carries 3125 bytes a second, which this is unless it is set: more
+// than that is lost by a port with a cable, without a word, once the kernel's 4096 bytes for it are
+// full. Old gear may want longer, and an instrument by USB alone may take it faster.
+struct MidiPace
+{
+	std::size_t piece{28};
+	std::chrono::nanoseconds every{std::chrono::microseconds{8960}};
+
+	// From one message's end to the next one's beginning: some gear is busy with what it was told.
+	std::chrono::nanoseconds between{0};
+
+	bool operator==(const MidiPace &) const = default;
+};
+
+// The largest piece that may be asked for: a quarter of what the kernel holds for a port.
+inline constexpr std::size_t kMostMidiPiece = 1024;
+
+// How a system exclusive message came to its end.
+enum class MidiEnd : std::uint8_t
+{
+	// All of it was sent.
+	Gone,
+
+	// It was stopped; what had been begun was ended with an 0xF7.
+	Stopped,
+
+	// Its port was not there, or went.
+	Lost
+};
+
+struct MidiProgress
+{
+	std::size_t gone{0};
+	std::size_t size{0};
+
+	bool operator==(const MidiProgress &) const = default;
 };
 
 // Sends MIDI: parts for instruments to play in the music, a clock that keeps other gear in time, and
@@ -72,7 +114,7 @@ class MidiOutput
 	// is played again where the music goes back. As that jumps, or the part is another, what sounds is
 	// let go, and the last of each controller, programme and bend before the place is sent first. In
 	// the order of their places, from which it is sorted if it is not. Throws std::invalid_argument
-	// for bytes that are not one whole message, or a system exclusive one, which is not sent.
+	// for bytes that are not one whole message, or a system exclusive one, which no part has.
 	void SetPart(std::uint32_t port, std::vector<MidiPartMessage> part);
 
 	// Whether the port has the music's clock: 24 ticks a crotchet, a start at its beginning, a stop as
@@ -82,8 +124,35 @@ class MidiOutput
 	void SendClock(std::uint32_t port, bool on);
 
 	// One message at a time of its own, or at once for one gone by: not the music's, so it is never
-	// taken back. A port that is not there loses it. Throws as SetPart does.
+	// taken back. A port that is not there loses it. Throws as SetPart does: a system exclusive one
+	// goes by SendExclusive.
 	void Send(MidiMessage message);
+
+	// Throws std::invalid_argument for bytes that are not one whole message, of whatever kind.
+	static void Check(std::span<const std::uint8_t> bytes);
+
+	// What is told once of a system exclusive message: how it ended, and when the last of it went.
+	// Called by an Update, and may send more.
+	using Ended = std::function<void(MidiEnd, Clock::time_point)>;
+
+	// A whole system exclusive message, of any length, sent in pieces at the port's pace from the next
+	// Update on and after those that were given before it: no frame waits for it, and one that takes
+	// long has it pause. Until it has gone, the port's ticks, starts and stops go between its pieces,
+	// as MIDI has it, and all else for the port waits: a note is late by it, and where it takes longer
+	// than a note may be late by, the port's part stands and is taken up again after it. Returns the
+	// number to ask for it by, from 1. Throws std::invalid_argument for bytes that are not one.
+	std::uint64_t SendExclusive(std::uint32_t port, std::vector<std::uint8_t> bytes, Ended ended = {});
+
+	// How much of it has gone; nothing once it has ended.
+	std::optional<MidiProgress> Progress(std::uint64_t exclusive) const;
+
+	// Ends it with an 0xF7 where it is, within some hundredths of a second, or leaves it out where it
+	// has not begun. Nothing for one that has ended.
+	void StopExclusive(std::uint64_t exclusive);
+
+	// Throws std::invalid_argument for a piece of none or of more than kMostMidiPiece, or a time that
+	// is none or less.
+	void SetPace(std::uint32_t port, MidiPace pace);
 
 	// Once a frame, with where the music is: the engine's own clock or another's that is followed
 	// (MidiFollower::Music). What was given ahead and is no longer right, by a stop, a jump or another
@@ -96,8 +165,15 @@ class MidiOutput
 
 	Port &At(std::uint32_t port);
 	MidiSender *Sender();
-	void Settle(std::uint32_t number);
+	void Settle(std::uint32_t number, Clock::time_point before = Clock::time_point::max());
+	void SettleExclusive(std::uint32_t number);
+	void Rejoin(std::uint32_t number, std::uint64_t joined);
+	void EndExclusive(Port &port, std::size_t index, MidiEnd how, Clock::time_point at);
+	std::size_t CellsTaken() const;
+	std::size_t Room() const;
+	void PlanExclusive(Port &port, std::size_t cells) const;
 	void Plan(Port &port, const Time::MusicClock &music, bool changed) const;
+	bool GiveExclusive(std::uint32_t number);
 	void GiveMusic(std::uint32_t number);
 	void GiveOwn(std::uint32_t number);
 	void TellSounding(std::uint32_t number);
@@ -115,6 +191,11 @@ class MidiOutput
 	// The music as it was last given, and whether something else of what was given has changed.
 	Time::MusicClock m_music;
 	bool m_changed{false};
+
+	// How many system exclusive messages there have been, and what is still to be told of those that
+	// ended.
+	std::uint64_t m_exclusives{0};
+	std::vector<std::function<void()>> m_ended;
 
 	// Whether it has been said that an Update had no time to give what it worked out.
 	bool m_saidLate{false};

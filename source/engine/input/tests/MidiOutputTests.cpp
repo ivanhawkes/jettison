@@ -616,3 +616,174 @@ TEST_CASE("MIDI output: what is not one whole message is refused")
 	CHECK_THROWS_AS(played.output->SetPart(0, {{std::nan(""), {0xF8}}}), std::invalid_argument);
 	CHECK_THROWS_AS(played.output->SetDelay(1, 1ms), std::invalid_argument);
 }
+
+
+TEST_CASE("MIDI output: a system exclusive message goes whole and in its turn, and says how far it is")
+{
+	Played played;
+	Bytes dump(8000, 0x11);
+	dump.front() = 0xF0;
+	dump.back() = 0xF7;
+	const Bytes small{0xF0, 1, 2, 0xF7};
+	std::vector<std::pair<MidiEnd, Clock::time_point>> ended;
+	const auto tell = [&](MidiEnd how, Clock::time_point at) { ended.emplace_back(how, at); };
+	played.output->SetPace(0, {.between = 50ms});
+	const std::uint64_t first = played.output->SendExclusive(0, dump, tell);
+	const std::uint64_t second = played.output->SendExclusive(0, small, tell);
+	CHECK(played.output->Progress(first) == MidiProgress{0, 8000});
+	played.Until(kStart + 1s);
+
+	// 3125 bytes a second.
+	const std::size_t gone = played.output->Progress(first)->gone;
+	CHECK(gone > 2950);
+	CHECK(gone < 3125);
+	CHECK(played.output->Progress(second) == MidiProgress{0, 4});
+	CHECK(played.sent.empty());
+	played.Until(kStart + 3s);
+	REQUIRE(played.sent.size() == 2);
+	CHECK(played.sent[0].bytes == dump);
+	CHECK(played.sent[1].bytes == small);
+	REQUIRE(ended.size() == 2);
+	CHECK(ended[0].first == MidiEnd::Gone);
+	CHECK(Milliseconds(ended[0].second - played.sent[0].at) == doctest::Approx(2561.0));
+	CHECK(played.sent[1].at - ended[0].second >= 50ms);
+	CHECK(played.sent[1].at - ended[0].second < 80ms);
+	CHECK_FALSE(played.output->Progress(first));
+	played.output->StopExclusive(first);
+	CHECK(played.sent.size() == 2);
+}
+
+
+TEST_CASE("MIDI output: the clock goes through a system exclusive message, and notes wait for its end")
+{
+	// A question that a note may wait for, and a dump that the part stands for.
+	for (const std::size_t size : {std::size_t{40}, std::size_t{4000}})
+	{
+		CAPTURE(size);
+		Played played;
+		played.output->SetPart(0, Notes(40));
+		played.output->SendClock(0, true);
+		played.music.Set(kStart + 20ms, 0.0, 120.0);
+		std::mt19937 random{11};
+		std::vector<std::pair<Clock::time_point, Clock::time_point>> windows;
+		Bytes bytes(size, 1);
+		bytes.front() = 0xF0;
+		bytes.back() = 0xF7;
+		for (int frame = 0; frame < 1000; ++frame)
+		{
+			if (frame % 100 == 0)
+				played.output->SendExclusive(
+				    0, bytes, [&](MidiEnd, Clock::time_point at) { windows.emplace_back(at, at); });
+			if (frame % 7 == 0)
+				played.output->Send(
+				    {.at = played.now + std::chrono::milliseconds{random() % 3000},
+				     .port = 0,
+				     .bytes = {0xB3, 7, 5}});
+			if (frame == 500)
+				played.music.SetTempo(played.now, 97.0);
+			played.Until(played.now + kFrame);
+		}
+		played.music.Set(played.now, 0.0, 0.0);
+		played.Until(played.now + 4s);
+
+		const std::vector<MidiMessage> exclusives = played.Of(0xF0);
+		REQUIRE(exclusives.size() == 10);
+		REQUIRE(windows.size() == 10);
+		for (std::size_t index = 0; index < windows.size(); ++index)
+			windows[index].first = exclusives[index].at;
+		for (const MidiMessage &message : played.sent)
+			if (message.bytes[0] < 0xF8 && message.bytes[0] != 0xF0)
+				for (const auto &[begins, ends] : windows)
+					CHECK_FALSE((message.at > begins && message.at < ends));
+		CHECK(played.Of(0xB0).size() == 143);
+		CHECK(played.Sounding().empty());
+
+		// Not a tick is lost, nor the gear stopped till the end.
+		const std::vector<MidiMessage> ticks = played.Of(0xF8);
+		for (std::size_t tick = 1; tick < ticks.size(); ++tick)
+			CHECK(Milliseconds(ticks[tick].at - ticks[tick - 1].at) < 27.0);
+		CHECK(played.Of(0xFC).size() == 1);
+		CHECK(played.Of(0xFB).empty());
+		const std::vector<MidiMessage> struck = played.Of(0x90);
+		if (size == 40)
+		{
+			for (std::size_t note = 0; note < struck.size(); ++note)
+				CHECK(struck[note].bytes[1] == note);
+			CHECK(struck.size() > 25);
+		}
+		else
+			CHECK(struck.size() < 20);
+	}
+}
+
+
+TEST_CASE("MIDI output: a jump within a system exclusive message is told the gear at its end")
+{
+	Played played;
+	played.output->SendClock(0, true);
+	played.music.Set(kStart + 20ms, 0.0, 120.0);
+	played.Until(kStart + 1s);
+	Bytes bytes(3125, 1);
+	bytes.front() = 0xF0;
+	bytes.back() = 0xF7;
+	Clock::time_point ends;
+	played.output->SendExclusive(0, bytes, [&](MidiEnd, Clock::time_point at) { ends = at; });
+	played.Until(kStart + 1200ms);
+	played.music.Set(played.now, 40.0, 120.0);
+	played.Until(kStart + 4s);
+	REQUIRE(played.Of(0xF2).size() == 1);
+	REQUIRE(played.Of(0xFB).size() == 1);
+	const MidiMessage place = played.Of(0xF2)[0];
+	CHECK(place.at >= ends);
+	CHECK(played.Of(0xFB)[0].at >= place.at);
+	const double said = (place.bytes[1] | place.bytes[2] << 7) / 4.0;
+	CHECK(Milliseconds(*played.music.TimeOf(said) - played.Of(0xFB)[0].at) == doctest::Approx(1.0));
+}
+
+
+TEST_CASE("MIDI output: a system exclusive message is stopped with its end, or before it begins")
+{
+	Played played;
+	Bytes dump(20000, 0x22);
+	dump.front() = 0xF0;
+	dump.back() = 0xF7;
+	std::vector<MidiEnd> ended;
+	const auto tell = [&](MidiEnd how, Clock::time_point) { ended.push_back(how); };
+	const std::uint64_t first = played.output->SendExclusive(0, dump, tell);
+	const std::uint64_t second = played.output->SendExclusive(0, dump, tell);
+	played.Until(kStart + 1s);
+	played.output->StopExclusive(second);
+	played.output->StopExclusive(first);
+	played.output->Send({.at = played.now, .port = 0, .bytes = {0x90, 60, 64}});
+	played.Until(kStart + 1100ms);
+	REQUIRE(ended.size() == 2);
+	CHECK(ended == std::vector{MidiEnd::Stopped, MidiEnd::Stopped});
+	REQUIRE(played.sent.size() == 2);
+	const Bytes &cut = played.sent[0].bytes;
+	CHECK(cut.size() > 2900);
+	CHECK(cut.size() < 3300);
+	CHECK(cut[cut.size() - 2] == 0x22);
+	CHECK(cut.back() == 0xF7);
+	CHECK(played.sent[1].bytes == Bytes{0x90, 60, 64});
+
+	// What an output leaves as it goes is ended too.
+	played.output->SendExclusive(0, dump);
+	played.Until(kStart + 2s);
+	played.output.reset();
+	CHECK(played.sent[2].bytes.size() > 2000);
+	CHECK(played.sent[2].bytes.back() == 0xF7);
+}
+
+
+TEST_CASE("MIDI output: what is no system exclusive message is refused, and a pace that is none")
+{
+	Played played;
+	for (const Bytes &bytes :
+	     std::vector<Bytes>{{}, {0xF0}, {0xF0, 1}, {1, 0xF7}, {0xF0, 0x80, 0xF7}, {0x90, 60, 64}})
+		CHECK_THROWS_AS(played.output->SendExclusive(0, bytes), std::invalid_argument);
+	CHECK_THROWS_AS(played.output->SendExclusive(1, {0xF0, 0xF7}), std::invalid_argument);
+	for (const MidiPace &pace :
+	     {MidiPace{.piece = 0}, MidiPace{.piece = kMostMidiPiece + 1}, MidiPace{.every = 0ns},
+	      MidiPace{.between = -1ns}})
+		CHECK_THROWS_AS(played.output->SetPace(0, pace), std::invalid_argument);
+}

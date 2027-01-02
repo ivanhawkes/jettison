@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <thread>
@@ -42,12 +43,15 @@ class MidiSequencer
 
 	bool Connected(std::uint32_t port) const;
 
+	std::optional<MidiComing> Coming(std::uint32_t port) const;
+
   private:
 	// A port listened to, and what has come of a system exclusive message that comes in pieces.
 	struct Source
 	{
 		std::uint32_t port{0};
 		MidiMessage partial;
+		std::chrono::steady_clock::time_point pieceAt;
 	};
 
 	void ConnectAll();

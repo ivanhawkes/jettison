@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -24,9 +25,18 @@ struct MidiTimed
 	std::span<const std::uint8_t> bytes;
 };
 
+// What is given to the kernel, as it is taken back by.
+enum class MidiKind : std::uint8_t
+{
+	Own,
+	Music,
+	Exclusive
+};
+
 // Sends to the machine's MIDI ports: the kernel is given messages ahead and lets each go at its time,
-// whatever this program does then. What still sounds is let go as this is destroyed, and as the program
-// is ended by a signal (Platform::AtSuddenEnd), but for SIGKILL. There is one at a time.
+// whatever this program does then. What still sounds is let go, and a system exclusive message that is
+// half sent is ended, as this is destroyed, and as the program is ended by a signal
+// (Platform::AtSuddenEnd), but for SIGKILL. There is one at a time.
 class MidiSender
 {
   public:
@@ -54,11 +64,20 @@ class MidiSender
 	// How many messages the kernel may hold for each port: more are to wait.
 	std::size_t Room() const;
 
-	// In the order of their times; one gone by goes at once. What is music's can be taken back.
-	void Give(std::uint32_t port, bool music, std::span<const MidiTimed> messages);
+	// In the order of their times; one gone by goes at once.
+	void Give(std::uint32_t port, MidiKind kind, std::span<const MidiTimed> messages);
 
-	// All of the music's that is to go at that time or later.
-	void TakeBack(Clock::time_point from);
+	// A piece of a system exclusive message. False, and none of it taken, where the kernel has no room.
+	bool GivePiece(std::uint32_t port, const MidiTimed &piece);
+
+	// How much of what the kernel holds (MidiClient::kHeld) a piece of so many bytes takes.
+	static std::size_t CellsOf(std::size_t bytes);
+
+	// All of the kind that is to go at that time or later, to that port or to every one.
+	void TakeBack(MidiKind kind, Clock::time_point from, std::optional<std::uint32_t> port = {});
+
+	// Whether a port may be within a system exclusive message: it is ended as the program is.
+	void SetWithin(std::uint32_t port, bool within);
 
 	// What may sound on a port, by all it was given: what is let go as the program is ended.
 	void SetSounding(std::uint32_t port, const MidiSounding &sounding);
@@ -73,6 +92,7 @@ class MidiSender
 		// Its client's number and its port's, 0 for none.
 		std::atomic<std::uint16_t> address{0};
 		std::array<std::atomic<std::uint64_t>, MidiSounding::kWords> sounding{};
+		std::atomic<bool> within{false};
 	};
 
 	static void OnSuddenEnd() noexcept;
@@ -81,6 +101,9 @@ class MidiSender
 
 	// Whether the kernel took them all.
 	bool Write(std::span<const snd_seq_event> events) const noexcept;
+	bool WritePiece(
+	    std::uint16_t address, std::chrono::nanoseconds at,
+	    std::span<const std::uint8_t> bytes) const noexcept;
 
 	// Takes back all that waits, and lets go of what may sound.
 	void LetGo() const noexcept;

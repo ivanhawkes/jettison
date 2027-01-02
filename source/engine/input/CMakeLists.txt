@@ -8,6 +8,7 @@ jettison_add_module(input
 		include/jettison/input/InputCode.h
 		include/jettison/input/Joysticks.h
 		include/jettison/input/Midi.h
+		include/jettison/input/MidiExchange.h
 		include/jettison/input/MidiFollower.h
 		include/jettison/input/MidiOutput.h
 		include/jettison/input/ShellActions.h
@@ -20,6 +21,7 @@ jettison_add_module(input
 		src/MidiClaim.h
 		src/MidiClient.cpp
 		src/MidiClient.h
+		src/MidiExchange.cpp
 		src/MidiFollower.cpp
 		src/MidiOutput.cpp
 		src/MidiSender.cpp
@@ -33,6 +35,7 @@ jettison_add_module(input
 	TESTS
 		tests/InputTests.cpp
 		tests/JoystickTests.cpp
+		tests/MidiExchangeTests.cpp
 		tests/MidiFollowerTests.cpp
 		tests/MidiOutputTests.cpp
 		tests/MidiSenderTests.cpp

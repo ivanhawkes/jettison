@@ -6,11 +6,13 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstring>
 #include <optional>
 #include <stdexcept>
 #include <thread>
 
 #include <jettison/core/Log.h>
+#include <jettison/input/MidiOutput.h>
 #include <jettison/platform/Crash.h>
 
 namespace Jettison::Input
@@ -32,7 +34,7 @@ constexpr std::chrono::milliseconds kLongestEnd{100};
 
 constexpr std::size_t kWrittenAtOnce = 64;
 
-constexpr unsigned char kMusicTag = 1;
+constexpr std::uint8_t kExclusiveEnd = 0xF7;
 
 std::atomic<MidiSender *> g_sender{nullptr};
 
@@ -132,6 +134,7 @@ void MidiSender::Leave(Target &target)
 	target.address = 0;
 	for (std::atomic<std::uint64_t> &word : target.sounding)
 		word = 0;
+	target.within = false;
 	for (Target &other : m_targets)
 		if (other.address != 0 && other.port == target.port)
 			other.joined = ++m_joined;
@@ -191,7 +194,7 @@ std::size_t MidiSender::Room() const
 }
 
 
-void MidiSender::Give(std::uint32_t port, bool music, std::span<const MidiTimed> messages)
+void MidiSender::Give(std::uint32_t port, MidiKind kind, std::span<const MidiTimed> messages)
 {
 	std::vector<snd_seq_event> events;
 	for (const MidiTimed &message : messages)
@@ -199,7 +202,7 @@ void MidiSender::Give(std::uint32_t port, bool music, std::span<const MidiTimed>
 		std::optional<snd_seq_event> event = EventOf(message.bytes);
 		if (!event)
 			continue;
-		event->tag = music ? kMusicTag : std::uint8_t{0};
+		event->tag = static_cast<char>(kind);
 		for (const Target &target : m_targets)
 			if (target.address != 0 && target.port == port)
 				events.push_back(Addressed(*event, target.address, message.at - m_began));
@@ -211,16 +214,65 @@ void MidiSender::Give(std::uint32_t port, bool music, std::span<const MidiTimed>
 }
 
 
-void MidiSender::TakeBack(Clock::time_point from)
+std::size_t MidiSender::CellsOf(std::size_t bytes)
+{
+	// One for the event, and its bytes in as many more of the same size as they fill.
+	return 1 + (bytes + sizeof(snd_seq_event) - 1) / sizeof(snd_seq_event);
+}
+
+
+bool MidiSender::GivePiece(std::uint32_t port, const MidiTimed &piece)
+{
+	if (m_ended)
+		return true;
+
+	// Asked first, so that of two instruments of one name none has a piece twice.
+	snd_seq_client_pool pool{};
+	pool.client = m_client.Own().client;
+	m_client.Control(SNDRV_SEQ_IOCTL_GET_CLIENT_POOL, &pool, "asking for room");
+	const auto targets = std::ranges::count_if(
+	    m_targets, [&](const Target &target) { return target.address != 0 && target.port == port; });
+	if (static_cast<std::size_t>(pool.output_free) <
+	    static_cast<std::size_t>(targets) * CellsOf(piece.bytes.size()))
+		return false;
+	for (const Target &target : m_targets)
+		if (target.address != 0 && target.port == port &&
+		    !WritePiece(target.address, piece.at - m_began, piece.bytes))
+			Core::Log(
+			    Core::Severity::Error, kMidi, "The MIDI sequencer did not take a message: {}",
+			    Core::ErrnoText());
+	return true;
+}
+
+
+void MidiSender::TakeBack(MidiKind kind, Clock::time_point from, std::optional<std::uint32_t> port)
 {
 	snd_seq_remove_events which{};
 	which.remove_mode =
 	    SNDRV_SEQ_REMOVE_OUTPUT | SNDRV_SEQ_REMOVE_TIME_AFTER | SNDRV_SEQ_REMOVE_TAG_MATCH;
 	which.time.time = QueueTime(from - m_began);
 	which.queue = static_cast<unsigned char>(m_client.Queue());
-	which.tag = static_cast<char>(kMusicTag);
-	if (!m_ended)
-		m_client.Control(SNDRV_SEQ_IOCTL_REMOVE_EVENTS, &which, "taking messages back");
+	which.tag = static_cast<char>(kind);
+	if (m_ended)
+		return;
+	if (!port)
+		return m_client.Control(SNDRV_SEQ_IOCTL_REMOVE_EVENTS, &which, "taking messages back");
+	which.remove_mode |= SNDRV_SEQ_REMOVE_DEST;
+	for (const Target &target : m_targets)
+		if (const std::uint16_t address = target.address; address != 0 && target.port == *port)
+		{
+			which.dest = {
+			    static_cast<unsigned char>(address >> 8), static_cast<unsigned char>(address)};
+			m_client.Control(SNDRV_SEQ_IOCTL_REMOVE_EVENTS, &which, "taking messages back");
+		}
+}
+
+
+void MidiSender::SetWithin(std::uint32_t port, bool within)
+{
+	for (Target &target : m_targets)
+		if (target.address != 0 && target.port == port)
+			target.within = within;
 }
 
 
@@ -262,6 +314,30 @@ bool MidiSender::Write(std::span<const snd_seq_event> events) const noexcept
 }
 
 
+bool MidiSender::WritePiece(
+    std::uint16_t address, std::chrono::nanoseconds at,
+    std::span<const std::uint8_t> bytes) const noexcept
+{
+	// The bytes come after their event, and are written with it.
+	std::array<std::uint8_t, sizeof(snd_seq_event) + kMostMidiPiece> written;
+	if (bytes.size() > kMostMidiPiece)
+		return false;
+	snd_seq_event event{};
+	event.type = SNDRV_SEQ_EVENT_SYSEX;
+	event.tag = static_cast<char>(MidiKind::Exclusive);
+	event = Addressed(event, address, at);
+	event.flags |= SNDRV_SEQ_EVENT_LENGTH_VARIABLE;
+	event.data.ext.len = static_cast<unsigned>(bytes.size());
+	std::memcpy(written.data(), &event, sizeof(event));
+	std::memcpy(written.data() + sizeof(event), bytes.data(), bytes.size());
+	ssize_t count = -1;
+	do
+		count = ::write(m_client.Descriptor(), written.data(), sizeof(event) + bytes.size());
+	while (count < 0 && errno == EINTR);
+	return count > 0;
+}
+
+
 void MidiSender::LetGo() const noexcept
 {
 	snd_seq_remove_events all{};
@@ -277,6 +353,8 @@ void MidiSender::LetGo() const noexcept
 		const std::uint16_t address = target.address;
 		if (address == 0)
 			continue;
+		if (target.within)
+			(void)WritePiece(address, {}, std::span{&kExclusiveEnd, 1});
 		for (std::size_t word = 0; word < MidiSounding::kWords; ++word)
 			EachRelease(
 			    word, target.sounding[word],

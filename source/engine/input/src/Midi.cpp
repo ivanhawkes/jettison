@@ -97,6 +97,12 @@ bool MidiInput::Connected(std::uint32_t port) const
 }
 
 
+std::optional<MidiComing> MidiInput::Coming(std::uint32_t port) const
+{
+	return m_pSequencer ? m_pSequencer->Coming(port) : std::nullopt;
+}
+
+
 void MidiInput::Feed(MidiMessage message)
 {
 	const std::scoped_lock lock{m_mutex};

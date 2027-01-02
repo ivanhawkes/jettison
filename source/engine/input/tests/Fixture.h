@@ -175,8 +175,9 @@ class Instrument
 	}
 
 
-	// What was sent to it since the last call, each with its time by the kernel: the epoch for what was
-	// due and was given to no queue. The sender is still to be there for one that has those.
+	// What was sent to it since the last call, a system exclusive message in the pieces it came in,
+	// each with its time by the kernel: the epoch for what was due and was given to no queue. The
+	// sender is still to be there for one that has those.
 	std::vector<MidiMessage> Heard()
 	{
 		std::vector<MidiMessage> heard;
@@ -189,10 +190,21 @@ class Instrument
 				REQUIRE(errno == EAGAIN);
 				return heard;
 			}
-			for (const snd_seq_event &event :
-			     std::span{events}.first(static_cast<std::size_t>(count) / sizeof(snd_seq_event)))
-				if (std::vector<std::uint8_t> bytes = BytesOf(event); !bytes.empty())
+			const std::size_t read = static_cast<std::size_t>(count) / sizeof(snd_seq_event);
+			for (std::size_t index = 0; index < read; ++index)
+			{
+				const snd_seq_event &event = events[index];
+				std::vector<std::uint8_t> bytes = BytesOf(event);
+				if (event.type == SNDRV_SEQ_EVENT_SYSEX)
+				{
+					// Its bytes fill the events after it.
+					const auto *pBytes = reinterpret_cast<const std::uint8_t *>(&events[index + 1]);
+					bytes.assign(pBytes, pBytes + event.data.ext.len);
+					index += (bytes.size() + sizeof(event) - 1) / sizeof(event);
+				}
+				if (!bytes.empty())
 					heard.push_back({.at = TimeOf(event), .port = 0, .bytes = std::move(bytes)});
+			}
 		}
 	}
 
