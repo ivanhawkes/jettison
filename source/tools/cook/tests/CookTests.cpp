@@ -589,6 +589,18 @@ TEST_CASE(
 }
 
 
+TEST_CASE("An image under ui/ is the game UI's, and is copied as it is, its name with no map word")
+{
+	const Fixture fixture{"ui"};
+	WritePng(fixture.source / "ui" / "leaf.png", 0);
+	CHECK(fixture.Run().refusals.empty());
+	CHECK(
+	    Core::ReadFile(fixture.output / "ui" / "leaf.png") ==
+	    Core::ReadFile(fixture.source / "ui" / "leaf.png"));
+	CHECK(!fs::exists(fixture.output / "ui" / "leaf.ktx2"));
+}
+
+
 TEST_CASE("An output deleted or changed since it was cooked, or a record of another cook, cooks again")
 {
 	const Fixture fixture{"stale"};

@@ -110,6 +110,9 @@ constexpr std::string_view kCollisionDirectory = "collision";
 // as it is, since it may have no mesh, and the cook would lose its lens's animation.
 constexpr std::string_view kCinematicsDirectory = "cinematics";
 
+// Its images are the game UI's, which reads them as they are (docs/ui.md, "The game UI").
+constexpr std::string_view kUiDirectory = "ui";
+
 // The material library: a glTF material's name binds <name>.material.yaml found under materials/
 // (docs/rendering.md, "The material library").
 constexpr std::string_view kMaterialsDirectory = "materials";
@@ -1169,7 +1172,7 @@ class TreeCook
 					    source.outputs.end(), {WithExtension(model, Animation::kHeadRigExtension),
 					                           WithExtension(model, Animation::kBodyRigExtension)});
 			}
-			else if (HasExtension(path, kImageExtensions))
+			else if (HasExtension(path, kImageExtensions) && relative.begin()->string() != kUiDirectory)
 				source = {path, Kind::Image, {WithExtension(path, kTextureOutputExtension)}};
 			else if (path.ends_with(kProfileExtension))
 				source = {path, Kind::Profile, {WithExtension(path, kTextureOutputExtension)}};

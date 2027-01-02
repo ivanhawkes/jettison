@@ -59,7 +59,8 @@ have them, which the engine's test content follows too: kebab-case names, a text
 `textures/<class>/<asset>/<asset>-<map>`, its map word setting its colour space
 (`Geometry::MapWord`), and a material as `materials/<class>/<name>.material.yaml`, naming its
 textures as the source tree has them (the cook gives a source image's path its `.ktx2`). The test
-content's own textures may be checked in already encoded, as `.ktx2`.
+content's own textures may be checked in already encoded, as `.ktx2`. A PNG under `ui/` is a picture of
+the game UI's: it has no map word, and is copied as it is.
 
 Source packs keep their own names outside the repository, and an import script maps them
 (`scripts/import-planet-textures.sh`). Shader programs in `assets/shaders/` predate the rule and are

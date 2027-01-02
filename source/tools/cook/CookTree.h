@@ -49,7 +49,8 @@ bool IsHidden(const std::filesystem::path &relative);
 // the file leaves unset (MaterialValues), a copy of the file with them,
 // <model>--<name>.material.yaml beside the GLB, whose path it carries, the images it names cooked loose
 // as .ktx2; an image (.png, .jpg, .jpeg, .tga) that no model references as .ktx2; anything else
-// copied, a glTF under cinematics/, which is a sequence's camera, among it.
+// copied, a glTF under cinematics/, which is a sequence's camera, and an image under ui/, which RmlUi
+// reads, among it.
 // Last, for a model that a library material cuts out, <name>.opacity beside it (Geometry::BakeOpacity),
 // a source of its own in the record, made of what the model, the material and its texture were cooked
 // to. A settings file (cook.yaml at the root, or a source's name with .yaml after it) is no output, nor
