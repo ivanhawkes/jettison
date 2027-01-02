@@ -101,3 +101,20 @@ mods:
     help:
       keyboard: 'Pfeile wählen, Enter schaltet ein oder aus, Tab geht weiter, <key action="shell.toggle_mods"/> schließt.'
       pad: 'Mit dem Controller: <key action="windows.window_up"/> <key action="windows.window_down"/> wählen, <key action="windows.window_choose"/> schaltet ein oder aus, <key action="windows.window_close"/> schließt.'
+    copy: 'Als Text kopieren'
+    paste: 'Anzeige einfügen'
+    copied: '{0} liegt in der Zwischenablage, als Text zum Verschicken.'
+    # A mod of screens as a text (App::ReadSetup).
+    setup:
+      ask: '{0} einsetzen?'
+      does: 'Sie {0}'
+      holds: 'Sie enthält kein Skript. Sie hat {0} Dateien, {1} kB.'
+      called: 'Eine mit diesem Namen gibt es schon, daher heißt diese {0}.'
+      start: 'Sie ist beim nächsten Start da.'
+      yes: 'Einsetzen'
+      put: '{0} ist eingesetzt und beim nächsten Start da.'
+      not_one: 'In der Zwischenablage ist keine Anzeige: Eine beginnt mit {0}'
+      too_long: 'Der Text ist zu lang für eine Anzeige.'
+      damaged: 'Der Text ist beschädigt oder abgeschnitten. Kopiere ihn noch einmal ganz.'
+      holds_more: 'Sie enthält {0}, und eine Anzeige hat nur Bildschirme, Bilder, Töne und Texte.'
+      too_large: 'Sie ist größer, als eine Anzeige sein darf.'

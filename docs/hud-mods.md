@@ -124,3 +124,8 @@ None of these asks for a picture, and the first takes any.
 - **The classes** `ring`, `over`, `hub`, `members` and `cells` are in the engine's `/ui/hud.rcss`, a few lines each with no colours of their own: link it, or write your own.
 - **`i`** is a row's place: `data-for="ability, i : abilities"`. To have half a list at each side: `i < 6 ? (i | along(6, 225, 315, 270)) : (i - 6 | along(6, 135, 45, 270))`.
 - **What costs.** A `mask-image` and a `filter` are each drawn in a layer of the screen's size, so a few are fine and one on each of forty rows is not. A `progress` with a picture, a sweep, a transform and a cut by `overflow` need none.
+
+## Giving it to others
+
+On the screen of the mods (F10), *Copy as text* puts your mod on the clipboard as one line, which can be sent or posted anywhere. Whoever gets it copies the whole line and presses *Paste a set-up*; they are shown what it is and what it asks for, and have it at the next start
+([more](files-and-mods.md#a-set-up-as-text)). It works for a mod with no script: screens, pictures, sounds and words. The folder itself, or a `.pack` of it, can be given as any mod is.

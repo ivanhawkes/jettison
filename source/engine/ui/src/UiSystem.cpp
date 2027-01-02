@@ -1012,6 +1012,20 @@ void UiSystem::SetClipboard(Clipboard clipboard)
 }
 
 
+std::string UiSystem::ClipboardText() const
+{
+	std::string text;
+	m_pState->system.GetClipboardText(text);
+	return text;
+}
+
+
+void UiSystem::SetClipboardText(const std::string &text)
+{
+	m_pState->system.SetClipboardText(text);
+}
+
+
 bool UiSystem::WantsKeyboard() const
 {
 	const Detail::Surface &surface =

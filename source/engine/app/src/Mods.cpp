@@ -137,14 +137,15 @@ class Inventory
 	}
 
 
-	// Against the files it goes over: the engine's and the game's, and the other mods'.
+	// Against the files it goes over: the engine's and the game's, of a file system that may have mods
+	// too, and the other mods' pictures.
 	void Finish(const Vfs::FileSystem &beneath, const std::set<std::string> &others, FoundMod &mod)
 	{
 		for (const std::string &document : m_documents)
-			if (document.find(".patch.") != std::string::npos || beneath.Exists(document))
+			if (document.find(".patch.") != std::string::npos || IsIn(beneath, document))
 				m_asks.emplace(kLooksAsk);
 		const auto replaces = [&](const std::string &path)
-		{ return others.contains(path) || beneath.Exists(path); };
+		{ return others.contains(path) || IsIn(beneath, path); };
 		mod.live = m_live && std::ranges::none_of(m_pictures, replaces);
 		mod.asks.assign(m_asks.begin(), m_asks.end());
 		mod.lacks = std::move(m_lacks);
@@ -157,6 +158,17 @@ class Inventory
 	}
 
   private:
+	static bool IsIn(const Vfs::FileSystem &beneath, const std::string &path)
+	{
+		const std::vector<Vfs::Mount> &mounts = beneath.Mounts();
+		for (std::size_t mount = 0; mount < mounts.size(); ++mount)
+			if (!mounts[mount].name.starts_with(Host::kModMountPrefix) && !mounts[mount].writable &&
+			    beneath.FindInMount(mount, path))
+				return true;
+		return false;
+	}
+
+
 	static bool IsUnder(std::string_view path, std::string_view directory)
 	{
 		return path.starts_with(directory) && path.substr(directory.size()).starts_with('/');
@@ -265,6 +277,42 @@ std::optional<ModReason> KeyProblem(const Vfs::FileSystem &alone, const std::str
 	        "take another signer",
 	        pinned, signer ? "signed by " + Vfs::PackKeyText(*signer) : std::string{"not signed"}));
 }
+
+
+// What the mod at the source is by itself, its files mounted alone; none of them where it cannot be
+// read.
+std::optional<Inventory> Examine(
+    FoundMod &mod, const std::filesystem::path &source, Vfs::FileSystem &own,
+    const std::map<std::string, std::string, std::less<>> &packages, const ModList &list)
+{
+	mod.mod = Host::PackageIdentifier(source);
+	mod.source = source;
+	try
+	{
+		own.AddMount({std::string{Host::kModMountPrefix} + mod.mod, source});
+		mod.description = Host::DescribePackage(own, 0).value_or(Host::PackageDescription{});
+		if (std::ranges::find(kOwnMounts, mod.mod) != kOwnMounts.end() || packages.contains(mod.mod))
+			mod.problem = Reason(
+			    ModWhy::ReservedName, {mod.mod},
+			    std::format("its name is the shell's own mount, {}", mod.mod));
+		else if (const auto problem = Host::ProblemOf(mod.description, own, 0))
+			mod.problem = problem->fault == Host::PackageFault::NewerEngine
+			                  ? Reason(
+			                        ModWhy::NewerEngine,
+			                        {mod.description.engine, std::string{Core::EngineVersion()}},
+			                        problem->message)
+			                  : Reason(ModWhy::ClientWorld, {}, problem->message);
+		else if (const auto entry = std::ranges::find(list.mods, mod.mod, &ModEntry::mod);
+		         entry != list.mods.end())
+			mod.problem = KeyProblem(own, entry->key);
+		return std::optional<Inventory>{std::in_place, own};
+	}
+	catch (const std::exception &problem)
+	{
+		mod.problem = Reason(ModWhy::Unreadable, {problem.what()}, problem.what());
+	}
+	return std::nullopt;
+}
 } // namespace
 
 
@@ -310,6 +358,12 @@ std::string Worded(const ModReason &reason, const Ui::StringTable &strings)
 std::string CutName(std::string_view name)
 {
 	return Cut(name, kMostNameCharacters);
+}
+
+
+std::string CutAbout(std::string_view about)
+{
+	return Cut(about, kMostAboutCharacters);
 }
 
 
@@ -382,6 +436,7 @@ void Mods::Read(
 	RegisterModTypes();
 	Script::RegisterTypes();
 	m_file = list;
+	m_directory = directory;
 	m_found.clear();
 	m_pinned.clear();
 	m_packages.clear();
@@ -412,36 +467,8 @@ void Mods::Read(
 	alone.reserve(sources.size());
 	for (const std::filesystem::path &source : sources)
 	{
-		FoundMod &mod = m_found.emplace_back();
 		Vfs::FileSystem &own = alone.emplace_back();
-		std::optional<Inventory> &holds = held.emplace_back();
-		mod.mod = Host::PackageIdentifier(source);
-		mod.source = source;
-		try
-		{
-			own.AddMount({std::string{Host::kModMountPrefix} + mod.mod, source});
-			mod.description = Host::DescribePackage(own, 0).value_or(Host::PackageDescription{});
-			if (std::ranges::find(kOwnMounts, mod.mod) != kOwnMounts.end() ||
-			    m_packages.contains(mod.mod))
-				mod.problem = Reason(
-				    ModWhy::ReservedName, {mod.mod},
-				    std::format("its name is the shell's own mount, {}", mod.mod));
-			else if (const auto problem = Host::ProblemOf(mod.description, own, 0))
-				mod.problem = problem->fault == Host::PackageFault::NewerEngine
-				                  ? Reason(
-				                        ModWhy::NewerEngine,
-				                        {mod.description.engine, std::string{Core::EngineVersion()}},
-				                        problem->message)
-				                  : Reason(ModWhy::ClientWorld, {}, problem->message);
-			else if (const auto entry = std::ranges::find(m_list.mods, mod.mod, &ModEntry::mod);
-			         entry != m_list.mods.end())
-				mod.problem = KeyProblem(own, entry->key);
-			holds.emplace(own);
-		}
-		catch (const std::exception &problem)
-		{
-			mod.problem = Reason(ModWhy::Unreadable, {problem.what()}, problem.what());
-		}
+		held.emplace_back(Examine(m_found.emplace_back(), source, own, m_packages, m_list));
 	}
 	for (std::size_t index = 0; index < m_found.size(); ++index)
 	{
@@ -457,6 +484,49 @@ void Mods::Read(
 	m_noted = NoteAsked(m_list);
 	if (m_guarded && m_readable)
 		BeginStart();
+}
+
+
+FoundMod Mods::Look(const Vfs::FileSystem &files, const std::filesystem::path &source) const
+{
+	FoundMod mod;
+	Vfs::FileSystem own;
+	if (std::optional<Inventory> held = Examine(mod, source, own, m_packages, m_list))
+		held->Finish(files, {}, mod);
+	return mod;
+}
+
+
+bool Mods::HasName(std::string_view name) const
+{
+	std::error_code error;
+	return std::ranges::find(kOwnMounts, name) != kOwnMounts.end() || IsPackage(name) ||
+	       Find(name) != nullptr ||
+	       std::ranges::find(m_list.mods, name, &ModEntry::mod) != m_list.mods.end() ||
+	       std::filesystem::exists(m_directory / name, error) ||
+	       std::filesystem::exists(m_directory / std::format("{}{}", name, Vfs::kPackExtension), error);
+}
+
+
+void Mods::PutIn(FoundMod mod, std::span<const std::byte> pack)
+{
+	mod.source = m_directory / std::format("{}{}", mod.mod, Vfs::kPackExtension);
+
+	// This run has no mount for it, so it is not one that comes and goes until the next.
+	mod.live = false;
+	Core::WriteNewFileDurably(mod.source, pack);
+	m_found.push_back(std::move(mod));
+	try
+	{
+		Change([](ModList & /*list*/) {});
+	}
+	catch (...)
+	{
+		std::error_code error;
+		std::filesystem::remove(m_found.back().source, error);
+		m_found.pop_back();
+		throw;
+	}
 }
 
 
@@ -1048,7 +1118,7 @@ std::vector<ModStatus> DescribeMods(
 				line.name = CutName(own.name);
 			line.release = Cut(own.release, kMostReleaseCharacters);
 			line.author = CutName(own.author);
-			line.about = Cut(own.about, kMostAboutCharacters);
+			line.about = CutAbout(own.about);
 			line.live = pMod->live;
 			line.asks = pMod->asks;
 			line.required = own.required;

@@ -236,6 +236,64 @@ TEST_CASE("Mods screen: a player turns a mod off and sees it go, on and sees it 
 }
 
 
+TEST_CASE(
+    "Mods screen: a set-up is copied as a text, and one pasted is shown with what it asks for first")
+{
+	const Player maker;
+	maker.PutPanel("clock", "name: Clock\nauthor: Ann\nabout: The time.\n");
+	maker.scratch.Put("user/mods/clock/ui/panels/clock.yaml", "version: 1\ndocument: ui/clock.rml\n");
+	maker.Put("goods");
+	maker.scratch.Put("user/mods/goods/defs/goods/beer.yaml", "version: 1\n");
+	std::string text;
+	{
+		Run run{maker};
+		run.ui->Press("ui/mods.rml", "copy");
+		run.Frames();
+		text = run.ui->ClipboardText();
+		CHECK(text.starts_with("jettison-hud:clock:"));
+		CHECK(run.Shown("done") == "Clock is on the clipboard, as a text to send or to post.");
+
+		// What changes the world is not one.
+		run.Press(KI_DOWN);
+		CHECK(run.Shown("name") == "goods");
+		CHECK(run.Shown("copy") == "none");
+		CHECK(run.screen->Copy("goods").starts_with("It holds defs/goods/beer.yaml"));
+	}
+
+	// A player with no mods at all: no first, then yes.
+	const Player player;
+	{
+		Run run{player};
+		run.ui->SetClipboardText("something else");
+		run.ui->Press("ui/mods.rml", "paste");
+		run.Frames();
+		CHECK(run.Shown("message") == "The clipboard holds no set-up: one begins with jettison-hud:");
+		run.ui->SetClipboardText(text);
+		for (const bool yes : {false, true})
+		{
+			run.ui->Press("ui/mods.rml", "paste");
+			run.Frames();
+			for (const char *line :
+			     {"Put in Clock?", "by Ann", "The time.", "It shows panels on the screen",
+			      "It holds no script. It is 3 files, 1 kB.", "It is there at the next start."})
+				CHECK(run.Says(line));
+			CHECK(run.Rows().empty());
+			if (!yes)
+				run.Press(KI_RIGHT);
+			run.Press(KI_RETURN);
+			CHECK_FALSE(run.Says("Put in Clock?"));
+			CHECK(std::filesystem::exists(player.scratch.Path("user/mods/clock.pack")) == yes);
+		}
+		CHECK(run.Rows() == Names{"Clock: At the next start"});
+		CHECK(run.Shown("done") == "Clock is put in. It is there at the next start.");
+		CHECK_FALSE(run.HasPanel("clock"));
+	}
+	Run next{player};
+	CHECK(next.Rows() == Names{"Clock: Loaded"});
+	CHECK(next.HasPanel("clock"));
+}
+
+
 TEST_CASE("Mods screen: what a mod needs is turned on with one yes, and who goes with one is asked")
 {
 	const Player player;
@@ -297,10 +355,10 @@ TEST_CASE("Mods screen: one is found by typing, moved, and all are turned off at
 	CHECK(run.Shown("name") == "apple");
 	CHECK(run.Says("The new order takes hold at the next start."));
 
-	// Back from the row chosen: the one over it, close, all off, and the field.
+	// Back from the row chosen: the one over it, close, all off, paste, and the field.
 	run.screen->Show(true);
 	run.Frames();
-	for (int back = 0; back < 4; ++back)
+	for (int back = 0; back < 5; ++back)
 		run.Press(KI_TAB, KM_SHIFT);
 	CHECK(run.ui->WantsKeyboard());
 	run.Type("AP");

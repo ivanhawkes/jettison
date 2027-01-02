@@ -23,7 +23,7 @@
 .line { display: flex; align-items: center; flex-shrink: 0; }
 .line h1 { flex: 1; }
 .field { width: 180dp; height: 18dp; margin: 0 8dp; }
-#server, #message, #none { margin-top: 12dp; flex-shrink: 0; }
+#server, #message, #done, #none { margin-top: 12dp; flex-shrink: 0; }
 #both { display: flex; margin-top: 14dp; height: 480dp; flex-shrink: 1; min-height: 120dp; }
 #list { flex: 1; overflow-x: hidden; overflow-y: auto; }
 .row { display: flex; align-items: center; margin: 0 8dp 4dp 0; padding: 4dp 8dp; border-radius: 4dp; cursor: pointer; }

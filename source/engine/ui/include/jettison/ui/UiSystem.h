@@ -372,6 +372,11 @@ class UiSystem
 	// window), the UI keeps one of its own.
 	void SetClipboard(Clipboard clipboard);
 
+	// What is on it, and a text put there.
+	std::string ClipboardText() const;
+
+	void SetClipboardText(const std::string &text);
+
 	// Whether an element that takes text has focus, so keys typed are not the game's bindings.
 	bool WantsKeyboard() const;
 

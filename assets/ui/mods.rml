@@ -13,16 +13,18 @@
 			<h1>[[mods.screen.title]]</h1>
 			<span class="muted">[[mods.screen.find]]</span>
 			<input id="find" class="field" type="text" maxlength="48" data-event-change="find(ev.value)"/>
+			<button id="paste" data-event-click="paste()">[[mods.screen.paste]]</button>
 			<button id="all-off" data-event-click="all_off()">[[mods.screen.all_off]]</button>
 			<button id="all-back" data-if="screen.hasBack" data-event-click="all_back()">[[mods.screen.all_back]]</button>
 			<button id="close" data-event-click="close()">[[mods.screen.close]]</button>
 		</div>
 		<div id="server" data-if="screen.server != ''"><p>{{screen.server}}</p><p class="muted">[[mods.screen.server.own]]</p></div>
 		<p id="message" class="danger" data-if="screen.message != ''">{{screen.message}}</p>
+		<p id="done" data-if="screen.done != ''">{{screen.done}}</p>
 		<p id="none" class="muted" data-if="screen.none">[[mods.screen.none]]</p>
-		<div id="both" data-if="!screen.none">
+		<div id="both" data-if="!screen.none || screen.question.asked">
 			<div id="list">
-				<p id="nothing" class="muted" data-if="screen.rows.size == 0">[[mods.screen.nothing]]</p>
+				<p id="nothing" class="muted" data-if="screen.rows.size == 0 && !screen.none">[[mods.screen.nothing]]</p>
 				<div data-for="row, i : screen.rows" class="row" data-class-chosen="row.chosen"
 				     data-attr-id="'row-' + i" data-event-click="choose(row.mod)">
 					<button class="turn" data-attr-id="'on-' + i" data-class-chosen="row.enabled"
@@ -82,6 +84,7 @@
 					<button id="earlier" data-event-click="move(-1)">[[mods.screen.earlier]]</button>
 					<button id="later" data-event-click="move(1)">[[mods.screen.later]]</button>
 				</div>
+				<div class="line" data-if="screen.detail.text"><button id="copy" data-event-click="copy()">[[mods.screen.copy]]</button></div>
 				<p class="warning" data-if="screen.orderWaits">[[mods.screen.order_waits]]</p>
 			</div>
 			<div id="question" data-if="screen.question.asked">

@@ -101,3 +101,20 @@ mods:
     help:
       keyboard: 'Les flèches choisissent, Entrée active ou désactive, Tab avance, <key action="shell.toggle_mods"/> ferme.'
       pad: 'À la manette : <key action="windows.window_up"/> <key action="windows.window_down"/> choisissent, <key action="windows.window_choose"/> active ou désactive, <key action="windows.window_close"/> ferme.'
+    copy: 'Copier en texte'
+    paste: 'Coller un affichage'
+    copied: '{0} est dans le presse-papiers, en texte à envoyer ou à publier.'
+    # A mod of screens as a text (App::ReadSetup).
+    setup:
+      ask: 'Installer {0} ?'
+      does: 'Il {0}'
+      holds: 'Il ne contient aucun script. Il a {0} fichiers, {1} ko.'
+      called: 'Vous en avez déjà un de ce nom : celui-ci s’appelle {0}.'
+      start: 'Il est là au prochain démarrage.'
+      yes: 'Installer'
+      put: '{0} est installé. Il est là au prochain démarrage.'
+      not_one: 'Le presse-papiers ne contient pas d’affichage : un affichage commence par {0}'
+      too_long: 'Le texte est trop long pour un affichage.'
+      damaged: 'Le texte est abîmé ou coupé. Copiez-le de nouveau en entier.'
+      holds_more: 'Il contient {0}, et un affichage n’a que des écrans, des images, des sons et des textes.'
+      too_large: 'Il est plus gros qu’un affichage ne peut l’être.'

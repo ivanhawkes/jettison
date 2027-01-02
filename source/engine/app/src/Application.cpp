@@ -573,7 +573,7 @@ Application::Application(
 	    "at once for one that is only screens and at the next start for any other, or shows their "
 	    "screen, or says how far one may go: mods [on <name> [needs] | off <name> | up <name> | down "
 	    "<name> | all off | all back | show | hide | allow <name> <area> <nothing, look or act> | "
-	    "keyboard <name> <on or off> | seen <name>]",
+	    "keyboard <name> <on or off> | seen <name> | copy <name> | paste [text]]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    if (arguments.size() == 1 && (arguments[0] == "show" || arguments[0] == "hide"))
@@ -582,6 +582,19 @@ Application::Application(
 				    throw std::invalid_argument{"there is no UI yet"};
 			    ShowMods(arguments[0] == "show");
 			    console.Print(ModsShown() ? "The screen of the mods is shown" : "It is hidden");
+			    return;
+		    }
+		    if (!arguments.empty() && arguments.size() <= 2 &&
+		        (arguments[0] == "paste" || (arguments[0] == "copy" && arguments.size() == 2)))
+		    {
+			    if (!m_pModsScreen)
+				    throw std::invalid_argument{"there is no UI yet"};
+			    ShowMods(true);
+			    console.Print(
+			        arguments[0] == "copy"
+			            ? m_pModsScreen->Copy(arguments[1])
+			            : m_pModsScreen->Paste(
+			                  arguments.size() == 2 ? arguments[1] : m_pUi->ClipboardText()));
 			    return;
 		    }
 		    RunModsCommand(

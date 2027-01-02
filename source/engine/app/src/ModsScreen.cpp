@@ -30,6 +30,15 @@ bool Waits(const ModStatus &mod)
 {
 	return mod.why && (mod.why->why == ModWhy::LoadsNextStart || mod.why->why == ModWhy::GoesNextStart);
 }
+
+
+// Of screens alone, by what it asks for.
+bool IsText(const std::vector<std::string> &asks)
+{
+	return !asks.empty() &&
+	       std::ranges::all_of(
+	           asks, [](const std::string &ask) { return ask == "panel" || ask == "looks"; });
+}
 } // namespace
 
 
@@ -61,6 +70,7 @@ void RegisterModsScreenTypes()
 		    .Field<&ModDetail::failed>("failed")
 		    .Field<&ModDetail::asked>("asked")
 		    .Field<&ModDetail::live>("live")
+		    .Field<&ModDetail::text>("text")
 		    .Field<&ModDetail::needy>("needy")
 		    .Field<&ModDetail::broke>("broke")
 		    .Field<&ModDetail::windows>("windows")
@@ -82,6 +92,7 @@ void RegisterModsScreenTypes()
 		    .Field<&ModsView::detail>("detail")
 		    .Field<&ModsView::question>("question")
 		    .Field<&ModsView::message>("message")
+		    .Field<&ModsView::done>("done")
 		    .Field<&ModsView::server>("server")
 		    .Field<&ModsView::none>("none")
 		    .Field<&ModsView::hasBack>("hasBack")
@@ -158,15 +169,22 @@ ModsScreen::ModsScreen(
 	    { Set([this](Mods &list) { list.LetKeyboard(m_chosen, !m_view.detail.keyboard); }); });
 	bind("all_off", [this](const Rml::VariantList &) { Do(ModDeed::AllOff, {}); });
 	bind("all_back", [this](const Rml::VariantList &) { Do(ModDeed::AllBack, {}); });
+	bind("copy", [this](const Rml::VariantList &) { Copy(m_chosen); });
+	bind("paste", [this](const Rml::VariantList &) { Paste(m_ui.ClipboardText()); });
 	bind("find", [this, named](const Rml::VariantList &arguments) { m_find = named(arguments); });
 	bind("close", [this](const Rml::VariantList &) { Show(false); });
 	bind(
 	    "yes",
 	    [this](const Rml::VariantList &)
 	    {
-		    const std::optional<Question> question = std::exchange(m_question, std::nullopt);
+		    std::optional<Question> question = std::exchange(m_question, std::nullopt);
 		    if (!question)
 			    return;
+		    if (question->setup)
+		    {
+			    PutIn(*std::move(question->setup));
+			    return;
+		    }
 		    if (question->saved.empty())
 			    Carry(question->deed, question->mod, question->plan);
 
@@ -189,7 +207,7 @@ void ModsScreen::Show(bool shown)
 {
 	m_shown = shown;
 	m_question.reset();
-	m_message.clear();
+	ClearWords();
 	if (!shown)
 	{
 		m_ui.Hide(m_document);
@@ -274,7 +292,7 @@ void ModsScreen::Choose(std::string mod)
 	if (mod != m_chosen)
 	{
 		m_question.reset();
-		m_message.clear();
+		ClearWords();
 	}
 	m_chosen = std::move(mod);
 }
@@ -283,7 +301,7 @@ void ModsScreen::Choose(std::string mod)
 void ModsScreen::Do(ModDeed deed, std::string_view mod)
 {
 	m_question.reset();
-	m_message.clear();
+	ClearWords();
 	const auto found = std::ranges::find(m_mods.List().mods, mod, &ModEntry::mod);
 	if (deed != ModDeed::AllOff && deed != ModDeed::AllBack && found == m_mods.List().mods.end())
 		return;
@@ -329,7 +347,7 @@ void ModsScreen::Carry(ModDeed deed, const std::string &mod, const ModPlan &plan
 
 void ModsScreen::Set(const std::function<void(Mods &mods)> &set)
 {
-	m_message.clear();
+	ClearWords();
 	try
 	{
 		set(m_mods);
@@ -339,6 +357,110 @@ void ModsScreen::Set(const std::function<void(Mods &mods)> &set)
 	{
 		m_message = Text("mods.screen.unchanged", problem.what());
 	}
+}
+
+
+void ModsScreen::ClearWords()
+{
+	m_message.clear();
+	m_done.clear();
+}
+
+
+std::string ModsScreen::Copy(std::string_view mod)
+{
+	ClearWords();
+	GiveKeys({});
+	try
+	{
+		const FoundMod *pMod = m_mods.Find(mod);
+		if (pMod == nullptr)
+			throw std::invalid_argument{std::format("there is no mod '{}'", mod)};
+		m_ui.SetClipboardText(WriteSetup(m_mods, *pMod));
+		return m_done = Text("mods.screen.copied", Named(mod));
+	}
+	catch (const SetupError &problem)
+	{
+		return m_message = Text(problem);
+	}
+	catch (const std::exception &problem)
+	{
+		return m_message = Text("mods.screen.unchanged", problem.what());
+	}
+}
+
+
+std::string ModsScreen::Paste(std::string_view text)
+{
+	ClearWords();
+	m_question.reset();
+	GiveKeys({});
+	try
+	{
+		Question question;
+		question.setup = ReadSetup(m_mods, m_files, text);
+		const FoundMod &found = question.setup->found;
+		if (found.problem)
+			return m_message = std::format("{}: {}", CutName(found.mod), Words(*found.problem));
+		m_question = std::move(question);
+		GiveKeys("yes");
+		ModQuestion asked;
+		FillSetup(*m_question->setup, asked);
+		return std::format("{} {}", asked.title, Core::Join(asked.lines, " "));
+	}
+	catch (const SetupError &problem)
+	{
+		return m_message = Text(problem);
+	}
+	catch (const std::exception &problem)
+	{
+		return m_message = Text("mods.screen.unchanged", problem.what());
+	}
+}
+
+
+void ModsScreen::PutIn(Setup setup)
+{
+	GiveKeys({});
+	const std::string mod = setup.found.mod;
+	try
+	{
+		m_mods.PutIn(std::move(setup.found), setup.pack);
+		m_ways.apply();
+		m_chosen = mod;
+		m_find.clear();
+		m_done = Text("mods.screen.setup.put", Named(mod));
+	}
+	catch (const std::exception &problem)
+	{
+		m_message = Text("mods.screen.unchanged", problem.what());
+	}
+}
+
+
+void ModsScreen::FillSetup(const Setup &setup, ModQuestion &question) const
+{
+	constexpr std::uintmax_t kKilobyte = 1000;
+	const Host::PackageDescription &own = setup.found.description;
+	question.asked = true;
+	question.title = Text(
+	    "mods.screen.setup.ask", CutName(own.name.empty() ? std::string_view{setup.named} : own.name));
+	if (!own.author.empty())
+		question.lines.push_back(Text("mods.screen.by", CutName(own.author)));
+	if (!own.about.empty())
+		question.lines.push_back(CutAbout(own.about));
+	for (const std::string &ask : AsksWorded(setup.found.asks, m_ui.Strings()))
+		question.lines.push_back(Text("mods.screen.setup.does", ask));
+	for (const std::string &required : own.required)
+		question.lines.push_back(std::format("{}: {}", Text("mods.screen.needs"), Named(required)));
+	question.lines.push_back(m_ui.Strings().FormatArguments(
+	    "mods.screen.setup.holds",
+	    std::vector{
+	        std::to_string(setup.files), std::to_string((setup.bytes + kKilobyte - 1) / kKilobyte)}));
+	if (setup.found.mod != setup.named)
+		question.lines.push_back(Text("mods.screen.setup.called", setup.found.mod));
+	question.lines.push_back(Text("mods.screen.setup.start"));
+	question.yes = Text("mods.screen.setup.yes");
 }
 
 
@@ -386,6 +508,12 @@ std::string ModsScreen::Text(std::string_view key, const std::string &name) cons
 }
 
 
+std::string ModsScreen::Text(const SetupError &problem) const
+{
+	return Text("mods.screen.setup." + problem.Key(), CutName(problem.Name()));
+}
+
+
 std::string ModsScreen::Named(std::string_view mod) const
 {
 	const FoundMod *pMod = m_mods.Find(mod);
@@ -423,6 +551,7 @@ void ModsScreen::FillDetail(const ModStatus &mod, ModDetail &detail) const
 		detail.byline += ", " + Text("mods.screen.by", mod.author);
 	detail.about = mod.about;
 	detail.live = mod.live;
+	detail.text = m_mods.Find(mod.mod) != nullptr && IsText(mod.asks);
 	detail.asked = m_server && std::ranges::find(*m_server, mod.mod) != m_server->end();
 	if (mod.why && mod.why->why != ModWhy::Off)
 	{
@@ -471,6 +600,7 @@ void ModsScreen::Fill()
 	ModsView view;
 	view.none = all.empty();
 	view.message = m_message;
+	view.done = m_done;
 	view.hasBack = m_mods.HasBack();
 	view.orderWaits = OrderWaits(m_mods, m_files);
 	if (m_server)
@@ -511,7 +641,9 @@ void ModsScreen::Fill()
 		if (row.chosen)
 			FillDetail(*pMod, view.detail);
 	}
-	if (m_question)
+	if (m_question && m_question->setup)
+		FillSetup(*m_question->setup, view.question);
+	else if (m_question)
 	{
 		const bool on = m_question->deed == ModDeed::On;
 		const ModPlan &plan = m_question->plan;

@@ -224,6 +224,7 @@ The console has the list as `mods`, and what a player does to it (`App::ModDeed`
 | `mods off <name>` | Turns it off, and says which others are not loaded without it. Those stay on in the list, so they are back once it is |
 | `mods up <name>`, `mods down <name>` | Moves it one place, a later one winning; refused where one would then come before what it needs |
 | `mods show`, `mods hide` | [The screen](#the-screen-of-the-mods) |
+| `mods copy <name>`, `mods paste [text]` | [A set-up as text](#a-set-up-as-text): onto the clipboard, and from it or from the text given |
 | `mods all off`, `mods all back` | Turns every mod off, to find the one at fault, and back on those that were, in that run |
 
 A mod that needs one not here, one that cannot load, or one that needs it in turn is refused, naming that one. Each deed is a plan first (`App::Mods::Plan`), which the player says yes to, and is refused if the file was changed meanwhile so that the plan is another.
@@ -242,6 +243,19 @@ Escape, or the gamepad's B, says no to a question, and with none asked closes th
 On a server, which the game tells it of (`App::Shell::SetServerMods`, with the `Host::WorldContent` of the welcome), it says which mods the server asks for, and that the player's own of screens alone stay.
 
 The words of a mod's maker are text: no markup in them is read, a name of the string tables' among them is not looked up, and each is cut to a length, on one line.
+
+#### A set-up as text
+
+A mod of screens with no script goes out as one line of text, to send or to post, and comes in by being pasted: *Copy as text* and *Paste a set-up* on [the screen](#the-screen-of-the-mods), or `mods copy` and `mods paste`. The line is `jettison-hud:`, the mod's name, a colon, and its
+[pack](#packs) as base64 of the letters that a link may have (`App::WriteSetup`, `App::ReadSetup`).
+
+- **The player is shown it first:** its name and maker, its line, what it asks for in the words of the mod list, how many files and bytes it is, and that it holds no script. Nothing is put in until they say yes.
+- **It is another mod,** a `.pack` in the mods directory, and never written over one: where there is a mod of its name it is `wings-2`. It is on, and there at the next start, as a mount is made at a start alone.
+- **It is from a stranger, so it is held to less than a mod is.** It may hold `mod.yaml`, `ui/` and `strings/`, and not `ui/scripts/` or a `.wasm`. The text has 1,048,576 characters at the most, which is looked at before it is decoded, and its files are 256 and 8 MiB at the most, by what the pack says,
+  before one is unpacked. A path out of its folder is refused as [any pack's](#packs) is. Then each file is read, so that a damaged one is known before it is put in.
+- **What goes out** of a directory is what may come in: its maker's sources and whatever is beside `mod.yaml` stay, and a mod that holds more is refused, naming the file.
+
+What is pasted is told apart by what it is: no set-up, damaged or cut short, too long, too large, or one that holds something else. Each has its words in `mods.screen.setup`.
 
 #### How far a mod may go
 
@@ -384,6 +398,7 @@ library's own refusals after them. The engine's own loaders are fuzzed on demand
 | Opacity file | `Geometry::ReadOpacityFile` | Every count within the bytes left before anything is allocated; each triangle's index one of its part's or a state; no subdivision past 6; the states as long as those take, and no bytes left over; then that it is its GLB's cook and each part as long as its primitive ([opacity micromaps](rendering.md#opacity-micromaps)) |
 | Ears (`audio/ears/<head>.bin`) | `Acoustics::Ears` | The one length it can have, each ear's delay within what the filter keeps, and each filter's first tap over nothing ([headphones](audio.md#headphones)) |
 | Pack | `Vfs` (mount) | Its header and index whole, each file within the data, a compressed file's size within what its frame can hold, and a signed pack's signature over every byte before it ([packs](#packs), [signed packs](#signed-packs)) |
+| A set-up's text | `App::ReadSetup` | Its mark, its length, its name of letters, digits, `-` and `_`, its base64; then as a pack, and its paths, files and bytes by the pack's index, before any is unpacked ([a set-up as text](#a-set-up-as-text)) |
 | KTX 2 texture | `Render::DecodeKtx2`; read by range, `Ktx2HeadBytes` and `ReadKtx2Levels` | Its header, and every region its index names (data format, key/value, supercompression data, each level) within the file, before libktx allocates for any; 16,384 texels a side; each level within the bytes it has. Read by range ([streaming textures](rendering.md#streaming-textures)): the header's regions within the file's size before more is read, each level within it and no larger inflated than a texture of the largest size, and a range's bytes the length its levels take |
 | PNG, JPEG and stb_image's others | `Render::DecodeImage` | Its size from its header, 4,096 texels a side, before stb_image allocates |
 | IES profile (the cook only) | `Cook::ReadProfile` | LM-63 of type C with `TILT=NONE`, its vertical angles from 0 or 90 to 90 or 180 and its horizontal ones 0 alone or 0 to 90, 180 or 360, each rising; every count bounded before anything is allocated; no candela negative, and not all 0. A refusal names the line ([light shapes](rendering.md#light-shapes)) |
@@ -731,7 +746,7 @@ is in [history](history.md).
 | --- | --- |
 | `vfs` | `source/engine/vfs/include/jettison/vfs/FileSystem.h`, `Mount.h`, `Pack.h` |
 | `resource` | `source/engine/resource/include/jettison/resource/ResourceManager.h`, `ResourceHandle.h` |
-| `app` (the shell's mounts) | `source/engine/app/include/jettison/app/Mounts.h`; the list, `source/engine/app/src/Mods.h`, and its screen, `ModsScreen.h` |
+| `app` (the shell's mounts) | `source/engine/app/include/jettison/app/Mounts.h`; the list, `source/engine/app/src/Mods.h`, and its screen, `ModsScreen.h`, and a set-up's text, `SetupText.h` |
 | `host` (package descriptions, the world content) | `source/engine/host/include/jettison/host/Package.h`, `WorldContent.h` |
 | `sim` (definitions) | `source/engine/sim/include/jettison/sim/DefinitionRegistry.h` |
 | `serialise` (the merge) | `source/engine/serialise/include/jettison/serialise/Archive.h` (`YamlArchive::ReadLayered`) |

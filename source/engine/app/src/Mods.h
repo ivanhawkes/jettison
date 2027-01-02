@@ -172,6 +172,9 @@ struct ModThrough
 // A name of its maker's on one line, cut to the length the screen and the console have for one.
 std::string CutName(std::string_view name);
 
+// The same of its line on what it is.
+std::string CutAbout(std::string_view about);
+
 // What a mod asks for in the table's language, a line a kind.
 std::vector<std::string> AsksWorded(std::span<const std::string> asks, const Ui::StringTable &strings);
 
@@ -224,6 +227,22 @@ class Mods
 	void Read(
 	    const Vfs::FileSystem &files, const std::filesystem::path &directory,
 	    const std::filesystem::path &list);
+
+	// What the mod at a source would be to this player, as Read has it, and nothing is made of it.
+	FoundMod Look(const Vfs::FileSystem &files, const std::filesystem::path &source) const;
+
+	const std::filesystem::path &Directory() const
+	{
+		return m_directory;
+	}
+
+	// Whether a mod of that name is here or in the list, or the name is the game's own.
+	bool HasName(std::string_view name) const;
+
+	// A pack looked at, put into the directory under the name it was looked at by, and into the list,
+	// on: it loads at the next start, as files are mounted at a start alone. Throws std::runtime_error,
+	// as Change does and where there is a file by that name.
+	void PutIn(FoundMod mod, std::span<const std::byte> pack);
 
 	// Before Read, for a run that shows the game: a mod turned on since the last start that went well
 	// is doubted if that one did not, by a crash, a mod that stops the start or the player's ending it.
@@ -332,6 +351,7 @@ class Mods
 	bool IsPackage(std::string_view required) const;
 
 	std::filesystem::path m_file;
+	std::filesystem::path m_directory;
 
 	// The release of what a mod requires by this name, a mod or a package.
 	std::string_view ReleaseOf(std::string_view required) const;

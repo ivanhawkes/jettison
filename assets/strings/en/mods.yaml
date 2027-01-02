@@ -103,3 +103,20 @@ mods:
     help:
       keyboard: 'Arrows choose, Enter turns on or off, Tab goes on, <key action="shell.toggle_mods"/> closes.'
       pad: 'On a pad: <key action="windows.window_up"/> <key action="windows.window_down"/> choose, <key action="windows.window_choose"/> turns on or off, <key action="windows.window_close"/> closes.'
+    copy: 'Copy as text'
+    paste: 'Paste a set-up'
+    copied: '{0} is on the clipboard, as a text to send or to post.'
+    # A mod of screens as a text (App::ReadSetup).
+    setup:
+      ask: 'Put in {0}?'
+      does: 'It {0}'
+      holds: 'It holds no script. It is {0} files, {1} kB.'
+      called: 'You have one called that, so this one is {0}.'
+      start: 'It is there at the next start.'
+      yes: 'Put it in'
+      put: '{0} is put in. It is there at the next start.'
+      not_one: 'The clipboard holds no set-up: one begins with {0}'
+      too_long: 'The text is too long for a set-up.'
+      damaged: 'The text is damaged or cut short. Copy all of it again.'
+      holds_more: 'It holds {0}, and a set-up has screens, pictures, sounds and words alone.'
+      too_large: 'It is larger than a set-up may be.'

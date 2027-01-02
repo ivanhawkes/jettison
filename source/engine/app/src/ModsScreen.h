@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Mods.h"
+#include "SetupText.h"
 
 #include <deque>
 #include <functional>
@@ -76,6 +77,9 @@ struct ModDetail
 	bool needy{false};
 	bool broke{false};
 
+	// It is screens with no script, which may be copied as a text.
+	bool text{false};
+
 	// It opens windows, and whether they take the keyboard by themselves.
 	bool windows{false};
 	bool keyboard{false};
@@ -108,6 +112,9 @@ struct ModsView
 	ModDetail detail;
 	ModQuestion question;
 	std::string message;
+
+	// What was done, where the message is what was not.
+	std::string done;
 	std::string server;
 	bool none{false};
 	bool hasBack{false};
@@ -151,6 +158,12 @@ class ModsScreen
 	// server.
 	void SetServerMods(std::optional<std::vector<std::string>> mods);
 
+	// The mod as a text on the clipboard, and the set-up the text holds offered to the player with what
+	// it asks for. What came of it is said on the screen, and returned.
+	std::string Copy(std::string_view mod);
+
+	std::string Paste(std::string_view text);
+
 	// Once a frame before the UI lays out: what was asked in the document is done, and the document
 	// filled.
 	void Update();
@@ -164,10 +177,17 @@ class ModsScreen
 	// A setting of the chosen one's, by what sets it.
 	void Set(const std::function<void(Mods &mods)> &set);
 
+	// The player's yes to a set-up pasted.
+	void PutIn(Setup setup);
+
+	void FillSetup(const Setup &setup, ModQuestion &question) const;
+
 	void Choose(std::string mod);
 
 	// The keys to the element of that identifier, once the UI has laid it out.
 	void GiveKeys(std::string element);
+
+	void ClearWords();
 
 	void Fill();
 
@@ -184,6 +204,8 @@ class ModsScreen
 
 	std::string Text(std::string_view key, const std::string &name) const;
 
+	std::string Text(const SetupError &problem) const;
+
 	struct Question
 	{
 		ModDeed deed{ModDeed::On};
@@ -193,6 +215,7 @@ class ModsScreen
 		// Of a save's: those to turn on, and what to say of the others.
 		std::vector<std::string> saved{};
 		std::vector<std::string> lines{};
+		std::optional<Setup> setup{};
 	};
 
 	Ui::UiSystem &m_ui;
@@ -208,6 +231,7 @@ class ModsScreen
 	std::string m_find;
 	std::string m_chosen;
 	std::string m_message;
+	std::string m_done;
 	std::optional<Question> m_question;
 	std::set<std::string> m_offered;
 	std::optional<std::vector<std::string>> m_server;

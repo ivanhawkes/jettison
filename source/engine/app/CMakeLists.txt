@@ -89,6 +89,8 @@ jettison_add_module(app
 		src/Saves.h
 		src/Settings.cpp
 		src/Settings.h
+		src/SetupText.cpp
+		src/SetupText.h
 		src/SmokeSequence.cpp
 		src/StepThread.cpp
 		src/StepThread.h
@@ -127,6 +129,7 @@ jettison_add_module(app
 		tests/RunLogTests.cpp
 		tests/SavesTests.cpp
 		tests/SettingsTests.cpp
+		tests/SetupTextTests.cpp
 		tests/SmokeSequenceTests.cpp
 		tests/SubtitlesScreenTests.cpp
 		tests/TellCommandsTests.cpp
@@ -134,6 +137,7 @@ jettison_add_module(app
 		tests/ViewListTests.cpp
 	PRIVATE_LIBRARIES
 		glfw
+		sodium
 )
 
 # The game tests hold the engine's assets to what the engine ships, and the test content apart.
@@ -170,6 +174,8 @@ if(TARGET jettison_app_tests)
 		JETTISON_TEST_MOD_SCRIPTS="${CMAKE_CURRENT_BINARY_DIR}/test-mods")
 	# The reasons' words are checked for every module's reasons.
 	target_link_libraries(jettison_app_tests PRIVATE jettison_ai jettison_dock jettison_net)
+	# The set-ups' texts are made as a stranger would.
+	target_link_libraries(jettison_app_tests PRIVATE sodium)
 	# The Views panel's items are pressed through ImGui.
 	target_link_libraries(jettison_app_tests PRIVATE imgui)
 endif()

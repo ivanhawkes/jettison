@@ -101,3 +101,20 @@ mods:
     help:
       keyboard: '矢印キーで選択、Enterでオン・オフ、Tabで次へ、<key action="shell.toggle_mods"/> で閉じる'
       pad: 'ゲームパッド: <key action="windows.window_up"/> <key action="windows.window_down"/> 選択、<key action="windows.window_choose"/> オン・オフ、<key action="windows.window_close"/> 閉じる'
+    copy: 'テキストとしてコピー'
+    paste: '画面設定を貼り付け'
+    copied: '{0} をテキストとしてクリップボードにコピーしました。'
+    # A mod of screens as a text (App::ReadSetup).
+    setup:
+      ask: '{0} を入れますか？'
+      does: '内容: {0}'
+      holds: 'スクリプトはありません。ファイル {0} 個、{1} kB です。'
+      called: '同じ名前のものがあるので、これは {0} になります。'
+      start: '次に起動したときに使えます。'
+      yes: '入れる'
+      put: '{0} を入れました。次に起動したときに使えます。'
+      not_one: 'クリップボードに画面設定がありません。画面設定は {0} で始まります'
+      too_long: '画面設定としてはテキストが長すぎます。'
+      damaged: 'テキストが壊れているか、途中で切れています。全体をもう一度コピーしてください。'
+      holds_more: '{0} が入っています。画面設定に入れられるのは画面、画像、音、文章だけです。'
+      too_large: '画面設定として大きすぎます。'
