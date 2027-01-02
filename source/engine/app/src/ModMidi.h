@@ -139,5 +139,8 @@ class ModMidi final : public Script::Midi
 	std::uint32_t m_numbers{0};
 	std::vector<Waiting> m_waiting;
 	Clock::time_point m_start{};
+
+	// The exchange outlives this, and may tell of what was stopped only after it is gone.
+	std::shared_ptr<bool> m_here{std::make_shared<bool>(true)};
 };
 } // namespace Jettison::App

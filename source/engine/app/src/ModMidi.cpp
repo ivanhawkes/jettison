@@ -76,7 +76,6 @@ ModMidi::~ModMidi()
 	m_scripts.PlayOn(nullptr);
 	m_exchange.Tell({});
 
-	// What the exchange calls back to is gone with this.
 	while (!m_owners.empty())
 		Forget(std::string{m_owners.begin()->first});
 }
@@ -166,8 +165,11 @@ std::uint32_t ModMidi::Send(
 	const std::uint32_t number = m_numbers + 1;
 	const std::uint64_t exchanged = m_exchange.Send(
 	    port, {message.begin(), message.end()},
-	    [this, script = std::string{script}, number](Input::MidiEnd how, Clock::time_point)
+	    [this, here = std::weak_ptr{m_here}, script = std::string{script},
+	     number](Input::MidiEnd how, Clock::time_point)
 	    {
+		    if (here.expired())
+			    return;
 		    Owner *pOwner = DoingIt(script, number);
 		    if (pOwner == nullptr)
 			    return;
@@ -192,9 +194,11 @@ std::uint32_t ModMidi::Ask(std::string_view script, const Script::MidiAsking &as
 		return 0;
 	const std::uint32_t number = m_numbers + 1;
 	const auto replied =
-	    [this, script = std::string{script},
+	    [this, here = std::weak_ptr{m_here}, script = std::string{script},
 	     number](Input::MidiReply reply, std::size_t which, const Input::MidiMessage &answer)
 	{
+		if (here.expired())
+			return;
 		Owner *pOwner = DoingIt(script, number);
 		if (pOwner == nullptr)
 			return;

@@ -667,6 +667,34 @@ TEST_CASE("Mod MIDI: two scripts at one port both hear it, and an answer is its 
 }
 
 
+TEST_CASE("Mod MIDI: what was under way as the shell closed is told of to nobody")
+{
+	if (!HasSequencer())
+		return;
+	const Test::Scratch scratch{"midi-mod-tests"};
+	MadeUp madeUp{Input::NameOf("made up")};
+	Run run{scratch, madeUp, "who"};
+	const std::uint32_t port = run.midi->Open("who", run.port).value();
+	REQUIRE(run.Comes([&] { return run.exchange.Sends(port); }));
+	Bytes dump(64 * 1024, 1);
+	dump.front() = 0xF0;
+	dump.back() = 0xF7;
+	REQUIRE(run.midi->Send("who", port, dump) != 0);
+	REQUIRE(run.midi->Ask("who", {.port = port, .message = dump, .last = dump, .more = {}}) != 0);
+	CHECK(run.Comes([&] { return run.midi->Gone("who", 1) > 0; }));
+	run.midi.reset();
+	CHECK(Within(
+	    [&]
+	    {
+		    madeUp.Answer();
+		    run.output.Update(Time::MusicClock{});
+		    run.exchange.Update();
+		    return !madeUp.heard.empty();
+	    }));
+	run.exchange.Update();
+}
+
+
 // Not a check, so skipped: run by hand, with --no-skip, beside a program that has the mod, as the sound
 // lab.
 TEST_CASE("MIDI mod: the made-up instrument for a minute, to try the mod with" * doctest::skip())
