@@ -685,11 +685,11 @@ void Model::Finish()
 	MeasureLevels();
 	for (ModelPrimitive &primitive : m_primitives)
 	{
-		const auto indices = std::span{m_indices}.subspan(primitive.firstIndex, primitive.indexCount);
-		primitive.surface = Surface(m_vertices, indices);
+		const auto drawn = std::span{m_indices}.subspan(primitive.firstIndex, primitive.indexCount);
+		primitive.surface = Surface(m_vertices, drawn);
 		if (primitive.baseColorTexCoord < m_texCoordSets.size())
 			primitive.texCoordDensity = MeanCoordinatesPerUnit(
-			    m_vertices, indices, m_texCoordSets[primitive.baseColorTexCoord]);
+			    m_vertices, drawn, m_texCoordSets[primitive.baseColorTexCoord]);
 	}
 	m_texCoordDensity.clear();
 	for (const VertexSetStream &set : m_texCoordSets)
