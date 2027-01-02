@@ -679,6 +679,40 @@ TEST_CASE("Mod UI: a game played on a document has it behind the mods' windows a
 }
 
 
+TEST_CASE("Mod UI: a fader or a box set by its mod is no typing of the player's, and one moved is")
+{
+	Fixture fixture;
+	Ui::UiSystem &ui = *fixture.ui;
+	Ui::ValueModel &values = fixture.Values(fixture.copper, "synth");
+	std::vector<Ui::TypedEvent> typed;
+	values.Hear({}, [&](Ui::TypedEvent event) { typed.push_back(std::move(event)); });
+	values.SetNumber("cutoff", 0, 10.0);
+	values.SetFlag("bright", 0, false);
+	fixture.scratch.Put(
+	    "copper/ui/synth.rml",
+	    Document(
+	        "<body data-model=\"synth\">"
+	        "<input id=\"cutoff\" type=\"range\" min=\"0\" max=\"127\" step=\"1\" "
+	        "style=\"tab-index: auto\" data-value=\"cutoff\"/>"
+	        "<input id=\"bright\" type=\"checkbox\" data-checked=\"bright\"/>"
+	        "<p id=\"shown\">{{cutoff}}</p></body>"));
+	const Ui::DocumentHandle document = ui.OpenDocument(fixture.copper, "ui/synth.rml", true);
+	fixture.Update();
+	values.SetNumber("cutoff", 0, 99.0);
+	values.SetFlag("bright", 0, true);
+	fixture.Update();
+	fixture.Update();
+	CHECK(ui.ElementText(document, "shown") == "99");
+	CHECK(typed.empty());
+	REQUIRE(ui.Focus(document, "cutoff"));
+	ui.Key(Rml::Input::KI_RIGHT, true, 0);
+	fixture.Update();
+	REQUIRE(typed.size() == 1);
+	CHECK(typed[0].number == 100.0);
+	CHECK(ui.ElementText(document, "shown") == "100");
+}
+
+
 TEST_CASE("Mod UI: a mouse button's release goes where its press did, whatever others do meanwhile")
 {
 	Fixture fixture;

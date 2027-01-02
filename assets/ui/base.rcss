@@ -9,7 +9,7 @@
    palette by restating the rules that carry a colour in ui/base.patch.rcss, which comes after this
    file and wins (docs/ui.md, "The game UI's palette"). */
 
-body, div, p, h1, h2, h3, table, form {
+body, div, p, h1, h2, h3, table, form, tabset, panels, panel {
 	display: block;
 }
 table { display: table; }
@@ -108,6 +108,59 @@ button.chosen, button.chosen:hover {
 scrollbarvertical { width: 8dp; }
 scrollbarvertical sliderbar { min-height: 24dp; border-radius: 4dp; background-color: #45475a; } /* Subtle */
 
+/* A row of tabs over what they are for, RmlUi's tabset (docs/ui.md, "Tabs"): its one rule of layout is that
+   the row stands on a line, and the tab in use is joined to what is under it. */
+tabs {
+	display: flex;
+	gap: 2dp;
+	border-bottom: 1dp #45475a;  /* Subtle */
+}
+tab {
+	display: block;
+	padding: 5dp 14dp;
+	border-width: 1dp 1dp 2dp 1dp;
+	border-color: #313244;     /* Border */
+	border-radius: 3dp 3dp 0dp 0dp;
+	background-color: #181825; /* Surface */
+	color: #a6adc8;            /* Muted */
+	cursor: pointer;
+	tab-index: auto;
+	nav: auto;
+}
+tab:hover { background-color: #585b70; color: #cdd6f4; } /* Hover, Foreground */
+tab:selected {
+	border-bottom-color: #89b4fa; /* Primary */
+	background-color: #45475a;    /* Subtle */
+	color: #cdd6f4;               /* Foreground */
+}
+tab:focus { border-color: #cdd6f4; } /* Foreground */
+panel { padding-top: 10dp; }
+
+/* A fader: the arrows move it while it has the keys. */
+input.range {
+	display: inline-block;
+	width: 220dp;
+	height: 20dp;
+	tab-index: auto;
+	nav: vertical;
+}
+input.range slidertrack {
+	height: 6dp;
+	margin-top: 7dp;
+	border-radius: 3dp;
+	background-color: #45475a; /* Subtle */
+}
+input.range sliderbar {
+	width: 12dp;
+	height: 20dp;
+	border: 1dp #313244;       /* Border */
+	border-radius: 3dp;
+	background-color: #89b4fa; /* Primary */
+	cursor: pointer;
+}
+input.range:focus sliderbar { border-color: #cdd6f4; } /* Foreground */
+input.range sliderarrowdec, input.range sliderarrowinc { width: 0dp; height: 0dp; }
+
 /* The name of the input an action is on, as a key cap (docs/ui.md, "Naming an input"). */
 key {
 	display: inline-block;
@@ -140,6 +193,14 @@ key {
 	button { border-color: #ccd0da; background-color: #bcc0cc; color: #4c4f69; }
 	button:hover { background-color: #acb0be; }
 	button:active { background-color: #1e66f5; color: #eff1f5; }
+	tabs { border-color: #bcc0cc; }
+	tab { border-color: #ccd0da; background-color: #e6e9ef; color: #6c6f85; }
+	tab:hover { background-color: #acb0be; color: #4c4f69; }
+	tab:selected { border-bottom-color: #1e66f5; background-color: #bcc0cc; color: #4c4f69; }
+	tab:focus { border-color: #4c4f69; }
+	input.range slidertrack { background-color: #bcc0cc; }
+	input.range sliderbar { border-color: #ccd0da; background-color: #1e66f5; }
+	input.range:focus sliderbar { border-color: #4c4f69; }
 	key { border-color: #ccd0da; background-color: #bcc0cc; color: #4c4f69; }
 	.field { border-color: #bcc0cc; background-color: #dce0e8; }
 	.field:focus { border-color: #1e66f5; }
@@ -172,6 +233,14 @@ key {
 	button { border-color: #414559; background-color: #51576d; color: #c6d0f5; }
 	button:hover { background-color: #626880; }
 	button:active { background-color: #8caaee; color: #232634; }
+	tabs { border-color: #51576d; }
+	tab { border-color: #414559; background-color: #292c3c; color: #a5adce; }
+	tab:hover { background-color: #626880; color: #c6d0f5; }
+	tab:selected { border-bottom-color: #8caaee; background-color: #51576d; color: #c6d0f5; }
+	tab:focus { border-color: #c6d0f5; }
+	input.range slidertrack { background-color: #51576d; }
+	input.range sliderbar { border-color: #414559; background-color: #8caaee; }
+	input.range:focus sliderbar { border-color: #c6d0f5; }
 	key { border-color: #414559; background-color: #51576d; color: #c6d0f5; }
 	.field { border-color: #51576d; background-color: #232634; }
 	.field:focus { border-color: #8caaee; }
@@ -204,6 +273,14 @@ key {
 	button { border-color: #363a4f; background-color: #494d64; color: #cad3f5; }
 	button:hover { background-color: #5b6078; }
 	button:active { background-color: #8aadf4; color: #181926; }
+	tabs { border-color: #494d64; }
+	tab { border-color: #363a4f; background-color: #1e2030; color: #a5adcb; }
+	tab:hover { background-color: #5b6078; color: #cad3f5; }
+	tab:selected { border-bottom-color: #8aadf4; background-color: #494d64; color: #cad3f5; }
+	tab:focus { border-color: #cad3f5; }
+	input.range slidertrack { background-color: #494d64; }
+	input.range sliderbar { border-color: #363a4f; background-color: #8aadf4; }
+	input.range:focus sliderbar { border-color: #cad3f5; }
 	key { border-color: #363a4f; background-color: #494d64; color: #cad3f5; }
 	.field { border-color: #494d64; background-color: #181926; }
 	.field:focus { border-color: #8aadf4; }

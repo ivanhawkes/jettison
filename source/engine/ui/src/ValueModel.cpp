@@ -359,7 +359,15 @@ void Detail::ValueModelState::Typed(Value &value, const Rml::Variant &variant)
 	event.flag = variant.Get<bool>();
 	event.number =
 	    variant.GetType() == Rml::Variant::STRING ? NumberOf(event.text) : variant.Get<double>();
-	if (std::holds_alternative<bool>(value.data))
+	// A slider and a box say that they changed as they are set too, which is nobody's doing.
+	const auto *pFlag = std::get_if<bool>(&value.data);
+	const auto *pNumber = std::get_if<double>(&value.data);
+	const auto *pText = std::get_if<std::string>(&value.data);
+	if ((pFlag != nullptr && *pFlag == event.flag) || (pText != nullptr && *pText == event.text) ||
+	    (pNumber != nullptr && variant.GetType() != Rml::Variant::STRING &&
+	     static_cast<float>(*pNumber) == static_cast<float>(event.number)))
+		return;
+	if (pFlag != nullptr)
 		value.data = event.flag;
 	else
 		value.data = event.text;

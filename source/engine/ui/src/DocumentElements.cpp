@@ -20,8 +20,8 @@ namespace Jettison::Ui::Detail
 namespace
 {
 // The kinds a click does something to of itself. A slider is dragged and a field is typed into.
-constexpr std::array<std::string_view, 6> kPressed{"button", "checkbox", "option",
-                                                   "radio",  "select",   "submit"};
+constexpr std::array<std::string_view, 7> kPressed{"button", "checkbox", "option", "radio",
+                                                   "select", "submit",   "tab"};
 
 // RmlUi's attribute for a control, and the class ui/base.rcss greys a button by.
 constexpr const char *kDisabled = "disabled";
@@ -161,7 +161,7 @@ ElementInfo Describe(const Named &named)
 		info.value = pControl->GetValue();
 	if (named.pPressed == &element)
 		info.enabled = !IsDisabled(element);
-	if (element.IsClassSet("chosen"))
+	if (element.IsClassSet("chosen") || (info.kind == "tab" && element.IsPseudoClassSet("selected")))
 		info.chosen = true;
 	return info;
 }

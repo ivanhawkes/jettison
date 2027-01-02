@@ -110,7 +110,8 @@ struct ElementInfo
 	// Whether a press does something now, for what is made to be pressed.
 	std::optional<bool> enabled;
 
-	// Set where it is marked as the one in use of several (base.rcss's button.chosen).
+	// Set where it is marked as the one in use of several (base.rcss's button.chosen), and for a
+	// tabset's tab in use.
 	std::optional<bool> chosen;
 };
 
