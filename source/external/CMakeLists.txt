@@ -150,7 +150,7 @@ if(JETTISON_PRESENTATION)
 	# Game UI, behind ui (phase 8b). The samples, Lua, Tracy and the plugins are off; RmlUi's own
 	# warnings are not this project's gate. Its containers stay the third-party ones it bundles
 	# (robin_hood maps), which its public headers carry to the shell and a game through ui. In every
-	# presentation tree since 8b. Three patches. rmlui-null-glyphs.patch is for two null pointers FreeType
+	# presentation tree since 8b. Six patches. rmlui-null-glyphs.patch is for two null pointers FreeType
 	# hands over that FreeTypeInterface.cpp follows, each found by the font fuzz target (2026-11-28):
 	# a face whose file names no family has a null family_name, which was copied into a string, a
 	# null read in strlen; and a glyph FreeType rendered no bitmap for, a null buffer under a width
@@ -163,6 +163,14 @@ if(JETTISON_PRESENTATION)
 	# rmlui-closed-views.patch is for a closed document's data views, which ran once more in the next
 	# update: a data-for whose list had grown left aliases by element address, which a later element at
 	# that address took, and showed another row. A view whose element has left the model is skipped.
+	# The other three are for shapes that are round and fills that glide (J245, 2027-01-02).
+	# rmlui-round-corners.patch has a corner's radius held to the border box, as CSS has it, and not to
+	# what is inside the border, which left a round button with a border flat on four sides; keeps its parts
+	# of a pixel; and gives a curve as many points as it takes to look like one. rmlui-glides.patch has a
+	# progress element's fill end part of the way through a pixel, with its start held still, and a property
+	# that data-style sets, or the value of a progress, go to its new value by the element's transition, as
+	# a class's does. rmlui-shadows-apart.patch draws a box over its shadow and not in one texture with it,
+	# so that what the box holds meets its border with nothing behind them seen between.
 	block()
 		set(RMLUI_SAMPLES OFF)
 		set(RMLUI_FONT_ENGINE freetype)
@@ -172,7 +180,10 @@ if(JETTISON_PRESENTATION)
 		jettison_patches_hash(rmlui_patches_hash
 			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-null-glyphs.patch"
 			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-render-managers.patch"
-			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-closed-views.patch")
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-closed-views.patch"
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-round-corners.patch"
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-glides.patch"
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-shadows-apart.patch")
 		FetchContent_Declare(
 		  RmlUi
 		  GIT_REPOSITORY https://github.com/mikke89/RmlUi.git
@@ -183,6 +194,9 @@ if(JETTISON_PRESENTATION)
 		  COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> apply "${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-null-glyphs.patch"
 		    "${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-render-managers.patch"
 		    "${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-closed-views.patch"
+		    "${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-round-corners.patch"
+		    "${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-glides.patch"
+		    "${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-shadows-apart.patch"
 		  SYSTEM
 		  EXCLUDE_FROM_ALL
 		)

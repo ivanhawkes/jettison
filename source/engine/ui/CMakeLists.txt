@@ -52,6 +52,7 @@ jettison_add_module(ui
 		src/ValueModelState.h
 	TEST_LIBRARIES jettison_test_support
 	TESTS
+		tests/EdgeTests.cpp
 		tests/ElementsTests.cpp
 		tests/InputNamesTests.cpp
 		tests/ModUiTests.cpp

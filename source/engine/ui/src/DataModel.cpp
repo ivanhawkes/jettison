@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <stdexcept>
@@ -446,6 +447,17 @@ void Detail::RegisterTransforms(Rml::DataModelConstructor &constructor, const St
 		    const int digits = arguments.size() > 1 ? std::max(arguments[1].Get<int>(), 0) : 0;
 		    return Rml::Variant{
 		        strings.Decimal(arguments[0].Get<double>(), static_cast<unsigned>(digits))};
+	    });
+
+	// {{ability.wait.left | ceil}}: the whole number no less than it, as a wait's seconds are counted,
+	// so that 0 is shown only when none is left.
+	constructor.RegisterTransformFunc(
+	    "ceil",
+	    [&strings](const Rml::VariantList &arguments)
+	    {
+		    return arguments.empty()
+		               ? Rml::Variant{}
+		               : Rml::Variant{strings.Decimal(std::ceil(arguments[0].Get<double>()), 0)};
 	    });
 
 	// {{save.day | date}}: days since 1970-01-01, as the language writes the date.

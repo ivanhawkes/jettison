@@ -35,6 +35,8 @@ Besides what the game names, three kinds of value have more to read ([the forms]
 | `Ui.Wait`, as an ability's | `left`, in seconds, and `share`, from 1 as it begins to 0 as it ends. Both move by themselves |
 | A list whose rows have an `id` | A row by that name: `abilities.dash.wait.left`. `abilities.dash` by itself is whether it is there |
 
+- **A time left** is shown by `{{dash.left | ceil}}`: whole seconds rounded up, so that 0 is never shown while there is any.
+
 ## Rules in a document
 
 A rule says when something is so, and gives an element a class while it is. What the class looks like is the stylesheet's.
@@ -104,18 +106,20 @@ A group that is not shown is not laid out or drawn. Its rules still go by what t
 
 ## Bars, sweeps and arcs
 
-None of these asks for a picture, and the first takes any.
+None of these asks for a picture, and the first takes any. Every curve and slope is smooth, whatever is behind it, and a fill's end moves by parts of a pixel.
 
 | To have | Write |
 | --- | --- |
 | **A picture that fills,** by its alpha, in any of four directions | `<progress direction="top" data-attr-value="health.share"/>` with `fill-image: wing.png` and its size. `direction` is where it grows to: `top`, `right`, `bottom` or `left` |
 | Its colour | `image-color`, which multiplies the picture: draw it white. A rule's class changes it |
+| **A glide** to a new value, in place of a jump | `transition: value 0.3s cubic-out` on the `progress`. On a box whose width is set by `data-style-width`, `transition: width 0.3s`, and so for anything `data-style-…` sets |
+| A plain bar that fills | A `progress` with `fill-image: /ui/white.png`, the engine's, and the `image-color` it is to have |
 | Its empty part | The same again before it, `value="1"`, in a dark `image-color` |
 | The same in a mirror | `transform: scaleX(-1)` on the element, or on one round several |
 | **A bar along an arc** | The class `ring`, a border's width and colour, and `data-style-mask-image="health.share \| arc(215, 325)"` |
 | **Any element cut to an arc** | The same `arc`, on whatever it is. `arc(from, to, x, y)` puts the centre elsewhere, in percent of the element |
 | **A wait that sweeps** round an icon | In it, `<div class="over" data-style-decorator="ability.wait.share \| sweep('#000000b0')"/>`, the colour being the shade's |
-| A picture cut to a circle | `border-radius` of half its size and `overflow: hidden`, with the picture an `img` in it |
+| A picture cut to a circle | [A round button](#a-round-button) |
 | **Elements along an arc** | In a `<div class="hub">`, each `position: absolute`, with `data-style-transform="i \| along(6, 225, 315, 270)"`: the `i`th of six, from one angle to the other, 270 dp out |
 | **A list that changes its layout** | The class `members`, a row a member, and `data-rule-cells="members.size > 5"`, which wraps them in a block of the element's width |
 | A glow | `box-shadow: #f9e2af 0 0 10dp 3dp` round a box, `filter: drop-shadow(#a6e3a1 0 0 12px)` round a picture |
@@ -123,12 +127,37 @@ None of these asks for a picture, and the first takes any.
 - **Angles** are in degrees clockwise from the top: 90 is the right, 270 the left. `arc` fills from the first to the second, so `arc(145, 35)` goes up the right side, and `arc(0, 360)` is a whole ring.
 - **The classes** `ring`, `over`, `hub`, `members` and `cells` are in the engine's `/ui/hud.rcss`, a few lines each with no colours of their own: link it, or write your own.
 - **`i`** is a row's place: `data-for="ability, i : abilities"`. To have half a list at each side: `i < 6 ? (i | along(6, 225, 315, 270)) : (i - 6 | along(6, 135, 45, 270))`.
-- **What costs.** A `mask-image` and a `filter` are each drawn in a layer of the screen's size, about 0.3 ms each at 2560x1440 on a 5070 Ti, so two or three are fine and one on each of forty rows is not. A `progress` with a picture, a sweep, a transform and a cut by `overflow` need none: the whole of the test mod below
-  is 0.1 ms.
+- **A glide is for the eye alone.** Rules, scripts and what is written in numbers have the true value at once, so a wing turns red at the blow and not as its end arrives.
+- **What costs.** Having anything shown is 0.08 ms at 2560x1440 on a 5070 Ti, however much it is. A `mask-image` and a `filter` are each drawn in a layer of the screen's size, about 0.3 ms each there, so two or three are fine and one on each of forty rows is not. A `progress` with a picture, a sweep, a transform and a cut by `overflow` need none: the whole of the test mod below
+  is 0.04 ms more.
 
-The engine's test mod, `source/test/mods/wings`, has each of these but the arc once, in one file: two wings in three colours with the target's in a mirror, icons in four looks, a group that becomes a raid's grid; and chat and a meter as panels of their own. It shows [the ground sample's drill](sample-game.md#the-drill), a pretend fight.
+The engine's test mod, `source/test/mods/wings`, has each of these but the arc once, in one file: two wings in three colours with the target's in a mirror, round buttons in four looks with a picture of either kind, a group that becomes a raid's grid; and chat and a meter as panels of their own. It shows [the ground sample's drill](sample-game.md#the-drill), a pretend fight.
 
-The smallest bar along an arc is a whole document:
+### A round button
+
+A box as wide as it is high, rounded by half of that, which hides what goes over its edge; and the picture in it:
+
+```xml
+<div class="button"><img src="leaf.png"/></div>
+```
+
+```css
+.button {
+	width: 52dp; height: 52dp; box-sizing: border-box; overflow: hidden;
+	border: 3dp #a6e3a1; border-radius: 26dp;      /* half of 52: a circle; less, a square with round corners */
+	background-color: #1e1e2ed0;                   /* seen where the picture is not */
+}
+.button img { display: block; width: 46dp; height: 46dp; }      /* what the border leaves */
+```
+
+- **Either kind of picture will do.** One without an alpha channel, as a painted icon, is cut to the circle and covers the background. One with, as a shape on nothing, shows the background round it, or the game itself where there is none.
+- **The border is over the game, and not over the picture,** so one that is half seen through (`border: 3dp #a6e3a180`) has the game behind it. Any width and colour will do, on any element, with round corners or square ones.
+- **Draw the picture at twice the size** it is shown at 1080p, here 92 pixels: a screen of 1440 or 2160 lines has use for them. It is a PNG, beside the document or under your mod's `ui/`.
+- **Its looks** are the border's colour, the picture's `image-color`, which multiplies it, and a `box-shadow` for a glow, each by a rule's class.
+
+### A bar along an arc
+
+The smallest is a whole document:
 
 ```xml
 <rml>

@@ -53,8 +53,6 @@ Rml::Variant Arc(const Rml::VariantList &arguments)
 	const double shown = std::clamp(share, 0.0, 1.0) * std::clamp(to - from, -kCircle, kCircle);
 	const std::string about = std::format(
 	    "conic-gradient(from {:.3f}deg at {:.3f}% {:.3f}%, ", std::min(from, from + shown), x, y);
-	if (shown == 0.0)
-		return Rml::Variant{about + "#fff0, #fff0)"};
 	return Rml::Variant{
 	    about + std::format("#ffff 0deg, #ffff {0:.3f}deg, #fff0 {0:.3f}deg)", std::abs(shown))};
 }

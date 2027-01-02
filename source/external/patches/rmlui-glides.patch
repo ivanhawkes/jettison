@@ -1,0 +1,219 @@
+diff --git a/Include/RmlUi/Core/Element.h b/Include/RmlUi/Core/Element.h
+index e0e9572..d283376 100644
+--- a/Include/RmlUi/Core/Element.h
++++ b/Include/RmlUi/Core/Element.h
+@@ -180,6 +180,9 @@ public:
+ 	/// @param[in] property The parsed property to set.
+ 	/// @return True if the property was set successfully, false otherwise.
+ 	bool SetProperty(PropertyId id, const Property& property);
++	/// As SetProperty, but where the element has a transition for the property and a value to go from, it goes to the new one by that.
++	bool SetPropertyByTransition(const String& name, const String& value);
++	bool SetPropertyByTransition(PropertyId id, const Property& property);
+ 	/// Removes a local property override on the element; its value will revert to that defined in the style sheet.
+ 	/// @param[in] name The name of the local property definition to remove.
+ 	void RemoveProperty(const String& name);
+diff --git a/Include/RmlUi/Core/Elements/ElementProgress.h b/Include/RmlUi/Core/Elements/ElementProgress.h
+index 28fbcae..8dccc73 100644
+--- a/Include/RmlUi/Core/Elements/ElementProgress.h
++++ b/Include/RmlUi/Core/Elements/ElementProgress.h
+@@ -77,6 +77,9 @@ private:
+ 	// The size of the fill geometry as if fully filled, and the offset relative to the 'progress' element.
+ 	Vector2f fill_size, fill_offset;
+ 
++	// How much of it is drawn as filled, from 0 to 1, which goes to GetValue() by the element's transition for 'value' if it has one.
++	float GetDrawnValue();
++
+ 	// The texture this element is rendering from if the 'fill-image' property is set.
+ 	Texture texture;
+ 
+diff --git a/Include/RmlUi/Core/ID.h b/Include/RmlUi/Core/ID.h
+index d28c326..4be279c 100644
+--- a/Include/RmlUi/Core/ID.h
++++ b/Include/RmlUi/Core/ID.h
+@@ -138,6 +138,7 @@ enum class PropertyId : uint8_t {
+ 	BoxShadow,
+ 
+ 	FillImage,
++	Value,
+ 
+ 	AlignContent,
+ 	AlignItems,
+diff --git a/Source/Core/DataViewDefault.cpp b/Source/Core/DataViewDefault.cpp
+index e54fb41..2eb211d 100644
+--- a/Source/Core/DataViewDefault.cpp
++++ b/Source/Core/DataViewDefault.cpp
+@@ -165,9 +165,10 @@ bool DataViewStyle::Update(DataModel& model)
+ 	{
+ 		const String value = variant.Get<String>();
+ 		const Property* p = element->GetLocalProperty(property_name);
+-		if (!p || p->Get<String>() != value)
++		if (!p || (value != set_value && p->Get<String>() != value))
+ 		{
+-			element->SetProperty(property_name, value);
++			element->SetPropertyByTransition(property_name, value);
++			set_value = value;
+ 			result = true;
+ 		}
+ 	}
+diff --git a/Source/Core/DataViewDefault.h b/Source/Core/DataViewDefault.h
+index 1dcefac..31b2747 100644
+--- a/Source/Core/DataViewDefault.h
++++ b/Source/Core/DataViewDefault.h
+@@ -62,6 +62,10 @@ public:
+ 	DataViewStyle(Element* element);
+ 
+ 	bool Update(DataModel& model) override;
++
++private:
++	// What was set last, which the element may still be on its way to.
++	String set_value;
+ };
+ 
+ class DataViewClass final : public DataViewCommon {
+diff --git a/Source/Core/Element.cpp b/Source/Core/Element.cpp
+index fa087f9..2e5e185 100644
+--- a/Source/Core/Element.cpp
++++ b/Source/Core/Element.cpp
+@@ -620,6 +620,33 @@ bool Element::SetProperty(PropertyId id, const Property& property)
+ 	return meta->style.SetProperty(id, property);
+ }
+ 
++bool Element::SetPropertyByTransition(const String& name, const String& value)
++{
++	PropertyDictionary properties;
++	const PropertyId id = StyleSheetSpecification::GetPropertyId(name);
++	if (id == PropertyId::Invalid || !StyleSheetSpecification::ParsePropertyDeclaration(properties, name, value) || !properties.GetProperty(id))
++		return SetProperty(name, value);
++	return SetPropertyByTransition(id, *properties.GetProperty(id));
++}
++
++bool Element::SetPropertyByTransition(PropertyId id, const Property& property)
++{
++	auto it = std::find_if(animations.begin(), animations.end(), [id](const ElementAnimation& el) { return el.GetPropertyId() == id; });
++	const TransitionList* list = GetComputedValues().transition();
++	const Property* from = GetLocalProperty(id);
++	if (from && list && !list->none && (it != animations.end() || *from != property))
++	{
++		for (const Transition& transition : list->transitions)
++		{
++			if (list->all || transition.id == id)
++				return Animate(id, property, transition.duration, transition.tween, 1, false, transition.delay, from);
++		}
++	}
++	if (it != animations.end())
++		animations.erase(it);
++	return SetProperty(id, property);
++}
++
+ void Element::RemoveProperty(const String& name)
+ {
+ 	const PropertyId property_id = StyleSheetSpecification::GetPropertyId(name);
+diff --git a/Source/Core/ElementStyle.cpp b/Source/Core/ElementStyle.cpp
+index 412f9ba..b7d78b9 100644
+--- a/Source/Core/ElementStyle.cpp
++++ b/Source/Core/ElementStyle.cpp
+@@ -1354,6 +1354,7 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+ 		break;
+ 	// Unhandled properties. Must be manually retrieved with 'GetProperty()'.
+ 	case PropertyId::FillImage:
++	case PropertyId::Value:
+ 	case PropertyId::CaretColor:
+ 		break;
+ 	// Invalid properties
+diff --git a/Source/Core/Elements/ElementProgress.cpp b/Source/Core/Elements/ElementProgress.cpp
+index fe3b2b6..a9bbf8c 100644
+--- a/Source/Core/Elements/ElementProgress.cpp
++++ b/Source/Core/Elements/ElementProgress.cpp
+@@ -67,8 +67,9 @@ void ElementProgress::OnRender()
+ 	if (geometry_dirty)
+ 		GenerateGeometry();
+ 
+-	// Render the geometry at the fill element's content region.
+-	geometry.Render(fill->GetAbsoluteOffset(), texture);
++	// The geometry is placed from where the content of the fill element is when it is full, not from where it now begins: what it is
++	// rendered at is rounded to a pixel, and its end is not.
++	geometry.Render(GetAbsoluteOffset(BoxArea::Border) + fill_offset + fill->GetBox().GetPosition(), texture);
+ }
+ 
+ void ElementProgress::OnAttributeChange(const ElementAttributes& changed_attributes)
+@@ -77,6 +78,7 @@ void ElementProgress::OnAttributeChange(const ElementAttributes& changed_attribu
+ 
+ 	if (changed_attributes.find("value") != changed_attributes.end() || changed_attributes.find("max") != changed_attributes.end())
+ 	{
++		SetPropertyByTransition(PropertyId::Value, Property(GetValue() / GetMax(), Unit::NUMBER));
+ 		geometry_dirty = true;
+ 	}
+ 
+@@ -119,7 +121,8 @@ void ElementProgress::OnPropertyChange(const PropertyIdSet& changed_properties)
+ {
+ 	Element::OnPropertyChange(changed_properties);
+ 
+-	if (changed_properties.Contains(PropertyId::ImageColor) || changed_properties.Contains(PropertyId::Opacity))
++	if (changed_properties.Contains(PropertyId::ImageColor) || changed_properties.Contains(PropertyId::Opacity) ||
++		changed_properties.Contains(PropertyId::Value))
+ 	{
+ 		geometry_dirty = true;
+ 	}
+@@ -153,6 +156,12 @@ void ElementProgress::OnResize()
+ 	geometry_dirty = true;
+ }
+ 
++float ElementProgress::GetDrawnValue()
++{
++	const Property* drawn = GetLocalProperty(PropertyId::Value);
++	return drawn ? Math::Clamp(drawn->Get<float>(), 0.0f, 1.0f) : GetValue() / GetMax();
++}
++
+ void ElementProgress::GenerateGeometry()
+ {
+ 	geometry_dirty = false;
+@@ -163,8 +172,9 @@ void ElementProgress::GenerateGeometry()
+ 			"Breaking change: The 'fill-image' property now needs to be set on the <progress> element, instead of its inner <fill> element. Please "
+ 			"update your RCSS source to fix progress bars in this document.");
+ 
+-	const float normalized_value = GetValue() / GetMax();
++	const float normalized_value = GetDrawnValue();
+ 	Vector2f render_size = fill_size;
++	Vector2f render_origin;
+ 
+ 	{
+ 		// Size and offset the fill element depending on the progress value.
+@@ -174,13 +184,15 @@ void ElementProgress::GenerateGeometry()
+ 		{
+ 		case Direction::Top:
+ 			render_size.y = fill_size.y * normalized_value;
+-			offset.y = fill_offset.y + fill_size.y - render_size.y;
++			render_origin.y = fill_size.y - render_size.y;
++			offset.y = fill_offset.y + render_origin.y;
+ 			break;
+ 		case Direction::Right: render_size.x = fill_size.x * normalized_value; break;
+ 		case Direction::Bottom: render_size.y = fill_size.y * normalized_value; break;
+ 		case Direction::Left:
+ 			render_size.x = fill_size.x * normalized_value;
+-			offset.x = fill_offset.x + fill_size.x - render_size.x;
++			render_origin.x = fill_size.x - render_size.x;
++			offset.x = fill_offset.x + render_origin.x;
+ 			break;
+ 		case Direction::Clockwise:
+ 		case Direction::CounterClockwise:
+@@ -306,7 +318,7 @@ void ElementProgress::GenerateGeometry()
+ 
+ 	if (!is_circular)
+ 	{
+-		MeshUtilities::GenerateQuad(mesh, Vector2f(0), render_size, quad_colour, texcoords[0], texcoords[1]);
++		MeshUtilities::GenerateQuad(mesh, render_origin, render_size, quad_colour, texcoords[0], texcoords[1]);
+ 	}
+ 
+ 	geometry = GetRenderManager()->MakeGeometry(std::move(mesh));
+diff --git a/Source/Core/StyleSheetSpecification.cpp b/Source/Core/StyleSheetSpecification.cpp
+index b7eda4a..1ec6ed3 100644
+--- a/Source/Core/StyleSheetSpecification.cpp
++++ b/Source/Core/StyleSheetSpecification.cpp
+@@ -411,6 +411,7 @@ void StyleSheetSpecification::RegisterDefaultProperties()
+ 
+ 	// Rare properties (not added to computed values)
+ 	RegisterProperty(PropertyId::FillImage, "fill-image", "", false, false).AddParser("string");
++	RegisterProperty(PropertyId::Value, "value", "0", false, false).AddParser("number");
+ 
+ 	// Flexbox
+ 	RegisterProperty(PropertyId::AlignContent, "align-content", "stretch", false, true).AddParser("keyword", "flex-start, flex-end, center, space-between, space-around, space-evenly, stretch");
