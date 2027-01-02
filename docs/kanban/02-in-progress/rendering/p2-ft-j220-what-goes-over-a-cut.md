@@ -129,6 +129,19 @@ Each history was broken on purpose, to be read where it was on the screen whatev
 
 ## The user's to decide
 
-Item 2's other half: what is read after a cut, as a step in detail or as a third of a second of dither.
+Item 2's other half: what is read after a cut, as a step in detail or as a third of a second of dither. Filmed both ways (2027-01-02), the same shots in step, 2560 x 1440 at 60 on the RTX 5070 Ti, in the primary checkout's `build/show/2027-01-02-what-loads-after-a-cut/`, by `fade_in 0.3`,
+as it is, and `fade_in 0`. A recording waits for what is not in and so hides it: these were drawn once a picture, at the pace of play, by a build with the patch that lies beside them, which is not in the engine. With each pair is a sheet of the 1st, 2nd, 3rd, 4th, 8th and 22nd frames side by side.
+
+The rocks, 600 m off to 100 m, in levels of 255 off the same view settled:
+
+| | 1st to 3rd | 4th | 8th | 16th | 22nd |
+| --- | --- | --- | --- | --- | --- |
+| Fades in over 0.3 s, as it is | 3.6 | 3.6 | 3.4 | 2.8 | 1.3 |
+| Whole as it comes | 3.6 | 1.3 | 0.5 | 0.1 | 0.0 |
+
+- **As it is,** the coarse rock with its dark blotches is seen for some 20 frames, and no frame is more than 0.6 levels from the one before.
+- **Whole as it comes,** it is so for three frames, and then steps: by 2.6 levels at the 4th, 0.8 at the 7th and 0.3 at the 10th.
+- **The corridor to its door** is now the same both ways, to 0.03 levels in every frame, and by fixed-step screenshots too: 0.02 at 960 x 540 and 2560 x 1440, 0.1 at 480 x 270. The half level between them in the tables above was not found again, and why was not looked into. The rocks are the shot to judge by.
+- `fade_in 0` is without fades everywhere. If it is to be whole after a cut, what a cut's first frames asked for is to be told from what comes in as one walks, which fades still; that is not built.
 
 **Done when** the test of step 3 is in the render suite with a bound for each history, and each fault above is mended, or decided on by the user.
